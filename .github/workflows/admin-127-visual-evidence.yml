@@ -1,0 +1,56 @@
+name: admin-127-visual-evidence
+on:
+  push:
+    branches: [qa/admin-127-visual-evidence]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.13.1
+      - name: Verify review source and build
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "5cbb07c0ed1f223232989d1a584d16420868e0a7"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/admin-127-visual-evidence.yml"
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Capture actual browser screenshots from local preview
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/admin-127-visual"
+          mkdir -p "$out"
+          printf 'candidate_sha=%s\nrunner_sha=%s\n' "5cbb07c0ed1f223232989d1a584d16420868e0a7" "$(git rev-parse HEAD)" > "$out/source.txt"
+          browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$browser" --version >> "$out/source.txt"
+          npm run start -- --hostname 127.0.0.1 --port 3100 > "$out/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/admin > /dev/null; then break; fi
+            sleep 1
+          done
+          for route in dashboard users cases payments partners settings; do
+            path="/admin"
+            if [ "$route" != dashboard ]; then path="/admin/$route"; fi
+            curl -fsS "http://127.0.0.1:3100$path" > "$out/$route.html"
+            grep -q 'admin-shell__frame' "$out/$route.html"
+            grep -q 'admin-sidebar' "$out/$route.html"
+            timeout 45 "$browser" --headless=new --no-sandbox --disable-dev-shm-usage --force-device-scale-factor=1 --user-data-dir="$RUNNER_TEMP/chrome-$route" --window-size=1440,1041 --virtual-time-budget=5000 --screenshot="$out/$route.png" "http://127.0.0.1:3100$path"
+            test -s "$out/$route.png"
+          done
+      - name: Upload visual evidence for human or technical review
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: admin-127-visual-evidence
+          path: ${{ runner.temp }}/admin-127-visual/
+          if-no-files-found: error
+          retention-days: 7
