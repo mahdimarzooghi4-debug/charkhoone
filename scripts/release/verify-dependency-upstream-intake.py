@@ -50,7 +50,7 @@ def verify_read_only_drift_workflow(path: Path, job_name: str, command: str) -> 
         "continue-on-error: true",
         command,
         "if: ${{ always() }}",
-        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
         "DRIFT_OUTCOME: ${{ steps.drift.outcome }}",
         'test "$DRIFT_OUTCOME" = success',
     ):
@@ -143,10 +143,11 @@ verify_drift_script(
 
 resolver = read(CI_RESOLVER)
 for token in (
-    "resolve_action ACTIONS_CHECKOUT actions/checkout v5",
-    "resolve_action ACTIONS_SETUP_DOTNET actions/setup-dotnet v5",
-    "resolve_action ACTIONS_SETUP_NODE actions/setup-node v4",
-    "resolve_action ACTIONS_UPLOAD_ARTIFACT actions/upload-artifact v4",
+    "resolve_action ACTIONS_CHECKOUT actions/checkout v7",
+    "resolve_action ACTIONS_SETUP_DOTNET actions/setup-dotnet v6",
+    "resolve_action ACTIONS_SETUP_NODE actions/setup-node v7",
+    "resolve_action ACTIONS_SETUP_JAVA actions/setup-java v5",
+    "resolve_action ACTIONS_UPLOAD_ARTIFACT actions/upload-artifact v7",
     "resolve_postgres",
 ):
     require(token in resolver, f"CI resolver approved-major contract missing: {token}")
