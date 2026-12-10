@@ -1,7 +1,7 @@
 import Link from "next/link";
 import styles from "../page.module.css";
 
-const logoUrl = "https://www.figma.com/api/mcp/asset/1b6be4d7-97b0-48d5-b10a-904d38b36bfe.png";
+const logoUrl = "/brand/login-card.png";
 const otpDigits = ["۴", "۸", "۲", "۱", "۶"] as const;
 
 export default function OtpErrorPage() {
@@ -41,7 +41,7 @@ export default function OtpErrorPage() {
           </div>
 
           <div className={styles.action} data-node-id="168:72" data-name="Action Wrapper">
-            <Link href="/identity-verification" className={`ch-button ${styles.submit}`} data-node-id="168:73">تأیید و ورود</Link>
+            <Link href="/login" className={`ch-button ${styles.submit}`} data-node-id="168:73">بازگشت به ورود</Link>
           </div>
 
           <Link className={styles.changeMobile} href="/login" data-node-id="168:74">تغییر شماره موبایل</Link>

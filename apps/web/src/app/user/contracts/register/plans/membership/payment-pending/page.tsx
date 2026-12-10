@@ -1,5 +1,6 @@
 import Link from "next/link";
 import styles from "../payment-success/page.module.css";
+import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 
 const assets = {
   logo: "https://www.figma.com/api/mcp/asset/b2b42c4b-40e1-4823-82da-95c0a28c5c45.png",
@@ -16,7 +17,7 @@ const rows = [
   ["بابت", "حق عضویت چارخونه", false],
   ["تاریخ", "۱۵ آبان ۱۴۰۵", false],
   ["ساعت", "۱۴:۳۵", false],
-  ["شماره پیگیری", "۱۲۳۴۵۶۷۸۹", false],
+  ["شناسه نمونه", "۱۲۳۴۵۶۷۸۹", false],
   ["وضعیت پرداخت", "در انتظار تأیید پرداخت", false],
 ] as const;
 
@@ -29,7 +30,7 @@ export default function MembershipPaymentPendingStatePage() {
           <div className={styles.headerRight} data-node-id="912:493">
             <div className={styles.breadcrumb} data-node-id="912:494"><span>دریافت و پرداخت</span><span>/</span><strong>نتیجه پرداخت</strong></div>
             <h1 data-node-id="912:498">نتیجه پرداخت</h1>
-            <p data-node-id="912:499">وضعیت تراکنش شما در سامانه چارخونه</p>
+            <p data-node-id="912:499">این صفحه سناریوی نمایشی پرداخت در انتظار است؛ استعلام درگاه یا تراکنش واقعی انجام نمی‌شود.</p>
           </div>
         </header>
 
@@ -38,7 +39,7 @@ export default function MembershipPaymentPendingStatePage() {
             <div className={styles.receiptBrand} data-node-id="912:502"><strong data-node-id="912:503">چارخونه</strong><div className={styles.divider} /></div>
             <div className={styles.statusSection} data-node-id="912:505">
               <span className={`${styles.checkCircle} ${styles.pendingCircle}`} data-node-id="912:506"><img src={assets.check} alt="" width={24} height={24} /></span>
-              <h2 data-node-id="912:510">وضعیت پرداخت حق عضویت در حال بررسی است</h2>
+              <h2 data-node-id="912:510">سناریوی نمونه: پرداخت حق عضویت در انتظار است</h2>
               <strong className={`${styles.amount} ${styles.pendingAmount}`} data-node-id="912:511">۲٬۵۰۰٬۰۰۰ تومان</strong>
               <span className={styles.pendingBadge} data-node-id="912:513">در حال بررسی</span>
             </div>
@@ -59,23 +60,12 @@ export default function MembershipPaymentPendingStatePage() {
 
           <div className={styles.actions} data-node-id="912:557">
             <Link href="/user/contracts/123456789012" className={styles.secondaryAction} data-node-id="912:558">بازگشت به قرارداد</Link>
-            <Link href="/user/contracts/register/plans/membership/payment-pending" className={styles.primaryAction} data-node-id="912:560">بررسی مجدد وضعیت</Link>
+            <Link href="/user/contracts/register/plans/membership/payment-pending" className={styles.primaryAction} data-node-id="912:560">بازنمایش وضعیت نمونه</Link>
           </div>
         </div>
       </section>
 
-      <aside className={styles.sidebar} data-node-id="912:562">
-        <div className={styles.sidebarTop}>
-          <div className={styles.logoWrap}><img src={assets.logo} alt="چارخونه" width={127} height={55} /></div>
-          <nav className={styles.nav}>
-            <Link href="/user/home" className={styles.navItem}><span className={styles.navSpacer} /><span>خانه</span><img src={assets.home} alt="" width={20} height={20} /></Link>
-            <Link href="/user/contracts" className={styles.navItem}><span className={styles.alertBadge}>۱</span><span>قراردادها</span><img src={assets.contracts} alt="" width={20} height={20} /></Link>
-            <Link href="/user/receive-pay" className={`${styles.navItem} ${styles.navActive}`}><span className={styles.navSpacer} /><span>دریافت و پرداخت</span><img src={assets.payments} alt="" width={20} height={20} /></Link>
-            <Link href="/user/account" className={styles.navItem}><span className={styles.navSpacer} /><span>حساب من</span><img src={assets.account} alt="" width={20} height={20} /></Link>
-          </nav>
-        </div>
-        <div className={styles.profile}><img className={styles.avatar} src={assets.avatar} alt="" width={40} height={40} /><div className={styles.profileText}><strong>علی رضایی</strong><span>۰۹۱۲•••••۶۷</span></div></div>
-      </aside>
+      <UserPanelSidebar nodeId="912:562" />
     </main>
   );
 }

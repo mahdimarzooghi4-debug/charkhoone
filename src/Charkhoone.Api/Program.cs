@@ -4,9 +4,11 @@ using Charkhoone.Api.Health;
 using Charkhoone.Api.Release;
 using Charkhoone.Api.Security;
 using Charkhoone.Infrastructure;
+using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Observability;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -69,7 +71,18 @@ builder.Services
         options.MapInboundClaims = false;
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
     });
-builder.Services.AddAuthorization();
+var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(pilotOperationsOptions);
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(
+        PilotOperationsOptions.AuthorizationPolicy,
+        policy =>
+        {
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(context => pilotOperationsOptions.IsAllowed(context.User));
+        });
+});
 builder.Services.AddCharkhooneApiSecurity(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddInfrastructure(
@@ -87,6 +100,15 @@ builder.Services
     .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation());
 
 var app = builder.Build();
+
+// One-instance staging only: initialize a new Render database before serving.
+// Production migrations remain an explicit, separately reviewed release operation.
+if (app.Environment.IsStaging() && builder.Configuration.GetValue<bool>("Database:AutoMigrate"))
+{
+    await using var migrationScope = app.Services.CreateAsyncScope();
+    var db = migrationScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+    await db.Database.MigrateAsync();
+}
 
 app.UseExceptionHandler();
 app.UseCharkhooneApiSecurityHeaders();
@@ -136,7 +158,10 @@ api.MapGet("", () => Results.Ok(new
 })).AllowAnonymous();
 api.MapCreditApplicationEndpoints();
 api.MapPaymentEndpoints();
+api.MapMobileBootstrapEndpoints();
+api.MapMobileAccountEndpoints();
 api.MapContractEndpoints();
+api.MapPilotOperationsEndpoints();
 
 app.Run();
 

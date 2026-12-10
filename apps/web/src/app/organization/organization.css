@@ -36,6 +36,7 @@
   width: 180px;
   height: 78px;
   object-fit: contain;
+  object-position: center;
 }
 
 .org-sidebar__identity {
@@ -69,7 +70,8 @@
 
 .org-sidebar__link {
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
+  direction: ltr;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -86,11 +88,16 @@
 .org-sidebar__link span {
   min-width: 0;
   flex: 1 1 auto;
+  direction: rtl;
   text-align: right;
 }
 
 .org-sidebar__link svg {
-  flex: 0 0 auto;
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  stroke-width: 2;
 }
 
 .org-sidebar__link:hover,
@@ -115,17 +122,64 @@
 }
 
 .org-sidebar__logout {
+  position: relative;
+  width: 100%;
+  min-height: 46px;
   flex: 0 0 auto;
-  margin-top: 24px;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  direction: rtl;
+  color: #ffffff;
   font-weight: 600;
+  text-align: center;
+  background: rgb(255 255 255 / 7%);
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 12px;
 }
 
+.org-sidebar__logout span {
+  flex: 0 1 auto;
+  text-align: center;
+}
+
+.org-sidebar__logout svg {
+  display: none;
+}
+
+.org-sidebar__logout::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -17px;
+  height: 1px;
+  background: rgb(255 255 255 / 18%);
+}
+
+.org-sidebar__logout:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 13%);
+}
+
+.org-sidebar__logout:focus-visible {
+  outline: 3px solid var(--ch-color-accent);
+  outline-offset: 3px;
+}
+
+/* Figma's 1220px is the whole column to the LEFT of its 220px sidebar,
+   not another inner max-width. Fill that column at larger viewport widths. */
 .org-dashboard {
-  width: min(1220px, 100%);
-  min-height: 100vh;
-  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  min-height: max(1041px, 100vh);
+  margin: 0;
   display: flex;
   flex-direction: column;
+  direction: rtl;
+  text-align: right;
   gap: 14px;
   padding: 28px 32px;
 }
@@ -562,6 +616,10 @@
 
   .org-sidebar__logout {
     margin-top: 8px;
+  }
+
+  .org-sidebar__logout::before {
+    display: none;
   }
 
   .org-dashboard {

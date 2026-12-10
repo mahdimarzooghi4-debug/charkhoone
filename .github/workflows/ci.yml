@@ -35,7 +35,15 @@ jobs:
         run: python3 scripts/release/verify-ci-dependency-pins.py
       - name: Verify deterministic Node dependency locks
         run: python3 scripts/release/verify-node-dependency-locks.py
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - name: Validate pilot scenario cohort runner
+        run: |
+          python3 -m py_compile scripts/pilot/run-scenario-cohort.py
+          scenario_list="$(python3 scripts/pilot/run-scenario-cohort.py --list)"
+          test "$(printf '%s\n' "$scenario_list" | wc -l)" -eq 9
+          for scenario in success indeterminate retry decline needs-documents payment delinquency cancellation maturity; do
+            printf '%s\n' "$scenario_list" | grep -q "^${scenario}: "
+          done
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.x
       - name: Restore
@@ -44,6 +52,20 @@ jobs:
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
       - name: Test
         run: dotnet test Charkhoone.slnx --configuration Release --no-build
+      - name: Run minimum real PostgreSQL pilot scenario cohort
+        env:
+          CHARKHOONE_SCENARIO_ALLOW_POSTGRES: "true"
+        run: >-
+          python3 scripts/pilot/run-scenario-cohort.py
+          --no-build
+          --report artifacts/pilot-scenario-cohort/ci-summary.json
+      - name: Upload pilot scenario cohort evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pilot-scenario-cohort-${{ github.sha }}
+          path: artifacts/pilot-scenario-cohort/ci-summary.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Install EF CLI
         run: dotnet tool install --global dotnet-ef --version 10.0.12
       - name: Verify no pending model changes
@@ -116,6 +138,10 @@ jobs:
         env:
           POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: bash scripts/database/ci-runtime-role-audit.sh
+      - name: Validate Npgsql/psql migration target identity binding semantics
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: bash scripts/database/ci-target-identity.sh
       - name: Validate query-plan evidence SQL against CI PostgreSQL
         env:
           CHARKHOONE_DATABASE_CONNECTION: postgresql://postgres:postgres@localhost:5432/charkhoone_integration
@@ -126,7 +152,7 @@ jobs:
         run: bash scripts/database/capture-query-plans.sh
       - name: Upload integrity audit counts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: database-integrity-audit-${{ github.sha }}
           path: artifacts/database/integrity-audit/
@@ -134,7 +160,7 @@ jobs:
           retention-days: 7
       - name: Upload runtime database evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: database-runtime-evidence-${{ github.sha }}
           path: artifacts/database/runtime-evidence/
@@ -142,7 +168,7 @@ jobs:
           retention-days: 7
       - name: Upload query-plan compatibility evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: database-query-plan-compatibility-${{ github.sha }}
           path: artifacts/database/query-plans/
@@ -150,7 +176,7 @@ jobs:
           retention-days: 7
       - name: Upload restore drill evidence (no database dump)
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: database-restore-drill-${{ github.sha }}
           path: artifacts/database/restore-drill/
@@ -164,9 +190,13 @@ jobs:
         working-directory: apps/web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22.13.1
+      - name: Verify consistent web user-panel RTL and preview exit
+        run: python3 ../../scripts/release/verify-web-user-panel-rtl.py
+      - name: Verify user-panel financing matches calculator C3 mock
+        run: python3 ../../scripts/release/verify-web-user-finance-preview.py
       - name: Install from lockfile
         run: npm ci --no-audit --no-fund
       - name: Typecheck
@@ -181,9 +211,11 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22.13.1
+      - name: Verify Figma tenant MOCK route map and C3 calculations
+        run: python3 ../../scripts/release/verify-mobile-mock-preview.py
       - name: Install from lockfile
         run: npm ci --no-audit --no-fund
       - name: Typecheck
@@ -231,7 +263,7 @@ jobs:
           } > artifacts/release/release-ci-evidence.txt
           cp deploy/ci-dependencies.lock artifacts/release/ci-dependencies.lock
       - name: Upload release CI evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-ci-evidence-${{ github.sha }}
           path: artifacts/release/

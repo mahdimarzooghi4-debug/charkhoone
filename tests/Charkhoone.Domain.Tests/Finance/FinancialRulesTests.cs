@@ -1,4 +1,3 @@
-using System.Globalization;
 using Charkhoone.Domain.Finance;
 using Xunit;
 
@@ -7,27 +6,78 @@ namespace Charkhoone.Domain.Tests.Finance;
 public sealed class FinancialRulesTests
 {
     [Fact]
-    public void FullDeposit_UsesAuthoritativeThreePercentEquivalence()
+    public void FullDeposit_UsesAuthoritativeThreePercentEquivalence_AndFloorsFractionalRial()
     {
-        const decimal cashDeposit = 500_000_000m;
-        const decimal monthlyRent = 10_000_000m;
+        const decimal cashDepositRial = 500_000_000m;
+        const decimal monthlyRentRial = 10_000_000m;
 
-        var result = FullDepositCalculator.Calculate(cashDeposit, monthlyRent);
+        var result = FullDepositCalculator.Calculate(cashDepositRial, monthlyRentRial);
 
-        Assert.Equal(cashDeposit + (monthlyRent / 0.03m), result);
+        Assert.Equal(833_333_333m, result);
+    }
+
+    [Fact]
+    public void FiveHundredMillionTomanDeposit_PlusEighteenMillionTomanRent_EqualsOnePointOneBillionTomanEquivalent()
+    {
+        // Authoritative backend stores whole Iranian rials, not toman.
+        const decimal cashDepositRial = 5_000_000_000m;
+        const decimal monthlyRentRial = 180_000_000m;
+
+        var fullDeposit = FullDepositCalculator.Calculate(cashDepositRial, monthlyRentRial);
+
+        Assert.Equal(11_000_000_000m, fullDeposit);
+        Assert.Equal(4_400_000_000m, CreditAllocationCalculator.CalculateMaximumLoan(fullDeposit, "C3"));
+        Assert.Equal(6_050_000_000m, CreditAllocationCalculator.CalculateMaximumLoan(fullDeposit, "A1"));
+    }
+
+    [Fact]
+    public void FiveHundredMillionTomanCashAndTwentyMillionTomanRent_ApplyGradeAfterConversion()
+    {
+        // Toman screenshot: 500m cash + (20m rent / 0.03) ~= 1.166666667bn.
+        // Backend is authoritative in whole rial; the screenshot rounds to toman.
+        const decimal cashDepositRial = 5_000_000_000m;
+        const decimal monthlyRentRial = 200_000_000m;
+
+        var fullDepositRial = FullDepositCalculator.Calculate(cashDepositRial, monthlyRentRial);
+
+        Assert.Equal(11_666_666_666m, fullDepositRial);
+        Assert.Equal(4_666_666_666m,
+            CreditAllocationCalculator.CalculateMaximumLoan(fullDepositRial, "C3"));
+    }
+
+    [Fact]
+    public void NineMillionTomanMonthlyRent_EqualsThreeHundredMillionTomanFullDeposit()
+    {
+        const decimal monthlyRentRial = 90_000_000m;
+
+        var fullDepositRial = FullDepositCalculator.CalculateFullDepositFromMonthlyRent(monthlyRentRial);
+        var convertedBackMonthlyRentRial = FullDepositCalculator.CalculateMonthlyRentFromFullDeposit(fullDepositRial);
+
+        Assert.Equal(3_000_000_000m, fullDepositRial);
+        Assert.Equal(monthlyRentRial, convertedBackMonthlyRentRial);
     }
 
     [Theory]
     [InlineData("A1", "0.55")]
     [InlineData("A3", "0.55")]
     [InlineData("B2", "0.45")]
+    [InlineData("C1", "0.40")]
+    [InlineData("C2", "0.40")]
     [InlineData("C3", "0.40")]
     [InlineData("D1", "0.35")]
     [InlineData("E2", "0.30")]
     public void CreditGrade_UsesApprovedGroupRatio(string subGrade, string expectedRatio)
     {
-        var ratio = decimal.Parse(expectedRatio, CultureInfo.InvariantCulture);
+        var ratio = decimal.Parse(expectedRatio, System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal(ratio, CreditGradePolicy.GetLoanRatio(subGrade));
+    }
+
+    [Fact]
+    public void C3_HasFortyPercentFinancing_LikeOtherCSubGrades()
+    {
+        Assert.Equal(0.40m, CreditGradePolicy.GetLoanRatio("C3"));
+        Assert.Equal(200_000_000m, CreditAllocationCalculator.CalculateMaximumLoan(500_000_000m, "C3"));
+        Assert.Equal(0.40m, CreditGradePolicy.GetLoanRatio("C2"));
     }
 
     [Fact]
@@ -37,23 +87,33 @@ public sealed class FinancialRulesTests
     }
 
     [Fact]
-    public void MaximumLoan_UsesFullDepositAndExternalGradeRatio()
+    public void MaximumLoan_FloorsOnlyAtFinalRialBoundary()
     {
-        const decimal fullDeposit = 833_333_333.33333333333333333333m;
+        const decimal fullDepositRial = 833_333_333m;
 
-        var result = CreditAllocationCalculator.CalculateMaximumLoan(fullDeposit, "A1");
+        var result = CreditAllocationCalculator.CalculateMaximumLoan(fullDepositRial, "A1");
 
-        Assert.Equal(fullDeposit * 0.55m, result);
+        Assert.Equal(458_333_333m, result);
     }
 
     [Fact]
-    public void TenantContribution_SubtractsBankApprovedLoanWithoutInventingRoundingPolicy()
+    public void TenantContribution_SubtractsWholeRialBankApprovedLoanExactly()
     {
-        const decimal fullDeposit = 833_333_333.33333333333333333333m;
-        const decimal approvedLoan = 458_333_333.33333333333333333333m;
+        const decimal fullDepositRial = 833_333_333m;
+        const decimal approvedLoanRial = 458_333_333m;
 
-        var result = CreditAllocationCalculator.CalculateTenantContribution(fullDeposit, approvedLoan);
+        var result = CreditAllocationCalculator.CalculateTenantContribution(fullDepositRial, approvedLoanRial);
 
-        Assert.Equal(fullDeposit - approvedLoan, result);
+        Assert.Equal(375_000_000m, result);
+    }
+
+    [Fact]
+    public void StoredMoneyInputs_RejectFractionalRials()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            FullDepositCalculator.CalculateFullDepositFromMonthlyRent(90_000_000.5m));
+
+        Assert.Throws<ArgumentException>(() =>
+            CreditAllocationCalculator.CalculateMaximumLoan(3_000_000_000.5m, "A1"));
     }
 }

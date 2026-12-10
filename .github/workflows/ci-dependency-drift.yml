@@ -1,0 +1,40 @@
+name: ci-dependency-drift
+
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-dependency-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: ci-dependency-drift-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve approved CI dependency identities and compare immutable lock
+        id: drift
+        continue-on-error: true
+        shell: bash
+        run: bash scripts/release/check-ci-dependency-drift.sh artifacts/ci-dependency-drift
+      - name: Upload CI dependency drift evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-dependency-drift-evidence-${{ github.sha }}-${{ github.run_id }}
+          path: artifacts/ci-dependency-drift/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Fail when CI dependency drift or resolution failure was detected
+        if: ${{ always() }}
+        shell: bash
+        env:
+          DRIFT_OUTCOME: ${{ steps.drift.outcome }}
+        run: test "$DRIFT_OUTCOME" = success
