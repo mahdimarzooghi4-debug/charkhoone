@@ -43,10 +43,11 @@ resolve_postgres() {
 {
   echo '# Generated from GitHub tag refs and Docker Registry manifest metadata.'
   echo '# Workflow uses and CI service images must match these immutable identities.'
-  resolve_action ACTIONS_CHECKOUT actions/checkout v5
-  resolve_action ACTIONS_SETUP_DOTNET actions/setup-dotnet v5
-  resolve_action ACTIONS_SETUP_NODE actions/setup-node v4
-  resolve_action ACTIONS_UPLOAD_ARTIFACT actions/upload-artifact v4
+  resolve_action ACTIONS_CHECKOUT actions/checkout v7
+  resolve_action ACTIONS_SETUP_DOTNET actions/setup-dotnet v6
+  resolve_action ACTIONS_SETUP_NODE actions/setup-node v7
+  resolve_action ACTIONS_SETUP_JAVA actions/setup-java v5
+  resolve_action ACTIONS_UPLOAD_ARTIFACT actions/upload-artifact v7
   resolve_postgres
 } > "$output_path"
 
