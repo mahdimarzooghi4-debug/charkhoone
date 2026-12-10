@@ -3,9 +3,11 @@ import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "rea
 import { useRouter } from "expo-router";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FigmaSvg } from "@/components/FigmaSvg";
+import { MobileNotifications } from "@/components/MobileNotifications";
 import { figmaAssets } from "@/figmaAssets";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import {
+  activateMobileAccount,
   formatRial,
   getMobileBootstrap,
   type MobileBootstrapResponse,
@@ -22,7 +24,7 @@ function SummaryCard({ title, value, note }: { title: string; value: string; not
   );
 }
 
-function Shortcut({ icon, label, onPress }: { icon: string; label: string; onPress?: () => void }) {
+function Shortcut({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) {
   return (
     <Pressable style={styles.shortcut} onPress={onPress}>
       <View style={styles.shortcutIconWrap}><FigmaSvg uri={icon} width={20} height={20} /></View>
@@ -31,10 +33,10 @@ function Shortcut({ icon, label, onPress }: { icon: string; label: string; onPre
   );
 }
 
-function BottomItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress?: () => void }) {
+function BottomItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable style={styles.bottomItem} onPress={onPress}>
-      <FigmaSvg uri={icon} width={24} height={24} />
+      <FigmaSvg uri={icon} width={24} height={24} tintColor={active ? colors.accent : undefined} />
       <Text style={[styles.bottomLabel, active && styles.bottomLabelActive]}>{label}</Text>
     </Pressable>
   );
@@ -64,7 +66,8 @@ export default function TenantHomeScreen() {
     if (status !== "authenticated") return;
 
     let active = true;
-    getMobileBootstrap(apiRequest)
+    activateMobileAccount(apiRequest)
+      .then(() => getMobileBootstrap(apiRequest))
       .then((value) => {
         if (!active) return;
         setBootstrap(value);
@@ -118,7 +121,7 @@ export default function TenantHomeScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topLogo}><BrandLogo /></View>
       <View style={styles.header}>
-        <View style={styles.notification}><FigmaSvg uri={figmaAssets.bell} width={20} height={20} /></View>
+        <MobileNotifications data={bootstrap} />
         <View style={styles.greeting}>
           <Text style={styles.greetingTitle}>سلام</Text>
           <Text style={styles.greetingNote}>اطلاعات این صفحه از حساب احراز هویت‌شده خوانده می‌شود.</Text>
@@ -187,7 +190,7 @@ export default function TenantHomeScreen() {
           ) : null}
           <Shortcut icon={figmaAssets.wallet} label="دریافت و پرداخت" onPress={() => router.push("/(tenant)/payments")} />
           <Shortcut icon={figmaAssets.file} label="قراردادها" onPress={() => router.push("/(shared)/contracts")} />
-          <Shortcut icon={figmaAssets.home} label="خانه" />
+          <Shortcut icon={figmaAssets.home} label="خانه" onPress={() => router.replace("/(tenant)/home")} />
         </View>
 
         <View style={styles.notice}>
@@ -202,7 +205,7 @@ export default function TenantHomeScreen() {
         <BottomItem icon={figmaAssets.user} label="حساب من" onPress={() => router.push("/(shared)/profile")} />
         <BottomItem icon={figmaAssets.fileText} label="قراردادها" onPress={() => router.push("/(shared)/contracts")} />
         <BottomItem icon={figmaAssets.creditCard} label="دریافت و پرداخت" onPress={() => router.push("/(tenant)/payments")} />
-        <BottomItem icon={figmaAssets.homeActive} label="خانه" active />
+        <BottomItem icon={figmaAssets.homeActive} label="خانه" active onPress={() => router.replace("/(tenant)/home")} />
       </View>
     </SafeAreaView>
   );

@@ -9,6 +9,7 @@ import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts } from "@/theme";
 import { formatMockNumber } from "./mockTenantData";
 import { useMockPreview, type MockOwnerSettlement } from "./MockPreviewProvider";
+import { MockAccountEditor } from "./MockAccountEditor";
 
 // Purely local design-review screens; NEVER reuse the authenticated owner routes
 // while they are gated pending authoritative backend/contract/payment integration.
@@ -17,7 +18,6 @@ type OwnerMockScreen = "connected" | "settlement-preference" | "final-confirmati
 
 const property = "تهران، سعادت‌آباد، خیابان نمونه، پلاک ۲۴، واحد ۳";
 const disclaimer = "پیش‌نمایش MOCK مالک؛ هیچ قرارداد، استعلام خودنویس، تأمین مالی بانک، صندوق، تسویه یا تراکنش واقعی ایجاد نمی‌شود.";
-const toman = (value: number) => `${formatMockNumber(value)} تومان`;
 
 // Local MOCK presentation only: route IDs, API payloads and numeric calculations
 // stay untouched. Visual text uses Persian numerals, including mixed C3 labels.
@@ -106,13 +106,13 @@ function OwnerFooterNav({ active }: { active: OwnerNavTab }) {
     { tab: "profile", label: "حساب من", route: "owner-account", inactive: figmaAssets.user, activeIcon: figmaAssets.profileUser },
     { tab: "contracts", label: "قراردادها", route: "owner-connected", inactive: figmaAssets.fileText, activeIcon: figmaAssets.contractsFileText },
     { tab: "payments", label: "دریافت و پرداخت", route: "owner-receive-pay", inactive: figmaAssets.creditCard, activeIcon: figmaAssets.paymentsCreditCard },
-    { tab: "home", label: "خانه", route: "owner-active", inactive: figmaAssets.home, activeIcon: figmaAssets.homeActive },
+    { tab: "home", label: "خانه", route: "owner-active", inactive: figmaAssets.profileHome, activeIcon: figmaAssets.homeActive },
   ] as const;
   return <View style={styles.nav}>{links.map(({ tab, label, route, inactive, activeIcon }) => {
     const selected = active === tab;
     return <Pressable key={tab} accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ selected }} onPress={() => router.push(`/preview/${route}`)} style={styles.navItem}>
-      <View pointerEvents="none"><FigmaSvg uri={selected ? activeIcon : inactive} width={24} height={24} /></View>
+      <View pointerEvents="none"><FigmaSvg uri={selected ? activeIcon : inactive} width={24} height={24} tintColor={selected ? colors.accent : undefined} /></View>
       <OwnerText style={[styles.navLabel, selected && styles.navSelected]}>{label}</OwnerText>
     </Pressable>;
   })}</View>;
@@ -134,10 +134,8 @@ function SettlementOption({ method, selected, title, children, onSelect }: {
 }
 
 export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
-  const { financialModel, monthlyRent, ownerSettlement, setOwnerSettlement } = useMockPreview();
+  const { financialModel, ownerSettlement, setOwnerSettlement, displayName } = useMockPreview();
   const [consent, setConsent] = useState(false);
-  const fee = Math.round(monthlyRent * 0.005); // only Figma's illustrative service fee, NOT bank interest.
-  const net = monthlyRent - fee;
   const ownerMethod = ownerSettlement === "monthly" ? "دریافت ماهانه" : "تجمیع دریافتی در صندوق";
   let body: ReactNode;
   let activeNav: OwnerNavTab | undefined;
@@ -175,23 +173,23 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
           <OwnerRow label="مدت قرارداد" value="۱۵ مهر ۱۴۰۵ تا ۱۵ مهر ۱۴۰۶" />
         </OwnerCard>
         <SettlementOption method="monthly" title="دریافت ماهانه" selected={ownerSettlement === "monthly"} onSelect={setOwnerSettlement}>
-          <OwnerText style={styles.body}>خالص دریافتی ماهانه بر پایه اجاره قرارداد و کارمزد نمونه محاسبه می‌شود.</OwnerText>
+          <OwnerText style={styles.body}>خالص دریافتی ماهانه بر پایه ۳٪ رهن کامل معادل قرارداد و کارمزد نمونه محاسبه می‌شود.</OwnerText>
           <View style={styles.soft}>
-            <OwnerRow label="مبلغ ناخالص دریافتی" value={financialModel.monthlyRent} />
-            <OwnerRow label="کارمزد خدمات نمونه (۰٫۵٪)" value={`−${toman(fee)}`} />
-            <OwnerRow label="خالص قابل تسویه نمونه" value={toman(net)} />
+            <OwnerRow label="مبلغ ناخالص دریافتی (۳٪ رهن کامل)" value={financialModel.ownerGrossReceipt} />
+            <OwnerRow label="کارمزد خدمات نمونه (۰٫۵٪)" value={`−${financialModel.ownerServiceFeeExample}`} />
+            <OwnerRow label="خالص قابل تسویه نمونه" value={financialModel.ownerNetReceiptExample} />
           </View>
           <OwnerText style={styles.hint}>دسترسی منظم به دریافتی ماهانه • تسویه طبق شرایط قرارداد</OwnerText>
         </SettlementOption>
         <SettlementOption method="fund" title="تجمیع دریافتی در صندوق" selected={ownerSettlement === "fund"} onSelect={setOwnerSettlement}>
           <OwnerText style={styles.body}>انتخاب نمایشی؛ هیچ پولی وارد صندوق نمی‌شود و بازده یا مبلغ پایان دوره محاسبه نمی‌گردد.</OwnerText>
           <View style={styles.soft}>
-            <OwnerRow label="دریافتی ماهانه قرارداد" value={financialModel.monthlyRent} />
+            <OwnerRow label="دریافتی ناخالص ماهانه (۳٪ رهن کامل)" value={financialModel.ownerGrossReceipt} />
             <OwnerRow label="بازده و ارزش پایان دوره" value="منوط به شرایط واقعی صندوق" />
           </View>
           <OwnerText style={styles.hint}>شرایط سرمایه‌گذاری واقعی هنوز تعریف و تأیید نشده‌اند.</OwnerText>
         </SettlementOption>
-        <OwnerNotice>کارمزد ۰٫۵٪ صرفاً مثال فیگماست؛ سود وام ماهانه مستأجر، درآمد مالک یا بازده صندوق نیست.</OwnerNotice>
+        <OwnerNotice>کارمزد ۰٫۵٪ صرفاً مثال فیگماست؛ دریافتی مالک از ۳٪ رهن کامل معادل محاسبه می‌شود و سود وام ماهانه مستأجر یا بازده صندوق نیست.</OwnerNotice>
         <OwnerAction label="انتخاب و ادامه" to="owner-final-confirmation" />
       </>;
       break;
@@ -210,7 +208,7 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
         <OwnerCard title="روش دریافت انتخاب‌شده">
           <OwnerRow label="روش انتخابی" value={ownerMethod} />
           {ownerSettlement === "monthly"
-            ? <><OwnerRow label="ناخالص ماهانه" value={financialModel.monthlyRent} /><OwnerRow label="کارمزد نمونه" value={`−${toman(fee)}`} /><OwnerRow label="خالص نمونه" value={toman(net)} /></>
+            ? <><OwnerRow label="ناخالص ماهانه" value={financialModel.ownerGrossReceipt} /><OwnerRow label="کارمزد نمونه" value={`−${financialModel.ownerServiceFeeExample}`} /><OwnerRow label="خالص نمونه" value={financialModel.ownerNetReceiptExample} /></>
             : <OwnerText style={styles.hint}>سود، ارزش پایان دوره و زمان برداشت صندوق هنوز مشخص نیست.</OwnerText>}
           <OwnerAction label="تغییر روش دریافت" to="owner-settlement-preference" outline />
         </OwnerCard>
@@ -240,7 +238,7 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
         <OwnerCard title="دریافتی بعدی">
           <View style={styles.badgeRight}><OwnerBadge tone="warning">در انتظار تسویه نمونه</OwnerBadge></View>
           {ownerSettlement === "monthly"
-            ? <><OwnerText style={styles.heroAmount}>{toman(net)}</OwnerText><OwnerRow label="مبلغ ناخالص" value={financialModel.monthlyRent} /><OwnerRow label="کارمزد خدمات نمونه" value={`−${toman(fee)}`} /><OwnerRow label="خالص قابل تسویه" value={toman(net)} /></>
+            ? <><OwnerText style={styles.heroAmount}>{financialModel.ownerNetReceiptExample}</OwnerText><OwnerRow label="مبلغ ناخالص" value={financialModel.ownerGrossReceipt} /><OwnerRow label="کارمزد خدمات نمونه" value={`−${financialModel.ownerServiceFeeExample}`} /><OwnerRow label="خالص قابل تسویه" value={financialModel.ownerNetReceiptExample} /></>
             : <OwnerText style={styles.body}>دریافتی‌ها طبق انتخاب نمایشی شما تجمیع می‌شوند؛ بازده صندوق و مبلغ قابل برداشت مشخص نیست.</OwnerText>}
           <OwnerRow label="زمان نمونه" value="۱۵ آبان ۱۴۰۵" />
           <OwnerAction label="مشاهده دریافت و پرداخت" to="owner-receive-pay" />
@@ -259,7 +257,7 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
       body = <>
         <OwnerHeader title="دریافت و پرداخت" back="owner-active" />
         <View style={styles.summaryRow}>
-          <View style={styles.summaryTile}><OwnerText style={styles.summaryCaption}>دریافتی بعدی نمونه</OwnerText><OwnerText style={styles.summaryAmount}>{ownerSettlement === "monthly" ? toman(net) : "تجمیعی"}</OwnerText></View>
+          <View style={styles.summaryTile}><OwnerText style={styles.summaryCaption}>دریافتی بعدی نمونه</OwnerText><OwnerText style={styles.summaryAmount}>{ownerSettlement === "monthly" ? financialModel.ownerNetReceiptExample : "تجمیعی"}</OwnerText></View>
           <View style={styles.summaryTile}><OwnerText style={styles.summaryCaption}>تسویه واقعی این ماه</OwnerText><OwnerText style={styles.summaryAmount}>۰ مورد ثبت‌شده</OwnerText></View>
         </View>
         <OwnerCard title="دریافتی بعدی شما">
@@ -268,7 +266,7 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
           <OwnerRow label="ملک" value="سعادت‌آباد" />
           <OwnerRow label="مستأجر" value="علی رضایی" />
           {ownerSettlement === "monthly"
-            ? <><OwnerRow label="ناخالص قرارداد" value={financialModel.monthlyRent} /><OwnerRow label="کارمزد ۰٫۵٪ نمونه" value={`−${toman(fee)}`} /><OwnerRow label="خالص قابل تسویه نمونه" value={toman(net)} /></>
+            ? <><OwnerRow label="ناخالص ماهانه (۳٪ رهن کامل)" value={financialModel.ownerGrossReceipt} /><OwnerRow label="کارمزد ۰٫۵٪ نمونه" value={`−${financialModel.ownerServiceFeeExample}`} /><OwnerRow label="خالص قابل تسویه نمونه" value={financialModel.ownerNetReceiptExample} /></>
             : <OwnerText style={styles.body}>روش انتخابی: تجمیع نمونه. بازده صندوق و زمان برداشت هنوز تعیین نشده‌اند.</OwnerText>}
         </OwnerCard>
         <OwnerText style={styles.sectionHeading}>دریافتی‌های پیش رو</OwnerText>
@@ -303,7 +301,7 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
       activeNav = "profile";
       body = <>
         <OwnerHeader title="حساب مالک" back="owner-active" />
-        <OwnerCard title="پروفایل نمایشی"><OwnerRow label="نقش" value="مالک" /><OwnerRow label="نام" value="محمد رضایی (MOCK)" /><OwnerRow label="کد ملی" value="۰۰۲•••••۴۵۶" /></OwnerCard>
+        <OwnerCard title="پروفایل نمایشی"><MockAccountEditor /><OwnerRow label="نقش" value="مالک" /><OwnerRow label="نام" value={displayName} /><OwnerRow label="کد ملی" value="۰۰۲•••••۴۵۶" /></OwnerCard>
         <OwnerNotice>فیگمای Owner Mobile صفحهٔ حساب مجزای مالک ندارد؛ این یک مسیر بازگشت ساده است و اطلاعات هویتی واقعی استفاده نمی‌شود.</OwnerNotice>
         <OwnerAction label="قرارداد مالک" to="owner-active" />
         <OwnerAction label="انتخاب نقش" to="contract-lookup" outline />
@@ -373,8 +371,8 @@ const styles = StyleSheet.create({
   summaryTile: { backgroundColor: colors.surface, borderRadius: 12, flex: 1, minWidth: 0, padding: 12, gap: 8 },
   summaryCaption: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, ...rtl },
   summaryAmount: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 13, ...rtl },
-  nav: { height: 80, backgroundColor: colors.page, borderTopWidth: 1, borderTopColor: colors.border, flexDirection: "row", paddingHorizontal: 16, paddingVertical: 8, gap: 2 },
-  navItem: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 4 },
-  navLabel: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, textAlign: "center", writingDirection: "rtl" },
-  navSelected: { color: colors.accent, fontFamily: fonts.medium },
+  nav: { height: 84, backgroundColor: colors.page, borderTopWidth: 1, borderTopColor: colors.border, flexDirection: "row", paddingHorizontal: 12, paddingVertical: 8, gap: 2 },
+  navItem: { flex: 1, minHeight: 60, alignItems: "center", justifyContent: "center", gap: 4 },
+  navLabel: { minHeight: 16, color: "#4B5563", fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, includeFontPadding: false, textAlign: "center", writingDirection: "rtl", flexShrink: 0 },
+  navSelected: { color: colors.accent, fontFamily: fonts.semibold },
 });

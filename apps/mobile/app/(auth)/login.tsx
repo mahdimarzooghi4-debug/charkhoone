@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
 import { AuthScaffold } from "@/components/AuthScaffold";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
+
+const ANDROID_APK_DOWNLOAD_URL = "https://github.com/mahdimarzooghi4-debug/charkhoone/releases/download/android-latest/charkhoone-android.apk";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -56,8 +58,21 @@ export default function LoginScreen() {
         {submitting || status === "loading" ? "در حال آماده‌سازی..." : "ادامه با OIDC"}
       </AppButton>
       <View style={styles.gap20} />
+      <Link href={ANDROID_APK_DOWNLOAD_URL} asChild>
+        <AppButton
+          variant="primary"
+          accessibilityLabel="دانلود اپلیکیشن اندروید چارخونه، نسخه نمایشی"
+        >
+          دانلود اپلیکیشن اندروید (نسخه نمایشی)
+        </AppButton>
+      </Link>
+      <View style={styles.gap20} />
+      <AppButton variant="outline" onPress={() => router.replace("/preview/login")}>
+        ورود به پیش‌نمایش نمایشی
+      </AppButton>
+      <View style={styles.gap20} />
       <Text style={styles.note}>
-        هیچ client secret، شماره موبایل نمونه یا OTP ساختگی داخل اپ نگه‌داری نمی‌شود.
+        پیش‌نمایش از داده‌های MOCK استفاده می‌کند و ورود واقعی یا ثبت اطلاعات انجام نمی‌دهد. هیچ client secret، شماره موبایل نمونه یا OTP ساختگی داخل اپ نگه‌داری نمی‌شود.
       </Text>
     </AuthScaffold>
   );

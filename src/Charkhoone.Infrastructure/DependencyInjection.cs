@@ -52,7 +52,9 @@ public static class DependencyInjection
     {
         ValidateExternalAdapterModes(configuration, allowDevelopmentMocks);
 
-        var connectionString = configuration.GetConnectionString("Postgres");
+        var configuredConnectionString = configuration.GetConnectionString("Postgres");
+        var connectionString = string.IsNullOrWhiteSpace(configuredConnectionString)
+            ? configuredConnectionString : PostgresConnectionString.Normalize(configuredConnectionString);
         services.AddScoped<LostFundReturnTrackingInterceptor>();
 
         if (!string.IsNullOrWhiteSpace(connectionString))
@@ -90,6 +92,8 @@ public static class DependencyInjection
         services.AddScoped<ICreditApplicationService, EfCreditApplicationService>();
         services.AddScoped<IBankLoanPlanReadService, EfBankLoanPlanReadService>();
         services.AddScoped<ICreditApplicationIdentityService, EfCreditApplicationIdentityService>();
+        services.AddScoped<IPhoneNationalMatchService, EfPhoneNationalMatchService>();
+        services.AddSingleton<IPhoneNationalMatchAdapter, UnavailablePhoneNationalMatchAdapter>();
         services.AddScoped<ICreditEligibilityService, EfCreditEligibilityService>();
         services.AddScoped<IBankFundingService, EfBankFundingService>();
         services.AddScoped<ITenantContributionFundingService, EfTenantContributionFundingService>();
