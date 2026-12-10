@@ -32,7 +32,7 @@ export function AdminSidebar() {
   return (
     <aside className="admin-sidebar" lang="fa" dir="rtl" aria-label="ناوبری پنل مدیریت">
       <div className="admin-sidebar__brand">
-        <BrandLogo className="admin-sidebar__logo" source="hub" />
+        <BrandLogo className="admin-sidebar__logo" />
         <div className="admin-sidebar__identity">
           <strong>مدیریت چارخونه</strong>
           <span>پنل مدیریت پلتفرم</span>
@@ -49,8 +49,8 @@ export function AdminSidebar() {
               className={["admin-sidebar__link", active ? "admin-sidebar__link--active" : ""].filter(Boolean).join(" ")}
               aria-current={active ? "page" : undefined}
             >
-              <span>{item.label}</span>
               <SidebarIcon name={item.icon} />
+              <span>{item.label}</span>
             </Link>
           );
         })}

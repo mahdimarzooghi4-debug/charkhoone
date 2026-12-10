@@ -4,28 +4,28 @@ import { useState } from "react";
 import Link from "next/link";
 import styles from "./page.module.css";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
+import { calculateFinancing, financingGaugeProgress } from "@/lib/sharedFinanceCalculator";
 
 // Preview only: use the backend's contractual 3% rent-to-full-deposit
 // equivalence BEFORE applying the external credit sub-grade percentage.
 // A real tenant's grade and bank decision must come from trusted services.
-// C3 is a conspicuously labeled MOCK response only (C1/C2 = 40%; C3 = 30%).
+// Manual self-reported grade is preview-only and never a trusted credit decision.
 const EXAMPLE_DEPOSIT = 500_000_000;
 const EXAMPLE_RENT = 20_000_000;
-const MONTHLY_RENT_TO_FULL_DEPOSIT_RATIO = 0.03;
 const MIN_FINANCING_PERCENT = 30;
 const MAX_FINANCING_PERCENT = 55;
 const MAX_DEPOSIT = 1_000_000_000;
 const MAX_RENT = 50_000_000;
 const SAMPLE_BANK_ANNUAL_RATE = "23";
-const DEMO_EXTERNAL_SUBGRADE = "C3";
+const INITIAL_SELF_REPORTED_SUBGRADE = "C3";
 const FINANCING_BY_SUBGRADE: Readonly<Record<string, number>> = {
   A1: 55, A2: 55, A3: 55,
   B1: 45, B2: 45, B3: 45,
-  C1: 40, C2: 40, C3: 30,
+  C1: 40, C2: 40, C3: 40,
   D1: 35, D2: 35, D3: 35,
   E1: 30, E2: 30, E3: 30,
 };
-const SAMPLE_FINANCING_PERCENT = FINANCING_BY_SUBGRADE[DEMO_EXTERNAL_SUBGRADE];
+const CREDIT_SUBGRADES = Object.keys(FINANCING_BY_SUBGRADE);
 const money = (value: number) => Math.round(value).toLocaleString("fa-IR") + " تومان";
 const formatMoneyInput = (value: number) => Math.round(value).toLocaleString("fa-IR");
 const digitsFa = (value: string) => value.replace(/[0-9]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
@@ -100,27 +100,23 @@ function AmountSlider({
 
 export default function CalculatorPage() {
   const [deposit, setDeposit] = useState(EXAMPLE_DEPOSIT);
+  const [selfReportedGrade, setSelfReportedGrade] = useState(INITIAL_SELF_REPORTED_SUBGRADE);
   const [rent, setRent] = useState(EXAMPLE_RENT);
-  const financingPercent = SAMPLE_FINANCING_PERCENT;
+  const financingPercent = FINANCING_BY_SUBGRADE[selfReportedGrade];
   const [bankRateInput, setBankRateInput] = useState(SAMPLE_BANK_ANNUAL_RATE);
   const bankAnnualRate = bankRateInput.trim() === "" ? null : Number(bankRateInput);
   const rateValid = bankAnnualRate !== null && Number.isFinite(bankAnnualRate) && bankAnnualRate >= 0 && bankAnnualRate <= 100;
   // Convert monthly rent to the equivalent full deposit before applying grade.
   // E.g. 500m cash + 20m rent / 0.03 = 1,166,666,667 toman equivalent.
   // For accounting the backend uses whole rials and floors only at boundaries.
-  const rentEquivalentDeposit = Math.round(rent / MONTHLY_RENT_TO_FULL_DEPOSIT_RATIO);
-  const fullDepositEquivalent = deposit + rentEquivalentDeposit;
-  const minFinancing = Math.round(fullDepositEquivalent * MIN_FINANCING_PERCENT / 100);
-  const maxFinancing = Math.round(fullDepositEquivalent * MAX_FINANCING_PERCENT / 100);
-  const selectedFinancing = Math.round(fullDepositEquivalent * financingPercent / 100);
-  const contribution = fullDepositEquivalent - selectedFinancing;
-  // Annual nominal simple interest divided into 12 monthly payments. The
-  // bank must confirm its quote and calculation convention; do not add principal.
-  const monthlyInterest = rateValid && bankAnnualRate !== null ? Math.round(selectedFinancing * bankAnnualRate / 100 / 12) : null;
+  const { rentEquivalentDeposit, fullDeposit: fullDepositEquivalent, financing: selectedFinancing, contribution, monthlyInterest } = calculateFinancing({ cashDeposit: deposit, monthlyRent: rent, financingPercent, bankAnnualRate: rateValid ? bankAnnualRate : null });
+  const minFinancing = calculateFinancing({ cashDeposit: deposit, monthlyRent: rent, financingPercent: MIN_FINANCING_PERCENT }).financing;
+  const maxFinancing = calculateFinancing({ cashDeposit: deposit, monthlyRent: rent, financingPercent: MAX_FINANCING_PERCENT }).financing;
+  const { ownerGrossReceipt, ownerServiceFeeExample, ownerNetReceiptExample } = calculateFinancing({ cashDeposit: deposit, monthlyRent: rent });
   const rentDifference = monthlyInterest === null ? null : rent - monthlyInterest;
   const belowRent = rentDifference !== null && rentDifference > 0;
   const financingMillion = Math.round(selectedFinancing / 1_000_000).toLocaleString("fa-IR");
-  const gaugeFill = financingPercent;
+  const gaugeFill = financingGaugeProgress(selectedFinancing, MAX_DEPOSIT, MAX_RENT);
   const calculationDetails = [
     ["رهن نقدی قرارداد", money(deposit)],
     ["اجاره ماهانه قرارداد", money(rent)],
@@ -128,7 +124,7 @@ export default function CalculatorPage() {
     ["رهن کامل معادل قرارداد", money(fullDepositEquivalent)],
     ["حداقل تأمین مالی (۳۰٪ رهن معادل)", money(minFinancing)],
     ["حداکثر تأمین مالی (۵۵٪ رهن معادل)", money(maxFinancing)],
-    ["مبلغ تأمین مالی براساس رتبه نمونه " + DEMO_EXTERNAL_SUBGRADE, money(selectedFinancing)],
+    ["مبلغ تأمین مالی براساس رتبه نمونه " + selfReportedGrade, money(selectedFinancing)],
     ["آورده مستأجر از رهن کامل معادل (نمونه)", money(contribution)],
   ] as const;
 
@@ -143,8 +139,10 @@ export default function CalculatorPage() {
             <div className={styles.cardHeader} data-node-id="150:599"><h2 data-node-id="150:600">برآورد شرایط تأمین مالی</h2><p data-node-id="150:601">ابتدا اجاره با نسبت ۳٪ به رهن تبدیل و با رهن نقدی جمع می‌شود؛ سپس نسبت رتبه اعتباری اعمال می‌شود.</p></div>
             <div className={styles.gaugeArea} data-node-id="150:602">
               <div className={styles.gauge} data-node-id="150:603" role="img" aria-label={"مبلغ تأمین مالی انتخابی: " + money(selectedFinancing)}>
-                <div className={styles.gaugeTrack} />
-                <div className={styles.gaugeFill} style={{ clipPath: "inset(0 " + (100 - gaugeFill) + "% 0 0)" }} />
+                <svg className={styles.gaugeArc} viewBox="0 0 240 120" aria-hidden="true">
+                  <path d="M 220 110 A 100 100 0 0 0 20 110" fill="none" stroke="var(--ch-color-border)" strokeWidth="17" />
+                  <path d="M 220 110 A 100 100 0 0 0 20 110" fill="none" stroke="var(--ch-color-primary)" strokeWidth="17" strokeDasharray={`${gaugeFill * Math.PI * 100} ${Math.PI * 100}`} />
+                </svg>
                 <div className={styles.gaugeText}><strong data-node-id="150:607">{financingMillion} میلیون</strong><span data-node-id="150:608">تومان تأمین مالی (نمونه)</span></div>
               </div>
               <div className={styles.gaugeLimits} data-node-id="150:609"><span>{money(maxFinancing)} (۵۵٪ رهن معادل)</span><span>{money(minFinancing)} (۳۰٪ رهن معادل)</span></div>
@@ -169,6 +167,15 @@ export default function CalculatorPage() {
                     : "با این ورودی‌ها، پرداختی ماهانه مستأجر از اجاره کمتر نیست؛ شرایط را با بانک بررسی کنید."}
               </p>
             </section>
+            <section className={styles.comparison} aria-label="دریافتی ماهانه مالک، نمونه">
+              <h3>دریافتی ماهانه مالک بر پایه رهن کامل معادل</h3>
+              <div className={styles.comparisonRows}>
+                <div className={styles.generalRow}><strong>{money(ownerGrossReceipt)}</strong><span>ناخالص ماهانه (۳٪ رهن کامل معادل):</span></div>
+                <div className={styles.generalRow}><strong>{money(ownerServiceFeeExample)}</strong><span>کارمزد خدمات نمونه (۰٫۵٪):</span></div>
+                <div className={styles.userRow}><strong>{money(ownerNetReceiptExample)}</strong><span>خالص دریافتی ماهانه نمونه:</span></div>
+              </div>
+              <p className={styles.comparisonNotice}>مبنای دریافتی مالک رهن کامل معادل قرارداد است. کارمزد صرفاً مثال پیش‌نمایش است و باید در قرارداد تأیید شود. این دریافتی مستقل از سود بانکی مستأجر است؛ بازده صندوق محاسبه نشده است.</p>
+            </section>
             <details className={styles.calculationDetails} data-node-id="150:613">
               <summary>جزئیات محاسبه وام و تبدیل اجاره به رهن</summary>
               <dl className={styles.calculationRows}>
@@ -183,17 +190,21 @@ export default function CalculatorPage() {
                 رهن کامل معادل = رهن نقدی + (اجاره ماهانه ÷ ۰٫۰۳). درصد تأمین مالی براساس رتبه اعتباری روی کل رهن معادل اعمال می‌شود. در مدل فعلی، مانده رهن کامل معادل پس از کسر وام، آورده مستأجر است.
               </p>
             </details>
-            <p className={styles.disclaimer} data-node-id="150:643">C3 و نرخ ۲۳٪ صرفاً نمونه‌اند؛ رتبه واقعی و نرخ قطعی از سامانه بیرونی و بانک دریافت می‌شوند. سود ماهانه بدون اصل وام محاسبه شده است؛ شرایط بازپرداخت اصل باید در قرارداد بانک تعیین شود. هیچ درخواست یا پرداختی ثبت نمی‌شود.</p>
+            <p className={styles.disclaimer} data-node-id="150:643">رتبه انتخاب‌شده خوداظهاری و نرخ ۲۳٪ صرفاً نمونه‌اند؛ رتبه واقعی و نرخ قطعی از سامانه بیرونی و بانک دریافت می‌شوند. سود ماهانه بدون اصل وام محاسبه شده است؛ شرایط بازپرداخت اصل باید در قرارداد بانک تعیین شود. هیچ درخواست یا پرداختی ثبت نمی‌شود.</p>
           </section>
 
           <section className={styles.inputsCard} data-node-id="150:644">
             <div className={styles.cardHeader} data-node-id="150:645"><h2 data-node-id="150:646">اطلاعات قرارداد</h2><p data-node-id="150:647">مبالغ تقریبی قرارداد موردنظر را وارد کنید.</p></div>
             <AmountSlider label="مبلغ رهن" amount={deposit} setAmount={setDeposit} minLabel="۰ میلیون تومان" maxLabel="۱ میلیارد تومان" max={MAX_DEPOSIT} step={1_000_000} />
             <AmountSlider label="اجاره ماهانه" amount={rent} setAmount={setRent} minLabel="بدون اجاره" maxLabel="۵۰ میلیون تومان" max={MAX_RENT} step={500_000} />
-            <div className={styles.financingChoice} aria-label="نتیجه نمونه اعتبارسنجی">
-              <strong>سناریوی نمونه اعتبارسنجی: رتبه {DEMO_EXTERNAL_SUBGRADE}</strong>
+            <div className={styles.financingChoice} aria-label="رتبه اعتباری خوداظهاری">
+              <strong>رتبه اعتباری خوداظهاری (تأییدنشده)</strong>
+              <label htmlFor="self-reported-grade">رتبه اعلامی شما</label>
+              <select id="self-reported-grade" aria-label="انتخاب دستی رتبه اعتباری" value={selfReportedGrade} onChange={event => setSelfReportedGrade(event.target.value)} style={{ width: "100%", minHeight: 44, borderRadius: 8, padding: 8, background: "white", color: "#123d34" }}>
+                {CREDIT_SUBGRADES.map(grade => <option key={grade} value={grade}>{grade}</option>)}
+              </select>
               <p>درصد تأمین مالی این نمونه: {digitsFa(String(financingPercent))}٪ رهن کامل معادل قرارداد</p>
-              <small>رتبه واقعی مستأجر فقط از سامانه بیرونی استعلام می‌شود. این رتبه C3 نتیجه استعلام واقعی نیست و قابل انتخاب توسط کاربر نیست.</small>
+              <small>این رتبه فقط برای برآورد رایگان انتخاب می‌شود. هیچ استعلام اعتباری انجام نمی‌شود و رتبه رسمی پس از ثبت درخواست و تأیید شما به‌صورت جداگانه بررسی خواهد شد.</small>
               <small>جزئیات نسبت‌ها و تبدیل اجاره به رهن را در «جزئیات محاسبه وام» ببینید.</small>
             </div>
             <label className={styles.bankRateField} htmlFor="bank-annual-rate">
@@ -216,6 +227,7 @@ export default function CalculatorPage() {
             </label>
             <div className={styles.divider} />
             <section className={styles.estimate} data-node-id="150:671"><span data-node-id="150:672">پرداختی ماهانه مستأجر</span><strong data-node-id="150:673">{monthlyInterest === null ? "نرخ سود بانک را وارد کنید" : money(monthlyInterest)}</strong><small data-node-id="150:674">اصل وام در این پرداخت ماهانه محاسبه نشده است؛ نرخ و نحوه محاسبه باید توسط بانک تأیید شود.</small></section>
+            <small>صفحه طرح‌های بعدی فعلاً پیش‌نمایش مستقل است و انتخاب رتبه دستی شما درخواست واقعی بانک ایجاد نمی‌کند.</small>
             <Link href="/user/contracts/register/plans" className={styles.planLink}>مشاهده طرح‌های تأمین مالی (نمونه)</Link>
           </section>
         </div>

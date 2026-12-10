@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import styles from "./page.module.css";
@@ -37,7 +38,7 @@ export default function LoginPage() {
 
           <div className={styles.headers} data-node-id="163:184" data-name="Card Headers">
             <h2 data-node-id="163:185">به چارخونه خوش آمدید</h2>
-            <p data-node-id="163:186">برای ورود به حساب کاربری، شماره موبایل خود را وارد کنید.</p>
+            <p data-node-id="163:186">ورود واقعی با موبایل انجام می‌شود و این صفحه پیامک واقعی نمی‌فرستد. برای دیدن پنل مستأجر، ورود نمایشی را انتخاب کنید.</p>
           </div>
 
           <form
@@ -50,6 +51,8 @@ export default function LoginPage() {
             <TextField
               id="mobile"
               name="mobile"
+              disabled
+              aria-describedby="mock-login-warning"
               label="شماره موبایل"
               type="tel"
               inputMode="numeric"
@@ -60,10 +63,14 @@ export default function LoginPage() {
 
             <div className={styles.action} data-node-id="163:188" data-name="Action Wrapper">
               <Button type="submit" className={styles.submit} data-node-id="163:189">
-                دریافت کد تأیید
+                مشاهده پیش‌نمایش کد تأیید
               </Button>
             </div>
           </form>
+
+          <Link href="/user/home?demo=tenant" className={styles.demoEntry}>
+            ورود نمایشی به پنل مستأجر
+          </Link>
 
           <div className={styles.divider} data-node-id="163:192" data-name="Divider Wrapper" />
 

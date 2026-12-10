@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
-import "./admin-fullwidth.css";
 
 export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
@@ -14,7 +13,9 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
 
   return (
     <div className="admin-shell" lang="fa" dir="rtl">
-      <main className="admin-shell__main">{children}</main>
+      <main className="admin-shell__main">
+        <div className="admin-shell__frame">{children}</div>
+      </main>
       <AdminSidebar />
     </div>
   );
