@@ -1,15 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useMobileAuth } from "@/auth/MobileAuthProvider";
+import { getPhoneNationalIdentityStatus, type PhoneNationalIdentityStatus } from "@/api/mobileApi";
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { FigmaSvg } from "@/components/FigmaSvg";
+import { EditableMobileAccount } from "@/components/EditableMobileAccount";
+import { MobileNotifications } from "@/components/MobileNotifications";
 import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts, radii } from "@/theme";
 
-function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress?: () => void }) {
+function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={styles.navItem}>
-      <FigmaSvg uri={icon} width={24} height={24} />
+      <FigmaSvg uri={icon} width={24} height={24} tintColor={active ? colors.accent : undefined} />
       <Text style={[styles.navLabel, active && styles.navActive]}>{label}</Text>
     </Pressable>
   );
@@ -18,12 +22,24 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 export default function ProfileScreen() {
   const router = useRouter();
   const { status, data, error, loading } = useMobileBootstrap();
+  const { apiRequest } = useMobileAuth();
+  const [identity, setIdentity] = useState<PhoneNationalIdentityStatus | null>(null);
+  const [identityUnavailable, setIdentityUnavailable] = useState(false);
 
   useEffect(() => {
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
     }
   }, [router, status]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let active = true;
+    getPhoneNationalIdentityStatus(apiRequest)
+      .then(result => { if (active) { setIdentity(result); setIdentityUnavailable(false); } })
+      .catch(() => { if (active) { setIdentity(null); setIdentityUnavailable(true); } });
+    return () => { active = false; };
+  }, [status, apiRequest]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -52,8 +68,28 @@ export default function ProfileScreen() {
             </>
           ) : null}
           <Text style={styles.note}>
-            نام، شماره موبایل، کد ملی، سقف عضویت یا شماره شبا در bootstrap فعلی وجود ندارد؛ بنابراین این صفحه آن‌ها را حدس یا جعل نمی‌کند.
+            شماره موبایل، کد ملی، سقف عضویت یا شماره شبا در bootstrap فعلی وجود ندارد؛ بنابراین این صفحه آن‌ها را حدس یا جعل نمی‌کند.
           </Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>تطبیق مالکیت موبایل و کد ملی</Text>
+          <Text style={styles.value}>
+            {identityUnavailable ? "وضعیت از سرویس قابل دریافت نیست" : identity?.verified
+              ? "تأیید شده توسط ارائه‌دهنده معتبر"
+              : identity ? "هنوز تأیید نشده" : "در حال بررسی وضعیت..."}
+          </Text>
+          {identity?.requiresVerifiedPhone ? (
+            <Text style={styles.note}>تأیید شماره توسط ارائه‌دهنده ورود برای استعلام مالکیت ضروری است.</Text>
+          ) : null}
+          <Text style={styles.note}>این نمایش فقط وضعیت ذخیره‌شده را می‌خواند؛ استعلام پولی جدیدی انجام نمی‌دهد. پیش از اقدامات مالی و قراردادی باید تطبیق واقعی تأیید شود.</Text>
+        </View>
+
+        <EditableMobileAccount />
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>اعلان‌های حساب</Text>
+          <MobileNotifications data={data} />
+          <Text style={styles.note}>برای مشاهده وضعیت درخواست، قرارداد و پرداخت، زنگوله را لمس کنید.</Text>
         </View>
 
         <Pressable style={styles.signOut} onPress={() => router.push("/(shared)/sign-out")}>
@@ -62,7 +98,7 @@ export default function ProfileScreen() {
       </ScrollView>
 
       <View style={styles.bottomNav}>
-        <NavItem icon={figmaAssets.profileUser} label="حساب من" active />
+        <NavItem icon={figmaAssets.profileUser} label="حساب من" active onPress={() => router.replace("/(shared)/profile")} />
         <NavItem icon={figmaAssets.profileFileText} label="قراردادها" onPress={() => router.push("/(shared)/contracts")} />
         <NavItem icon={figmaAssets.profileCreditCard} label="دریافت و پرداخت" onPress={() => router.push("/(tenant)/payments")} />
         <NavItem icon={figmaAssets.profileHome} label="خانه" onPress={() => router.push("/(tenant)/home")} />

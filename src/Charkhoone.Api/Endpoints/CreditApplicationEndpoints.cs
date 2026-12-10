@@ -4,6 +4,12 @@ using Charkhoone.Application.BankFunding;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Application.CreditEligibility;
+using Charkhoone.Infrastructure.IdentityVerification;
+using Charkhoone.Application.IdentityVerification;
+using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -52,6 +58,14 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        api.MapPost("/credit-applications/{id:guid}/khodnevis/reconcile", ReconcileVerifiedKhodnevisAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
+            .WithName("ReconcileVerifiedKhodnevis")
+            .Produces<PropertyContractRegistrationResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         api.MapPost("/credit-applications/{id:guid}/property-contract/reconcile", ReconcilePropertyContractAsync)
             .RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
@@ -62,6 +76,15 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapPost("/credit-applications/{id:guid}/paid-credit-inquiry/consent", RecordPaidInquiryConsentAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
+            .WithName("RecordPaidCreditInquiryConsent")
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         api.MapPost("/credit-applications/{id:guid}/credit-eligibility/reconcile", ReconcileCreditEligibilityAsync)
             .RequireAuthorization()
@@ -114,6 +137,8 @@ public static class CreditApplicationEndpoints
         ClaimsPrincipal principal,
         IUserIdentityLookup userIdentityLookup,
         ICreditApplicationService creditApplications,
+        IPhoneNationalMatchService phoneNationalMatches,
+        IHostEnvironment environment,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -121,6 +146,30 @@ public static class CreditApplicationEndpoints
         if (identity.Error is not null)
         {
             return identity.Error;
+        }
+
+        // Draft creation and the free calculator require no paid identity inquiry.
+        // A binding financing submission outside local Development must have a
+        // previously attested ownership match for this account and the current
+        // *OIDC-verified* mobile number. Never accept phone from the request body.
+        if (!environment.IsDevelopment())
+        {
+            var claimVerified = string.Equals(
+                principal.FindFirst("phone_number_verified")?.Value,
+                "true", StringComparison.OrdinalIgnoreCase);
+            var currentPhone = principal.FindFirst("phone_number")?.Value;
+            if (!claimVerified || string.IsNullOrWhiteSpace(currentPhone) ||
+                !await phoneNationalMatches.IsVerifiedForPhoneAsync(
+                    identity.UserId!.Value, currentPhone, cancellationToken))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "National ID and mobile ownership must be verified before financing submission.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = "phone_national_identity_match_required",
+                    });
+            }
         }
 
         var result = await creditApplications.SubmitAsync(
@@ -290,11 +339,61 @@ public static class CreditApplicationEndpoints
         };
     }
 
+
+    private sealed record KhodnevisLookupRequest(string? NationalId, bool Confirm);
+
+    private static async Task<IResult> ReconcileVerifiedKhodnevisAsync(
+        Guid id,
+        KhodnevisLookupRequest request,
+        ClaimsPrincipal principal,
+        IUserIdentityLookup userIdentityLookup,
+        IPhoneNationalMatchService phoneNationalMatches,
+        IPropertyContractRegistrationService registrations,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+
+        var nationalId = request.NationalId?.Trim();
+        if (!request.Confirm || !EfPhoneNationalMatchService.ValidNationalId(nationalId))
+            return Results.BadRequest(new { code = "explicit_khodnevis_identity_confirmation_required" });
+
+        var verifiedPhone = principal.FindFirst("phone_number")?.Value;
+        if (!string.Equals(principal.FindFirst("phone_number_verified")?.Value,
+                "true", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(verifiedPhone)
+            || !await phoneNationalMatches.IsVerifiedForPairAsync(
+                identity.UserId!.Value, verifiedPhone, nationalId!, cancellationToken))
+        {
+            return Results.Conflict(new { code = "khodnevis_national_phone_match_required" });
+        }
+
+        // Exact national ID must match previously attested evidence for this user's
+        // current verified mobile before any configured contract source is called.
+        var result = await registrations.ReconcileAsync(
+            id, identity.UserId!.Value, timeProvider.GetUtcNow(), cancellationToken, nationalId);
+        return result.Outcome switch
+        {
+            ReconcilePropertyContractOutcome.Registered
+                or ReconcilePropertyContractOutcome.AlreadyRegistered
+                or ReconcilePropertyContractOutcome.NeedsDocuments
+                or ReconcilePropertyContractOutcome.Indeterminate
+                => Results.Ok(ToResponse(result)),
+            ReconcilePropertyContractOutcome.NotFound
+                => Results.NotFound(new { code = "credit_application_not_found" }),
+            ReconcilePropertyContractOutcome.Conflict
+                => Results.Conflict(new { code = "property_contract_conflict" }),
+            _ => Results.Conflict(new { code = "property_contract_invalid_state" }),
+        };
+    }
+
     private static async Task<IResult> ReconcilePropertyContractAsync(
         Guid id,
         ClaimsPrincipal principal,
         IUserIdentityLookup userIdentityLookup,
         IPropertyContractRegistrationService registrations,
+        IHostEnvironment environment,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -303,6 +402,11 @@ public static class CreditApplicationEndpoints
         {
             return identity.Error;
         }
+
+        // The old bodyless endpoint cannot prove an exact national-ID/phone pair.
+        // Only retain it for isolated local Development fixtures.
+        if (!environment.IsDevelopment())
+            return Results.Conflict(new { code = "khodnevis_national_phone_match_required" });
 
         var result = await registrations.ReconcileAsync(
             id,
@@ -343,6 +447,59 @@ public static class CreditApplicationEndpoints
                     }),
             _ => throw new InvalidOperationException("Unsupported property-contract reconciliation outcome."),
         };
+    }
+
+    private sealed record PaidInquiryConsentRequest(bool Confirm, Guid PlanId, string PlanVersion);
+
+    private static async Task<IResult> RecordPaidInquiryConsentAsync(
+        Guid id,
+        PaidInquiryConsentRequest request,
+        ClaimsPrincipal principal,
+        IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext dbContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+        if (!request.Confirm || request.PlanId == Guid.Empty || string.IsNullOrWhiteSpace(request.PlanVersion))
+            return Results.BadRequest(new { code = "explicit_paid_inquiry_consent_required" });
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var application = await dbContext.CreditApplications
+            .FromSqlInterpolated($"SELECT * FROM credit_applications WHERE \"Id\" = {id} AND \"ApplicantUserId\" = {identity.UserId!.Value} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (application is null) return Results.NotFound();
+        if (application.Status is not (CreditApplicationStatus.ExternalChecksPending or CreditApplicationStatus.ExternalCheckIndeterminate)
+            || application.BankLoanPlanId != request.PlanId
+            || !string.Equals(application.BankLoanPlanVersion, request.PlanVersion.Trim(), StringComparison.Ordinal))
+            return Results.Conflict(new { code = "paid_inquiry_plan_or_state_conflict" });
+
+        var actor = identity.UserId!.Value.ToString("D");
+        var reason = $"plan:{request.PlanId:D}:version:{request.PlanVersion.Trim()}";
+        var existing = await dbContext.AuditEvents.AnyAsync(x =>
+            x.AggregateType == "CreditApplication" && x.AggregateId == id
+            && x.Action == "paid_credit_inquiry_consent_v1"
+            && x.ActorId == actor && x.Reason == reason, cancellationToken);
+
+        if (!existing)
+        {
+            dbContext.AuditEvents.Add(new AuditEventRow
+            {
+                Id = Guid.NewGuid(),
+                AggregateType = "CreditApplication", AggregateId = id,
+                ActorId = actor, Action = "paid_credit_inquiry_consent_v1",
+                Reason = reason, OccurredAtUtc = timeProvider.GetUtcNow(),
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new
+        {
+            confirmed = true, applicationId = id, planId = request.PlanId,
+            planVersion = request.PlanVersion.Trim(), inquiryPerformed = false, chargeIncurred = false,
+        });
     }
 
     private static async Task<IResult> ReconcileCreditEligibilityAsync(
