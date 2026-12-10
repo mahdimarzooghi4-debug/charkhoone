@@ -36,6 +36,12 @@ package = json.loads(read("apps/mobile/package.json"))
 dynamic = read("apps/mobile/app/preview/[screen].tsx")
 preview_layout = read("apps/mobile/app/preview/_layout.tsx")
 route_home = read("apps/mobile/app/preview/home.tsx")
+preview_index = read("apps/mobile/app/preview/index.tsx")
+preview_login = read("apps/mobile/app/preview/login.tsx")
+preview_otp = read("apps/mobile/app/preview/otp.tsx")
+preview_auth = read("apps/mobile/src/preview/MockPreviewAuthScreen.tsx")
+android_icon_config = json.loads(read("apps/mobile/app.json"))
+mobile_icon_config = read("apps/mobile/app.config.js")
 route_calculator = read("apps/mobile/app/preview/calculator.tsx")
 route_result = read("apps/mobile/app/preview/calculator-result.tsx")
 
@@ -154,7 +160,7 @@ for token in (
     'uri={selected ? activeIcon : inactive}',
     'figmaAssets.profileUser', 'figmaAssets.contractsFileText',
     'figmaAssets.paymentsCreditCard', 'figmaAssets.homeActive',
-    'height: 80, backgroundColor: colors.page',
+    'height: 84, backgroundColor: colors.page',
     'navSelected: { color: colors.accent',
     'flexDirection: "row-reverse", gap: 8',
     'function OwnerText(', 'function OwnerRow(',
@@ -202,25 +208,101 @@ require('router.push("/preview/contract-lookup")' in screen, "MOCK inquiry must 
 require('href="/preview/calculator"' in screen, "home orange CTA must open Figma 65:55")
 require('href="/preview/calculator-result"' in calculator, "Figma 65:55 CTA must open Figma 71:43")
 
-require('return <Redirect href="/preview/home" />;' in dynamic, "unknown /preview/undefined must redirect to the real home route")
+require('return <Redirect href="/preview/login" />;' in dynamic, "unknown preview link must go to login")
+require('return <Redirect href="/preview/login" />;' in preview_index, "preview index must show login before home")
+require('return <MockPreviewAuthScreen step="login" />;' in preview_login, "preview login route is missing")
+require('return <MockPreviewAuthScreen step="otp" />;' in preview_otp, "preview OTP route is missing")
+require("PreviewAuthGate" in preview_layout and "previewSignedIn" in preview_layout and
+        'pathname === "/preview/login"' in preview_layout and
+        'pathname === "/preview/otp"' in preview_layout and
+        'return <Redirect href="/preview/login" />' in preview_layout,
+        "all unauthenticated preview deep links must display login")
+require('router.push("/preview/otp")' in preview_auth and
+        'router.replace("/preview/home")' in preview_auth and
+        "enterPreview();" in preview_auth and "No SMS is sent" in preview_auth,
+        "login -> OTP -> explicitly mock entry flow missing")
+require('useState(false)' in provider and "previewSignedIn" in provider and
+        'useState("")' in provider, "preview auth state must be ephemeral and default signed out")
+require(android_icon_config["expo"]["android"]["adaptiveIcon"]["backgroundColor"] == "#FFFFFF",
+        "Android adaptive launcher icon must have a white background")
+splash_plugin = next((plugin for plugin in android_icon_config["expo"]["plugins"]
+                      if isinstance(plugin, list) and plugin[0] == "expo-splash-screen"), None)
+require(splash_plugin is not None and splash_plugin[1].get("backgroundColor") == "#0D3B36",
+        "native launch splash must use the Charkhoone brand green")
+require(splash_plugin is not None and
+        splash_plugin[1].get("image") == "./assets/charkhoone-adaptive-icon-foreground.png" and
+        splash_plugin[1].get("imageWidth") == 160,
+        "native Android splash must generate a foreground drawable for AAPT linking")
+require("const ICON_SCALE = 0.56;" in mobile_icon_config,
+        "launcher icon artwork must use the slightly smaller approved scale")
+require('safe: { flex: 1, backgroundColor: colors.primary }' in preview_auth and
+        'page: { flexGrow: 1, backgroundColor: colors.primary' in preview_auth,
+        "the first MOCK mobile login screen must use the Charkhoone brand green background")
+# Approved individual Figma nodes, not a white-card approximation of the board.
+# Figma 41:8: 350px hero, dark green page, edge-aligned title and input,
+# pale 48px action, footer pinned via a flex spacer.
+# Figma 39:26: same hero, number/edit row, five 48x56 digit slots.
+for token in (
+    '<BrandLogo variant="hero" />',
+    '<LegalText />',
+    'paddingHorizontal: 20, paddingTop: 60, paddingBottom: 40',
+    'otpLogoSpacer: { height: 24',
+    'titleGroup: { width: "100%", gap: 12',
+    'fontSize: 20, lineHeight: 28',
+    'fontSize: 16, lineHeight: 26',
+    'mobileInput: { width: "100%", height: 48, backgroundColor: colors.surface',
+    'digitBox: { height: 56, width: 48',
+    'cta: { width: "100%", height: 48, borderRadius: radii.md, backgroundColor: colors.page',
+    'ورود یا ثبت نام',
+    'دریافت کد تأیید',
+    'کد تأیید موبایل را وارد کنید؛ کد ملی هنگام استعلام خودنویس دریافت می‌شود.',
+    'تأیید و ادامه',
+    'پیش‌نمایش: هیچ پیامکی ارسال یا بررسی نمی‌شود.',
+):
+    require(token in preview_auth, f"Figma login 41:8 / OTP 39:26 visual regression: {token}")
+require('styles.card' not in preview_auth and 'styles.brand' not in preview_auth,
+        "Figma login/OTP must not be enclosed in the old white preview card/banner")
+require('No SMS is sent' in preview_auth and 'enterPreview();' in preview_auth,
+        "Figma styling must preserve isolated and explicit MOCK-only entry")
+require('gradeDropdownOpen' in calculator and '<Modal visible={gradeDropdownOpen}' in calculator and
+        'Object.entries(MOCK_CREDIT_GRADE_RATIOS).map(([grade, ratio])' in calculator and
+        'accessibilityState={{ selected: selfReportedGrade === grade }}' in calculator and
+        'setSelfReportedGrade(grade); setGradeDropdownOpen(false)' in calculator and
+        'gradeRow:' not in calculator and 'gradeOption:' not in calculator,
+        "credit grades must be a single accessible dropdown with 15 choices, not tiles")
+expected_grades = {f"{letter}{index}": percent for letter, percent in
+                   [("A", 55), ("B", 45), ("C", 40), ("D", 35), ("E", 30)]
+                   for index in (1, 2, 3)}
+parsed_grades = {grade: int(ratio) for grade, ratio in
+                 re.findall(r"\b([A-E][1-3]):\s*(\d+)", data)}
+require(parsed_grades == expected_grades, "all fifteen grade-to-ratio mappings must remain unchanged")
+
 require('MockPreviewProvider' in preview_layout, "MOCK financial state must survive page transitions")
 for token in ('useSegments', 'segments[0] === "preview"', 'if (segments[0] === "preview") return navigator'):
     require(token in root, f"preview must bypass OIDC runtime provider: {token}")
-require('EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1"' in index, "dev-only explicit preview flag missing")
-require('Platform.OS === "web"' in index and '__DEV__' in index, "native and production root must keep real OIDC")
+require('EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1"' in index, "explicit preview flag missing")
+require('const previewBundle =' in root and
+        'EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1"' in root and
+        'EXPO_PUBLIC_CHARKHOONE_DEMO_APK === "1"' in root and
+        'if (previewBundle) return navigator;' in root,
+        "opted-in demo bundles must not mount real OIDC provider at root entry")
+require('Platform.OS === "web"' in index and
+        'EXPO_PUBLIC_CHARKHOONE_DEMO_APK === "1"' in index and
+        'previewWeb || demoApk ? "/preview/login" : "/(auth)/login"' in index,
+        "only explicitly opted-in preview/web-demo APK may bypass real OIDC and must start at login")
 require('"/(auth)/login"' in index, "real auth entry must remain the default")
 require('EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW: "1"' in launch, "preview launch must opt in explicitly")
 require(package["scripts"].get("preview:web") == "node ./scripts/start-preview-web.cjs", "single-command local web preview missing")
 
 for token in (
-    "calculateMockFinancialModel", "calculateFinancing({ cashDeposit: deposit, monthlyRent: rent, financingPercent: 30, bankAnnualRate })",
+    "calculateMockFinancialModel", "calculateFinancing({ cashDeposit: deposit, monthlyRent: rent, financingPercent: MOCK_CREDIT_GRADE_RATIOS[selfReportedGrade] ?? 40, bankAnnualRate })",
     "MOCK_CASH_DEPOSIT_MAX", "MOCK_MONTHLY_RENT_MAX",
 ):
     require(token in data, f"shared approved financial formula missing: {token}")
 for token in ("Math.round(rent / 0.03)", "Math.round(fullDeposit * financingPercent / 100)",
               "Math.round(financing * bankAnnualRate / 100 / 12)", "financingGaugeProgress"):
     require(token in shared_calculator, f"shared finance engine missing: {token}")
-require("useState(500_000_000)" in provider and "useState(20_000_000)" in provider and 'useState("23")' in provider,
+require("useState(500_000_000)" in provider and "useState(20_000_000)" in provider and 'useState("23")' in provider and 'useState("C3")' in provider,
         "C3 default inputs changed")
 for token in ("cashDeposit", "monthlyRent", "setCashDeposit", "setMonthlyRent", "financialModel", "setFinancingPlan", "setMembership"):
     require(token in provider, f"MOCK state continuity missing: {token}")
@@ -240,7 +322,7 @@ require('actions = <View style={styles.planActions}>' in screen, "financing-plan
 require('!actions && screen !== "contract-lookup"' in screen, "avoid showing the tenant bottom bar on Figma result/financing screens")
 
 require('financialModel: mockFinancialModel' in screen, "home/results/plans/contract/payments must use edited values")
-for token in ("onResponderMove", "TextInput", "setCashDeposit", "setMonthlyRent", "financialModel.monthlyInterest"):
+for token in ("onResponderMove", "TextInput", "setCashDeposit", "setMonthlyRent", "financialModel.monthlyInterest", "setSelfReportedGrade", "خوداظهاری (تأییدنشده)"):
     require(token in calculator, f"editable Figma calculator missing: {token}")
 require("۱۸٬۵۰۰٬۰۰۰" not in calculator and "۴۵۰٬۰۰۰٬۰۰۰" not in calculator, "old Figma numbers must not override C3")
 require("۱۸٬۵۰۰٬۰۰۰" not in screen and "۴۵۰٬۰۰۰٬۰۰۰" not in screen, "old Figma numbers must not override walkthrough")
