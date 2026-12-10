@@ -21,10 +21,30 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22.13.1
+      - name: Verify mobile runtime API/OIDC wiring
+        working-directory: .
+        run: python3 scripts/release/verify-mobile-runtime-wiring.py
+      - name: Verify Figma tenant MOCK route map and C3 calculations
+        working-directory: .
+        run: python3 scripts/release/verify-mobile-mock-preview.py
+      - name: Validate offline Figma asset vendor script
+        working-directory: .
+        run: python3 -m py_compile scripts/release/vendor-mobile-figma-assets.py
       - name: Install from lockfile
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Generate native Android project to verify splash drawable
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --clean --non-interactive
+      - name: Verify native Android splash drawable
+        run: |
+          set -euo pipefail
+          resource="$(find android/app/src/main/res -type f -name 'splashscreen_logo*' -print -quit)"
+          test -n "$resource" || { echo "Missing native splashscreen_logo drawable" >&2; exit 1; }
+          test -s "$resource"
+          echo "Generated Android splash drawable: $resource"
       - name: Export Android production bundle
         env:
           CI: "1"
@@ -33,17 +53,25 @@ jobs:
         env:
           CI: "1"
         run: npx expo export --platform ios --output-dir dist/ios
+      - name: Export opt-in web MOCK preview bundle
+        env:
+          CI: "1"
+          EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW: "1"
+        run: npx expo export --platform web --output-dir dist/web
       - name: Write SHA-bound mobile export evidence
         shell: bash
         run: |
           set -euo pipefail
           test -d dist/android
           test -d dist/ios
+          test -d dist/web
           mkdir -p ../../artifacts/mobile-export
           android_files="$(find dist/android -type f | wc -l | tr -d ' ')"
           ios_files="$(find dist/ios -type f | wc -l | tr -d ' ')"
+          web_files="$(find dist/web -type f | wc -l | tr -d ' ')"
           test "$android_files" -gt 0
           test "$ios_files" -gt 0
+          test "$web_files" -gt 0
           (
             cd dist/android
             find . -type f -print0 | sort -z | xargs -0 sha256sum
@@ -52,17 +80,24 @@ jobs:
             cd dist/ios
             find . -type f -print0 | sort -z | xargs -0 sha256sum
           ) > ../../artifacts/mobile-export/ios-files.sha256
+          (
+            cd dist/web
+            find . -type f -print0 | sort -z | xargs -0 sha256sum
+          ) > ../../artifacts/mobile-export/web-files.sha256
           {
             printf 'environment=ci\n'
             printf 'git_sha=%s\n' "$GITHUB_SHA"
             printf 'workflow=mobile-export-build\n'
             printf 'conclusion=success\n'
             printf 'node_version=22.13.1\n'
+            printf 'mobile_runtime_wiring=verified\n'
             printf 'mobile_typecheck=success\n'
             printf 'android_production_export=success\n'
             printf 'ios_production_export=success\n'
+            printf 'web_mock_preview_export=success\n'
             printf 'android_export_file_count=%s\n' "$android_files"
             printf 'ios_export_file_count=%s\n' "$ios_files"
+            printf 'web_export_file_count=%s\n' "$web_files"
             printf 'native_apk_build=not-claimed\n'
             printf 'native_ipa_build=not-claimed\n'
             printf 'signed_mobile_artifact=not-claimed\n'

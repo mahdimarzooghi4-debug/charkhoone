@@ -64,6 +64,55 @@ public sealed record EnsureMonthlyObligationResult(
     EnsureMonthlyObligationOutcome Outcome,
     MonthlyObligationView? Obligation);
 
+public enum ProvisionMonthlyScheduleOutcome
+{
+    Provisioned,
+    AlreadyProvisioned,
+    Conflict,
+    TermsMissing,
+    ContractNotFound,
+    InvalidContractState,
+}
+
+public sealed record ProvisionMonthlyScheduleResult(
+    ProvisionMonthlyScheduleOutcome Outcome,
+    Guid ContractId,
+    int CreatedObligationCount,
+    int ExistingObligationCount);
+
+public interface IMonthlyScheduleProvisioningService
+{
+    Task<ProvisionMonthlyScheduleResult> ProvisionAsync(
+        Guid contractId,
+        DateTimeOffset occurredAtUtc,
+        CancellationToken cancellationToken = default);
+}
+
+public enum ProcessMonthlyDueOutcome
+{
+    Paid,
+    Missed,
+    AlreadyClosed,
+    ReconciliationRequired,
+    NotDue,
+    NotFound,
+    InvalidState,
+}
+
+public sealed record ProcessMonthlyDueResult(
+    ProcessMonthlyDueOutcome Outcome,
+    Guid MonthlyObligationId,
+    int ReconciliationAttempts,
+    MonthlyObligationView? Obligation);
+
+public interface IMonthlyDueLifecycleService
+{
+    Task<ProcessMonthlyDueResult> ProcessAsync(
+        Guid monthlyObligationId,
+        DateTimeOffset occurredAtUtc,
+        CancellationToken cancellationToken = default);
+}
+
 public enum CloseMonthlyObligationOutcome
 {
     Paid,

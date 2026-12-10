@@ -1,23 +1,26 @@
 import Link from "next/link";
 import styles from "./page.module.css";
-
-const assets = {
-  logo: "https://www.figma.com/api/mcp/asset/96ed86fe-5191-4a83-8d51-d95c0d671f00.png",
-  avatar: "https://www.figma.com/api/mcp/asset/f7349e61-0366-4205-80b3-0a29b548df88.png",
-  home: "https://www.figma.com/api/mcp/asset/146236d1-22de-4e35-a00b-980eff2e9bb8.svg",
-  contracts: "https://www.figma.com/api/mcp/asset/3a58968b-1d6e-405b-874d-559eea20d780.svg",
-  payments: "https://www.figma.com/api/mcp/asset/8570ca34-52e8-4bf3-8e8b-2d5021bfd946.svg",
-  account: "https://www.figma.com/api/mcp/asset/a18d1f39-f749-4a66-9fb9-c827571dfcc9.svg",
-} as const;
+import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 
 function Badge({ children, tone = "active" }: { children: React.ReactNode; tone?: "active" | "tenant" | "waiting" }) {
   return <span className={`${styles.badge} ${styles[`badge_${tone}`]}`}>{children}</span>;
 }
 
 function InfoRow({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  const isNationalId = label === "کد ملی مستأجر" || label === "کد ملی مالک";
+
   return (
     <div className={styles.infoRow}>
-      {strong ? <strong>{value}</strong> : <span className={styles.infoValue}>{value}</span>}
+      {strong ? (
+        <strong>{value}</strong>
+      ) : (
+        <span
+          className={`${styles.infoValue} ${isNationalId ? styles.nationalId : ""}`}
+          dir={isNationalId ? "ltr" : undefined}
+        >
+          {value}
+        </span>
+      )}
       <span className={styles.infoLabel}>{label}</span>
     </div>
   );
@@ -68,13 +71,12 @@ export default function ContractDetailPage() {
                 <Badge tone="active">فعال</Badge>
                 <h2 data-node-id="150:322">وضعیت قرارداد</h2>
               </div>
-              <p className={styles.statusCopy} data-node-id="150:323">فرایند تأمین مالی تکمیل شده و قرارداد در چارخونه فعال است.</p>
+              <p className={styles.statusCopy} data-node-id="150:323">سناریوی نمایشی تأمین مالی و فعال‌شدن قرارداد در چارخونه را مشاهده می‌کنید؛ تأیید واقعی بانک انجام نشده است.</p>
               <div className={styles.infoList}>
                 <InfoRow label="فعال از" value="۱۵ مهر ۱۴۰۵" />
               </div>
             </section>
 
-            <button type="button" className={styles.ghostAction} data-node-id="150:328">مشاهده اطلاعات کامل ملک ‹</button>
           </aside>
 
           <div className={styles.primaryColumn} data-node-id="150:330" data-name="Main Column">
@@ -85,12 +87,12 @@ export default function ContractDetailPage() {
               </div>
               <div className={styles.paymentSummary} data-node-id="150:336">
                 <div className={styles.amount} data-node-id="150:337">
-                  <strong data-node-id="150:338">۱۸٬۵۰۰٬۰۰۰</strong>
+                  <strong data-node-id="150:338">۶٬۷۰۸٬۳۳۳</strong>
                   <span data-node-id="150:339">تومان</span>
                 </div>
                 <div className={styles.paymentMeta} data-node-id="150:340">
                   <strong data-node-id="150:341">سررسید: ۱۵ آبان ۱۴۰۵</strong>
-                  <span data-node-id="150:342">بابت قسط ماهانه تأمین مالی</span>
+                  <span data-node-id="150:342">بابت سود ماهانه نمونه وام؛ اصل وام جداگانه تسویه می‌شود</span>
                 </div>
               </div>
               <Link href="/user/receive-pay" className={styles.primaryAction} data-node-id="150:344">مشاهده در دریافت و پرداخت</Link>
@@ -99,7 +101,9 @@ export default function ContractDetailPage() {
             <section className={styles.card} data-node-id="150:346" data-name="Contract Information Card">
               <h2 data-node-id="150:347">اطلاعات اصلی قرارداد</h2>
               <div className={styles.infoList}>
-                <InfoRow label="مبلغ رهن (قرض‌الحسنه)" value="۵۰۰٬۰۰۰٬۰۰۰ تومان" />
+                <InfoRow label="رهن نقدی قرارداد" value="۵۰۰٬۰۰۰٬۰۰۰ تومان" />
+                <InfoRow label="معادل رهن اجاره با ضریب ۳٪" value="۶۶۶٬۶۶۶٬۶۶۷ تومان" />
+                <InfoRow label="رهن کامل معادل" value="۱٬۱۶۶٬۶۶۶٬۶۶۷ تومان" />
                 <InfoRow label="اجاره ماهانه قرارداد" value="۲۰٬۰۰۰٬۰۰۰ تومان" strong />
                 <InfoRow label="تاریخ شروع قرارداد" value="۱۵ مهر ۱۴۰۵" />
                 <InfoRow label="تاریخ پایان قرارداد" value="۱۵ مهر ۱۴۰۶" />
@@ -113,55 +117,19 @@ export default function ContractDetailPage() {
                 <h2 data-node-id="150:368">تأمین مالی قرارداد (طرح فعال)</h2>
               </div>
               <div className={styles.infoList}>
-                <InfoRow label="طرح انتخاب‌شده" value="طرح ویژه واجد شرایط" />
-                <InfoRow label="بانک صادرکننده" value="بانک نمونه" />
-                <InfoRow label="مبلغ تأمین‌شده توسط بانک" value="۴۵۰٬۰۰۰٬۰۰۰ تومان" />
-                <InfoRow label="آورده نقدی مستأجر" value="۵۰٬۰۰۰٬۰۰۰ تومان" />
-                <InfoRow label="پرداخت ماهانه تأمین مالی" value="۱۸٬۵۰۰٬۰۰۰ تومان" strong />
+                <InfoRow label="طرح انتخاب‌شده" value="سناریوی C3 (نمونه)" />
+                <InfoRow label="بانک صادرکننده" value="بانک نمونه — نتیجه واقعی متصل نیست" />
+                <InfoRow label="مبلغ تأمین‌شده توسط بانک" value="۳۵۰٬۰۰۰٬۰۰۰ تومان" />
+                <InfoRow label="آورده مستأجر از رهن کامل معادل" value="۸۱۶٬۶۶۶٬۶۶۷ تومان" />
+                <InfoRow label="پرداختی ماهانه مستأجر (فقط سود وام)" value="۶٬۷۰۸٬۳۳۳ تومان" strong />
               </div>
-              <p className={styles.infoNotice} data-node-id="150:385">ℹ️ شرایط این طرح برای این قرارداد نهایی شده است و غیرقابل ویرایش می‌باشد.</p>
+              <p className={styles.infoNotice} data-node-id="150:385">ℹ️ این اعداد پیش‌نمایش‌اند: رتبه C3 و نرخ اسمی سالانه ۲۳٪ نمونه هستند؛ پرداخت ماهانه فقط سود وام است و اصل وام را شامل نمی‌شود.</p>
             </section>
           </div>
         </div>
       </section>
 
-      <aside className={styles.sidebar} data-node-id="142:1948" data-name="Right Sidebar">
-        <div className={styles.sidebarTop} data-node-id="142:1949" data-name="Brand Block">
-          <div className={styles.logoWrap} data-node-id="142:1950">
-            <img src={assets.logo} alt="چارخونه" width={127} height={55} />
-          </div>
-          <nav className={styles.nav} data-node-id="142:1951" aria-label="ناوبری حساب کاربری">
-            <Link href="/user/home" className={styles.navItem} data-node-id="142:1952">
-              <span className={styles.navSpacer} />
-              <span>خانه</span>
-              <img src={assets.home} alt="" width={20} height={20} />
-            </Link>
-            <Link href="/user/contracts" className={`${styles.navItem} ${styles.navActive}`} data-node-id="142:1958">
-              <span className={styles.alertBadge}>۱</span>
-              <span>قراردادها</span>
-              <img src={assets.contracts} alt="" width={20} height={20} />
-            </Link>
-            <Link href="/user/receive-pay" className={styles.navItem} data-node-id="142:1965">
-              <span className={styles.navSpacer} />
-              <span>دریافت و پرداخت</span>
-              <img src={assets.payments} alt="" width={20} height={20} />
-            </Link>
-            <div className={styles.navItem} data-node-id="142:1971">
-              <span className={styles.navSpacer} />
-              <span>حساب من</span>
-              <img src={assets.account} alt="" width={20} height={20} />
-            </div>
-          </nav>
-        </div>
-
-        <div className={styles.profile} data-node-id="142:1977" data-name="User Profile Block">
-          <img className={styles.avatar} src={assets.avatar} alt="" width={40} height={40} />
-          <div className={styles.profileText} data-node-id="142:1979">
-            <strong data-node-id="142:1980">علی رضایی</strong>
-            <span data-node-id="142:1981">۰۹۱۲•••••۶۷</span>
-          </div>
-        </div>
-      </aside>
+      <UserPanelSidebar nodeId="142:1948" name="Right Sidebar" />
     </main>
   );
 }

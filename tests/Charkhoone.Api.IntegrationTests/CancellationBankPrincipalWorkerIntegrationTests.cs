@@ -1,5 +1,6 @@
 extern alias worker;
 
+using Charkhoone.Application.Contracts;
 using Charkhoone.Application.Payments;
 using Charkhoone.Domain.Contracts;
 using Charkhoone.Domain.CreditApplications;
@@ -79,6 +80,8 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
         var tenantId = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
         var applicationId = Guid.NewGuid();
+        var fundingAllocationId = Guid.NewGuid();
+        var fundFreezeId = Guid.NewGuid();
         var cancellationSettlementId = Guid.NewGuid();
 
         const decimal frozenBankPrincipalRial = 600_000_000m;
@@ -133,6 +136,35 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
                 CompletedAtUtc = cancelledAt,
             });
 
+            db.FundingAllocations.Add(new FundingAllocationRow
+            {
+                Id = fundingAllocationId,
+                CreditApplicationId = applicationId,
+                ContractId = contractId,
+                BankLoanPlanId = Guid.NewGuid(),
+                BankLoanPlanVersion = "worker-bank-integration-v1",
+                BankId = "worker-bank-integration-bank",
+                FullDepositEquivalentRial = frozenBankPrincipalRial,
+                MaximumEligibleLoanRial = frozenBankPrincipalRial,
+                BankApprovedLoanRial = frozenBankPrincipalRial,
+                TenantContributionRial = 0m,
+                CreatedAtUtc = cancelledAt.AddMonths(-4),
+                UpdatedAtUtc = cancelledAt.AddMonths(-4),
+            });
+            db.FundPrincipalFreezes.Add(new FundPrincipalFreezeRow
+            {
+                Id = fundFreezeId,
+                FundingAllocationId = fundingAllocationId,
+                Provider = "worker-bank-integration-fund",
+                Status = "Confirmed",
+                IdempotencyKey = $"worker-bank-fund-freeze:{fundingAllocationId:D}",
+                FundReference = $"worker-bank-frozen-{contractId:D}",
+                ExternalReference = $"worker-bank-fund-external-{fundFreezeId:D}",
+                AttemptCount = 1,
+                CreatedAtUtc = cancelledAt.AddMonths(-4),
+                UpdatedAtUtc = cancelledAt.AddMonths(-4),
+            });
+
             db.FrozenPrincipals.Add(new FrozenPrincipalRow
             {
                 ContractId = contractId,
@@ -159,10 +191,13 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
 
         var first = await worker.ReconcileOnceAsync();
 
+        Assert.Equal(0, first.LeaseFundingCandidates);
         Assert.Equal(0, first.PaymentCandidates);
+        Assert.Equal(0, first.DueLifecycleCandidates);
         Assert.Equal(0, first.CoverageCandidates);
         Assert.Equal(0, first.CancellationCandidates);
         Assert.Equal(1, first.CancellationBankPrincipalCandidates);
+        Assert.Equal(0, first.NormalMaturityCandidates);
         Assert.Equal(0, first.NormalSettlementCandidates);
         Assert.Equal(1, adapter.CallCount);
         Assert.Equal(contractId, adapter.LastRequest?.ContractId);
@@ -182,6 +217,14 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
                 1,
                 await db.OutboxMessages.CountAsync(x =>
                     x.Type == "lease-contract.cancellation-bank-principal-returned.v1"));
+            Assert.Equal(
+                1,
+                await db.OutboxMessages.CountAsync(x =>
+                    x.Type == "lease-contract.cancelled-fund-notification-requested.v1"));
+            Assert.Equal(
+                1,
+                await db.OutboxMessages.CountAsync(x =>
+                    x.Type == "lease-contract.cancellation-financially-completed.v1"));
         }
 
         var second = await worker.ReconcileOnceAsync();
@@ -201,6 +244,10 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
         services.AddSingleton<TimeProvider>(new FixedTimeProvider(workerAt));
         services.AddSingleton(adapter);
         services.AddScoped<ICancellationBankPrincipalSettlementService, EfCancellationBankPrincipalSettlementService>();
+        services.AddScoped<ILeaseFundingLifecycleService, NoOpLeaseFundingLifecycleService>();
+        services.AddScoped<IMonthlyScheduleProvisioningService, EfMonthlyScheduleProvisioningService>();
+        services.AddScoped<IMonthlyDueLifecycleService, NoOpMonthlyDueLifecycleService>();
+        services.AddScoped<INormalMaturityService, NoOpNormalMaturityService>();
         services.AddScoped<IPaymentReconciliationService, NoOpPaymentReconciliationService>();
         services.AddScoped<ITenantContributionCoverageService, NoOpCoverageService>();
         services.AddScoped<ICancellationSettlementService, NoOpCancellationSettlementService>();
@@ -265,10 +312,10 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
                 null,
                 Array.Empty<CoveragePaymentView>()));
 
-        public Task<TenantContributionBalanceView?> GetBalanceAsync(
+        public Task<Charkhoone.Application.Payments.TenantContributionBalanceView?> GetBalanceAsync(
             Guid contractId,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<TenantContributionBalanceView?>(null);
+            Task.FromResult<Charkhoone.Application.Payments.TenantContributionBalanceView?>(null);
 
         public Task<PostConfirmedReplenishmentResult> PostConfirmedReplenishmentAsync(
             Guid externalTransactionId,
@@ -292,6 +339,43 @@ public sealed class CancellationBankPrincipalWorkerIntegrationTests(CharkhooneAp
             Guid contractId,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<CancellationSettlementView?>(null);
+    }
+
+    private sealed class NoOpLeaseFundingLifecycleService : ILeaseFundingLifecycleService
+    {
+        public Task<AdvanceLeaseFundingLifecycleResult> AdvanceAsync(
+            Guid contractId,
+            DateTimeOffset occurredAtUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new AdvanceLeaseFundingLifecycleResult(
+                AdvanceLeaseFundingLifecycleOutcome.InvalidState,
+                contractId,
+                null,
+                0));
+    }
+
+    private sealed class NoOpMonthlyDueLifecycleService : IMonthlyDueLifecycleService
+    {
+        public Task<ProcessMonthlyDueResult> ProcessAsync(
+            Guid monthlyObligationId,
+            DateTimeOffset occurredAtUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProcessMonthlyDueResult(
+                ProcessMonthlyDueOutcome.InvalidState,
+                monthlyObligationId,
+                0,
+                null));
+    }
+
+    private sealed class NoOpNormalMaturityService : INormalMaturityService
+    {
+        public Task<PrepareNormalMaturityResult> PrepareAsync(
+            Guid contractId,
+            DateTimeOffset occurredAtUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PrepareNormalMaturityResult(
+                PrepareNormalMaturityOutcome.InvalidState,
+                contractId));
     }
 
     private sealed class NoOpNormalSettlementService : INormalSettlementService

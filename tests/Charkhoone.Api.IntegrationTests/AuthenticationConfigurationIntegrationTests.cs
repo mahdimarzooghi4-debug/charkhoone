@@ -47,11 +47,13 @@ public sealed class AuthenticationConfigurationIntegrationTests
 
     [Theory]
     [InlineData("Identity")]
+    [InlineData("PropertyContract")]
     [InlineData("CreditGrade")]
     [InlineData("BankApproval")]
     [InlineData("Fund")]
     [InlineData("Payment")]
     [InlineData("Coverage")]
+    [InlineData("ArrearsRepayment")]
     [InlineData("CancellationSettlement")]
     [InlineData("NormalSettlementBank")]
     [InlineData("NormalSettlementTenant")]
