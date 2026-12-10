@@ -1,109 +1,215 @@
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { AppButton } from "@/components/AppButton";
 import { AppHeader } from "@/components/AppHeader";
-import { FigmaSvg } from "@/components/FigmaSvg";
-import { figmaAssets } from "@/figmaAssets";
+import { useMobileAuth } from "@/auth/MobileAuthProvider";
+import { useMobileBootstrap } from "@/api/useMobileBootstrap";
+import {
+  getMobileFinancingPlans,
+  type MobileFinancingPlan,
+  type MobileFinancingPlansResponse,
+} from "@/api/mobileApi";
 import { colors, fonts, radii } from "@/theme";
 
-type PlanCardProps = {
-  selected?: boolean;
-  title: string;
-  badge: string;
-  rate: string;
-  funding: string;
-  contribution: string;
-  monthly: string;
-  benefit?: string;
-};
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function PlanCard({
+  plan,
+  onPress,
+}: {
+  plan: MobileFinancingPlan;
+  onPress: () => void;
+}) {
   return (
-    <View style={styles.row}>
-      <Text style={[styles.rowValue, strong && styles.rowValueStrong]}>{value}</Text>
-      <Text style={styles.rowLabel}>{label}</Text>
-    </View>
-  );
-}
-
-function PlanCard({ selected, title, badge, rate, funding, contribution, monthly, benefit }: PlanCardProps) {
-  return (
-    <View style={[styles.planCard, selected && styles.planCardSelected]}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.planCard, pressed && styles.pressed]}
+    >
       <View style={styles.planHeader}>
-        <FigmaSvg uri={selected ? figmaAssets.financingSelected : figmaAssets.financingUnselected} width={16} height={16} />
-        <View style={[styles.badge, selected ? styles.badgeSpecial : styles.badgeGeneral]}><Text style={[styles.badgeText, !selected && styles.badgeTextMuted]}>{badge}</Text></View>
-        <View style={styles.planTitleWrap}><Text style={styles.planTitle}>{title}</Text><Text style={styles.bank}>بانک ملت</Text></View>
+        <View style={styles.publicBadge}>
+          <Text style={styles.publicBadgeText}>طرح عمومی منتشرشده</Text>
+        </View>
+        <Text style={styles.planTitle}>{plan.title}</Text>
       </View>
-      <View style={styles.rows}>
-        <Row label="نرخ" value={rate} strong={selected} />
-        <Row label="مبلغ قابل تأمین" value={funding} />
-        <Row label="آورده موردنیاز" value={contribution} />
-        <Row label="پرداخت ماهانه تأمین مالی" value={monthly} strong={selected} />
+
+      <View style={styles.row}>
+        <Text selectable style={styles.value}>{plan.bankId}</Text>
+        <Text style={styles.label}>شناسه بانک</Text>
       </View>
-      {benefit ? <View style={styles.benefit}><Text style={styles.benefitText}>{benefit}</Text></View> : null}
-    </View>
+      <View style={styles.row}>
+        <Text selectable style={styles.value}>{plan.version}</Text>
+        <Text style={styles.label}>نسخه دقیق طرح</Text>
+      </View>
+      <View style={styles.row}>
+        <Text style={styles.value}>{plan.termMonths.toLocaleString("fa-IR")} ماه</Text>
+        <Text style={styles.label}>مدت</Text>
+      </View>
+
+      <View style={styles.termsBox}>
+        <Text style={styles.termsLabel}>شرایط ثبت‌شده طرح</Text>
+        <Text style={styles.termsText}>{plan.interestTerms}</Text>
+      </View>
+
+      <Text style={styles.selectText}>بررسی و انتخاب این نسخه</Text>
+    </Pressable>
   );
 }
 
 export default function FinancingPlansScreen() {
   const router = useRouter();
+  const { apiRequest } = useMobileAuth();
+  const { status, data: bootstrap, error: bootstrapError, loading: bootstrapLoading } =
+    useMobileBootstrap();
+  const [plans, setPlans] = useState<MobileFinancingPlansResponse | null>(null);
+  const [plansError, setPlansError] = useState<string | null>(null);
+  const [plansLoading, setPlansLoading] = useState(false);
+
+  const application = bootstrap?.latestCreditApplication ?? null;
+
+  useEffect(() => {
+    if (status === "unauthenticated" || status === "config-error") {
+      router.replace("/(auth)/login");
+      return;
+    }
+
+    if (
+      status !== "authenticated" ||
+      !application ||
+      application.status !== "PlanSelectionPending"
+    ) {
+      setPlans(null);
+      return;
+    }
+
+    let active = true;
+    setPlansLoading(true);
+    getMobileFinancingPlans(apiRequest, application.creditApplicationId)
+      .then((value) => {
+        if (!active) return;
+        setPlans(value);
+        setPlansError(null);
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        setPlans(null);
+        setPlansError(
+          reason instanceof Error ? reason.message : "mobile_financing_plans_failed",
+        );
+      })
+      .finally(() => {
+        if (active) setPlansLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [apiRequest, application, router, status]);
+
+  const openConfirmation = (plan: MobileFinancingPlan) => {
+    if (!application) return;
+    router.push({
+      pathname: "/(tenant)/plan-confirmation",
+      params: {
+        applicationId: application.creditApplicationId,
+        planId: plan.planId,
+        version: plan.version,
+      },
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
-      <AppHeader title="انتخاب طرح تامین مالی" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.intro}>
-          <Text style={styles.title}>طرح‌های قابل استفاده برای شما</Text>
-          <Text style={styles.description}>براساس اطلاعات قرارداد و شرایط شما، طرح‌های زیر قابل انتخاب هستند.</Text>
+      <AppHeader title="انتخاب طرح تأمین مالی" />
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.notice}>
+          <Text style={styles.noticeTitle}>فقط طرح‌های authoritative</Text>
+          <Text style={styles.noticeText}>
+            این فهرست فقط نسخه‌های Published، Public و ۱۲ماهه‌ای را نشان می‌دهد که backend برای application فعلی قابل انتخاب می‌داند. اپ هیچ بانک، نرخ یا مبلغی را خودش تولید نمی‌کند.
+          </Text>
         </View>
-        <PlanCard
-          selected
-          title="طرح ویژه کارکنان سازمان"
-          badge="طرح ویژه"
-          rate="۴٪"
-          funding="۴۵۰٬۰۰۰٬۰۰۰ تومان"
-          contribution="۱۸۰٬۰۰۰٬۰۰۰ تومان"
-          monthly="۱۸٬۵۰۰٬۰۰۰ تومان"
-          benefit="۶۵٬۰۰۰٬۰۰۰ تومان صرفه‌جویی نسبت به طرح عمومی"
-        />
-        <Text style={styles.sectionLabel}>سایر طرح‌های قابل استفاده</Text>
-        <PlanCard
-          title="طرح عمومی تأمین مسکن"
-          badge="طرح عمومی"
-          rate="۱۲٪"
-          funding="۴۲۰٬۰۰۰٬۰۰۰ تومان"
-          contribution="۲۰۰٬۰۰۰٬۰۰۰ تومان"
-          monthly="۲۴٬۰۰۰٬۰۰۰ تومان"
-        />
+
+        {bootstrapLoading ? (
+          <Text style={styles.stateText}>در حال دریافت وضعیت درخواست...</Text>
+        ) : null}
+        {bootstrapError ? (
+          <Text style={styles.errorText}>دریافت وضعیت درخواست ناموفق بود: {bootstrapError}</Text>
+        ) : null}
+
+        {!bootstrapLoading && !bootstrapError && !application ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>درخواست اعتباری فعال وجود ندارد</Text>
+            <Text style={styles.description}>
+              برای نمایش طرح‌ها باید application واقعی در backend وجود داشته باشد.
+            </Text>
+          </View>
+        ) : null}
+
+        {application && application.status !== "PlanSelectionPending" ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>انتخاب طرح در این وضعیت مجاز نیست</Text>
+            <Text style={styles.description}>
+              وضعیت فعلی درخواست: {application.status}. backend فقط در وضعیت PlanSelectionPending فهرست قابل انتخاب را ارائه می‌کند.
+            </Text>
+          </View>
+        ) : null}
+
+        {plansLoading ? <Text style={styles.stateText}>در حال دریافت طرح‌ها...</Text> : null}
+        {plansError ? (
+          <Text style={styles.errorText}>دریافت طرح‌ها ناموفق بود: {plansError}</Text>
+        ) : null}
+
+        {!plansLoading && !plansError && plans?.items.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>طرح عمومی منتشرشده‌ای در دسترس نیست</Text>
+            <Text style={styles.description}>
+              Draft، Suspended، Retired و طرح‌های سازمانی عمداً در این فهرست نمایش داده نمی‌شوند.
+            </Text>
+          </View>
+        ) : null}
+
+        {plans?.items.map((plan) => (
+          <PlanCard
+            key={`${plan.planId}:${plan.version}`}
+            plan={plan}
+            onPress={() => openConfirmation(plan)}
+          />
+        ))}
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.back()}
+          style={styles.backButton}
+        >
+          <Text style={styles.backButtonText}>بازگشت</Text>
+        </Pressable>
       </ScrollView>
-      <View style={styles.actions}><AppButton onPress={() => router.push("/(tenant)/plan-confirmation")}>تأیید طرح و ادامه</AppButton></View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24, gap: 20 },
-  intro: { gap: 8, alignItems: "flex-end" },
-  title: { width: "100%", color: colors.page, fontFamily: fonts.semibold, fontSize: 20, lineHeight: 28, textAlign: "right", writingDirection: "rtl" },
-  description: { width: "100%", color: colors.muted, fontFamily: fonts.regular, fontSize: 14, lineHeight: 22, textAlign: "right", writingDirection: "rtl" },
+  content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 36, gap: 14 },
+  notice: { backgroundColor: colors.successSoft, borderRadius: radii.md, padding: 14, gap: 6 },
+  noticeTitle: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 14, textAlign: "right", writingDirection: "rtl" },
+  noticeText: { color: colors.primary, fontFamily: fonts.regular, fontSize: 11, lineHeight: 19, textAlign: "right", writingDirection: "rtl" },
+  card: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 18, gap: 8 },
+  title: { color: colors.text, fontFamily: fonts.semibold, fontSize: 16, lineHeight: 25, textAlign: "right", writingDirection: "rtl" },
+  description: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, lineHeight: 20, textAlign: "right", writingDirection: "rtl" },
   planCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: 16, gap: 12 },
-  planCardSelected: { backgroundColor: colors.infoSoft, borderWidth: 2, borderColor: colors.primary },
-  planHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  badge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radii.sm },
-  badgeSpecial: { backgroundColor: colors.successSoft },
-  badgeGeneral: { backgroundColor: colors.page },
-  badgeText: { color: colors.primary, fontFamily: fonts.medium, fontSize: 12, writingDirection: "rtl" },
-  badgeTextMuted: { color: colors.muted },
-  planTitleWrap: { flex: 1, alignItems: "flex-end", gap: 2 },
-  planTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 14, textAlign: "right", writingDirection: "rtl" },
-  bank: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, writingDirection: "rtl" },
-  rows: { gap: 10 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  rowValue: { flex: 1, color: colors.text, fontFamily: fonts.semibold, fontSize: 14 },
-  rowValueStrong: { color: colors.primary, fontFamily: fonts.bold },
-  rowLabel: { color: colors.muted, fontFamily: fonts.regular, fontSize: 13, textAlign: "right", writingDirection: "rtl" },
-  benefit: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accent, borderRadius: radii.sm, padding: 10 },
-  benefitText: { color: colors.accent, fontFamily: fonts.semibold, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
-  sectionLabel: { color: colors.page, fontFamily: fonts.medium, fontSize: 13, textAlign: "right", writingDirection: "rtl" },
-  actions: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24, backgroundColor: colors.primary },
+  planHeader: { gap: 8, alignItems: "flex-end" },
+  publicBadge: { backgroundColor: colors.successSoft, borderRadius: radii.sm, paddingHorizontal: 9, paddingVertical: 4 },
+  publicBadgeText: { color: colors.primary, fontFamily: fonts.medium, fontSize: 10, writingDirection: "rtl" },
+  planTitle: { width: "100%", color: colors.text, fontFamily: fonts.semibold, fontSize: 16, textAlign: "right", writingDirection: "rtl" },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, textAlign: "right", writingDirection: "rtl" },
+  value: { flex: 1, color: colors.text, fontFamily: fonts.medium, fontSize: 12, textAlign: "left" },
+  termsBox: { backgroundColor: colors.page, borderRadius: radii.sm, padding: 12, gap: 6 },
+  termsLabel: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 11, textAlign: "right", writingDirection: "rtl" },
+  termsText: { color: colors.text, fontFamily: fonts.regular, fontSize: 12, lineHeight: 19, textAlign: "right", writingDirection: "rtl" },
+  selectText: { color: colors.accent, fontFamily: fonts.semibold, fontSize: 13, textAlign: "center", writingDirection: "rtl" },
+  stateText: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, lineHeight: 19, textAlign: "right", writingDirection: "rtl" },
+  errorText: { color: "#FCA5A5", fontFamily: fonts.medium, fontSize: 12, lineHeight: 19, textAlign: "right", writingDirection: "rtl" },
+  backButton: { minHeight: 48, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.page, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  backButtonText: { color: colors.page, fontFamily: fonts.medium, fontSize: 14, writingDirection: "rtl" },
+  pressed: { opacity: 0.88 },
 });

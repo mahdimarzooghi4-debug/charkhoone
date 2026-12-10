@@ -1,164 +1,107 @@
-# Staging release promotion evidence v1
+# Staging release promotion evidence
 
-## Purpose
+This promotion packet binds the exact release SHA to release CI, the real staging database rehearsal, application/API smoke evidence, Worker HTTP liveness evidence, and provider deployment evidence.
 
-This phase turns the existing staging database rehearsal and application smoke evidence into a single SHA-bound promotion handoff.
-
-It does **not** deploy the API or Worker, approve a production promotion, or claim that staging has been exercised when the required external evidence is absent.
-
-The repository still has no application deployment workflow. Deployment-platform actions remain external to this phase.
-
-## Release identity
-
-Every evidence input must refer to the same full 40-character git SHA.
-
-The release checkout used to run the staging application smoke and the promotion packet builder must itself be at that exact SHA. `scripts/staging/application-release-smoke.sh` now blocks when `git rev-parse HEAD` differs from `CHARKHOONE_EXPECTED_GIT_SHA`.
-
-The deployed API must expose that SHA through `X-Charkhoone-Release-Sha`, as introduced by the previous staging application smoke phase.
-
-The Worker still has no HTTP health surface. Worker deployment evidence therefore proves only the operator/platform evidence supplied to the smoke runner and its release-SHA binding. It must not be described as a Worker health check.
-
-## Canonical CI evidence
-
-The main `ci` workflow now emits a `release-evidence` job only after the backend, web, and mobile jobs all succeed.
-
-The uploaded artifact is named:
-
-```text
-release-ci-evidence-<git-sha>
-```
-
-It contains `release-ci-evidence.txt` in this exact machine-readable shape:
-
-```text
-environment=ci
-git_sha=<full-40-character-sha>
-workflow=ci
-conclusion=success
-backend=success
-web=success
-mobile_typecheck=success
-mobile_build=not-claimed
-```
-
-`mobile_build=not-claimed` is intentional. The current mobile CI job installs dependencies and runs typecheck; it does not build a mobile application package.
-
-The promotion packet validates this file's content and SHA. The operator must still obtain it from the successful GitHub Actions run for the same release SHA rather than recreating it manually.
+It does not deploy anything, does not contact staging by itself, and does not make the production promotion decision.
 
 ## Required evidence
 
-Before building a promotion packet, collect all of the following for one release SHA:
+For one full 40-character release SHA, collect:
 
-1. The real staging database rehearsal `summary.txt` from `scripts/database/staging-rehearsal.sh`.
-2. The full application-smoke evidence directory produced by `scripts/staging/application-release-smoke.sh` for the same SHA.
-3. The same Worker deployment-platform evidence file used by the application smoke.
-4. `release-ci-evidence.txt` downloaded from the successful `ci` run for the same SHA.
-5. An exact repository checkout at the same SHA.
+1. Real staging database rehearsal `summary.txt`.
+2. Full application-smoke evidence directory.
+3. The same message-broker provider evidence and metadata files used during application smoke.
+4. The same Worker provider/deployment evidence file used during application smoke.
+5. The same Worker deployment evidence metadata sidecar used during application smoke.
+6. The staging target manifest used by rehearsal/smoke.
+7. `release-ci-evidence.txt` from the successful CI run for the same SHA.
+8. The application smoke's `staging-target-binding.sha256` record.
+9. An exact repository checkout at that SHA.
 
-The application-smoke evidence directory is expected to contain:
+The application smoke must now prove Worker HTTP health. Its summary must contain:
 
-```text
-summary.txt
-http-statuses.txt
-database-rehearsal-summary.sha256
-worker-deployment-evidence.sha256
-```
+- `worker_release_sha=matched-operator-platform-evidence`
+- `worker_http_release_header=matched`
+- `worker_http_liveness=passed`
+- `worker_http_readiness=passed`
+- `worker_http_identity=matched`
+- `worker_deployment_evidence=identity-and-raw-hash-verified`
+- `worker_deployment_metadata=hash-recorded`
 
-The promotion builder recomputes the database-summary and Worker-evidence hashes and requires them to match the hashes recorded when the application smoke ran. This prevents silently swapping those inputs after smoke completion.
+Its HTTP status evidence must include both `worker_health_live=200` and `worker_health_ready=200`.
 
-## Build the promotion packet
+## Promotion packet validation
 
-Run from the exact release checkout:
+`scripts/staging/build-promotion-packet.sh` rejects the packet unless:
 
-```bash
-export CHARKHOONE_EXPECTED_GIT_SHA='<full-release-sha>'
-export CHARKHOONE_STAGING_DATABASE_REHEARSAL_SUMMARY='<path-to-database-rehearsal-summary.txt>'
-export CHARKHOONE_STAGING_APPLICATION_SMOKE_DIR='<path-to-application-smoke-evidence-directory>'
-export CHARKHOONE_STAGING_WORKER_DEPLOYMENT_EVIDENCE='<path-to-worker-provider-evidence>'
-export CHARKHOONE_RELEASE_CI_EVIDENCE='<path-to-release-ci-evidence.txt>'
-export CHARKHOONE_ALLOW_STAGING_PROMOTION_PACKET=true
+- release CI, database rehearsal, and application smoke all refer to the same SHA,
+- database rehearsal summary, application smoke summary, and target-hash record contain one identical staging target fingerprint,
+- database rehearsal passed migration/readiness/query-plan gates,
+- application smoke passed API auth/readiness checks,
+- Worker HTTP liveness, release header, and service identity were all validated,
+- message-broker evidence and metadata are byte-for-byte the same files whose SHA-256 values were recorded at smoke time,
+- message-broker provider/scope/resource identity matches the target manifest,
+- Worker deployment evidence is byte-for-byte the same file whose SHA-256 was recorded at smoke time,
+- Worker deployment metadata is byte-for-byte the same sidecar whose SHA-256 was recorded at smoke time,
+- Worker provider/scope/resource identity matches the target manifest,
+- Worker metadata target fingerprint and git SHA match the promotion target and release SHA.
 
-bash scripts/staging/build-promotion-packet.sh
-```
+The generated `promotion-readiness.txt` records:
 
-Optional output root:
+- `worker_http_release_header=validated`
+- `worker_http_liveness=validated`
+- `worker_http_readiness=validated`
+- `worker_http_identity=validated`
+- `database_provider_evidence_hashes=validated`
+- `message_broker_evidence_hash_binding=matched`
+- `message_broker_metadata_hash_binding=matched`
+- `message_broker_provider_identity=matched-target-manifest`
+- `worker_deployment_evidence_hash_binding=matched`
+- `worker_deployment_metadata_hash_binding=matched`
+- `worker_provider_identity=matched-target-manifest`
+- `staging_target_binding=matched-across-database-and-application`
+- `staging_target_binding_sha256=<sha256>`
+- `promotion_decision=human-required`
+- `deployment_action=none`
 
-```bash
-export CHARKHOONE_STAGING_PROMOTION_PACKET_DIR='<output-root>'
-```
+The packet stores hashes and normalized results only; it does not copy raw credentials or external evidence.
 
-Default output:
+## Worker health boundary
 
-```text
-artifacts/staging/promotion-packet/<git-sha>/
-```
+Worker `/health/live` remains an independent host/process liveness check. Worker `/health/ready` separately proves current reachability of PostgreSQL and enabled RabbitMQ plus configuration readiness of external adapters required by enabled Worker features. It does not prove external provider reachability or provider provenance; provider deployment evidence remains separately required and hash-bound.
 
-## Packet contents
-
-The builder writes only normalized checks and hashes. It deliberately does not copy raw external evidence into the packet.
-
-`evidence-manifest.tsv` contains SHA-256 hashes for:
-
-- database rehearsal summary,
-- application smoke summary,
-- application smoke HTTP status evidence,
-- the application smoke's database-hash record,
-- the application smoke's Worker-hash record,
-- Worker deployment evidence,
-- release CI evidence.
-
-`promotion-readiness.txt` records:
-
-- exact source-checkout SHA match,
-- release CI evidence validation,
-- database rehearsal validation,
-- application smoke validation,
-- database-summary hash binding,
-- Worker deployment-evidence hash binding,
-- the explicit limitation that Worker health is not proven,
-- that the smoke did not exercise financial mutations,
-- that credentials were not collected into the packet,
-- that the script performed no deployment,
-- that the promotion decision remains human-required.
-
-## Human promotion review
-
-A generated packet is necessary evidence, not an approval. Before any production promotion, the reviewer must independently verify the provenance of the referenced external evidence and the release process used by the actual deployment platform.
-
-At minimum, confirm:
-
-- the GitHub Actions `ci` run for the packet SHA completed successfully and is the source of `release-ci-evidence.txt`,
-- the staging database rehearsal was a real authorized staging run, not CI PostgreSQL,
-- provider-native backup/PITR and restore-drill evidence referenced by the database rehearsal is authentic and current for the intended release window,
-- API and Worker were deployed from the same release SHA,
-- the application smoke was run against the intended staging environment after deployment,
-- the Worker deployment evidence is reviewed separately because no Worker HTTP health probe exists,
-- unresolved business policy has not been introduced through deployment configuration or manual data operations.
-
-The packet must not be interpreted as an automatic go/no-go decision.
-
-## CI validation for this tooling
+## CI validation
 
 `.github/workflows/staging-release-ops-validation.yml` runs without staging secrets. It:
 
-- parses every `scripts/staging/*.sh` file with `bash -n`,
+- syntax-checks all staging shell scripts,
 - builds a promotion packet from synthetic evidence,
-- verifies the positive SHA/hash-bound case,
-- mutates Worker evidence after the synthetic smoke record and verifies that packet generation fails.
+- proves Worker HTTP liveness evidence is mandatory,
+- proves cross-target database/application evidence is rejected,
+- proves post-smoke Worker raw evidence and metadata tampering are rejected,
+- validates canonical staging target manifest semantics,
+- validates backup/restore/message-broker/Worker provider-evidence identity binding semantics.
 
-This workflow validates the evidence tooling only. It does not contact staging or production.
+This validates tooling semantics only. It does not contact staging or production.
 
-## Explicit non-goals and policy boundaries
+## Human review
 
-This phase does not:
+Before any production promotion, independently verify:
 
-- create or configure a deployment platform,
-- deploy API, Worker, web, or mobile artifacts,
-- apply a database migration to staging or production,
-- turn CI PostgreSQL into staging evidence,
-- claim Worker health from deployment evidence,
-- exercise financial mutation endpoints during staging smoke,
-- invent the undefined 3% lost-fund-return day-count/rounding/partial-allocation formula,
-- invent partial-payment allocation policy,
-- invent early-cancellation Frozen Principal release timing,
-- reinterpret an external `Unknown` transaction as `Failed` or authorize blind retry.
+- release CI provenance for the exact SHA,
+- real staging—not CI PostgreSQL—was used,
+- provider-native backup/PITR and restore evidence is authentic/current,
+- API and Worker were deployed from the exact SHA,
+- Worker HTTP liveness was measured against the intended staging Worker,
+- deployment-platform evidence is authentic,
+- unresolved financial policy was not introduced through configuration or manual data operations.
+
+The packet is necessary evidence, not an automatic go/no-go decision.
+
+## Rerun and reader/writer consistency
+
+An opted-in packet attempt with a valid target SHA invalidates any previous `promotion-readiness.txt` before validating release inputs. A failure cannot leave the prior packet's completion marker in place. New hashes/normalized checks are staged privately; the readiness marker is atomically renamed last. A previous `evidence-manifest.tsv` without the readiness marker is incomplete evidence and must not be used to approve promotion.
+
+The packet builder holds a shared lock on the application smoke evidence directory while checking and hashing it, preventing a cooperating smoke writer from replacing that evidence mid-read. It holds an exclusive lock on its own output directory for the attempt. A concurrent writer/reader conflict fails closed. Operator-supplied external evidence must remain stable; these locks do not lock provider files or attest provider truth. Already generated packets are historical records and are not automatically revoked when a later smoke attempt fails; an operator must collect a fresh successful packet for the intended attempt.
+
+The CI packet fixture now verifies missing Worker proof and tampered provider evidence invalidate previous readiness, and that a held smoke writer lock blocks packet creation. The staging validation workflow also runs on matching `main` pushes, allowing post-merge verification. No deployment, credentials, live ruleset enforcement, staging contact or production contact is implied by these synthetic tests.

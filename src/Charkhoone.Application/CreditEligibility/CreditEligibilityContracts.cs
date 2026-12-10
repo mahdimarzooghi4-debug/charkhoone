@@ -24,12 +24,18 @@ public interface IExternalCreditGradeAdapter
         CancellationToken cancellationToken = default);
 }
 
+// Implemented only by real providers that can incur a charge.
+public interface IChargeableCreditGradeAdapter : IExternalCreditGradeAdapter
+{
+}
+
 public enum EvaluateCreditEligibilityOutcome
 {
     Applied,
     AlreadyEvaluated,
     Indeterminate,
     NotFound,
+    Conflict,
     InvalidState,
 }
 
@@ -52,7 +58,7 @@ public interface ICreditEligibilityService
 {
     Task<EvaluateCreditEligibilityResult> EvaluateAsync(
         Guid applicationId,
-        decimal fullDepositEquivalentRial,
+        Guid applicantUserId,
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default);
 }

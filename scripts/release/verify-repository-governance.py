@@ -15,7 +15,9 @@ EXPECTED_CHECKS = [
     "release-ci-gate",
     "container-release-gate",
     "supply-chain-evidence-gate",
+    "mobile-export-build-gate",
 ]
+EXPECTED_CHECKS_CSV = ",".join(EXPECTED_CHECKS)
 
 REQUIRED_RULES = {
     "require_pull_request": True,
@@ -65,10 +67,14 @@ for workflow in sorted(WORKFLOWS_DIR.glob("*.yml")):
     workflow_texts[relative] = text
 
     require("pull_request_target:" not in text, f"{relative}: pull_request_target is prohibited")
-    require(
-        not re.search(r"^\s+[A-Za-z0-9_-]+:\s*write\s*$", text, flags=re.MULTILINE),
-        f"{relative}: write-scoped workflow permission is prohibited by the current governance baseline",
-    )
+    write_scopes = re.findall(r"^\s+[A-Za-z0-9_-]+:\s*write\s*$", text, flags=re.MULTILINE)
+    if relative == ".github/workflows/android-apk-release.yml":
+        require("permissions:\n  contents: read" in text and "    permissions:\n      contents: write" in text
+                and "    branches: [main]" in text and "  pull_request:" not in text
+                and write_scopes == ["      contents: write"],
+                "Android APK publishing must scope write access to its main-branch release job")
+    else:
+        require(not write_scopes, f"{relative}: write-scoped workflow permission is prohibited by the current governance baseline")
 
     for match in re.finditer(r"^\s*-?\s*uses:\s*([^\s#]+)", text, flags=re.MULTILINE):
         ref = match.group(1)
@@ -116,6 +122,17 @@ required_workflows = {
         "pull_request:",
         "permissions:\n  contents: read",
         "  governance:\n    name: repository-governance-gate",
+        f"required_status_checks={EXPECTED_CHECKS_CSV}",
+    ],
+    ".github/workflows/mobile-export-build.yml": [
+        "pull_request:",
+        "permissions:\n  contents: read",
+        "  mobile-export-build:\n    name: mobile-export-build-gate",
+        "npx expo export --platform android --output-dir dist/android",
+        "npx expo export --platform ios --output-dir dist/ios",
+        "android_production_export=success",
+        "ios_production_export=success",
+        "mobile-export-evidence-${{ github.sha }}",
     ],
 }
 

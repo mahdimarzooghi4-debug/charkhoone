@@ -1,21 +1,28 @@
 type BrandLogoProps = {
   className?: string;
-  source?: "landing" | "download";
+  source?: "landing" | "hub" | "footer" | "login" | "download" | "download-phone";
 };
 
 const sources = {
-  landing: "https://www.figma.com/api/mcp/asset/2158ad7d-bdb2-4d7d-b608-b0cab1dc187a.png",
-  download: "https://www.figma.com/api/mcp/asset/f3c9c445-3383-492c-8684-11614924436c.png",
+  landing: { src: "/brand/dashboard-logo.png", width: 220, height: 95 },
+  hub: { src: "/brand/landing-hub.png", width: 152, height: 66 },
+  footer: { src: "/brand/landing-footer.png", width: 175, height: 76 },
+  login: { src: "/brand/dashboard-logo.png", width: 220, height: 95 },
+  download: { src: "/brand/dashboard-logo.png", width: 220, height: 95 },
+  "download-phone": { src: "/brand/landing-header.png", width: 88, height: 38 },
 } as const;
 
 export function BrandLogo({ className = "", source = "landing" }: BrandLogoProps) {
+  const logo = sources[source];
+
   return (
     <img
       className={["ch-brand-logo", className].filter(Boolean).join(" ")}
-      src={sources[source]}
+      src={logo.src}
       alt="چارخونه"
-      width={175}
-      height={76}
+      width={logo.width}
+      height={logo.height}
+      loading="eager"
     />
   );
 }

@@ -1,77 +1,91 @@
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useEffect } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useMobileBootstrap } from "@/api/useMobileBootstrap";
+import { formatRial } from "@/api/mobileApi";
 import { AppButton } from "@/components/AppButton";
 import { AppHeader } from "@/components/AppHeader";
-import { OwnerBadge, OwnerCard, OwnerRow, OwnerRows } from "@/components/OwnerUi";
-import { colors, fonts } from "@/theme";
+import { colors, fonts, radii } from "@/theme";
 
-export default function OwnerContractActiveScreen() {
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Text selectable style={styles.value}>{value}</Text>
+      <Text style={styles.label}>{label}</Text>
+    </View>
+  );
+}
+
+export default function OwnerContractsScreen() {
   const router = useRouter();
+  const { contractId } = useLocalSearchParams<{ contractId?: string }>();
+  const { status, data, error, loading } = useMobileBootstrap();
+
+  useEffect(() => {
+    if (status === "unauthenticated" || status === "config-error") {
+      router.replace("/(auth)/login");
+    }
+  }, [router, status]);
+
+  if (status !== "authenticated") return null;
+
+  // A direct link supplies only an identifier, never authority or an outcome.
+  // The matching persisted contract must still have the Owner role for this OIDC user.
+  const ownedContracts = data?.contracts.filter((contract) => contract.role === "Owner") ?? [];
+  const visibleContracts = contractId
+    ? ownedContracts.filter((contract) => contract.contractId === contractId)
+    : ownedContracts;
+
   return (
     <SafeAreaView style={styles.safe}>
-      <AppHeader title="جزئیات قرارداد" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.hero}>
-          <View style={styles.badges}><OwnerBadge size="hero">فعال</OwnerBadge><OwnerBadge size="hero">مالک</OwnerBadge></View>
-          <Text style={styles.heroTitle}>تهران، سعادت‌آباد</Text>
-          <Text style={styles.heroDescription}>خیابان نمونه، پلاک ۲۴، واحد ۳</Text>
-          <Text style={styles.tracking}>کد رهگیری: ۱۲۳۴۵۶۷۸۹۰۱۲</Text>
+      <AppHeader title="قراردادهای مالک" />
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.notice}>
+          <Text style={styles.body}>
+            وضعیت قرارداد و شرایط اجاره فقط از قراردادهای متعلق به حساب احراز هویت‌شده و snapshot ثبت‌شده خوانده می‌شوند.
+            این صفحه نتیجهٔ تسویه، مبلغ دریافتی یا تأیید مالک را استنباط نمی‌کند.
+          </Text>
         </View>
 
-        <View style={styles.content}>
-          <OwnerCard soft style={styles.nextCard}>
-            <View style={styles.nextHeader}><OwnerBadge tone="warning">در انتظار تسویه</OwnerBadge><Text style={styles.cardTitle}>دریافتی بعدی</Text></View>
-            <Text style={styles.amount}>۱۹٬۹۰۰٬۰۰۰ تومان</Text>
-            <OwnerRows gap={8}>
-              <OwnerRow label="تاریخ" value="۱۵ آبان ۱۴۰۵" />
-              <OwnerRow label="بابت" value="قرارداد سعادت‌آباد" valueStyle={styles.metaValue} labelStyle={styles.metaLabel} />
-              <OwnerRow label="مبلغ ناخالص دریافتی" value="۲۰٬۰۰۰٬۰۰۰ تومان" />
-              <OwnerRow label="کارمزد خدمات چارخونه - ۰٫۵٪" value="−۱۰۰٬۰۰۰ تومان" valueStyle={styles.warningValue} />
-              <OwnerRow label="مبلغ خالص قابل تسویه" value="۱۹٬۹۰۰٬۰۰۰ تومان" valueStyle={styles.boldPrimary} labelStyle={styles.netLabel} />
-            </OwnerRows>
-            <AppButton variant="primary" labelStyle={styles.nextButtonLabel} onPress={() => router.push("/(owner)/receive-pay")}>مشاهده دریافت و پرداخت</AppButton>
-          </OwnerCard>
-
-          <OwnerCard title="مستأجر">
-            <OwnerRows><OwnerRow label="نام" value="علی رضایی" /><OwnerRow label="کد ملی" value="۰۰۱•••••۷۸۹" /></OwnerRows>
-          </OwnerCard>
-
-          <OwnerCard title="شرایط قرارداد">
-            <OwnerRows>
-              <OwnerRow label="مبلغ رهن" value="۵۰۰٬۰۰۰٬۰۰۰ تومان" />
-              <OwnerRow label="اجاره ماهانه" value="۲۰٬۰۰۰٬۰۰۰ تومان" />
-              <OwnerRow label="تاریخ شروع" value="۱۵ مهر ۱۴۰۵" />
-              <OwnerRow label="تاریخ پایان" value="۱۵ مهر ۱۴۰۶" />
-            </OwnerRows>
-          </OwnerCard>
-
-          <OwnerCard title="وضعیت تأمین مالی">
-            <OwnerRows>
-              <OwnerRow label="مبلغ تأمین‌شده" value="۴۵۰٬۰۰۰٬۰۰۰ تومان" />
-              <View style={styles.statusRow}>
-                <View style={styles.statusIndicator}><Text style={styles.statusText}>تکمیل شده</Text><View style={styles.dot} /></View>
-                <Text style={styles.rowLabel}>وضعیت</Text>
-              </View>
-              <Text style={styles.supporting}>فرایند تأمین مالی قرارداد تکمیل شده است.</Text>
-            </OwnerRows>
-          </OwnerCard>
-
-          <OwnerCard title="وضعیت تسویه">
-            <OwnerRows><OwnerRow label="آخرین تسویه" value="انجام شده" valueStyle={styles.statusText} /><OwnerRow label="تاریخ آخرین تسویه" value="۱۵ مهر ۱۴۰۵" /></OwnerRows>
-          </OwnerCard>
-
-          <OwnerCard title="اطلاعات ملک">
-            <OwnerRows>
-              <View style={styles.addressBlock}><Text style={styles.label}>آدرس</Text><Text style={styles.address}>تهران، سعادت‌آباد، خیابان نمونه، پلاک ۲۴، واحد ۳</Text></View>
-              <OwnerRow label="کدپستی" value="۱۹۹۸۷۶۵۴۳۲" />
-            </OwnerRows>
-          </OwnerCard>
-
-          <View style={styles.quickActions}>
-            <Pressable style={styles.quickAction} onPress={() => router.push("/(owner)/receive-pay")}><Text style={styles.quickActionText}>مشاهده دریافت و پرداخت</Text></Pressable>
-            <Pressable style={styles.quickAction} onPress={() => router.push("/(owner)/receive-pay")}><Text style={styles.quickActionText}>مشاهده سوابق تسویه</Text></Pressable>
+        {loading ? <Text style={styles.state}>در حال دریافت قراردادهای مالک...</Text> : null}
+        {error ? <Text style={styles.error}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
+        {!loading && !error && data && visibleContracts.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.heading}>قرارداد مالک برای این حساب یافت نشد</Text>
+            <Text style={styles.body}>هیچ قرارداد یا شرایط نمونه‌ای نمایش داده نمی‌شود.</Text>
           </View>
-        </View>
+        ) : null}
+
+        {!loading && !error ? visibleContracts.map((contract) => {
+          const terms = contract.terms;
+          return (
+            <View key={contract.contractId} style={styles.card}>
+              <Text style={styles.heading}>قرارداد مالک</Text>
+              <Row label="شناسه قرارداد" value={contract.contractId} />
+              <Row label="وضعیت persisted" value={contract.status} />
+              {terms ? (
+                terms.calendar === "Persian" ? (
+                  <>
+                    <Row label="تاریخ شروع فارسی" value={
+                      `${terms.persianStartYear.toLocaleString("fa-IR", { useGrouping: false })}/${terms.persianStartMonth.toLocaleString("fa-IR", { minimumIntegerDigits: 2, useGrouping: false })}/${terms.persianStartDay.toLocaleString("fa-IR", { minimumIntegerDigits: 2, useGrouping: false })}`
+                    } />
+                    <Row label="مدت قرارداد" value={`${terms.termMonths.toLocaleString("fa-IR")} ماه`} />
+                    <Row label="رهن نقدی" value={formatRial(terms.cashDepositRial)} />
+                    <Row label="اجاره ماهانه" value={contract.monthlyRentRial === null ? "ثبت نشده" : formatRial(contract.monthlyRentRial)} />
+                    <Row label="معادل کامل رهن" value={formatRial(terms.fullDepositEquivalentRial)} />
+                  </>
+                ) : (
+                  <Text style={styles.body}>تقویم snapshot با قرارداد فارسی سازگار نیست؛ اطلاعات تاریخ/مبلغ اینجا نمایش داده نمی‌شود.</Text>
+                )
+              ) : (
+                <Text style={styles.body}>شرایط معتبر اجاره برای این قرارداد هنوز ثبت نشده است.</Text>
+              )}
+            </View>
+          );
+        }) : null}
+
+        <AppButton onPress={() => router.replace("/(shared)/contracts")}>بازگشت به قراردادهای من</AppButton>
+        <AppButton variant="outline" onPress={() => router.replace("/(shared)/profile")}>حساب من</AppButton>
       </ScrollView>
     </SafeAreaView>
   );
@@ -79,33 +93,14 @@ export default function OwnerContractActiveScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingBottom: 0 },
-  hero: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 20, gap: 8, alignItems: "flex-end" },
-  badges: { width: "100%", flexDirection: "row", gap: 8, justifyContent: "center", marginBottom: 8 },
-  heroTitle: { width: "100%", color: colors.page, fontFamily: fonts.bold, fontSize: 20, textAlign: "right", writingDirection: "rtl" },
-  heroDescription: { width: "100%", color: "#C8D2D0", fontFamily: fonts.regular, fontSize: 14, lineHeight: 22, textAlign: "right", writingDirection: "rtl" },
-  tracking: { width: "100%", color: colors.muted, fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
-  content: { padding: 16, gap: 16 },
-  nextCard: { borderColor: colors.primary },
-  nextHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  cardTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, writingDirection: "rtl" },
-  amount: { color: colors.primary, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
-  metaValue: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12 },
-  metaLabel: { fontSize: 12 },
-  warningValue: { color: "#D97706" },
-  boldPrimary: { color: colors.primary, fontFamily: fonts.bold },
-  netLabel: { color: colors.primary, fontFamily: fonts.semibold },
-  nextButtonLabel: { fontFamily: fonts.regular },
-  statusRow: { minHeight: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  statusIndicator: { flexDirection: "row", alignItems: "center", gap: 6 },
-  statusText: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 13, writingDirection: "rtl" },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
-  rowLabel: { color: colors.muted, fontFamily: fonts.regular, fontSize: 13, textAlign: "right", writingDirection: "rtl" },
-  supporting: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
-  addressBlock: { gap: 4 },
-  label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 13, textAlign: "right", writingDirection: "rtl" },
-  address: { color: colors.text, fontFamily: fonts.medium, fontSize: 13, lineHeight: 21, textAlign: "right", writingDirection: "rtl" },
-  quickActions: { gap: 8 },
-  quickAction: { height: 44, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  quickActionText: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 14, textAlign: "center", writingDirection: "rtl" },
+  content: { padding: 16, paddingBottom: 32, gap: 12 },
+  notice: { backgroundColor: colors.successSoft, borderRadius: radii.md, padding: 14 },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: 16, gap: 12 },
+  heading: { color: colors.primary, fontFamily: fonts.bold, fontSize: 15, textAlign: "right", writingDirection: "rtl" },
+  body: { color: colors.text, fontFamily: fonts.regular, fontSize: 12, lineHeight: 22, textAlign: "right", writingDirection: "rtl" },
+  state: { color: colors.muted, fontFamily: fonts.medium, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
+  error: { color: "#FCA5A5", fontFamily: fonts.medium, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
+  row: { minHeight: 24, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, textAlign: "right", writingDirection: "rtl" },
+  value: { flex: 1, color: colors.text, fontFamily: fonts.semibold, fontSize: 12, textAlign: "left" },
 });
