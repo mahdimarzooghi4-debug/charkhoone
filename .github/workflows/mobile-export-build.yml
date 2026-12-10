@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: apps/mobile
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22.13.1
       - name: Verify mobile runtime API/OIDC wiring
@@ -34,6 +34,17 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Generate native Android project to verify splash drawable
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --clean --non-interactive
+      - name: Verify native Android splash drawable
+        run: |
+          set -euo pipefail
+          resource="$(find android/app/src/main/res -type f -name 'splashscreen_logo*' -print -quit)"
+          test -n "$resource" || { echo "Missing native splashscreen_logo drawable" >&2; exit 1; }
+          test -s "$resource"
+          echo "Generated Android splash drawable: $resource"
       - name: Export Android production bundle
         env:
           CI: "1"
@@ -92,7 +103,7 @@ jobs:
             printf 'signed_mobile_artifact=not-claimed\n'
           } > ../../artifacts/mobile-export/mobile-export-evidence.txt
       - name: Upload mobile export evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mobile-export-evidence-${{ github.sha }}
           path: artifacts/mobile-export/
