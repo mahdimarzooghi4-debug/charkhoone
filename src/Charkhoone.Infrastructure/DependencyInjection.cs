@@ -3,15 +3,19 @@ using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Application.CreditEligibility;
 using Charkhoone.Application.IdentityVerification;
+using Charkhoone.Application.Mobile;
 using Charkhoone.Application.Payments;
+using Charkhoone.Application.PilotOperations;
 using Charkhoone.Application.TenantContributionFunding;
 using Charkhoone.Infrastructure.BankFunding;
 using Charkhoone.Infrastructure.Contracts;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.CreditEligibility;
 using Charkhoone.Infrastructure.IdentityVerification;
+using Charkhoone.Infrastructure.Mobile;
 using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.PilotOperations;
 using Charkhoone.Infrastructure.Persistence.Interceptors;
 using Charkhoone.Infrastructure.TenantContributionFunding;
 using Microsoft.EntityFrameworkCore;
@@ -26,14 +30,18 @@ public static class DependencyInjection
     private static readonly string[] ExternalAdapterNames =
     [
         "Identity",
+        "PropertyContract",
         "CreditGrade",
         "BankApproval",
         "Fund",
         "Payment",
         "Coverage",
+        "ArrearsRepayment",
         "CancellationSettlement",
+        "CancellationNotification",
         "NormalSettlementBank",
         "NormalSettlementTenant",
+        "NormalSettlementNotification",
     ];
 
     public static IServiceCollection AddInfrastructure(
@@ -44,7 +52,9 @@ public static class DependencyInjection
     {
         ValidateExternalAdapterModes(configuration, allowDevelopmentMocks);
 
-        var connectionString = configuration.GetConnectionString("Postgres");
+        var configuredConnectionString = configuration.GetConnectionString("Postgres");
+        var connectionString = string.IsNullOrWhiteSpace(configuredConnectionString)
+            ? configuredConnectionString : PostgresConnectionString.Normalize(configuredConnectionString);
         services.AddScoped<LostFundReturnTrackingInterceptor>();
 
         if (!string.IsNullOrWhiteSpace(connectionString))
@@ -73,19 +83,31 @@ public static class DependencyInjection
         }
 
         services.AddScoped<IUserIdentityLookup, EfUserIdentityLookup>();
+        services.AddScoped<IMobileBootstrapService, EfMobileBootstrapService>();
         services.AddScoped<IContractReadService, EfContractReadService>();
+        services.AddScoped<ILeaseContractTermsService, EfLeaseContractTermsService>();
+        services.AddScoped<IPropertyContractRegistrationService, EfPropertyContractRegistrationService>();
+        services.AddScoped<ILeaseFundingLifecycleService, EfLeaseFundingLifecycleService>();
+        services.AddScoped<INormalMaturityService, EfNormalMaturityService>();
         services.AddScoped<ICreditApplicationService, EfCreditApplicationService>();
+        services.AddScoped<IBankLoanPlanReadService, EfBankLoanPlanReadService>();
         services.AddScoped<ICreditApplicationIdentityService, EfCreditApplicationIdentityService>();
+        services.AddScoped<IPhoneNationalMatchService, EfPhoneNationalMatchService>();
+        services.AddSingleton<IPhoneNationalMatchAdapter, UnavailablePhoneNationalMatchAdapter>();
         services.AddScoped<ICreditEligibilityService, EfCreditEligibilityService>();
         services.AddScoped<IBankFundingService, EfBankFundingService>();
         services.AddScoped<ITenantContributionFundingService, EfTenantContributionFundingService>();
         services.AddScoped<EfPaymentService>();
         services.AddScoped<IPaymentReconciliationService>(provider => provider.GetRequiredService<EfPaymentService>());
         services.AddScoped<IMonthlyObligationService>(provider => provider.GetRequiredService<EfPaymentService>());
+        services.AddScoped<IMonthlyScheduleProvisioningService, EfMonthlyScheduleProvisioningService>();
+        services.AddScoped<IMonthlyDueLifecycleService, EfMonthlyDueLifecycleService>();
         services.AddScoped<ITenantContributionCoverageService, EfTenantContributionCoverageService>();
+        services.AddScoped<ITenantArrearsRepaymentService, EfTenantArrearsRepaymentService>();
         services.AddScoped<ICancellationSettlementService, EfCancellationSettlementService>();
         services.AddScoped<ICancellationBankPrincipalSettlementService, EfCancellationBankPrincipalSettlementService>();
         services.AddScoped<INormalSettlementService, EfNormalSettlementService>();
+        services.AddScoped<IPilotOperationsService, EfPilotOperationsService>();
 
         var identityAdapterMode = configuration["ExternalAdapters:Identity:Mode"];
         if (IsDevelopmentMock(identityAdapterMode))
@@ -95,6 +117,16 @@ public static class DependencyInjection
         else
         {
             services.AddSingleton<IIdentityVerificationAdapter, UnavailableIdentityVerificationAdapter>();
+        }
+
+        var propertyContractAdapterMode = configuration["ExternalAdapters:PropertyContract:Mode"];
+        if (IsDevelopmentMock(propertyContractAdapterMode))
+        {
+            services.AddSingleton<IExternalPropertyContractEvidenceAdapter, DevelopmentPropertyContractEvidenceAdapter>();
+        }
+        else
+        {
+            services.AddSingleton<IExternalPropertyContractEvidenceAdapter, UnavailablePropertyContractEvidenceAdapter>();
         }
 
         var creditGradeAdapterMode = configuration["ExternalAdapters:CreditGrade:Mode"];
@@ -147,6 +179,16 @@ public static class DependencyInjection
             services.AddSingleton<IExternalCoverageTransferAdapter, UnavailableCoverageTransferAdapter>();
         }
 
+        var arrearsRepaymentAdapterMode = configuration["ExternalAdapters:ArrearsRepayment:Mode"];
+        if (IsDevelopmentMock(arrearsRepaymentAdapterMode))
+        {
+            services.AddSingleton<IExternalTenantArrearsRepaymentAdapter, DevelopmentTenantArrearsRepaymentAdapter>();
+        }
+        else
+        {
+            services.AddSingleton<IExternalTenantArrearsRepaymentAdapter, UnavailableTenantArrearsRepaymentAdapter>();
+        }
+
         var cancellationSettlementAdapterMode = configuration["ExternalAdapters:CancellationSettlement:Mode"];
         if (IsDevelopmentMock(cancellationSettlementAdapterMode))
         {
@@ -155,6 +197,16 @@ public static class DependencyInjection
         else
         {
             services.AddSingleton<IExternalOwnerResidualTransferAdapter, UnavailableOwnerResidualTransferAdapter>();
+        }
+
+        var cancellationNotificationMode = configuration["ExternalAdapters:CancellationNotification:Mode"];
+        if (IsDevelopmentMock(cancellationNotificationMode))
+        {
+            services.AddSingleton<IExternalCancellationNotificationAdapter, DevelopmentCancellationNotificationAdapter>();
+        }
+        else
+        {
+            services.AddSingleton<IExternalCancellationNotificationAdapter, UnavailableCancellationNotificationAdapter>();
         }
 
         var normalSettlementBankMode = configuration["ExternalAdapters:NormalSettlementBank:Mode"];
@@ -175,6 +227,16 @@ public static class DependencyInjection
         else
         {
             services.AddSingleton<IExternalTenantResidualReturnAdapter, UnavailableTenantResidualReturnAdapter>();
+        }
+
+        var normalSettlementNotificationMode = configuration["ExternalAdapters:NormalSettlementNotification:Mode"];
+        if (IsDevelopmentMock(normalSettlementNotificationMode))
+        {
+            services.AddSingleton<IExternalNormalSettlementNotificationAdapter, DevelopmentNormalSettlementNotificationAdapter>();
+        }
+        else
+        {
+            services.AddSingleton<IExternalNormalSettlementNotificationAdapter, UnavailableNormalSettlementNotificationAdapter>();
         }
 
         return services;

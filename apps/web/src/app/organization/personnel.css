@@ -12,9 +12,11 @@
 
 .org-personnel,
 .org-personnel-detail {
-  width: min(1220px, 100%);
-  min-height: 100vh;
-  margin-inline: auto;
+  /* Figma's 1220px is the parent content column beside the sidebar. */
+  width: 100%;
+  min-width: 0;
+  min-height: max(1041px, 100vh);
+  margin: 0;
   display: flex;
   flex-direction: column;
   padding: 28px 32px;
@@ -32,8 +34,22 @@
   gap: 24px;
 }
 
+/* Figma 443:4: actions on the LEFT, personnel title on the RIGHT.
+   Keep each group's own text direction and do not flip the table or filters. */
 .org-personnel__header {
   min-height: 64px;
+  direction: ltr;
+}
+
+.org-personnel__header .org-personnel__title {
+  direction: rtl;
+  text-align: right;
+}
+
+.org-personnel__header .org-personnel__title h1,
+.org-personnel__header .org-personnel__title p {
+  width: 100%;
+  text-align: right;
 }
 
 .org-personnel__title,
@@ -360,7 +376,8 @@
   direction: rtl;
 }
 
-.org-pagination button {
+.org-pagination button,
+.org-pagination a {
   min-width: 30px;
   min-height: 30px;
   height: 30px;
@@ -370,6 +387,8 @@
   background: var(--ch-color-surface);
   border: 1px solid var(--ch-color-border);
   border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .org-pagination__active {
@@ -704,4 +723,13 @@
     max-width: 100%;
     overflow-x: auto;
   }
+}
+
+
+/* Interactive links added during final Organization QA keep the approved button appearance. */
+.org-filter,
+.org-case-filter,
+.org-payment-filter,
+.org-detail-card__button {
+  text-decoration: none;
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import styles from "../page.module.css";
 
-const logoUrl = "https://www.figma.com/api/mcp/asset/f0ed9039-f6b4-467b-978d-9da8c2980be2.png";
+const logoUrl = "/brand/login-card.png";
 const emptyDigits = [0, 1, 2, 3, 4] as const;
 
 export default function OtpResendPage() {
@@ -40,7 +40,7 @@ export default function OtpResendPage() {
           <p className={styles.successText} data-node-id="168:281">کد جدید ارسال شد.</p>
 
           <div className={styles.action} data-node-id="168:275" data-name="Action Wrapper">
-            <Link href="/identity-verification" className={`ch-button ${styles.submit}`} data-node-id="168:276">تأیید و ورود</Link>
+            <Link href="/login" className={`ch-button ${styles.submit}`} data-node-id="168:276">بازگشت به ورود</Link>
           </div>
 
           <Link className={styles.changeMobile} href="/login" data-node-id="168:277">تغییر شماره موبایل</Link>

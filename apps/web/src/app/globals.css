@@ -48,6 +48,7 @@ body {
 html {
   background: var(--ch-color-page);
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -477,7 +478,10 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 32px;
-  padding: 0 80px;
+  /* Keep Figma's 80px gutters at its 1440px artboard. On wider
+     desktops grow the content lane up to 1440px without crowding. */
+  padding-block: 0;
+  padding-inline: max(80px, calc((100% - 1440px) / 2));
   color: var(--ch-color-page);
   background: var(--ch-color-primary);
   border-bottom: 1px solid var(--ch-color-border);
@@ -485,8 +489,8 @@ button:disabled {
 
 .ch-site-header__logo,
 .ch-download-header__logo {
-  width: 88px;
-  height: 38px;
+  width: 104px;
+  height: 45px;
   flex: 0 0 auto;
 }
 
@@ -512,6 +516,9 @@ button:disabled {
 }
 
 .ch-hero {
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
   min-height: 640px;
   display: flex;
   align-items: center;
@@ -906,6 +913,22 @@ button:disabled {
   background: var(--ch-color-primary);
 }
 
+/* At the 1440px Figma viewport, 80px section gutters leave 1280px.
+   Above that, allow the content to grow to 1440px, aligned with the
+   header and hero; full-bleed backgrounds and intrinsic CTA remain. */
+.ch-dark-section > .ch-section-heading,
+.ch-dark-section > .ch-audience-grid,
+.ch-light-section > .ch-section-heading,
+.ch-light-section > .ch-step-grid,
+.ch-why > .ch-benefit-grid,
+.ch-site-footer > .ch-footer-columns,
+.ch-site-footer > .ch-footer-divider,
+.ch-site-footer > .ch-footer-bottom {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
 .ch-footer-columns {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1087,10 +1110,17 @@ button:disabled {
 .ch-download-option__button {
   width: 131px;
   height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 9px;
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
   background: var(--ch-color-accent);
   border: 0;
   border-radius: 12px;
@@ -1429,5 +1459,105 @@ button:disabled {
 
   .ch-phone-mockup {
     width: min(280px, 82vw);
+  }
+}
+
+
+/* Public legal pages */
+.ch-legal-page {
+  min-height: 100vh;
+  background: #ffffff;
+  color: var(--ch-color-text);
+}
+
+.ch-legal-header {
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-inline: max(32px, calc((100% - 1120px) / 2));
+  background: var(--ch-color-primary);
+}
+
+.ch-legal-header__logo {
+  width: 88px;
+  height: 38px;
+}
+
+.ch-legal-header__back {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  color: #ffffff;
+  border: 1px solid rgb(255 255 255 / 32%);
+  border-radius: 12px;
+}
+
+.ch-legal-main {
+  width: min(920px, calc(100% - 48px));
+  margin-inline: auto;
+  padding: 72px 0 96px;
+}
+
+.ch-legal-main h1 {
+  margin: 0 0 12px;
+  color: var(--ch-color-primary);
+  font-size: 36px;
+  line-height: 1.5;
+}
+
+.ch-legal-updated {
+  margin: 0 0 40px;
+  color: var(--ch-color-text-subtle);
+  font-size: 13px;
+}
+
+.ch-legal-section {
+  padding: 24px 0;
+  border-top: 1px solid var(--ch-color-border);
+}
+
+.ch-legal-section h2 {
+  margin: 0 0 12px;
+  color: var(--ch-color-primary);
+  font-size: 20px;
+}
+
+.ch-legal-section p,
+.ch-legal-section li {
+  color: var(--ch-color-text-secondary);
+  font-size: 15px;
+  line-height: 2;
+}
+
+.ch-legal-section p {
+  margin: 0;
+}
+
+.ch-legal-section ul {
+  margin: 0;
+  padding-right: 22px;
+}
+
+.ch-legal-contact {
+  color: var(--ch-color-primary);
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .ch-legal-header {
+    padding-inline: 20px;
+  }
+
+  .ch-legal-main {
+    width: min(100% - 32px, 920px);
+    padding: 48px 0 72px;
+  }
+
+  .ch-legal-main h1 {
+    font-size: 28px;
   }
 }
