@@ -8,11 +8,11 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
   const isAuthRoute = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
   if (isAuthRoute) {
-    return <main className="admin-auth-shell" dir="rtl">{children}</main>;
+    return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
   return (
-    <div className="admin-shell" dir="rtl">
+    <div className="admin-shell" lang="fa" dir="rtl">
       <main className="admin-shell__main">
         <div className="admin-shell__frame">{children}</div>
       </main>

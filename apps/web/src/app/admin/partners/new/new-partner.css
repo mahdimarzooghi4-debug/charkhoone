@@ -1,13 +1,14 @@
 .admin-partner-form {
-  width: min(1220px, 100%);
+  width: 100%;
+  min-width: 0;
+  min-height: max(1041px, 100vh);
+  margin: 0;
+  direction: rtl;
   text-align: right;
-  min-height: 100vh;
-  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
   padding: 28px 32px;
-  direction: rtl;
   color: var(--ch-color-text);
 }
 
@@ -20,6 +21,8 @@
 }
 
 .admin-partner-form__back {
+  order: 2;
+  align-self: flex-end;
   color: var(--ch-color-primary);
   font-size: 13px;
   font-weight: 500;
@@ -180,12 +183,14 @@
 }
 
 .admin-partner-form__cancel {
+  order: 2;
   color: var(--ch-color-text-subtle);
   background: var(--ch-color-surface);
   border: 1px solid var(--ch-color-border);
 }
 
 .admin-partner-form__submit {
+  order: 1;
   color: #fff;
   background: var(--ch-color-primary);
   border: 0;

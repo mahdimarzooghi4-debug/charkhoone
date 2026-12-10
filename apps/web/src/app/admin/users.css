@@ -1,7 +1,10 @@
 .admin-users {
-  width: min(1220px, 100%);
-  min-height: 1041px;
-  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  min-height: max(1041px, 100vh);
+  margin: 0;
+  direction: rtl;
+  text-align: right;
   display: flex;
   flex-direction: column;
   gap: 14px;
