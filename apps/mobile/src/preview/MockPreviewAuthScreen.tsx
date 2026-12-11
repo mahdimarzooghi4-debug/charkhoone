@@ -72,7 +72,7 @@ export function MockPreviewAuthScreen({ step }: { step: "login" | "otp" }) {
           <Text style={styles.title}>{otp ? "کد تأیید" : "ورود یا ثبت نام"}</Text>
           <Text style={styles.description}>
             {otp
-              ? (otpError ? "کد ارسال‌شده به شماره موبایل خود را وارد کنید." : "کد تأیید موبایل را وارد کنید؛ کد ملی هنگام استعلام خودنویس دریافت می‌شود.")
+              ? (otpError ? "برای ادامهٔ پیش‌نمایش، پنج رقمِ نمونه وارد کنید." : "پنج رقمِ نمونه وارد کنید. در پیش‌نمایش، پیامکی ارسال یا بررسی نمی‌شود.")
               : "برای ورود فقط شماره موبایل و کد تأیید لازم است."}
           </Text>
         </View>
@@ -108,7 +108,7 @@ export function MockPreviewAuthScreen({ step }: { step: "login" | "otp" }) {
                 caretHidden
               />
             </View>
-            {otpError ? <Text accessibilityRole="alert" style={styles.otpError}>کد واردشده صحیح نیست. لطفاً دوباره تلاش کنید.</Text> : null}
+            {otpError ? <Text accessibilityRole="alert" style={styles.otpError}>برای ادامه دقیقاً پنج رقمِ نمونه وارد کنید.</Text> : null}
             <View style={styles.gap32} />
             <Pressable accessibilityRole="button" accessibilityHint="ادامه به محیط MOCK؛ پنج رقم فقط برای تکمیل پیش‌نمایش است و احراز هویت نیست" onPress={enter} style={styles.cta}>
               <Text style={styles.ctaText}>تأیید و ادامه</Text>

@@ -1,10 +1,26 @@
-export type ContractField = "owner" | "tenant" | "depositRial" | "rentRial" | "start" | "end" | "address" | "postalCode" | "plate" | "unit";
+// Inline reader HTML uses a reserved, non-resolving HTTPS origin. Android's
+// modern WebView bridge reports the origin; the legacy bridge reports the URL.
+export const contractPdfReaderOrigin = "https://contract-pdf.charkhoone.invalid";
+export const contractPdfReaderUrl = contractPdfReaderOrigin + "/";
+
+export function isContractPdfReaderUrl(url: unknown): boolean {
+  return url === contractPdfReaderOrigin || url === contractPdfReaderUrl;
+}
+
+export type ContractField = "owner" | "tenant" | "depositRial" | "rentRial" | "start" | "end" | "address" | "postalCode" | "plate" | "unit" | "trackingCode";
 export type ContractDraft = Partial<Record<ContractField, { value: string; page: number }>>;
 
 export const contractLabels: Record<ContractField, string> = {
   owner: "موجر", tenant: "مستأجر", depositRial: "قرض‌الحسنه (ریال)", rentRial: "اجاره ماهانه (ریال)",
-  start: "تاریخ شروع", end: "تاریخ پایان", address: "نشانی ملک", postalCode: "کد پستی", plate: "پلاک", unit: "واحد",
+  start: "تاریخ شروع", end: "تاریخ پایان", address: "نشانی ملک", postalCode: "کد پستی", plate: "پلاک", unit: "واحد", trackingCode: "کد رهگیری قرارداد",
 };
+
+export function toPersianContractText(value: string): string {
+  return value.replace(/[0-9٠-٩]/gu, digit => {
+    const code = digit.charCodeAt(0);
+    return String.fromCharCode(1776 + (code >= 1632 ? code - 1632 : code - 48));
+  });
+}
 
 export function acceptContractPdfMessage(raw: string): ContractDraft | null {
   if (raw.length > 8000) return null;
@@ -19,6 +35,8 @@ export function acceptContractPdfMessage(raw: string): ContractDraft | null {
       if (!fieldValue || typeof fieldValue !== "object") return null;
       const { value: text, page } = fieldValue as { value?: string; page?: number };
       if (typeof text !== "string" || text.length > 280 || (page !== 1 && page !== 2)) return null;
+      // Never display an ambiguous identifier. Unlike other fields it cannot be edited.
+      if (field === "trackingCode" && (page !== 1 || !/^\d{13}$/u.test(text))) continue;
       draft[field] = { value: text, page };
     }
     return draft;

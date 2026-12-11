@@ -152,6 +152,8 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
             <OwnerRow label="موجر" value={contractPdf.owner?.value ?? "—"} />
             <OwnerRow label="مستأجر" value={contractPdf.tenant?.value ?? "—"} />
             <OwnerRow label="نشانی ملک" value={contractPdf.address?.value ?? "—"} />
+            {contractPdf.plate && <OwnerRow label="پلاک ملک" value={contractPdf.plate.value} />}
+            {contractPdf.trackingCode && <OwnerRow label="کد رهگیری قرارداد (از PDF)" value={contractPdf.trackingCode.value} />}
             <OwnerRow label="قرض‌الحسنه (ریال)" value={contractPdf.depositRial?.value ?? "—"} />
             <OwnerRow label="اجاره ماهانه (ریال)" value={contractPdf.rentRial?.value ?? "—"} />
           </OwnerCard>
