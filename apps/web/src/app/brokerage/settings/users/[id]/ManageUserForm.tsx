@@ -1,11 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import BrokerageSettingsPage from "../../page";
-
-const USERS_KEY = "charkhoone.brokerage.preview.users";
-const OVERRIDES_KEY = "charkhoone.brokerage.preview.user-overrides";
 
 type UserRecord = {
   name: string;
@@ -27,54 +24,16 @@ const accessToKey: Record<string,string> = {
   "پرونده‌ها و منابع":"cases-resources",
   "فقط مشاهده":"read-only",
 };
-export function ManageUserForm({ id, initial }: { id: string; initial: UserRecord | null }) {
-  const [user, setUser] = useState<UserRecord | null>(initial);
-  const [role, setRole] = useState(initial ? (roleToKey[initial.role] ?? initial.role) : "");
-  const [access, setAccess] = useState(initial ? (accessToKey[initial.access] ?? initial.access) : "");
+export function ManageUserForm({ id, initial: user }: { id: string; initial: UserRecord }) {
+  const [role, setRole] = useState(roleToKey[user.role] ?? user.role);
+  const [access, setAccess] = useState(accessToKey[user.access] ?? user.access);
 
   const [notice, setNotice] = useState("");
-
-  useEffect(() => {
-    try {
-      const rawUsers = window.localStorage.getItem(USERS_KEY);
-      const added = rawUsers ? JSON.parse(rawUsers) : [];
-      const found = Array.isArray(added) ? added.find((item) => item?.slug === id) : null;
-
-      if (!initial && !found) {
-        setUser(null);
-        return;
-      }
-
-      const rawOverrides = window.localStorage.getItem(OVERRIDES_KEY);
-      const overrides = rawOverrides ? JSON.parse(rawOverrides) : {};
-      const override = overrides && typeof overrides === "object" ? overrides[id] : undefined;
-
-      const merged = {
-        ...initial,
-        ...(found ? {
-          name: String(found.name ?? initial?.name ?? "کاربر نمونه"),
-          mobile: String(found.mobile ?? "—"),
-          role: String(found.role ?? initial?.role ?? "ناظر"),
-          access: String(found.access ?? initial?.access ?? "فقط مشاهده"),
-          status: found.status === "غیرفعال" ? "غیرفعال" as const : "فعال" as const,
-        } : {}),
-        ...(override ?? {}),
-      };
-      setUser(merged);
-      setRole(roleToKey[merged.role] ?? merged.role);
-      setAccess(accessToKey[merged.access] ?? merged.access);
-    } catch {
-      setUser(initial);
-    }
-  }, [id, initial]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice("هیچ تغییری ذخیره نشد. مدیریت واقعی کاربران در این پیش‌نمایش فعال نیست.");
   }
-
-  if (!user) return <section><p role="status">این کاربر نمونه در این مرورگر وجود ندارد.</p>
-    <Link href="/brokerage/settings">بازگشت به تنظیمات</Link></section>;
 
   return (
     <div className="brokerage-manage-user" data-node-id="405:2" data-name="Brokerage / Settings / Manage User">
@@ -96,7 +55,7 @@ export function ManageUserForm({ id, initial }: { id: string; initial: UserRecor
 
           {notice && <p role="status">{notice}</p>}
           <div className="brokerage-manage-user__actions">
-            {user.status === "فعال" && !id.startsWith("preview-") ? (
+            {user.status === "فعال" ? (
               <Link className="brokerage-manage-user__button brokerage-manage-user__button--secondary" href={`/brokerage/settings/users/${id}/deactivate`}>غیرفعال کردن</Link>
             ) : (
               <button className="brokerage-manage-user__button brokerage-manage-user__button--secondary" type="button" onClick={() => setNotice("وضعیت هیچ حسابی در پیش‌نمایش تغییر نمی‌کند.")}>پیش‌نمایش تغییر وضعیت</button>

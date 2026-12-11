@@ -22,7 +22,7 @@ type PageProps = {
 
 export default async function BrokerageSettingsManageUserPage({ params }: PageProps) {
   const { id } = await params;
-  if (!Object.hasOwn(users, id) && !/^preview-[0-9]{10,15}$/u.test(id)) notFound();
-  const user = Object.hasOwn(users, id) ? users[id] : null;
+  if (!Object.hasOwn(users, id)) notFound();
+  const user = users[id];
   return <ManageUserForm id={id} initial={user} />;
 }
