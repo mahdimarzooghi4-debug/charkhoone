@@ -154,6 +154,7 @@ public sealed class TrustedBankFundingIntegrationTests(CharkhooneApiFactory fact
         Assert.Equal("pending", pending.Review!.Status);
         Assert.Equal(code, pending.Review.TrackingCode);
         Assert.Null(pending.Review.OfficialInquiryUrl);
+        Assert.Null(pending.Review.IndependentBindingReady);
         Assert.Equal(KhodnevisCaseOutcome.Ok,
             (await Review(x => x.SubmitAsync(second.ApplicationId, second.ApplicantId, code, true, now, default))).Outcome);
         Assert.Equal(KhodnevisCaseOutcome.Ok,
@@ -188,22 +189,40 @@ public sealed class TrustedBankFundingIntegrationTests(CharkhooneApiFactory fact
         }
         Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
         Assert.Equal(KhodnevisCaseOutcome.Conflict, (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, wrongCode, true, true, "valid", null, now, default))).Outcome);
+            seeded.ApplicationId, bankId, analyst, wrongCode, true, "valid", null, now, default))).Outcome);
         Assert.Equal(KhodnevisCaseOutcome.InvalidInput, (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, true, false, "valid", null, now, default))).Outcome);
+            seeded.ApplicationId, bankId, analyst, code, false, "valid", null, now, default))).Outcome);
         Assert.Equal("unavailable", (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, true, false, "unavailable", "registry_unavailable", now, default))).Review!.Status);
+            seeded.ApplicationId, bankId, analyst, code, true, "unavailable", "registry_unavailable", now, default))).Review!.Status);
         Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
         Assert.Equal(0, bank.CallCount);
         Assert.Equal(0, fund.FreezeCallCount);
 
         var valid = await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, true, true, "valid", null, now.AddMinutes(1), default));
+            seeded.ApplicationId, bankId, analyst, code, true, "valid", null, now.AddMinutes(1), default));
         Assert.Equal("valid", valid.Review!.Status);
+        Assert.False(valid.Review.IndependentBindingReady);
+        Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
+        Assert.Equal(0, bank.CallCount);
+        Assert.Equal(0, fund.FreezeCallCount);
+
+        // Independent, trusted-code claim fixture, not written by any manual review route.
+        await using (var db = CreateDbContext())
+        {
+            var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(code)));
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO khodnevis_application_claims ("Fingerprint", "CreditApplicationId")
+                VALUES ({fingerprint}, {seeded.ApplicationId})
+                """);
+        }
+
+        Assert.True((await Review(x => x.ReadAssignedAsync(seeded.ApplicationId, bankId, analyst, default)))
+            .Review!.IndependentBindingReady);
         Assert.Equal(KhodnevisCaseOutcome.Ok, (await Review(x => x.AssignAsync(
             second.ApplicationId, bankId, supervisor, analyst, now, default))).Outcome);
         var duplicate = await Review(x => x.RecordAsync(
-            second.ApplicationId, bankId, analyst, code, true, true, "valid", null, now, default));
+            second.ApplicationId, bankId, analyst, code, true, "valid", null, now, default));
         Assert.Equal(KhodnevisCaseOutcome.Conflict, duplicate.Outcome);
         Assert.Null(duplicate.Review);
 

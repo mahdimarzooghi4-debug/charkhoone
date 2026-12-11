@@ -8,7 +8,7 @@ namespace Charkhoone.Infrastructure.Contracts;
 public enum KhodnevisCaseOutcome { Ok, NotFound, Conflict, InvalidInput }
 
 public sealed record KhodnevisCaseView(string TrackingCode, string Status, string? Reason, DateTimeOffset? ReviewedAtUtc,
-    string? OfficialInquiryUrl = null);
+    string? OfficialInquiryUrl = null, bool? IndependentBindingReady = null);
 
 public sealed record KhodnevisCaseResult(KhodnevisCaseOutcome Outcome, KhodnevisCaseView? Review = null);
 
@@ -97,14 +97,13 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         var review = await FindAsync(caseId, ct);
         return app is not null && review is not null && review.AssignedAnalystId == analystId && MatchesPlan(app, review, bankId)
             && await ResolveBankAsync(app, ct) == bankId
-            ? ToResult(review, includeInquiry: true) : new(KhodnevisCaseOutcome.NotFound);
+            ? await ToAssignedResultAsync(caseId, review, ct) : new(KhodnevisCaseOutcome.NotFound);
     }
 
     public async Task<KhodnevisCaseResult> RecordAsync(Guid caseId, string bankId, Guid analystId, string? rawCode,
-        bool checkedOfficialInquiry, bool matchesCaseParties, string? decision, string? reason, DateTimeOffset now, CancellationToken ct)
+        bool checkedOfficialInquiry, string? decision, string? reason, DateTimeOffset now, CancellationToken ct)
     {
-        if (!checkedOfficialInquiry || (decision == Valid && !matchesCaseParties)
-            || KhodnevisApplicationClaims.NormalizeCode(rawCode) is not { } code
+        if (!checkedOfficialInquiry || KhodnevisApplicationClaims.NormalizeCode(rawCode) is not { } code
             || !IsDecisionAllowed(decision, reason))
             return new(KhodnevisCaseOutcome.InvalidInput);
 
@@ -116,10 +115,12 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
             return new(KhodnevisCaseOutcome.NotFound);
         if (review.TrackingCode != code || review.Fingerprint != KhodnevisApplicationClaims.Fingerprint(code))
             return new(KhodnevisCaseOutcome.Conflict);
-        if (review.Status == decision && review.Reason == reason) return ToResult(review, includeInquiry: true);
+        if (review.Status == decision && review.Reason == reason) return await ToAssignedResultAsync(caseId, review, ct);
         if (review.Status is Valid or Invalid) return new(KhodnevisCaseOutcome.Conflict);
 
-        if (decision == Valid && !await KhodnevisApplicationClaims.TryClaimAsync(db, caseId, review.Fingerprint, ct))
+        // A public valid/invalid lookup does not prove which parties own the code.
+        // Never create a claim from this human result; the independent trusted flow owns claims.
+        if (decision == Valid && await KhodnevisApplicationClaims.ConflictsAsync(db, caseId, review.Fingerprint, ct))
             return new(KhodnevisCaseOutcome.Conflict);
 
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -129,10 +130,11 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
             WHERE "CreditApplicationId" = {caseId}
             """, ct);
         AddAudit(caseId, analystId, $"khodnevis_manual_review_{decision}",
-            reason ?? "Analyst attested an official inquiry; not verification of PDF terms.", now);
+            reason ?? "Analyst attested code validity only; no verification of parties or PDF terms.", now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return new(KhodnevisCaseOutcome.Ok, new(code, decision!, reason, now, InquiryUrl + code));
+        return new(KhodnevisCaseOutcome.Ok, new(code, decision!, reason, now, InquiryUrl + code,
+            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, review.Fingerprint, ct)));
     }
 
     internal static Task<bool> IsFundingAllowedAsync(CharkhooneDbContext db, CreditApplicationRow application,
@@ -185,9 +187,13 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         _ => false,
     };
 
-    private static KhodnevisCaseResult ToResult(ReviewRow row, bool includeInquiry = false) =>
+    private static KhodnevisCaseResult ToResult(ReviewRow row) =>
+        new(KhodnevisCaseOutcome.Ok, new(row.TrackingCode, row.Status, row.Reason, row.ReviewedAtUtc));
+
+    private async Task<KhodnevisCaseResult> ToAssignedResultAsync(Guid caseId, ReviewRow row, CancellationToken ct) =>
         new(KhodnevisCaseOutcome.Ok, new(row.TrackingCode, row.Status, row.Reason, row.ReviewedAtUtc,
-            includeInquiry ? InquiryUrl + row.TrackingCode : null));
+            InquiryUrl + row.TrackingCode,
+            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, row.Fingerprint, ct)));
 
     private void AddAudit(Guid id, Guid actor, string action, string reason, DateTimeOffset now) =>
         db.AuditEvents.Add(new AuditEventRow

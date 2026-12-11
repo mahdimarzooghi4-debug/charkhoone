@@ -20,14 +20,18 @@ internal static class KhodnevisApplicationClaims
             INSERT INTO khodnevis_application_claims ("Fingerprint", "CreditApplicationId")
             VALUES ({fingerprint}, {applicationId}) ON CONFLICT DO NOTHING
             """, ct);
-        return inserted == 1 || await db.Database.SqlQuery<bool>(
+        return inserted == 1 || await HasMatchingClaimAsync(db, applicationId, fingerprint, ct);
+    }
+
+    internal static Task<bool> HasMatchingClaimAsync(
+        CharkhooneDbContext db, Guid applicationId, string fingerprint, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>(
             $"""
             SELECT EXISTS (
                 SELECT 1 FROM khodnevis_application_claims
                 WHERE "Fingerprint" = {fingerprint} AND "CreditApplicationId" = {applicationId}
             ) AS "Value"
             """).SingleAsync(ct);
-    }
 
     internal static Task<bool> ConflictsAsync(
         CharkhooneDbContext db, Guid applicationId, string fingerprint, CancellationToken ct) =>
