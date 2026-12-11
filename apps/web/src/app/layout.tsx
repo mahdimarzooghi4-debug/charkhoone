@@ -15,7 +15,14 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "چارخونه", statusBarStyle: "default" },
   // Next emits the unprefixed capability tag; retain the Safari fallback as well.
   other: { "apple-mobile-web-app-capable": "yes" },
-  icons: { apple: { url: "/pwa/apple-touch-icon.png", sizes: "180x180", type: "image/png" } },
+  // Setting custom Apple icons also requires explicit browser tab icons.
+  icons: {
+    icon: [
+      { url: "/pwa/charkhoone-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", sizes: "256x256", type: "image/svg+xml" },
+    ],
+    apple: { url: "/pwa/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+  },
 };
 
 export const viewport: Viewport = {
