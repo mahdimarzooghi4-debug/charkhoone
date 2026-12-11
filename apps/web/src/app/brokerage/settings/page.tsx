@@ -1,7 +1,4 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
 
 export type PanelUser = {
   name: string;
@@ -12,9 +9,6 @@ export type PanelUser = {
   slug: string;
   mobile?: string;
 };
-
-export const BROKERAGE_USERS_KEY = "charkhoone.brokerage.preview.users";
-export const BROKERAGE_USER_OVERRIDES_KEY = "charkhoone.brokerage.preview.user-overrides";
 
 export const baseUsers: PanelUser[] = [
   { name: "علی رضایی", role: "مدیر پنل", access: "کامل", lastActive: "امروز، ۱۳:۴۵", status: "فعال", slug: "ali-rezaei", mobile: "۰۹۱۲۳۴۵۶۷۸۹" },
@@ -34,46 +28,8 @@ const policies = [
   { label: "رکوردهای نامنطبق", value: "نیازمند بررسی اپراتور" },
 ] as const;
 
-function readAddedUsers(): PanelUser[] {
-  try {
-    const raw = window.localStorage.getItem(BROKERAGE_USERS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed as PanelUser[] : [];
-  } catch {
-    return [];
-  }
-}
-
-function readOverrides(): Record<string, Partial<PanelUser>> {
-  try {
-    const raw = window.localStorage.getItem(BROKERAGE_USER_OVERRIDES_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed as Record<string, Partial<PanelUser>> : {};
-  } catch {
-    return {};
-  }
-}
-
 export default function BrokerageSettingsPage() {
-  const [addedUsers, setAddedUsers] = useState<PanelUser[]>([]);
-  const [overrides, setOverrides] = useState<Record<string, Partial<PanelUser>>>({});
-
-  useEffect(() => {
-    setAddedUsers(readAddedUsers());
-    setOverrides(readOverrides());
-
-    const refresh = () => {
-      setAddedUsers(readAddedUsers());
-      setOverrides(readOverrides());
-    };
-    window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
-  }, []);
-
-  const users = useMemo(
-    () => [...addedUsers, ...baseUsers].map((user) => ({ ...user, ...(overrides[user.slug] ?? {}) })),
-    [addedUsers, overrides],
-  );
+  const users = baseUsers;
   const activeCount = users.filter((user) => user.status === "فعال").length;
   const managersCount = users.filter((user) => user.role === "مدیر پنل").length;
 

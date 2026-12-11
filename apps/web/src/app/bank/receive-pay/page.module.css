@@ -63,3 +63,6 @@
 .actionType { direction: rtl; text-align: right; }
 .opLeft { direction: ltr; flex: 0 0 170px; }
 @media (max-width: 620px) { .opLeft { flex-basis: auto; } }
+
+.searchField input { width: 100%; min-width: 0; border: 0; background: transparent; padding: 8px; font: inherit; }
+.historyToolbar select { font: inherit; }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { baseUsers, type BankUser } from "./preview-users";
 import { useEffect, useMemo, useState } from "react";
 import shell from "../panel.module.css";
 import styles from "./page.module.css";
@@ -17,21 +18,6 @@ const assets = {
 
 const USER_STORAGE_KEY = "charkhoone.bank.preview.users";
 const BANK_INFO_KEY = "charkhoone.bank.preview.info";
-
-type BankUser = {
-  name: string;
-  role: string;
-  mobile: string;
-  last: string;
-  status: "فعال" | "غیرفعال";
-  tone: "active" | "inactive";
-};
-
-const baseUsers: BankUser[] = [
-  { name:"علی رضایی", role:"مدیر تیم", mobile:"۰۹۱۲•••۱۲۳۴", last:"امروز، ۱۰:۴۵", status:"فعال", tone:"active" },
-  { name:"مریم احمدی", role:"کارشناس", mobile:"۰۹۱۲•••۵۶۷۸", last:"دیروز، ۱۶:۲۰", status:"فعال", tone:"active" },
-  { name:"حسین کریمی", role:"کارشناس", mobile:"۰۹۱۲•••۹۸۷۶", last:"۵ روز پیش", status:"غیرفعال", tone:"inactive" },
-];
 
 const connections = [
   ["خدمات بانکی","اتصال عملیاتی بانک در دسترس نیست.","متصل نیست"],
@@ -99,7 +85,9 @@ export default function BankSettingsPage() {
 
         <section className={`${styles.card} ${styles.users}`}>
           <div className={styles.usersTop}><Link href="/bank/settings/users/new" className={styles.addButton}>+ افزودن کاربر</Link><div className={styles.usersTitle}><h2>کاربران بانک</h2><span>مدیریت کاربران دارای دسترسی به پنل چارخونه</span></div></div>
-          <div className={styles.tableWrap}><div className={styles.table}><div className={styles.tableHeader}><span>اقدام</span><span>وضعیت</span><span>آخرین فعالیت</span><span>شماره موبایل</span><span>نقش</span><span>نام</span></div>{users.map((user,index) => <div className={styles.tableRow} key={`${user.name}-${user.mobile}-${index}`}><Link href="/bank/settings/users/1" className={styles.manage}>مدیریت</Link><span className={user.tone === "active" ? styles.activeBadge : styles.inactiveBadge}>{user.status}</span><span className={styles.muted}>{user.last}</span><span className={styles.muted}>{user.mobile}</span><span className={styles.value}>{user.role}</span><span className={styles.name}>{user.name}</span></div>)}</div></div>
+          <div className={styles.tableWrap}><div className={styles.table}><div className={styles.tableHeader}><span>اقدام</span><span>وضعیت</span><span>آخرین فعالیت</span><span>شماره موبایل</span><span>نقش</span><span>نام</span></div>{users.map((user,index) => <div className={styles.tableRow} key={`${user.name}-${user.mobile}-${index}`}>{baseUsers.includes(user) && user.slug ?
+  <Link href={`/bank/settings/users/sample/${user.slug}`} className={styles.manage}>مشاهدهٔ نمونه</Link> :
+  <details><summary className={styles.manage}>جزئیات محلی</summary><p>{user.name} · {user.role}</p><small>فقط دادهٔ قدیمی همین مرورگر؛ دسترسی واقعی ندارد.</small></details>}<span className={user.tone === "active" ? styles.activeBadge : styles.inactiveBadge}>{user.status}</span><span className={styles.muted}>{user.last}</span><span className={styles.muted}>{user.mobile}</span><span className={styles.value}>{user.role}</span><span className={styles.name}>{user.name}</span></div>)}</div></div>
         </section>
 
         <section className={styles.card}><h2>سطح دسترسی</h2><div className={styles.divider} /><div className={styles.roles}><div className={styles.role}><span className={styles.roleBadge}>کارشناس</span><p>دسترسی عملیاتی به درخواست‌ها و پرونده‌های مالی در محدوده مجاز</p></div><div className={styles.role}><span className={styles.roleBadge}>مدیر تیم</span><p>دسترسی مدیریتی به کاربران، طرح‌ها، درخواست‌ها، عملیات مالی و تنظیمات</p></div></div></section>
