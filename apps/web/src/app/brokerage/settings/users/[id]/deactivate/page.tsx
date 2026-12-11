@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import BrokerageSettingsManageUserPage from "../page";
 import { DeactivateUserButton } from "./DeactivateUserButton";
@@ -15,7 +16,8 @@ type PageProps = {
 
 export default async function BrokerageDeactivateUserPage({ params }: PageProps) {
   const { id } = await params;
-  const userName = userNames[id] ?? "کاربر انتخاب‌شده";
+  if (!Object.hasOwn(userNames, id)) notFound();
+  const userName = userNames[id];
 
   return (
     <div
@@ -37,12 +39,12 @@ export default async function BrokerageDeactivateUserPage({ params }: PageProps)
         <div className="brokerage-deactivate-user__copy">
           <h1 id="brokerage-deactivate-user-title">غیرفعال کردن کاربر؟</h1>
           <p id="brokerage-deactivate-user-description">
-            با غیرفعال شدن «{userName}»، دسترسی او به پنل کارگزاری فوراً قطع می‌شود. اطلاعات و سوابق فعالیت کاربر حفظ خواهد شد.
+            این نمونهٔ غیرفعال‌سازی «{userName}» است؛ هیچ دسترسی یا سابقه‌ای تغییر نمی‌کند.
           </p>
         </div>
 
         <p className="brokerage-deactivate-user__warning">
-          این کاربر بعداً دوباره قابل فعال‌سازی است.
+          تغییر وضعیت حساب واقعی نیازمند ورود دارای مجوز است.
         </p>
 
         <div className="brokerage-deactivate-user__actions">
@@ -52,7 +54,7 @@ export default async function BrokerageDeactivateUserPage({ params }: PageProps)
           >
             انصراف
           </Link>
-          <DeactivateUserButton id={id} />
+          <DeactivateUserButton />
         </div>
       </section>
     </div>
