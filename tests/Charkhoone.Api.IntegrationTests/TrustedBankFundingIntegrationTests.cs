@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Claims;
+using Charkhoone.Api.Security;
 using System.Text.Json;
 using Charkhoone.Application.BankFunding;
 using Charkhoone.Application.Contracts;
@@ -6,10 +8,12 @@ using Charkhoone.Domain.Contracts;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.BankFunding;
+using Charkhoone.Infrastructure.Contracts;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Charkhoone.Api.IntegrationTests;
@@ -110,6 +114,126 @@ public sealed class TrustedBankFundingIntegrationTests(CharkhooneApiFactory fact
         Assert.Equal(ProcessBankFundingOutcome.AlreadyFunded, replay.Outcome);
         Assert.Equal(1, bank.CallCount);
         Assert.Equal(1, fund.FreezeCallCount);
+    }
+
+    [Fact]
+    public async Task EnrolledCaseRequiresAssignedReviewBeforeFunding_AndCannotReserveFromUploadAlone()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var seeded = await SeedDecisionReadyAsync(now);
+        var second = await SeedDecisionReadyAsync(now);
+        const string bankId = "integration-bank";
+        var analyst = Guid.NewGuid();
+        var supervisor = Guid.NewGuid();
+        var code = Random.Shared.NextInt64(1_000_000_000_000L, 10_000_000_000_000L).ToString();
+        var alternate = string.Concat(code.Select(c => "۰۱۲۳۴۵۶۷۸۹"[c - '0']));
+        string wrongCode = code[..12] + (code[12] == '1' ? '2' : '1');
+
+        await using (var db = CreateDbContext())
+        {
+            db.Users.AddRange(
+                new UserRow { Id = analyst, OidcSubject = $"analyst-{analyst}", CreatedAtUtc = now },
+                new UserRow { Id = supervisor, OidcSubject = $"supervisor-{supervisor}", CreatedAtUtc = now });
+            // The seeded trusted eligibility simulates the later gate state without modifying finance logic.
+            foreach (var id in new[] { seeded.ApplicationId, second.ApplicationId })
+                (await db.CreditApplications.SingleAsync(x => x.Id == id)).Status = CreditApplicationStatus.PropertyContractPending;
+            await db.SaveChangesAsync();
+        }
+
+        async Task<KhodnevisCaseResult> Review(Func<EfKhodnevisCaseReviewService, Task<KhodnevisCaseResult>> call)
+        {
+            await using var db = CreateDbContext();
+            return await call(new(db));
+        }
+
+        Assert.Equal(KhodnevisCaseOutcome.NotFound,
+            (await Review(x => x.SubmitAsync(seeded.ApplicationId, second.ApplicantId, code, true, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.InvalidInput,
+            (await Review(x => x.SubmitAsync(seeded.ApplicationId, seeded.ApplicantId, code, false, now, default))).Outcome);
+        var pending = await Review(x => x.SubmitAsync(seeded.ApplicationId, seeded.ApplicantId, alternate, true, now, default));
+        Assert.Equal("pending", pending.Review!.Status);
+        Assert.Equal(code, pending.Review.TrackingCode);
+        Assert.Null(pending.Review.OfficialInquiryUrl);
+        Assert.Equal(KhodnevisCaseOutcome.Ok,
+            (await Review(x => x.SubmitAsync(second.ApplicationId, second.ApplicantId, code, true, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.Ok,
+            (await Review(x => x.SubmitAsync(seeded.ApplicationId, seeded.ApplicantId, code, true, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.Conflict,
+            (await Review(x => x.SubmitAsync(seeded.ApplicationId, seeded.ApplicantId, wrongCode, true, now, default))).Outcome);
+
+        Assert.Equal(KhodnevisCaseOutcome.NotFound,
+            (await Review(x => x.ReadAssignedAsync(seeded.ApplicationId, bankId, analyst, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.NotFound,
+            (await Review(x => x.AssignAsync(seeded.ApplicationId, "another-bank", supervisor, analyst, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.Ok,
+            (await Review(x => x.AssignAsync(seeded.ApplicationId, bankId, supervisor, analyst, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.NotFound,
+            (await Review(x => x.ReadAssignedAsync(seeded.ApplicationId, bankId, supervisor, default))).Outcome);
+        var assigned = await Review(x => x.ReadAssignedAsync(seeded.ApplicationId, bankId, analyst, default));
+        Assert.Equal("https://khodnevis.mrud.ir/inquiry/?tracking_code=" + code, assigned.Review!.OfficialInquiryUrl);
+
+        await using (var db = CreateDbContext())
+        {
+            (await db.CreditApplications.SingleAsync(x => x.Id == seeded.ApplicationId)).Status = CreditApplicationStatus.DecisionReady;
+            await db.SaveChangesAsync();
+        }
+        var bank = new RecordingBankAdapter(new(BankApprovalDecisionStatus.Approved,
+            "integration-bank-provider", 1_000_000_000m, "case-review-bank"));
+        var fund = new RecordingFundAdapter(new(FundPrincipalFreezeStatus.Confirmed,
+            "integration-fund", "case-review-fund", "case-review-freeze"));
+        async Task<ProcessBankFundingResult> Fund()
+        {
+            await using var db = CreateDbContext();
+            return await new EfBankFundingService(db, bank, fund).ProcessAsync(seeded.ApplicationId, seeded.ApplicantId, now);
+        }
+        Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.Conflict, (await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, wrongCode, true, true, "valid", null, now, default))).Outcome);
+        Assert.Equal(KhodnevisCaseOutcome.InvalidInput, (await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, code, true, false, "valid", null, now, default))).Outcome);
+        Assert.Equal("unavailable", (await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, code, true, false, "unavailable", "registry_unavailable", now, default))).Review!.Status);
+        Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
+        Assert.Equal(0, bank.CallCount);
+        Assert.Equal(0, fund.FreezeCallCount);
+
+        var valid = await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, code, true, true, "valid", null, now.AddMinutes(1), default));
+        Assert.Equal("valid", valid.Review!.Status);
+        Assert.Equal(KhodnevisCaseOutcome.Ok, (await Review(x => x.AssignAsync(
+            second.ApplicationId, bankId, supervisor, analyst, now, default))).Outcome);
+        var duplicate = await Review(x => x.RecordAsync(
+            second.ApplicationId, bankId, analyst, code, true, true, "valid", null, now, default));
+        Assert.Equal(KhodnevisCaseOutcome.Conflict, duplicate.Outcome);
+        Assert.Null(duplicate.Review);
+
+        // Review did not perform funding. Existing deferred funding path still checks trusted terms,
+        // eligibility, approval and freeze independently.
+        Assert.Equal(0, bank.CallCount);
+        Assert.Equal(ProcessBankFundingOutcome.Funded, (await Fund()).Outcome);
+        Assert.Equal(1, bank.CallCount);
+        Assert.Equal(1, fund.FreezeCallCount);
+    }
+
+    [Fact]
+    public void AnalystRoleRequiresOidcRoleAndSubjectScopedToExactlyOneBank()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["KhodnevisCaseReview:Enabled"] = "true",
+            ["KhodnevisCaseReview:Staff:0:Subject"] = "test-analyst",
+            ["KhodnevisCaseReview:Staff:0:BankId"] = "integration-bank",
+            ["KhodnevisCaseReview:Staff:0:Role"] = KhodnevisCaseReviewOptions.Analyst,
+        }).Build();
+        ClaimsPrincipal Principal(string role) => new(new ClaimsIdentity(new[]
+        {
+            new Claim("sub", "test-analyst"), new Claim("role", role),
+        }, "test"));
+        var options = new KhodnevisCaseReviewOptions(configuration);
+        Assert.True(options.MayAct(Principal(KhodnevisCaseReviewOptions.Analyst), "integration-bank", KhodnevisCaseReviewOptions.Analyst));
+        Assert.False(options.MayAct(Principal(KhodnevisCaseReviewOptions.Analyst), "other-bank", KhodnevisCaseReviewOptions.Analyst));
+        Assert.False(options.MayAct(Principal(KhodnevisCaseReviewOptions.Supervisor), "integration-bank", KhodnevisCaseReviewOptions.Analyst));
+        Assert.False(new KhodnevisCaseReviewOptions(new ConfigurationBuilder().Build()).Enabled);
     }
 
     [Fact]

@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Domain.Contracts;
@@ -209,7 +207,7 @@ public sealed class EfPropertyContractRegistrationService(
         if (isKhodnevis)
         {
             if (!string.Equals(response.Provider, ExternalPropertyContractEvidenceProviders.Khodnevis, StringComparison.Ordinal)
-                || !TryFingerprintKhodnevisCode(response.VerifiedKhodnevisTrackingCode, out khodnevisFingerprint))
+                || !KhodnevisApplicationClaims.TryFingerprintCode(response.VerifiedKhodnevisTrackingCode, out khodnevisFingerprint))
             {
                 return await ApplyIndeterminateAsync(
                     applicationId, applicantUserId, verificationRequest.Id,
@@ -290,7 +288,7 @@ public sealed class EfPropertyContractRegistrationService(
                 }
             }
             if (khodnevisFingerprint is not null
-                && !await TryClaimKhodnevisCodeAsync(applicationId, khodnevisFingerprint, cancellationToken))
+                && !await KhodnevisApplicationClaims.TryClaimAsync(dbContext, applicationId, khodnevisFingerprint, cancellationToken))
             {
                 await resultTransaction.RollbackAsync(cancellationToken);
                 return Empty(ReconcilePropertyContractOutcome.Conflict);
@@ -684,59 +682,6 @@ public sealed class EfPropertyContractRegistrationService(
         {
             return false;
         }
-    }
-
-    private async Task<bool> TryClaimKhodnevisCodeAsync(
-        Guid applicationId, string fingerprint, CancellationToken cancellationToken)
-    {
-        // The claim commits with the draft/verification request, before terms capture.
-        // On contention PostgreSQL arbitrates both unique keys; the next READ COMMITTED
-        // statement can see the winner. Never return another application's details.
-        var inserted = await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO khodnevis_application_claims ("Fingerprint", "CreditApplicationId")
-            VALUES ({fingerprint}, {applicationId}) ON CONFLICT DO NOTHING
-            """,
-            cancellationToken);
-        return inserted == 1 || await dbContext.Database.SqlQuery<bool>(
-            $"""
-            SELECT EXISTS (
-                SELECT 1 FROM khodnevis_application_claims
-                WHERE "Fingerprint" = {fingerprint} AND "CreditApplicationId" = {applicationId}
-            ) AS "Value"
-            """)
-            .SingleAsync(cancellationToken);
-    }
-
-    private static bool TryFingerprintKhodnevisCode(string? code, out string? fingerprint)
-    {
-        fingerprint = null;
-        var trimmed = code?.Trim();
-        if (trimmed is not { Length: 13 })
-        {
-            return false;
-        }
-
-        Span<char> canonical = stackalloc char[13];
-        for (var index = 0; index < canonical.Length; index++)
-        {
-            var digit = trimmed[index];
-            canonical[index] = digit switch
-            {
-                >= '0' and <= '9' => digit,
-                >= '\u06f0' and <= '\u06f9' => (char)('0' + digit - '\u06f0'),
-                >= '\u0660' and <= '\u0669' => (char)('0' + digit - '\u0660'),
-                _ => '\0',
-            };
-            if (canonical[index] == '\0')
-            {
-                return false;
-            }
-        }
-
-        // A digest limits casual copies of the input; it is not an anonymity boundary.
-        fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(new string(canonical))));
-        return true;
     }
 
     private static bool HasValidContractBinding(

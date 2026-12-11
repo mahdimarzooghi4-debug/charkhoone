@@ -73,6 +73,8 @@ builder.Services
     });
 var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(pilotOperationsOptions);
+builder.Services.AddSingleton<KhodnevisCaseReviewOptions>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Contracts.EfKhodnevisCaseReviewService>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -157,6 +159,7 @@ api.MapGet("", () => Results.Ok(new
     status = "ready"
 })).AllowAnonymous();
 api.MapCreditApplicationEndpoints();
+api.MapKhodnevisCaseReviewEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
