@@ -33,7 +33,7 @@ export default function KhodnevisIdentityPreviewPage() {
           </p>
           <button type="button" className={styles.primaryAction} disabled
             aria-disabled="true">تطبیق و استعلام خودنویس هنوز فعال نیست</button>
-          <Link className={styles.backLink} href="/user/contracts/register">بازگشت به کد رهگیری نمونه</Link>
+          <Link className={styles.backLink} href="/user/contracts/register">بازگشت به بارگذاری قرارداد</Link>
         </section>
       </section>
       <UserPanelSidebar nodeId="142:1878" />

@@ -207,18 +207,20 @@ require("figma.com/api/mcp/asset/" not in register_text,
 
 lookup_text = read(USER_ROOT / "contracts/register/result/page.tsx")
 lookup_css = read(USER_ROOT / "contracts/register/result/page.module.css")
-require('"use client";' in lookup_text and 'useState<ContractRole>("tenant")' in lookup_text,
-        "contract lookup result role selection must be interactive")
-require('checked={selectedRole === "owner"}' in lookup_text and
-        'checked={selectedRole === "tenant"}' in lookup_text and
-        'onChange={() => setSelectedRole("owner")}' in lookup_text and
-        'onChange={() => setSelectedRole("tenant")}' in lookup_text and
+require('"use client";' in lookup_text and 'useState<ContractRole | null>(null)' in lookup_text,
+        "PDF result must require the user to select a role explicitly")
+require('checked={selectedRole === role}' in lookup_text and
+        'onChange={() => setSelectedRole(role)}' in lookup_text and
         'role="radiogroup"' in lookup_text,
-        "contract lookup role radio buttons must update exclusive selection")
-require('href={nextHref}' in lookup_text and
-        '"/user/contracts/123456789012/owner/connected"' in lookup_text and
+        "contract review role radio buttons must update exclusive selection")
+require('router.push(nextHref)' in lookup_text and 'confirmDraft(reviewed, selectedRole)' in lookup_text and
+        '"/user/contracts/123456789012/owner/connected?source=pdf"' in lookup_text and
         '"/user/contracts/register/plans"' in lookup_text,
-        "contract lookup continuation must honor selected owner or tenant preview route")
+        "contract review must continue to the existing owner or tenant preview after confirmation")
+pdf_form = read(USER_ROOT / "contracts/register/ContractPdfForm.tsx")
+require('<ContractPdfForm' in register_text and 'type="file" accept=".pdf,application/pdf"' in pdf_form and
+        'type="text"' not in pdf_form and 'readContractPdf(input)' in pdf_form,
+        "registration entry must request only the PDF and run the local reader")
 require("<UserPanelSidebar" in lookup_text and 'alertBadge' not in sidebar_code,
         "contract lookup result must use shared sidebar without static count")
 require("<UserPanelSidebar" in lookup_text and "place-items: center;" in sidebar_css,
@@ -234,28 +236,24 @@ require('.roleOption input[type="radio"]' in lookup_css and
         'max-height: 18px;' in lookup_css and
         'aspect-ratio: 1 / 1;' in lookup_css,
         "lookup radio must stay circular despite global 48px input minimum height")
-require('<p data-node-id="150:769">سلام، علی رضایی</p>' in lookup_text and
+require('بازبینی اطلاعات قرارداد' in lookup_text and
         '.headerRight { gap: 4px; direction: rtl; align-items: stretch; }' in lookup_css and
         '.headerRight h1, .headerRight p { width: 100%; direction: rtl; text-align: right; }' in lookup_css,
-        "lookup top greeting must align to the right edge under the inquiry title")
-require(lookup_text.count('className={styles.nationalId} dir="rtl"') == 2 and
-        lookup_text.count('<bdi dir="ltr">') == 2 and
-        '.partyInfo > .nationalId { width: 100%; display: flex; flex-direction: row; justify-content: flex-start;' in lookup_css and
-        '.nationalId bdi { direction: ltr; unicode-bidi: isolate; }' in lookup_css,
-        "both role-card national ID labels must start at the right with isolated LTR numerals")
-require(lookup_text.count('<span className={styles.partyInfo} dir="rtl">') == 2 and
-        '<strong>علی رضایی</strong>' in lookup_text and
-        bool(re.search(r"\.partyInfo\s*\{[^}]*display:\s*grid\s*;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;[^}]*direction:\s*rtl\s*;[^}]*text-align:\s*right\s*;", lookup_css)) and
-        bool(re.search(r"\.partyInfo\s*>\s*\*\s*\{[^}]*width:\s*100%\s*;[^}]*display:\s*block\s*;[^}]*text-align:\s*right\s*;", lookup_css)),
-        "owner/tenant names including Ali Rezaei must occupy full-width RTL rows flush right inside role cards")
+        "contract review header must use RTL alignment without a fake user greeting")
+require('fields={partyFields}' in lookup_text and
+        'defaultValue={current?.value ?? ""}' in lookup_text and
+        '<label htmlFor={field}' in lookup_text and
+        'className={styles.contractField}' in lookup_text and
+        'کد ملی:' not in lookup_text,
+        "review must show editable extracted party fields, not fabricated or collected national IDs")
 for asset_name, asset_file in contracts_assets.items():
     require(f'/brand/{asset_file}' in sidebar_code,
             f"contract lookup result should use stable {asset_name} sidebar asset")
 require('className={styles.officialNotice}' in lookup_text and
         '<span className={styles.noticeIcon} aria-hidden="true">ⓘ</span><span className={styles.noticeText}>' in lookup_text and
-        'از سامانهٔ خودنویس استعلام نشده است.' in lookup_text and
+        'استعلام نشده است.' in lookup_text and
         'assets.info' not in lookup_text,
-        "lookup bottom notice must show a stable information marker and disclose sample data")
+        "lookup bottom notice must show a stable information marker and disclose lack of official verification")
 require('.officialNotice { width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr);' in lookup_css and
         'direction: rtl; text-align: right; }' in lookup_css and
         '.noticeText { min-width: 0; width: 100%; direction: rtl; text-align: right; }' in lookup_css,

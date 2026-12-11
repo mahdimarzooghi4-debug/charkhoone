@@ -109,3 +109,15 @@
 .navItem img { flex: 0 0 20px; }
 /* Center the IMAGE itself on the sidebar midpoint, independently of RTL flex alignment. */
 .logoWrap img { left: 50%; transform: translateX(-50%); }
+
+.contractField {
+  min-width: 0;
+  width: 65%;
+  padding: 8px;
+  border: 1px solid #d5d9de;
+  border-radius: 8px;
+  background: #fff;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
