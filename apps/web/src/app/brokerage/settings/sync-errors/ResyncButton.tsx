@@ -13,14 +13,10 @@ export function ResyncButton({ variant }: ResyncButtonProps) {
       ? "brokerage-sync-error-detail__button brokerage-sync-error-detail__button--primary"
       : "brokerage-sync-errors__button brokerage-sync-errors__button--primary";
 
-  return (
-    <button
-      className={className}
-      type="button"
-      onClick={() => setDone(true)}
-      aria-live="polite"
-    >
-      {done ? "بررسی مجدد انجام شد ✓" : "همگام‌سازی مجدد"}
+  return <>
+    <button className={className} type="button" onClick={() => setDone(true)}>
+      وضعیت همگام‌سازی
     </button>
-  );
+    {done && <p role="status">همگام‌سازی واقعی فعال نیست؛ هیچ درخواست مجددی ارسال نشد.</p>}
+  </>;
 }

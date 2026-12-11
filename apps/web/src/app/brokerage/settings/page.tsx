@@ -24,10 +24,8 @@ export const baseUsers: PanelUser[] = [
 ];
 
 const connectionMetrics = [
-  { label: "آخرین همگام‌سازی", value: "۱۴۰۵/۰۶/۰۸ — ۱۴:۱۰", note: "موفق" },
-  { label: "آخرین داده مالی", value: "دوره شهریور ۱۴۰۵", note: "دریافت‌شده" },
-  { label: "خطاهای تطبیق", value: "۳ رکورد", note: "نیازمند بررسی" },
-  { label: "روش دریافت", value: "API سیستم کارگزاری", note: "ورود دستی غیرفعال" },
+  { label: "آخرین همگام‌سازی", value: "—", note: "اتصال واقعی در دسترس نیست" },
+  { label: "آخرین دادهٔ مالی", value: "—", note: "اطلاعات واقعی دریافت نشده" },
 ] as const;
 
 const policies = [
@@ -87,7 +85,7 @@ export default function BrokerageSettingsPage() {
 
       <div className="brokerage-settings__top">
         <article className="brokerage-settings__users-summary">
-          <div className="brokerage-settings__section-copy"><h2>دسترسی و کاربران</h2><p>مدیریت افرادی که به پنل کارگزاری چارخونه دسترسی دارند.</p></div>
+          <div className="brokerage-settings__section-copy"><h2>دسترسی و کاربران</h2><p>این فهرست نمونه است و دسترسی واقعی ایجاد نمی‌کند.</p></div>
           <div className="brokerage-settings__user-metrics">
             <div><span>کاربران فعال</span><strong>{activeCount.toLocaleString("fa-IR")} کاربر</strong></div>
             <div><span>مدیران پنل</span><strong>{managersCount.toLocaleString("fa-IR")} کاربر</strong></div>
@@ -98,7 +96,7 @@ export default function BrokerageSettingsPage() {
 
         <article className="brokerage-settings__connection">
           <div className="brokerage-settings__connection-header">
-            <span className="brokerage-settings__status brokerage-settings__status--connected">متصل</span>
+            <span className="brokerage-settings__status brokerage-settings__status--inactive">متصل نیست</span>
             <div className="brokerage-settings__section-copy"><h2>اتصال به سیستم داخلی کارگزاری</h2><p>داده‌های منابع، گردش‌ها و سود واقعی از پنل داخلی کارگزاری همگام می‌شوند.</p></div>
           </div>
           <div className="brokerage-settings__connection-metrics">
@@ -106,8 +104,8 @@ export default function BrokerageSettingsPage() {
           </div>
           <div className="brokerage-settings__connection-footer">
             <div className="brokerage-settings__connection-actions">
-              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/sync-errors">مشاهده خطاها</Link>
-              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/api-connection">اتصال API</Link>
+              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/sync-errors">نمونهٔ خطاهای تطبیق</Link>
+              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/api-connection">وضعیت API</Link>
             </div>
             <p className="brokerage-settings__note brokerage-settings__note--wide">سود واقعی فقط از سیستم کارگزاری دریافت می‌شود و قابل ورود دستی نیست.</p>
           </div>

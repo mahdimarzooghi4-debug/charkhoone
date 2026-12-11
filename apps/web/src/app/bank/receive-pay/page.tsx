@@ -5,12 +5,12 @@ import styles from "./page.module.css";
 const assets = {
   avatar: "/brand/bank-mark.svg",
   logo: "/brand/dashboard-logo.png",
-  home: "https://www.figma.com/api/mcp/asset/9be3427a-afb5-4767-95d7-fc6d37e57a0f.svg",
-  requests: "https://www.figma.com/api/mcp/asset/f09d802f-8728-4145-a045-e03fd7b8ad19.svg",
-  plans: "https://www.figma.com/api/mcp/asset/a6ebd73f-9292-4ecb-8541-38a71ca17e02.svg",
-  payments: "https://www.figma.com/api/mcp/asset/d4338c01-495c-4bad-aca5-941d1047377b.svg",
-  settings: "https://www.figma.com/api/mcp/asset/22b62919-c589-45e1-ae51-102b100f07bb.svg",
-  logout: "https://www.figma.com/api/mcp/asset/21e31f9b-726d-442a-b97c-04e7b8c46c0a.svg",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
 
 const transactions = [

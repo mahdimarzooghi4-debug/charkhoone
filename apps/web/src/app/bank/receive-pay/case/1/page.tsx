@@ -4,12 +4,12 @@ import styles from "./page.module.css";
 
 const assets = {
   logo: "/brand/dashboard-logo.png",
-  home: "https://www.figma.com/api/mcp/asset/21a5d668-cb1b-41f8-a6c6-030c1623955c.svg",
-  requests: "https://www.figma.com/api/mcp/asset/efe0afa7-b6fa-4a4c-ba72-6db194b9bc68.svg",
-  plans: "https://www.figma.com/api/mcp/asset/4465354a-d1b5-4bab-a0c3-eccbd9e34267.svg",
-  payments: "https://www.figma.com/api/mcp/asset/7c3ec90e-be13-46fe-bfe5-db3ba25268b5.svg",
-  settings: "https://www.figma.com/api/mcp/asset/019ec4c9-c17a-4f7a-b6a3-35f9054fb53b.svg",
-  logout: "https://www.figma.com/api/mcp/asset/4ed4d413-ae3b-459b-b5be-16b8405735c0.svg",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
 
 const txRows = [

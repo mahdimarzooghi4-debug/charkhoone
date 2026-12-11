@@ -4,20 +4,25 @@ import styles from "./panel.module.css";
 const assets = {
   avatar: "/brand/bank-mark.svg",
   logo: "/brand/dashboard-logo.png",
-  home: "https://www.figma.com/api/mcp/asset/e2a910a2-55fd-4d2f-9759-bdc6f37b5a88.svg",
-  requests: "https://www.figma.com/api/mcp/asset/85bdcd86-8c4f-4037-8a5d-b45638546300.svg",
-  plans: "https://www.figma.com/api/mcp/asset/c7f204cc-53f0-463f-bef7-6b114924fb44.svg",
-  payments: "https://www.figma.com/api/mcp/asset/246dafdf-a77c-479a-a171-49ca01fe188b.svg",
-  settings: "https://www.figma.com/api/mcp/asset/6e0446b7-eab2-4824-bdb1-72cdd9913e93.svg",
-  logout: "https://www.figma.com/api/mcp/asset/d71706f3-57a1-4777-bc5c-369f32b5c7ff.svg",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
 
 const requests = [
   ["محمد رضایی", "طرح مسکن ویژه", "۵۰۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۸"],
-  ["فاطمه احمدی", "طرح اجاره به شرط تملیک", "۳۲۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۷"],
+  ["فاطمه احمدی", "طرح مسکن ویژه", "۳۵۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۷"],
   ["علی محمدی", "طرح مسکن جوانان", "۲۸۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۷"],
-  ["سارا کریمی", "طرح مسکن ویژه", "۴۵۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۶"],
+  ["سارا کریمی", "طرح مسکن ویژه", "۴۲۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۶"],
 ] as const;
+
+const sampleLinks = {
+  "محمد رضایی": "/bank/requests/1", "فاطمه احمدی": "/bank/requests/sample/1405-7542",
+  "علی محمدی": "/bank/requests/sample/1405-6103", "سارا کریمی": "/bank/requests/sample/1405-5987",
+} as const;
 
 function Sidebar() {
   return (
@@ -54,7 +59,7 @@ export default function BankDashboardPage() {
           <h2 className={styles.sectionTitle} data-node-id="260:249">نیازمند اقدام</h2>
           <div className={styles.tableWrap} data-node-id="260:250"><div className={styles.table}>
             <div className={styles.tableHeader} data-node-id="260:251"><span>اقدام</span><span>وضعیت</span><span>زمان ثبت</span><span>مبلغ درخواست</span><span>طرح</span><span>متقاضی</span></div>
-            {requests.map(([applicant, plan, amount, date], index) => <div className={styles.tableRow} key={`${applicant}-${date}`} data-node-id={`260:${258 + index * 11}`}><Link href="/bank/requests/1" className={styles.reviewLink}>بررسی درخواست</Link><span className={styles.statusReady}>آماده بررسی بانک</span><span className={styles.date}>{date}</span><span className={styles.amountCell}>{amount}</span><span>{plan}</span><span className={styles.applicant}>{applicant}</span></div>)}
+            {requests.map(([applicant, plan, amount, date], index) => <div className={styles.tableRow} key={`${applicant}-${date}`} data-node-id={`260:${258 + index * 11}`}><Link href={sampleLinks[applicant]} className={styles.reviewLink}>بررسی درخواست</Link><span className={styles.statusReady}>آماده بررسی بانک</span><span className={styles.date}>{date}</span><span className={styles.amountCell}>{amount}</span><span>{plan}</span><span className={styles.applicant}>{applicant}</span></div>)}
           </div></div>
           <Link href="/bank/requests" className={styles.viewAll} data-node-id="260:302">مشاهده همه درخواست‌ها ‹</Link>
         </section>

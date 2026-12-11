@@ -13,7 +13,12 @@ export function BrokerageShell({ children }: Readonly<{ children: React.ReactNod
 
   return (
     <div className="brokerage-shell">
-      <main className="brokerage-shell__main">{children}</main>
+      <main className="brokerage-shell__main">
+        <p role="note" dir="rtl" style={{margin: 0, padding: "8px 16px", background: "#eef7f4", color: "#174940"}}>
+          پیش‌نمایش کارگزاری: همهٔ داده‌ها نمونه‌اند؛ هیچ انتقال، همگام‌سازی یا دسترسی واقعی ایجاد نمی‌شود.
+        </p>
+        {children}
+      </main>
       <BrokerageSidebar />
     </div>
   );

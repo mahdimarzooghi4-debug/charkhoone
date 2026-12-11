@@ -34,10 +34,10 @@ const baseUsers: BankUser[] = [
 ];
 
 const connections = [
-  ["خدمات بانکی","اجرای عملیات بانکی سیستمی فعال است.","متصل"],
-  ["کارگزاری بانک","ارتباط با کارگزاری همین بانک برقرار است.","متصل"],
-  ["دریافت وضعیت تراکنش‌ها","نتیجه و وضعیت تراکنش‌ها به‌صورت سیستمی دریافت می‌شود.","فعال"],
-  ["اجرای تراکنش‌های سیستمی","عملیات مالی مجاز از داخل پنل انجام می‌شود.","فعال"],
+  ["خدمات بانکی","اتصال عملیاتی بانک در دسترس نیست.","متصل نیست"],
+  ["کارگزاری بانک","ارتباط با کارگزاری در دسترس نیست.","متصل نیست"],
+  ["دریافت وضعیت تراکنش‌ها","هیچ تراکنش واقعی خوانده نمی‌شود.","غیرفعال"],
+  ["اجرای تراکنش‌های سیستمی","پیش‌نمایش هیچ عملیات مالی انجام نمی‌دهد.","غیرفعال"],
 ] as const;
 
 function Sidebar() {
@@ -94,7 +94,7 @@ export default function BankSettingsPage() {
             <label className={styles.field}><span>نام تیم</span><input className={styles.input} value={teamName} onChange={(e) => setTeamName(e.target.value)} /></label>
             <label className={styles.field}><span>شعبه / واحد</span><input className={styles.input} value={branchName} onChange={(e) => setBranchName(e.target.value)} /></label>
           </div>
-          <button type="button" className={styles.save} onClick={saveBankInfo}>{saved ? "ذخیره شد ✓" : "ذخیره تغییرات"}</button>
+          <button type="button" className={styles.save} onClick={saveBankInfo}>{saved ? "فقط در این مرورگر ذخیره شد" : "ذخیرهٔ محلی نمونه"}</button>
         </section>
 
         <section className={`${styles.card} ${styles.users}`}>
