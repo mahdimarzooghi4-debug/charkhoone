@@ -1,0 +1,26 @@
+export type ContractField = "owner" | "tenant" | "depositRial" | "rentRial" | "start" | "end" | "address" | "postalCode" | "plate" | "unit";
+export type ContractDraft = Partial<Record<ContractField, { value: string; page: number }>>;
+
+export const contractLabels: Record<ContractField, string> = {
+  owner: "موجر", tenant: "مستأجر", depositRial: "قرض‌الحسنه (ریال)", rentRial: "اجاره ماهانه (ریال)",
+  start: "تاریخ شروع", end: "تاریخ پایان", address: "نشانی ملک", postalCode: "کد پستی", plate: "پلاک", unit: "واحد",
+};
+
+export function acceptContractPdfMessage(raw: string): ContractDraft | null {
+  if (raw.length > 8000) return null;
+  try {
+    const value = JSON.parse(raw) as { kind?: string; fields?: Record<string, unknown> };
+    if (value?.kind !== "contract-pdf-draft" || !value.fields || Array.isArray(value.fields) ||
+        typeof value.fields !== "object") return null;
+    const draft: ContractDraft = {};
+    for (const field of Object.keys(contractLabels) as ContractField[]) {
+      const fieldValue = value.fields[field];
+      if (fieldValue === undefined) continue;
+      if (!fieldValue || typeof fieldValue !== "object") return null;
+      const { value: text, page } = fieldValue as { value?: string; page?: number };
+      if (typeof text !== "string" || text.length > 280 || (page !== 1 && page !== 2)) return null;
+      draft[field] = { value: text, page };
+    }
+    return draft;
+  } catch { return null; }
+}

@@ -12,6 +12,8 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { figmaAssets } from "@/figmaAssets";
 import { mockDisclaimer, parseMockAmount, type MockFinancingPlan, type MockMembership } from "./mockTenantData";
 import { useMockPreview, type MockContractRole } from "./MockPreviewProvider";
+import { ContractPdfPicker } from "@/pdf/ContractPdfPicker";
+import { contractLabels, type ContractField } from "@/pdf/contractPdfTypes";
 
 type Props = { screen: string };
 function Button({ label, to, tone = "primary" }: { label: string; to: string; tone?: "primary" | "outline" | "danger" | "brand" | "light" }) {
@@ -131,19 +133,18 @@ function MembershipOption({
 }
 
 function ContractRoleCard({
-  role, selected, onPress, name, maskedNationalId,
+  role, selected, onPress, name,
 }: {
   role: MockContractRole;
   selected: boolean;
   onPress: (role: MockContractRole) => void;
   name: string;
-  maskedNationalId: string;
 }) {
   const title = role === "Tenant" ? "مستأجر" : "مالک";
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityLabel={`انتخاب نقش ${title}، ${name}، داده نمایشی`}
+      accessibilityLabel={`انتخاب نقش ${title}`}
       accessibilityState={{ selected }}
       onPress={() => onPress(role)}
       style={[styles.roleCard, selected && styles.roleCardSelected]}
@@ -155,7 +156,6 @@ function ContractRoleCard({
         </View>
       </View>
       <Text style={[styles.roleName, selected && styles.roleTextSelected]}>{name}</Text>
-      <Text style={[styles.roleId, selected && styles.roleTextSelected]}>کد ملی: {maskedNationalId}</Text>
     </Pressable>
   );
 }
@@ -189,12 +189,12 @@ function ScreenTitle({ title, back = "home" }: { title: string; back?: string })
 }
 
 export function MockTenantScreen({ screen }: Props) {
-  const { hasLoan, displayName, previewSeen, setPreviewSeen, financingPlan, membership, contractRole, setContractRole, setFinancingPlan, setMembership, cashDeposit, monthlyRent, financialModel: mockFinancialModel } = useMockPreview();
+  const { hasLoan, displayName, previewSeen, setPreviewSeen, financingPlan, membership, setContractRole, contractPdf, setContractPdf, setFinancingPlan, setMembership, cashDeposit, monthlyRent, financialModel: mockFinancialModel } = useMockPreview();
   const sampleNotices = [{ id: "welcome", title: "به چارخونه خوش آمدید (نمونه)", detail: "پیش‌نمایش آمادهٔ بررسی است. برای شروع، ماشین حساب را باز کنید.", date: "نمونه" }, ...(hasLoan ? [{ id: "loan-sample", title: "درخواست تأمین مالی نمونه", detail: "نمایش وضعیت وام در این صفحه فقط برای بررسی رابط کاربری است.", date: "نمونه" }] : [])];
   const notifications = <MobileNotifications data={null} preview previewNotices={sampleNotices} previewSeen={previewSeen} onPreviewRead={setPreviewSeen} />;
   const gaugeProgress = financingGaugeProgress(Math.round((cashDeposit + Math.round(monthlyRent / 0.03)) * 0.30), MOCK_CASH_DEPOSIT_MAX, MOCK_MONTHLY_RENT_MAX);
-  const [trackingCode, setTrackingCode] = useState("۱۲۳۴۵۶۷۸۹۰۱۲");
-  const [trackingError, setTrackingError] = useState(false);
+  const [pdfRole, setPdfRole] = useState<MockContractRole | null>(null);
+  const [reviewError, setReviewError] = useState("");
   const router = useRouter();
   const { loan } = useLocalSearchParams<{ loan?: string }>();
   const showLoanPreview = hasLoan || loan === "sample";
@@ -278,72 +278,86 @@ export function MockTenantScreen({ screen }: Props) {
         </View>
       </>;
       actions = <View style={styles.resultActions}>
-        <Button label="ثبت کد رهگیری قرارداد" to="contract-tracking" tone="brand" />
+        <Button label="بارگذاری PDF قرارداد" to="contract-tracking" tone="brand" />
         <Button label="محاسبه مجدد" to="calculator" tone="outline" />
       </View>;
       break;
     }
     case "contract-tracking": body = <>
-      <ScreenTitle title="ثبت قرارداد" back="calculator-result" />
-      <Text style={styles.figmaHeading}>کد رهگیری قرارداد را وارد کنید</Text>
-      <Text style={styles.figmaIntro}>کد رهگیری ثبت‌شده در سامانه خودنویس در این پیش‌نمایش فقط به‌صورت نمونه استفاده می‌شود؛ استعلام واقعی انجام نمی‌شود.</Text>
+      <ScreenTitle title="بارگذاری قرارداد" back="calculator-result" />
+      <Text style={styles.figmaHeading}>فایل PDF اصلی خودنویس را انتخاب کنید</Text>
+      <Text style={styles.figmaIntro}>فایل روی همین دستگاه خوانده می‌شود و به سرور ارسال نمی‌شود. این مرحله استعلام رسمی نیست.</Text>
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>کد رهگیری خودنویس (نمونه)</Text>
-        <TextInput accessibilityLabel="کد رهگیری نمونه" keyboardType="number-pad" value={trackingCode} onChangeText={value => { setTrackingCode(value); setTrackingError(false); }} style={styles.trackInput} />
-        <Text style={styles.note}>کد نمایشی ۱۲ رقمی از پیش وارد شده است. ورود کد شما باعث ارسال به هیچ سامانه‌ای نمی‌شود.</Text>
-        {trackingError && <Text style={styles.errorText}>برای ادامه، از کد نمونهٔ ۱۲ رقمی نمایش‌داده‌شده استفاده کنید؛ استعلام واقعی فعال نیست.</Text>}
+        <ContractPdfPicker onRead={draft => {
+          setContractPdf(draft);
+          router.push("/preview/contract-lookup");
+        }} />
       </View>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>پس از استعلام چه اتفاقی می‌افتد؟ (صرفاً توضیح فرایند آینده)</Text>
-        <Text style={styles.body}>۱. دریافت اطلاعات قرارداد از خودنویس؛ ۲. تطبیق هویت طرفین؛ ۳. انتخاب نقش در قرارداد. این مراحل هنوز در MOCK به سرویس واقعی متصل نیستند.</Text>
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="نمایش نتیجه نمایشی قرارداد" style={StyleSheet.flatten([styles.button, styles.primary])} onPress={() => {
-        if (parseMockAmount(trackingCode) !== 123456789012) setTrackingError(true);
-        else router.push("/preview/contract-lookup");
-      }}><Text style={styles.buttonText}>نمایش نتیجه نمونه استعلام قرارداد</Text></Pressable>
       <Button label="بازگشت به نتیجه محاسبه" to="calculator-result" tone="outline" />
     </>; break;
-    case "contract-lookup": body = <>
-      <View style={styles.homeLogo}><BrandLogo /></View>
-      <View style={styles.roleSectionCard}>
-        <Text style={styles.cardTitle}>نقش خود را در این قرارداد انتخاب کنید</Text>
-        <Text style={styles.note}>در فیگما مشخصات طرفین از خودنویس دریافت می‌شود؛ در این پیش‌نمایش نام‌ها و کدهای ملی پوشیده صرفاً نمونه هستند و هیچ استعلامی انجام نشده است.</Text>
-        <View style={styles.roleCards}>
-          <ContractRoleCard role="Owner" name="محمد رضایی" maskedNationalId="۰۰۲•••••۴۵۶" selected={contractRole === "Owner"} onPress={setContractRole} />
-          <ContractRoleCard role="Tenant" name="علی رضایی" maskedNationalId="۰۰۱•••••۷۸۹" selected={contractRole === "Tenant"} onPress={setContractRole} />
+    case "contract-lookup": {
+      if (!contractPdf) {
+        body = <>
+          <ScreenTitle title="اطلاعات قرارداد" back="contract-tracking" />
+          <Text style={styles.note}>برای بازبینی، ابتدا PDF اصلی قرارداد را انتخاب کنید.</Text>
+          <Button label="انتخاب PDF" to="contract-tracking" />
+        </>;
+        break;
+      }
+      const fields: ContractField[] = ["owner", "tenant", "start", "end", "depositRial", "rentRial", "address", "postalCode", "plate", "unit"];
+      const required: ContractField[] = ["owner", "tenant", "start", "end", "depositRial", "rentRial", "address"];
+      body = <>
+        <ScreenTitle title="بازبینی اطلاعات قرارداد" back="contract-tracking" />
+        <View style={styles.roleSectionCard}>
+          <Text style={styles.cardTitle}>اطلاعات خوانده‌شده از PDF</Text>
+          <Text style={styles.note}>موارد ناخوانا را دستی تکمیل کنید. اصالت یا ثبت قرارداد در خودنویس استعلام نشده است.</Text>
+          {fields.map(field => {
+            const item = contractPdf[field];
+            return <View key={field}>
+              <Text style={styles.note}>{contractLabels[field]}{item?.page ? ` · صفحه ${item.page.toLocaleString("fa-IR")}` : ""}</Text>
+              <TextInput accessibilityLabel={contractLabels[field]} maxLength={280}
+                value={item?.value ?? ""} style={styles.trackInput} onChangeText={value => {
+                  setReviewError("");
+                  setContractPdf({ ...contractPdf, [field]: { value, page: 0 } });
+                }} />
+            </View>;
+          })}
         </View>
-      </View>
-      <View style={styles.roleSectionCard}>
-        <Text style={styles.cardTitle}>مشخصات کلی قرارداد</Text>
-        <Row label="کد رهگیری نمونه" value="۱۲۳۴۵۶۷۸۹۰۱۲" />
-        <Row label="تاریخ شروع نمونه" value="۱۵ مهر ۱۴۰۵" />
-        <Row label="تاریخ پایان نمونه" value="۱۵ مهر ۱۴۰۶" />
-        <Row label="مبلغ رهن" value={mockFinancialModel.cashDeposit} />
-        <Row label="اجاره ماهانه" value={mockFinancialModel.monthlyRent} />
-      </View>
-      <View style={styles.roleSectionCard}>
-        <Text style={styles.cardTitle}>ملک قرارداد</Text>
-        <Text style={styles.note}>آدرس ملک نمونه، نه نتیجه استعلام واقعی</Text>
-        <Text style={styles.body}>تهران، سعادت‌آباد، خیابان نمونه، پلاک ۲۴، واحد ۳</Text>
-        <Row label="کدپستی نمونه" value="۱۹۹۸۷۶۵۴۳۲" />
-        <Row label="پلاک" value="۲۴" />
-        <Row label="واحد" value="۳" />
-      </View>
-      <View style={styles.roleNotice}>
-        <Text style={styles.roleNoticeText}>{contractRole === "Tenant"
-          ? "در مرحله بعد، طرح‌های تأمین مالی سناریوی مستأجر نمایش داده می‌شوند."
-          : "در مرحله بعد، صفحه «قرارداد به حساب شما متصل شد» در مسیر مستقل مالک باز می‌شود؛ تعهد سود مستأجر درآمد مالک نیست."}</Text>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`تأیید نقش ${contractRole === "Tenant" ? "مستأجر" : "مالک"} و ادامه`}
-        style={[styles.button, styles.roleContinue]}
-        onPress={() => router.push(contractRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected")}
-      >
-        <Text style={styles.buttonText}>تأیید نقش {contractRole === "Tenant" ? "مستأجر" : "مالک"} و ادامه</Text>
-      </Pressable>
-      <Button label="اصلاح کد رهگیری" to="contract-tracking" tone="outline" />
-    </>; break;
+        <View style={styles.roleSectionCard}>
+          <Text style={styles.cardTitle}>نقش خود را انتخاب کنید</Text>
+          <View style={styles.roleCards}>
+            <ContractRoleCard role="Owner" name={contractPdf.owner?.value || "تکمیل نشده"} selected={pdfRole === "Owner"} onPress={setPdfRole} />
+            <ContractRoleCard role="Tenant" name={contractPdf.tenant?.value || "تکمیل نشده"} selected={pdfRole === "Tenant"} onPress={setPdfRole} />
+          </View>
+        </View>
+        {reviewError && <Text accessibilityRole="alert" style={styles.errorText}>{reviewError}</Text>}
+        <Pressable accessibilityRole="button" accessibilityLabel="تأیید اطلاعات قرارداد و ادامه"
+          style={[styles.button, styles.roleContinue]} onPress={() => {
+            if (!pdfRole) { setReviewError("نقش خود را انتخاب کنید."); return; }
+            if (required.some(field => !contractPdf[field]?.value.trim())) {
+              setReviewError("اطلاعات ضروری قرارداد را تکمیل کنید."); return;
+            }
+            const digits = (value: string) => value.trim().replace(/[۰-۹٠-٩]/gu, digit =>
+              String(digit.charCodeAt(0) - (digit < "۰" ? 1632 : 1776)));
+            const date = /^1[34]\d{2}\/(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])$/u;
+            const start = digits(contractPdf.start!.value), end = digits(contractPdf.end!.value);
+            const dateKey = (value: string) => value.split("/").map(part => part.padStart(2, "0")).join("");
+            const deposit = digits(contractPdf.depositRial!.value).replace(/[,٬]/gu, "");
+            const rent = digits(contractPdf.rentRial!.value).replace(/[,٬]/gu, "");
+            if (!date.test(start) || !date.test(end) || dateKey(start) >= dateKey(end) ||
+                !/^\d{1,18}$/u.test(deposit) || !/^\d{1,18}$/u.test(rent) ||
+                (contractPdf.postalCode?.value.trim() && !/^\d{10}$/u.test(digits(contractPdf.postalCode.value)))) {
+              setReviewError("تاریخ‌ها، مبلغ‌های ریالی و قالب کد پستی را بررسی کنید."); return;
+            }
+            setContractRole(pdfRole);
+            router.push(pdfRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected");
+          }}>
+          <Text style={styles.buttonTextWhite}>تأیید اطلاعات و ادامه</Text>
+        </Pressable>
+        <Button label="انتخاب فایل دیگر" to="contract-tracking" tone="outline" />
+      </>;
+      break;
+    }
     case "owner-contract": body = <>
       <ScreenTitle title="قرارداد مالک • پیش‌نمایش" back="contract-lookup" />
       <View style={styles.card}>
@@ -566,7 +580,7 @@ export function MockTenantScreen({ screen }: Props) {
         <Text style={styles.homeActionTitle}>اقدام بعدی شما</Text>
         <Text style={styles.homeActionCopy}>{showLoanPreview ? "شرایط نمونه تأمین مالی را بررسی کنید یا به سناریوی نمایشی قرارداد بروید. هیچ درخواستی برای بانک ارسال نمی‌شود." : "برای شروع، شرایط تأمین مالی را محاسبه کنید یا در صورت داشتن قرارداد خودنویس، کد رهگیری آن را ثبت کنید."}</Text>
         <View style={styles.homeActionButtons}>
-          <View style={styles.homeHalfButton}><Button label="ثبت کد رهگیری" to="contract-tracking" tone="outline" /></View>
+          <View style={styles.homeHalfButton}><Button label="بارگذاری PDF قرارداد" to="contract-tracking" tone="outline" /></View>
           <View style={styles.homeHalfButton}><Link href="/preview/calculator" style={StyleSheet.flatten([styles.button, styles.primary, styles.linkButton])}>محاسبه شرایط</Link></View>
         </View>
       </View>

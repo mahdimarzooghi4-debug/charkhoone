@@ -29,3 +29,6 @@ TestResults/
 
 # Local infrastructure data
 .data/
+
+# Generated from the pinned PDF.js dependency and shared contract parser.
+apps/mobile/src/pdf/generated/

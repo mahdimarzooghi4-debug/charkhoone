@@ -222,6 +222,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Verify the offline contract PDF bridge
+        run: node --experimental-strip-types --test tests/contract-pdf-message.test.mjs
 
   release-evidence:
     name: release-ci-gate
