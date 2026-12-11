@@ -1,3 +1,12 @@
+// Inline reader HTML uses a reserved, non-resolving HTTPS origin. Android's
+// modern WebView bridge reports the origin; the legacy bridge reports the URL.
+export const contractPdfReaderOrigin = "https://contract-pdf.charkhoone.invalid";
+export const contractPdfReaderUrl = contractPdfReaderOrigin + "/";
+
+export function isContractPdfReaderUrl(url: unknown): boolean {
+  return url === contractPdfReaderOrigin || url === contractPdfReaderUrl;
+}
+
 export type ContractField = "owner" | "tenant" | "depositRial" | "rentRial" | "start" | "end" | "address" | "postalCode" | "plate" | "unit";
 export type ContractDraft = Partial<Record<ContractField, { value: string; page: number }>>;
 
