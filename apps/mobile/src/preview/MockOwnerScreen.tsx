@@ -134,7 +134,7 @@ function SettlementOption({ method, selected, title, children, onSelect }: {
 }
 
 export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
-  const { financialModel, ownerSettlement, setOwnerSettlement, displayName } = useMockPreview();
+  const { financialModel, ownerSettlement, setOwnerSettlement, displayName, contractPdf, contractRole } = useMockPreview();
   const [consent, setConsent] = useState(false);
   const ownerMethod = ownerSettlement === "monthly" ? "دریافت ماهانه" : "تجمیع دریافتی در صندوق";
   let body: ReactNode;
@@ -143,6 +143,23 @@ export function MockOwnerScreen({ screen }: { screen: OwnerMockScreen }) {
   switch (screen) {
     case "connected":
       activeNav = "contracts";
+      if (contractPdf && contractRole === "Owner") {
+        body = <>
+          <OwnerHeader title="پیش‌نمایش مسیر مالک" />
+          <OwnerHero badge="PDF • پیش‌نمایش" title="بازبینی قرارداد انجام شد"
+            body="این اطلاعات از فایل خوانده شده؛ قرارداد رسماً ثبت یا به حساب متصل نشده است." />
+          <OwnerCard title="خلاصه قرارداد">
+            <OwnerRow label="موجر" value={contractPdf.owner?.value ?? "—"} />
+            <OwnerRow label="مستأجر" value={contractPdf.tenant?.value ?? "—"} />
+            <OwnerRow label="نشانی ملک" value={contractPdf.address?.value ?? "—"} />
+            <OwnerRow label="قرض‌الحسنه (ریال)" value={contractPdf.depositRial?.value ?? "—"} />
+            <OwnerRow label="اجاره ماهانه (ریال)" value={contractPdf.rentRial?.value ?? "—"} />
+          </OwnerCard>
+          <OwnerAction label="انتخاب روش دریافت (پیش‌نمایش با دادهٔ نمونه)" to="owner-settlement-preference" />
+          <OwnerAction label="بازگشت به بازبینی PDF" to="contract-lookup" outline />
+        </>;
+        break;
+      }
       body = <>
         <OwnerHeader title="قرارداد مالک" />
         <OwnerHero badge="متصل شد • MOCK" title="قرارداد به حساب شما متصل شد"

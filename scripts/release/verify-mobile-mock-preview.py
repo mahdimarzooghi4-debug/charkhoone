@@ -182,7 +182,7 @@ for word in ("۵۵٬۵۰۰٬۰۰۰", "۳۹۴٬۵۰۰٬۰۰۰", "۴۵۰٬۰۰۰٬
     require(word not in owner_screen, f"unapproved old Figma owner financial sample must not be a live amount: {word}")
 for forbidden in ("@/api/", "useMobileAuth", "getMobileBootstrap"):
     require(forbidden not in owner_screen, f"owner preview must not access live auth/bank/contract/payment: {forbidden}")
-require('router.push(contractRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected")' in screen,
+require('router.push(pdfRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected")' in screen,
     "role selection must branch to the full MOCK owner-connected flow")
 owner_route = read("apps/mobile/app/preview/owner-contract.tsx")
 require('screen="owner-contract"' in owner_route, "owner role requires its own explicit MOCK route")
@@ -190,18 +190,21 @@ require('type MockContractRole = "Tenant" | "Owner"' in provider, "role selectio
 require('contractRole' in provider and 'setContractRole' in provider, "role selection must persist in preview provider")
 require('function ContractRoleCard' in screen, "Figma 66:382 must render selectable role cards")
 for token in (
-    'role="Owner"', 'role="Tenant"', 'contractRole === "Owner"', 'contractRole === "Tenant"',
-    'selected={contractRole === "Owner"}', 'selected={contractRole === "Tenant"}',
-    'onPress={setContractRole}', 'accessibilityRole="radio"',
+    'role="Owner"', 'role="Tenant"', 'pdfRole === "Owner"', 'pdfRole === "Tenant"',
+    'selected={pdfRole === "Owner"}', 'selected={pdfRole === "Tenant"}',
+    'onPress={setPdfRole}', 'accessibilityRole="radio"',
     'figmaAssets.roleSelected', 'figmaAssets.roleUnselected',
-    'router.push(contractRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected")',
+    'router.push(pdfRole === "Tenant" ? "/preview/financing-plans" : "/preview/owner-connected")',
     'case "owner-contract"', 'back="contract-lookup"',
 ):
     require(token in screen, f"Figma 66:382 role selection missing: {token}")
 require('screen !== "contract-lookup" && screen !== "owner-contract"' in screen, "owner and role choice must not display tenant tab navigation")
-require('parseMockAmount(trackingCode) !== 123456789012' in screen, "an arbitrary 12-digit code must not pretend to match a MOCK contract")
-role_section = screen.split('case "contract-lookup": body = <>')[1].split('case "owner-contract": body = <>')[0]
-require('نقش خود را در این قرارداد انتخاب کنید' in role_section and 'مشخصات کلی قرارداد' in role_section and 'ملک قرارداد' in role_section, "Figma 66:382 must show role cards, contract summary and property")
+require('<ContractPdfPicker onRead=' in screen and 'trackingCode' not in screen,
+        "Android intake must use the contract PDF picker rather than entering a sample code")
+role_section = screen.split('case "contract-lookup": {')[1].split('case "owner-contract": body = <>')[0]
+require('نقش خود را انتخاب کنید' in role_section and 'اطلاعات خوانده‌شده از PDF' in role_section and
+        '"address", "postalCode"' in role_section and 'استعلام نشده است' in role_section,
+        "review must show editable contract and property fields and clearly disclaim official verification")
 owner_section = screen.split('case "owner-contract": body = <>')[1].split('case "financing-plans": {')[0]
 require('to="financing-plans"' not in owner_section and 'mockFinancialModel.monthlyInterest' not in owner_section, "owner MOCK must not inherit tenant financing or monthly bank interest")
 require('router.push("/preview/contract-lookup")' in screen, "MOCK inquiry must navigate on explicit user action")
