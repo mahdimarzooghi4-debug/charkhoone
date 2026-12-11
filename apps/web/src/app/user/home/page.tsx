@@ -16,7 +16,7 @@ const assets = {
 
 const quickAccess = [
   { label: "ماشین‌حساب", icon: assets.calculator, nodeId: "144:205", href: "/user/calculator" },
-  { label: "ثبت کد رهگیری", icon: assets.quickFile, nodeId: "144:211", href: "/user/contracts/register" },
+  { label: "ثبت قرارداد", icon: assets.quickFile, nodeId: "144:211", href: "/user/contracts/register" },
   { label: "املاک من", icon: assets.quickHome, nodeId: "144:217", href: "/user/properties" },
 ];
 
