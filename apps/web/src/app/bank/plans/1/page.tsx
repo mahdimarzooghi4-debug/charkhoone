@@ -10,12 +10,12 @@ import local from "./page.module.css";
 const assets = {
   avatar: "/brand/bank-mark.svg",
   logo: "/brand/dashboard-logo.png",
-  home: "",
-  requests: "",
-  plans: "",
-  payments: "",
-  settings: "",
-  logout: "",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
 
 const PLAN_OVERRIDE_KEY = "charkhoone.bank.preview.plan1";
