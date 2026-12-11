@@ -189,17 +189,34 @@ public sealed class TrustedBankFundingIntegrationTests(CharkhooneApiFactory fact
         }
         Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
         Assert.Equal(KhodnevisCaseOutcome.Conflict, (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, wrongCode, true, "valid", null, now, default))).Outcome);
+            seeded.ApplicationId, bankId, analyst, wrongCode, true, "registry_web", "valid", null, now, default))).Outcome);
         Assert.Equal(KhodnevisCaseOutcome.InvalidInput, (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, false, "valid", null, now, default))).Outcome);
+            seeded.ApplicationId, bankId, analyst, code, false, "registry_web", "valid", null, now, default))).Outcome);
         Assert.Equal("unavailable", (await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, true, "unavailable", "registry_unavailable", now, default))).Review!.Status);
+            seeded.ApplicationId, bankId, analyst, code, true, "registry_web", "unavailable", "registry_unavailable", now, default))).Review!.Status);
         Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
         Assert.Equal(0, bank.CallCount);
         Assert.Equal(0, fund.FreezeCallCount);
 
+        var returned = await Review(x => x.RecordAsync(seeded.ApplicationId, bankId, analyst, code, true,
+            "bank_connected", "returned_for_correction", "record_mismatch", now, default));
+        Assert.Equal("returned_for_correction", returned.Review!.Status);
+        Assert.Equal("bank_connected", returned.Review.InquirySource);
+        var ownerReturn = await Review(x => x.ReadOwnAsync(seeded.ApplicationId, seeded.ApplicantId, default));
+        Assert.Equal("record_mismatch", ownerReturn.Review!.Reason);
+        Assert.Equal("returned_for_correction", ownerReturn.Review.Status);
+        Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
+        Assert.Equal("pending", (await Review(x => x.SubmitAsync(
+            seeded.ApplicationId, seeded.ApplicantId, wrongCode, true, now, default))).Review!.Status);
+        Assert.Equal(KhodnevisCaseOutcome.Conflict, (await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, code, true, "registry_web", "valid", null, now, default))).Outcome);
+        Assert.Equal("returned_for_correction", (await Review(x => x.RecordAsync(
+            seeded.ApplicationId, bankId, analyst, wrongCode, true, "registry_web", "returned_for_correction", "record_mismatch", now, default))).Review!.Status);
+        Assert.Equal("pending", (await Review(x => x.SubmitAsync(
+            seeded.ApplicationId, seeded.ApplicantId, code, true, now, default))).Review!.Status);
+
         var valid = await Review(x => x.RecordAsync(
-            seeded.ApplicationId, bankId, analyst, code, true, "valid", null, now.AddMinutes(1), default));
+            seeded.ApplicationId, bankId, analyst, code, true, "registry_web", "valid", null, now.AddMinutes(1), default));
         Assert.Equal("valid", valid.Review!.Status);
         Assert.False(valid.Review.IndependentBindingReady);
         Assert.Equal(ProcessBankFundingOutcome.InvalidState, (await Fund()).Outcome);
@@ -222,7 +239,7 @@ public sealed class TrustedBankFundingIntegrationTests(CharkhooneApiFactory fact
         Assert.Equal(KhodnevisCaseOutcome.Ok, (await Review(x => x.AssignAsync(
             second.ApplicationId, bankId, supervisor, analyst, now, default))).Outcome);
         var duplicate = await Review(x => x.RecordAsync(
-            second.ApplicationId, bankId, analyst, code, true, "valid", null, now, default));
+            second.ApplicationId, bankId, analyst, code, true, "registry_web", "valid", null, now, default));
         Assert.Equal(KhodnevisCaseOutcome.Conflict, duplicate.Outcome);
         Assert.Null(duplicate.Review);
 
