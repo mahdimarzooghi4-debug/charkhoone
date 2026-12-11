@@ -199,12 +199,17 @@ for token in (
 ):
     require(token in screen, f"Figma 66:382 role selection missing: {token}")
 require('screen !== "contract-lookup" && screen !== "owner-contract"' in screen, "owner and role choice must not display tenant tab navigation")
-require('<ContractPdfPicker onRead=' in screen and 'trackingCode' not in screen,
-        "Android intake must use the contract PDF picker rather than entering a sample code")
+upload_section = screen.split('case "contract-tracking": body = <>')[1].split('case "contract-lookup": {')[0]
+require('<ContractPdfPicker onRead=' in upload_section and 'TextInput' not in upload_section,
+        "Android intake must use the contract PDF picker rather than entering a code")
 role_section = screen.split('case "contract-lookup": {')[1].split('case "owner-contract": body = <>')[0]
-require('نقش خود را انتخاب کنید' in role_section and 'اطلاعات خوانده‌شده از PDF' in role_section and
-        '"address", "postalCode"' in role_section and 'استعلام نشده است' in role_section,
-        "review must show editable contract and property fields and clearly disclaim official verification")
+require('نقش خود را انتخاب کنید' in role_section and 'contractReviewSections.map' in role_section and
+        '"address", "postalCode", "plate"' in screen and 'استعلام نشده است' in role_section and
+        'toPersianContractText(item?.value ?? "")' in role_section,
+        "review must show editable Persian contract/property fields and disclaim verification")
+require('Exclude<ContractField, "trackingCode">' in screen and
+        'toPersianContractText(contractPdf.trackingCode.value)' in role_section,
+        "only display the tracking code when it was extracted from the PDF")
 owner_section = screen.split('case "owner-contract": body = <>')[1].split('case "financing-plans": {')[0]
 require('to="financing-plans"' not in owner_section and 'mockFinancialModel.monthlyInterest' not in owner_section, "owner MOCK must not inherit tenant financing or monthly bank interest")
 require('router.push("/preview/contract-lookup")' in screen, "MOCK inquiry must navigate on explicit user action")

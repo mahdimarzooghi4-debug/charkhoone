@@ -13,9 +13,17 @@ import { figmaAssets } from "@/figmaAssets";
 import { mockDisclaimer, parseMockAmount, type MockFinancingPlan, type MockMembership } from "./mockTenantData";
 import { useMockPreview, type MockContractRole } from "./MockPreviewProvider";
 import { ContractPdfPicker } from "@/pdf/ContractPdfPicker";
-import { contractLabels, type ContractField } from "@/pdf/contractPdfTypes";
+import { contractLabels, toPersianContractText, type ContractField } from "@/pdf/contractPdfTypes";
 
 type Props = { screen: string };
+type EditableContractField = Exclude<ContractField, "trackingCode">;
+const contractReviewSections = [
+  { title: "طرفین قرارداد", icon: figmaAssets.contractsUser, fields: ["owner", "tenant"] },
+  { title: "مدت و مبالغ قرارداد", icon: figmaAssets.wallet, fields: ["start", "end", "depositRial", "rentRial"] },
+  { title: "مشخصات ملک", icon: figmaAssets.contractsHome, fields: ["address", "postalCode", "plate", "unit"] },
+] as const satisfies readonly { title: string; icon: string; fields: readonly EditableContractField[] }[];
+const contractNumberFields = new Set<EditableContractField>(["start", "end", "depositRial", "rentRial", "postalCode", "plate", "unit"]);
+const numberKeyboardFields = new Set<EditableContractField>(["depositRial", "rentRial", "postalCode"]);
 function Button({ label, to, tone = "primary" }: { label: string; to: string; tone?: "primary" | "outline" | "danger" | "brand" | "light" }) {
   const router = useRouter();
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(`/preview/${to}`)} style={StyleSheet.flatten([styles.button, styles[tone]])}><Text style={[styles.buttonText, tone === "brand" && styles.buttonTextWhite]}>{label}</Text></Pressable>;
@@ -304,30 +312,57 @@ export function MockTenantScreen({ screen }: Props) {
         </>;
         break;
       }
-      const fields: ContractField[] = ["owner", "tenant", "start", "end", "depositRial", "rentRial", "address", "postalCode", "plate", "unit"];
       const required: ContractField[] = ["owner", "tenant", "start", "end", "depositRial", "rentRial", "address"];
       body = <>
         <ScreenTitle title="بازبینی اطلاعات قرارداد" back="contract-tracking" />
-        <View style={styles.roleSectionCard}>
-          <Text style={styles.cardTitle}>اطلاعات خوانده‌شده از PDF</Text>
-          <Text style={styles.note}>موارد ناخوانا را دستی تکمیل کنید. اصالت یا ثبت قرارداد در خودنویس استعلام نشده است.</Text>
-          {fields.map(field => {
+        <View style={styles.reviewHero}>
+          <View pointerEvents="none" style={styles.reviewHeroIcon}><FigmaSvg uri={figmaAssets.contractsFileText} width={22} height={22} /></View>
+          <View style={styles.reviewHeroCopy}>
+            <Text style={styles.reviewSectionTitle}>اطلاعات قرارداد شما</Text>
+            <Text style={styles.reviewHelp}>اطلاعات خوانده‌شده از PDF را بررسی و در صورت نیاز اصلاح کنید.</Text>
+          </View>
+        </View>
+        <View style={styles.roleNotice}>
+          <Text style={styles.roleNoticeText}>اطلاعات فقط از فایل خوانده شده است. اصالت یا ثبت قرارداد در خودنویس استعلام نشده است.</Text>
+        </View>
+        {contractPdf.trackingCode && <View style={styles.reviewTrackingCard}>
+          <View style={styles.reviewFieldHeader}>
+            <Text style={styles.reviewLabel}>کد رهگیری قرارداد</Text>
+            <View style={styles.reviewSource}><Text style={styles.reviewSourceText}>صفحهٔ ۱ · از PDF</Text></View>
+          </View>
+          <Text selectable style={styles.reviewTrackingValue}>{toPersianContractText(contractPdf.trackingCode.value)}</Text>
+        </View>}
+        {contractReviewSections.map(section => <View key={section.title} style={styles.roleSectionCard}>
+          <View style={styles.reviewSectionHeader}>
+            <View pointerEvents="none" style={styles.reviewSectionIcon}><FigmaSvg uri={section.icon} width={18} height={18} /></View>
+            <Text style={styles.reviewSectionTitle}>{section.title}</Text>
+          </View>
+          {section.fields.map(field => {
             const item = contractPdf[field];
-            return <View key={field}>
-              <Text style={styles.note}>{contractLabels[field]}{item?.page ? ` · صفحه ${item.page.toLocaleString("fa-IR")}` : ""}</Text>
-              <TextInput accessibilityLabel={contractLabels[field]} maxLength={280}
-                value={item?.value ?? ""} style={styles.trackInput} onChangeText={value => {
+            return <View style={styles.reviewField} key={field}>
+              <View style={styles.reviewFieldHeader}>
+                <Text style={styles.reviewLabel}>{contractLabels[field]}</Text>
+                {!!item?.value.trim() && <View style={styles.reviewSource}>
+                  <Text style={styles.reviewSourceText}>{item.page ? `صفحهٔ ${toPersianContractText(String(item.page))}` : "ویرایش دستی"}</Text>
+                </View>}
+              </View>
+              <TextInput accessibilityLabel={contractLabels[field]} autoCorrect={false} maxLength={280}
+                inputMode={numberKeyboardFields.has(field) ? "numeric" : "text"}
+                multiline={field === "address"} placeholder={field === "start" || field === "end" ? "۱۴۰۵/۰۱/۰۱" : "وارد کنید"}
+                placeholderTextColor="#536760" value={toPersianContractText(item?.value ?? "")}
+                style={[styles.reviewInput, field === "address" && styles.reviewAddressInput,
+                  contractNumberFields.has(field) && styles.reviewNumericInput]} onChangeText={value => {
                   setReviewError("");
                   setContractPdf({ ...contractPdf, [field]: { value, page: 0 } });
                 }} />
             </View>;
           })}
-        </View>
+        </View>)}
         <View style={styles.roleSectionCard}>
           <Text style={styles.cardTitle}>نقش خود را انتخاب کنید</Text>
           <View style={styles.roleCards}>
-            <ContractRoleCard role="Owner" name={contractPdf.owner?.value || "تکمیل نشده"} selected={pdfRole === "Owner"} onPress={setPdfRole} />
-            <ContractRoleCard role="Tenant" name={contractPdf.tenant?.value || "تکمیل نشده"} selected={pdfRole === "Tenant"} onPress={setPdfRole} />
+            <ContractRoleCard role="Owner" name={toPersianContractText(contractPdf.owner?.value || "تکمیل نشده")} selected={pdfRole === "Owner"} onPress={setPdfRole} />
+            <ContractRoleCard role="Tenant" name={toPersianContractText(contractPdf.tenant?.value || "تکمیل نشده")} selected={pdfRole === "Tenant"} onPress={setPdfRole} />
           </View>
         </View>
         {reviewError && <Text accessibilityRole="alert" style={styles.errorText}>{reviewError}</Text>}
@@ -594,11 +629,28 @@ export function MockTenantScreen({ screen }: Props) {
       <View style={styles.homeNotice}><FigmaSvg uri={figmaAssets.info} width={16} height={16} /><Text style={styles.homeNoticeText}>درخواست شما پس از تکمیل مراحل برای بررسی به بانک ارسال می‌شود.</Text></View>
     </>;
   }
-  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>{body}<View style={styles.disclaimer}><Text style={styles.disclaimerText}>{mockDisclaimer}</Text></View></ScrollView>{actions}{!actions && screen !== "contract-lookup" && screen !== "owner-contract" && <BottomNav active={active} />}</SafeAreaView>;
+  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{body}<View style={styles.disclaimer}><Text style={styles.disclaimerText}>{mockDisclaimer}</Text></View></ScrollView>{actions}{!actions && screen !== "contract-lookup" && screen !== "owner-contract" && <BottomNav active={active} />}</SafeAreaView>;
 }
 
 const text = { textAlign: "right" as const, writingDirection: "rtl" as const };
 const styles = StyleSheet.create({
+  reviewHero: { backgroundColor: colors.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: colors.border, flexDirection: "row-reverse", alignItems: "center", gap: 12 },
+  reviewHeroIcon: { width: 44, height: 44, borderRadius: 12, justifyContent: "center", alignItems: "center", backgroundColor: colors.infoSoft },
+  reviewHeroCopy: { flex: 1, minWidth: 0, gap: 4 },
+  reviewSectionHeader: { flexDirection: "row-reverse", alignItems: "center", gap: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
+  reviewSectionIcon: { width: 32, height: 32, borderRadius: 8, justifyContent: "center", alignItems: "center", backgroundColor: colors.infoSoft },
+  reviewSectionTitle: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 16, color: colors.primary, ...text },
+  reviewHelp: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 21, color: "#536760", ...text },
+  reviewTrackingCard: { backgroundColor: colors.infoSoft, borderRadius: 16, padding: 16, gap: 8, borderWidth: 1, borderColor: colors.border },
+  reviewTrackingValue: { fontFamily: fonts.bold, fontSize: 21, color: colors.primary, textAlign: "right", writingDirection: "ltr" },
+  reviewField: { gap: 6 },
+  reviewFieldHeader: { flexDirection: "row-reverse", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  reviewLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.text, ...text },
+  reviewSource: { borderRadius: 6, paddingVertical: 3, paddingHorizontal: 7, backgroundColor: colors.successSoft },
+  reviewSourceText: { fontFamily: fonts.regular, fontSize: 11, color: colors.primary, ...text },
+  reviewInput: { minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: colors.border, color: colors.primary, backgroundColor: colors.page, paddingHorizontal: 12, fontFamily: fonts.medium, fontSize: 15, ...text },
+  reviewNumericInput: { writingDirection: "ltr" },
+  reviewAddressInput: { minHeight: 70, paddingVertical: 10, textAlignVertical: "top" },
   roleSectionCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 20, gap: 12 },
   roleCards: { flexDirection: "row", gap: 12 },
   roleCard: { flex: 1, minWidth: 0, minHeight: 114, padding: 16, gap: 8, borderRadius: 12, borderColor: colors.border, borderWidth: 1, alignItems: "flex-end", backgroundColor: colors.surface },
