@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import styles from "./page.module.css";
@@ -12,20 +12,56 @@ const contractFields: ContractField[] = ["start", "end", "depositRial", "rentRia
 const propertyFields: ContractField[] = ["address", "postalCode", "plate", "unit"];
 const partyFields: ContractField[] = ["owner", "tenant"];
 
-function DetailCard({ title, fields, draft }: { title: string; fields: ContractField[]; draft: ContractDraft }) {
+const optionalFields = new Set<ContractField>(["plate", "postalCode", "unit"]);
+const numberFields = new Set<ContractField>(["depositRial", "rentRial", "postalCode", "plate", "unit"]);
+const dateFields = new Set<ContractField>(["start", "end"]);
+
+const persianDigits = (value: string) => value.replace(/[0-9٠-٩]/gu,
+  digit => "۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0) - (digit < "٠" ? 48 : 1632)]);
+
+const isCanonicalNumericField = (field: ContractField) => numberFields.has(field) || dateFields.has(field);
+
+function showPersianDigits(event: ChangeEvent<HTMLInputElement>) {
+  const input = event.currentTarget;
+  const local = persianDigits(input.value);
+  if (local === input.value) return;
+  const { selectionStart, selectionEnd } = input;
+  input.value = local;
+  if (selectionStart !== null && selectionEnd !== null) input.setSelectionRange(selectionStart, selectionEnd);
+}
+
+function DetailCard({ title, fields, draft, includeTracking = false }: {
+  title: string; fields: ContractField[]; draft: ContractDraft; includeTracking?: boolean;
+}) {
   return <section className={styles.detailCard}>
     <h2>{title}</h2>
-    <div className={styles.detailList}>{fields.map(field => {
-      const current = draft[field];
-      const optional = ["plate", "postalCode", "unit"].includes(field);
-      return <div key={field} className={styles.detailRow}>
-        <input id={field} name={field} defaultValue={current?.value ?? ""} required={!optional}
-          className={styles.contractField} autoComplete="off" maxLength={field === "address" ? 280 : 100} />
-        <label htmlFor={field} className={styles.detailLabel}>
-          {fieldLabels[field]}{current?.page ? ` · صفحه ${current.page.toLocaleString("fa-IR")}` : " · تکمیل دستی"}
-        </label>
-      </div>;
-    })}</div>
+    <div className={styles.detailList}>
+      {includeTracking && <div className={styles.detailRow}>
+        <div className={styles.fieldHeading}>
+          <span id="tracking-label" className={styles.detailLabel}>کد رهگیری خودنویس</span>
+          {draft.trackingCode?.page ? <span className={styles.source}>صفحه {persianDigits(String(draft.trackingCode.page))}</span> : null}
+        </div>
+        <div className={styles.trackingValue} aria-labelledby="tracking-label">
+          {draft.trackingCode ? <bdi dir="ltr">{persianDigits(draft.trackingCode.value)}</bdi> : "در فایل پیدا نشد"}
+        </div>
+      </div>}
+      {fields.map(field => {
+        const current = draft[field];
+        const isNumber = numberFields.has(field);
+        return <div key={field} className={`${styles.detailRow} ${field === "address" ? styles.fullRow : ""}`}>
+          <div className={styles.fieldHeading}>
+            <label htmlFor={field} className={styles.detailLabel}>{fieldLabels[field]}</label>
+            <span id={`${field}-source`} className={styles.source}>
+              {current?.page ? `صفحه ${persianDigits(String(current.page))}` : "تکمیل دستی"}
+            </span>
+          </div>
+          <input id={field} name={field} defaultValue={persianDigits(current?.value ?? "")} required={!optionalFields.has(field)}
+            onChange={showPersianDigits} aria-describedby={`${field}-source`}
+            dir={isNumber || dateFields.has(field) ? "ltr" : "rtl"} inputMode={isNumber ? "numeric" : undefined}
+            className={styles.contractField} autoComplete="off" maxLength={field === "address" ? 280 : 100} />
+        </div>;
+      })}
+    </div>
   </section>;
 }
 
@@ -42,14 +78,14 @@ export default function ContractLookupResultPage() {
     event.preventDefault();
     if (!selectedRole || !draft) return;
     const form = new FormData(event.currentTarget);
-    const reviewed: ContractDraft = {};
+    const reviewed: ContractDraft = draft.trackingCode ? { trackingCode: draft.trackingCode } : {};
     for (const field of [...contractFields, ...propertyFields, ...partyFields]) {
       const raw = String(form.get(field) ?? "").trim();
       const normalized = plainContractText(raw);
       const value = field === "depositRial" || field === "rentRial" ? normalized.replace(/[,٬]/gu, "")
-        : ["start", "end", "postalCode"].includes(field) ? normalized : raw;
+        : isCanonicalNumericField(field) ? normalized : raw.replace(/[۰-۹٠-٩]/gu, digit => plainContractText(digit));
       if (!value) {
-        if (["plate", "postalCode", "unit"].includes(field)) continue;
+        if (optionalFields.has(field)) continue;
         setProblem("همهٔ فیلدهای ضروری را تکمیل کنید."); return;
       }
       if (((field === "depositRial" || field === "rentRial") && !/^\d{1,18}$/u.test(value))
@@ -82,7 +118,7 @@ export default function ContractLookupResultPage() {
           <form onSubmit={confirm} className={styles.columns}>
             <div className={styles.mainColumn}>
               <DetailCard title="طرفین قرارداد" fields={partyFields} draft={draft} />
-              <DetailCard title="اطلاعات قرارداد" fields={contractFields} draft={draft} />
+              <DetailCard title="اطلاعات قرارداد" fields={contractFields} draft={draft} includeTracking />
               <DetailCard title="اطلاعات ملک" fields={propertyFields} draft={draft} />
               <div className={styles.officialNotice} role="note"><span className={styles.noticeIcon} aria-hidden="true">ⓘ</span><span className={styles.noticeText}>اطلاعات از فایل استخراج شده است؛ اصالت یا ثبت قرارداد در خودنویس استعلام نشده است.</span></div>
             </div>
@@ -95,7 +131,7 @@ export default function ContractLookupResultPage() {
                     <strong>{role === "owner" ? "مالک (موجر)" : "مستأجر"}</strong></span>
                 </label>)}
               </div>
-              <label className={styles.nextNotice}><input type="checkbox" required /> اطلاعات را بررسی و تأیید می‌کنم.</label>
+              <label className={styles.confirmCheck}><input type="checkbox" required /> اطلاعات را بررسی و تأیید می‌کنم.</label>
               <p className={styles.nextNotice}>مرحله بعد، پیش‌نمایش مسیر چارخونه است. ثبت نهایی انجام نمی‌شود.</p>
               {problem && <p role="alert">{problem}</p>}
               <div className={styles.actions}><button type="submit" className={styles.primaryAction}>

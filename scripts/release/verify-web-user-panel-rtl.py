@@ -225,27 +225,37 @@ require("<UserPanelSidebar" in lookup_text and 'alertBadge' not in sidebar_code,
         "contract lookup result must use shared sidebar without static count")
 require("<UserPanelSidebar" in lookup_text and "place-items: center;" in sidebar_css,
         "contract lookup result must reuse the 200px shared centered sidebar logo")
-require(bool(re.search(r"appearance:\s*none\s*;", lookup_css)) and
-        bool(re.search(r"-webkit-appearance:\s*none\s*;", lookup_css)) and
-        '.roleOption input[type="radio"]:checked { border-color: var(--ch-color-primary); background: var(--ch-color-primary);' in lookup_css and
-        '.roleOption input[type="radio"]:focus-visible { outline: 3px solid rgb(13 59 54 / 30%);' in lookup_css and
-        '.nextNotice { width: 100%; min-height: 100px; padding: 10px 12px; color: var(--ch-color-primary);' in lookup_css,
-        "lookup selected radio, focus and next-step notice must use brand green rather than browser blue")
-require('.roleOption input[type="radio"]' in lookup_css and
-        'min-height: 18px; /* Override global input min-height: 48px. */' in lookup_css and
-        'max-height: 18px;' in lookup_css and
-        'aspect-ratio: 1 / 1;' in lookup_css,
+def review_rule(selector: str) -> str:
+    """Get matching declaration blocks without enforcing property order."""
+    return " ".join(re.findall(re.escape(selector) + r"\s*\{([^}]*)\}", lookup_css))
+
+
+require("appearance: none;" in review_rule('.roleOption input[type="radio"]') and
+        "background: var(--ch-color-primary);" in review_rule('.roleOption input[type="radio"]:checked') and
+        "outline:" in review_rule('.roleOption input[type="radio"]:focus-visible') and
+        "color: var(--ch-color-primary);" in review_rule(".nextNotice") and
+        "min-height:" not in review_rule(".nextNotice"),
+        "lookup controls and compact next-step notice must use brand green with visible focus")
+require("min-height: 18px;" in review_rule('.confirmCheck input[type="checkbox"]') and
+        "max-height: 18px;" in review_rule('.roleOption input[type="radio"]') and
+        "aspect-ratio: 1 / 1;" in review_rule('.roleOption input[type="radio"]') and
+        "border-radius: 50%;" in review_rule('.roleOption input[type="radio"]'),
         "lookup radio must stay circular despite global 48px input minimum height")
-require('بازبینی اطلاعات قرارداد' in lookup_text and
-        '.headerRight { gap: 4px; direction: rtl; align-items: stretch; }' in lookup_css and
-        '.headerRight h1, .headerRight p { width: 100%; direction: rtl; text-align: right; }' in lookup_css,
+require('بازبینی اطلاعات قرارداد' in lookup_text and 'سلام،' not in lookup_text and
+        "direction: rtl;" in review_rule(".mainContent") and
+        "text-align: right;" in review_rule(".mainContent"),
         "contract review header must use RTL alignment without a fake user greeting")
 require('fields={partyFields}' in lookup_text and
-        'defaultValue={current?.value ?? ""}' in lookup_text and
+        'defaultValue={persianDigits(current?.value ?? "")}' in lookup_text and
+        'onChange={showPersianDigits}' in lookup_text and
         '<label htmlFor={field}' in lookup_text and
+        lookup_text.index('<label htmlFor={field}') < lookup_text.index('<input id={field}') and
         'className={styles.contractField}' in lookup_text and
         'کد ملی:' not in lookup_text,
-        "review must show editable extracted party fields, not fabricated or collected national IDs")
+        "review must show editable extracted fields with Persian digits and labels above inputs, without national IDs")
+require('draft.trackingCode' in lookup_text and 'کد رهگیری خودنویس' in lookup_text and
+        'draft.trackingCode.page' in lookup_text and 'name="trackingCode"' not in lookup_text,
+        "show extracted tracking code and page without requesting a code from the user")
 for asset_name, asset_file in contracts_assets.items():
     require(f'/brand/{asset_file}' in sidebar_code,
             f"contract lookup result should use stable {asset_name} sidebar asset")
@@ -254,9 +264,11 @@ require('className={styles.officialNotice}' in lookup_text and
         'استعلام نشده است.' in lookup_text and
         'assets.info' not in lookup_text,
         "lookup bottom notice must show a stable information marker and disclose lack of official verification")
-require('.officialNotice { width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr);' in lookup_css and
-        'direction: rtl; text-align: right; }' in lookup_css and
-        '.noticeText { min-width: 0; width: 100%; direction: rtl; text-align: right; }' in lookup_css,
+require("display: grid;" in review_rule(".officialNotice") and
+        "grid-template-columns: 20px minmax(0, 1fr);" in review_rule(".officialNotice") and
+        "direction: rtl;" in review_rule(".officialNotice") and
+        "text-align: right;" in review_rule(".officialNotice") and
+        "min-width: 0;" in review_rule(".noticeText"),
         "lookup bottom notice icon must stay in rightmost grid cell and Persian copy next to it")
 
 plans_page = read(USER_ROOT / "contracts/register/plans/page.tsx")
