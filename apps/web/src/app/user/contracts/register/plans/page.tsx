@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useContractDraft } from "../../ContractDraftContext";
 import styles from "./page.module.css";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 
@@ -96,6 +97,7 @@ function PlanCard({ plan, selected, onSelect }: { plan: Plan; selected: boolean;
 }
 
 export default function EligibleFinancingPlansPage() {
+  const { draft, confirmedRole } = useContractDraft();
   // Both presentation variants use the same C3 mock; real bank plan terms are unavailable.
   // Client-only illustrative plan choice; no bank request is submitted.
   const [selectedPlan, setSelectedPlan] = useState<PlanId>("staff");
@@ -142,6 +144,7 @@ export default function EligibleFinancingPlansPage() {
         </div>
       </section>
 
+      {draft && confirmedRole === "tenant" && <p role="note" style={{ padding: 16 }}>طرح‌ها در این مرحله نمایشی‌اند؛ اطلاعات فایل استعلام نشده و درخواست مالی ثبت نشده است.</p>}
       <UserPanelSidebar nodeId="142:1808" />
     </main>
   );

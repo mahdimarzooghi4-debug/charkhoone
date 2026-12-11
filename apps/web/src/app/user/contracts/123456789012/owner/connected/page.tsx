@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "next/link";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { useContractDraft } from "../../../ContractDraftContext";
 import styles from "../flow.module.css";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 
@@ -25,6 +30,48 @@ const process = [
 ] as const;
 
 export default function OwnerContractConnectedPage() {
+  return <Suspense fallback={<p>در حال دریافت اطلاعات قرارداد…</p>}><OwnerContractConnectedContent /></Suspense>;
+}
+
+function OwnerContractConnectedContent() {
+  const { draft, confirmedRole } = useContractDraft();
+  const sidebar = <UserPanelSidebar nodeId="142:1633" />;
+  const fromPdf = useSearchParams().get("source") === "pdf";
+  const imported = fromPdf && confirmedRole === "owner" ? draft : null;
+  if (fromPdf && !imported) {
+    return <main className={styles.page}><section className={styles.mainContent}>
+      <h1>اطلاعات PDF در این نشست در دسترس نیست</h1>
+      <Link href="/user/contracts/register" className={styles.outlineButton}>انتخاب دوبارهٔ PDF</Link>
+    </section>{sidebar}</main>;
+  }
+  if (imported) {
+    return <main className={styles.page}>
+      <section className={styles.mainContent}>
+        <header className={styles.pageHeader}>
+          <div className={styles.breadcrumb}><span>قراردادها</span><span>/</span><span>مسیر مالک</span></div>
+          <div className={styles.titleCopy}>
+            <h1>پیش‌نمایش مسیر مالک</h1>
+            <p>اطلاعات PDF در مرورگر تأیید شد؛ قرارداد به حساب متصل یا به‌طور رسمی ثبت نشده است.</p>
+          </div>
+        </header>
+        <section className={styles.card}>
+          <h2>خلاصه قرارداد خوانده‌شده</h2><div className={styles.divider} />
+          <div className={styles.summaryGrid}>
+            {([["owner", "موجر"], ["tenant", "مستأجر"], ["address", "نشانی ملک"], ["postalCode", "کد پستی"],
+              ["depositRial", "قرض‌الحسنه (ریال)"], ["rentRial", "اجاره ماهانه (ریال)"],
+              ["start", "تاریخ شروع"], ["end", "تاریخ پایان"]] as const).map(([field, label]) =>
+              <div key={field}><strong>{imported[field]?.value ?? "—"}</strong><span>{label}</span></div>)}
+          </div>
+          <Link href="/user/contracts/register/result" className={styles.outlineButton}>بازبینی دوبارهٔ اطلاعات</Link>
+          <p>ادامهٔ مسیر مالک در این نسخه فقط یک پیش‌نمایش با دادهٔ نمونه است.</p>
+          <Link href="/user/contracts/123456789012/owner/settlement-preference" className={styles.primaryButton}>
+            مشاهدهٔ نمایشی مرحلهٔ بعد
+          </Link>
+        </section>
+      </section>
+      {sidebar}
+    </main>;
+  }
   return (
     <main className={styles.page} data-node-id="170:278" data-name="Web App / Owner Contract Connected">
       <section className={styles.mainContent} data-node-id="170:279">
@@ -66,7 +113,7 @@ export default function OwnerContractConnectedPage() {
         <footer className={styles.bottomBar} data-node-id="170:383"><Link href="/user/contracts" className={styles.outlineButton} data-node-id="170:384">بازگشت به قراردادها</Link><div className={styles.bottomNote}><InfoIcon size={16} /><span>در حال حاضر اقدامی از طرف شما لازم نیست.</span></div></footer>
       </section>
 
-      <UserPanelSidebar nodeId="142:1633" />
+      {sidebar}
     </main>
   );
 }
