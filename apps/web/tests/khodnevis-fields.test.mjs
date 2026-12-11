@@ -48,3 +48,36 @@ test("reassembles fragmented numbers without reversing the digits", () => {
   const parts = "۱۴۰۵/۰۱/۰۲".split("").map((c, i) => p(c, 140 + i * 5, 70, 5));
   assert.equal(readKhodnevisLine(parts), "1405/01/02");
 });
+
+test("web review reads an exact labelled tracking code and a dash-separated civic plaque", () => {
+  const withHeaders = [
+    p("کد رهگیری: ۱۲۳۴۵۶۷۸۹۰۱۲۳", 290, 760, 150),
+    p("کد رهگیری: 1234567890123", 290, 740, 150),
+    ...first.filter(row => row.y !== 352),
+    p("1111111111 نشانی: شهر نمونه پلاک -۶ طبقه ۲ واحد ۳ پلاک ثبتی فرعی به شماره ۳۷", 288, 352, 255),
+  ];
+  const draft = extractKhodnevisFields([withHeaders, second], { webReview: true });
+  assert.deepEqual(draft.trackingCode, { value: "1234567890123", page: 1 });
+  assert.deepEqual(draft.plate, { value: "6", page: 1 });
+  assert.equal(extractKhodnevisFields([withHeaders, second]).trackingCode, undefined);
+});
+
+test("web review never borrows a cadastral number, unlabeled number or malformed/conflicting tracking codes", () => {
+  const withAddress = [
+    ...first.filter(row => row.y !== 352),
+    p("نشانی: شهر نمونه پلاک ثبتی فرعی به شماره ۳۷", 288, 352, 255),
+    p("شناسه 1234567890123", 290, 790, 150),
+    p("کد رهگیری: 123456789012", 290, 770, 150),
+    p("کد رهگیری: 12345678901234", 290, 750, 150),
+    p("کد رهگیری: 1234567890123 4", 290, 730, 150),
+  ];
+  const draft = extractKhodnevisFields([withAddress, second], { webReview: true });
+  assert.equal(draft.trackingCode, undefined);
+  assert.equal(draft.plate, undefined);
+  const conflict = [
+    p("کد رهگیری: 1234567890123", 290, 820, 150),
+    p("کد رهگیری: 1234567890124", 290, 810, 150),
+    ...withAddress,
+  ];
+  assert.equal(extractKhodnevisFields([conflict, second], { webReview: true }).trackingCode, undefined);
+});

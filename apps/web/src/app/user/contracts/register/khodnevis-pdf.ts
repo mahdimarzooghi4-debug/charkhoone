@@ -28,7 +28,7 @@ export async function readContractPdf(file: File) {
         text: item.str, x: item.transform[4], y: item.transform[5], width: item.width,
       }] : []));
     }
-    return extractKhodnevisFields(pages);
+    return extractKhodnevisFields(pages, { webReview: true });
   } catch {
     throw new Error("متن یا قالب فایل قابل خواندن نیست. PDF اصلی خودنویس را انتخاب کنید؛ عکس یا اسکن پذیرفته نمی‌شود.");
   } finally {
