@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { OrganizationCsvButton } from "@/components/organization/OrganizationCsvButton";
 
 export type OrganizationUser = {
@@ -16,9 +16,6 @@ export type OrganizationUser = {
   invited?: boolean;
 };
 
-export const ORGANIZATION_USERS_KEY = "charkhoone.organization.preview.users";
-export const ORGANIZATION_USER_OVERRIDES_KEY = "charkhoone.organization.preview.user-overrides";
-
 const baseUsers: OrganizationUser[] = [
   { id:"maryam", name:"مریم محمدی", email:"maryam@org.ir", role:"مدیر پنل", access:"دسترسی کامل", lastLogin:"امروز، ۱۶:۴۲", twoFactor:"فعال", active:true },
   { id:"ali", name:"علی رضایی", email:"ali@org.ir", role:"مالی", access:"پرداخت‌ها و پرونده‌ها", lastLogin:"امروز، ۱۱:۰۵", twoFactor:"فعال", active:true },
@@ -26,33 +23,11 @@ const baseUsers: OrganizationUser[] = [
   { id:"reza", name:"رضا حسینی", email:"reza@org.ir", role:"مشاهده‌گر", access:"فقط مشاهده", lastLogin:"۱۴۰۵/۰۶/۰۵", twoFactor:"غیرفعال", active:true },
 ];
 
-function readAdded(): OrganizationUser[] {
-  try {
-    const raw=window.localStorage.getItem(ORGANIZATION_USERS_KEY);
-    const value=raw?JSON.parse(raw):[];
-    return Array.isArray(value)?value as OrganizationUser[]:[];
-  } catch { return []; }
-}
-function readOverrides():Record<string,Partial<OrganizationUser>>{
-  try{
-    const raw=window.localStorage.getItem(ORGANIZATION_USER_OVERRIDES_KEY);
-    const value=raw?JSON.parse(raw):{};
-    return value&&typeof value==="object"?value as Record<string,Partial<OrganizationUser>>:{};
-  }catch{return{};}
-}
-
 export function OrganizationUsersOverview() {
-  const [added,setAdded]=useState<OrganizationUser[]>([]);
-  const [overrides,setOverrides]=useState<Record<string,Partial<OrganizationUser>>>({});
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState<"all"|"active"|"invited"|"inactive">("all");
 
-  useEffect(()=>{
-    setAdded(readAdded());
-    setOverrides(readOverrides());
-  },[]);
-
-  const users=useMemo(()=>[...added,...baseUsers].map(user=>({...user,...(overrides[user.id]??{})})),[added,overrides]);
+  const users=baseUsers;
   const visible=users.filter(user=>{
     const mq=!query.trim()||`${user.name} ${user.email}`.includes(query.trim());
     const mf=filter==="all"||(filter==="active"&&user.active&&!user.invited)||(filter==="inactive"&&!user.active)||(filter==="invited"&&Boolean(user.invited));
@@ -65,11 +40,11 @@ export function OrganizationUsersOverview() {
   return <section className="org-users" data-node-id="533:29">
     <header className="org-users__header">
       <div className="org-users__actions">
-        <OrganizationCsvButton className="org-action-button org-action-button--surface" filename="organization-users.csv" rows={[["نام","ایمیل","نقش","سطح دسترسی","آخرین ورود","ورود دومرحله‌ای","وضعیت"],...visible.map(u=>[u.name,u.email,u.role,u.access,u.lastLogin,u.twoFactor,u.invited?"دعوت‌شده":u.active?"فعال":"غیرفعال"])]}>خروجی CSV</OrganizationCsvButton>
+        <OrganizationCsvButton className="org-action-button org-action-button--surface" filename="organization-users.csv" rows={[["نام","ایمیل","نقش","سطح دسترسی","آخرین ورود","ورود دومرحله‌ای","وضعیت"],...visible.map(u=>[u.name,u.email,u.role,u.access,u.lastLogin,u.twoFactor,u.invited?"دعوت‌شده":u.active?"فعال":"غیرفعال"])]}>خروجی دادهٔ نمونه</OrganizationCsvButton>
         <Link className="org-action-button org-action-button--surface" href="/organization/settings">بازگشت به تنظیمات</Link>
-        <Link className="org-action-button org-action-button--primary" href="/organization/users/new">افزودن کاربر</Link>
+        <Link className="org-action-button org-action-button--primary" href="/organization/users/new">وضعیت افزودن کاربر</Link>
       </div>
-      <div className="org-users__copy"><h1>مدیریت کاربران</h1><p>تعریف کاربران پنل سازمان و مدیریت نقش و سطح دسترسی هر کاربر</p></div>
+      <div className="org-users__copy"><h1>مدیریت کاربران</h1><p>پیش‌نمایش نقش‌ها و کاربران نمونه؛ هیچ دسترسی واقعی مدیریت نمی‌شود</p></div>
     </header>
     <div className="org-users__metrics">
       {[
@@ -90,7 +65,7 @@ export function OrganizationUsersOverview() {
     </div>
     <div className="org-users__security-strip"><div><strong>سطوح دسترسی بر اساس نقش</strong><span>هر کاربر فقط بخش‌هایی را می‌بیند که برای نقش او مجاز شده است</span></div><div><strong>ورود دومرحله‌ای</strong><span>برای کاربران دارای دسترسی مالی و مدیریتی پیشنهاد می‌شود فعال باشد</span></div></div>
     <div className="org-users-table-wrap"><table className="org-users-table"><thead><tr><th>کاربر</th><th>نقش</th><th>سطح دسترسی</th><th>آخرین ورود</th><th>ورود دومرحله‌ای</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>
-      {visible.map(user=><tr key={user.id}><td><div className="org-user-cell"><strong>{user.name}</strong><span>{user.email}</span></div></td><td><strong>{user.role}</strong></td><td>{user.access}</td><td>{user.lastLogin}</td><td className={user.twoFactor==="غیرفعال"?"org-user-security--off":""}>{user.twoFactor}</td><td><span className="org-user-status">{user.invited?"دعوت‌شده":user.active?"فعال":"غیرفعال"}</span></td><td><Link className="org-user-manage-link" href={`/organization/users/${user.id}`}>مدیریت</Link></td></tr>)}
+      {visible.map(user=><tr key={user.id}><td><div className="org-user-cell"><strong>{user.name}</strong><span>{user.email}</span></div></td><td><strong>{user.role}</strong></td><td>{user.access}</td><td>{user.lastLogin}</td><td className={user.twoFactor==="غیرفعال"?"org-user-security--off":""}>{user.twoFactor}</td><td><span className="org-user-status">{user.invited?"دعوت‌شده":user.active?"فعال":"غیرفعال"}</span></td><td><Link className="org-user-manage-link" href={`/organization/users/${user.id}`}>مشاهده نقش نمونه</Link></td></tr>)}
       {visible.length===0&&<tr><td colSpan={7}>کاربری مطابق فیلتر پیدا نشد.</td></tr>}
     </tbody></table></div>
     <div className="org-users__footer">نمایش {visible.length.toLocaleString("fa-IR")} کاربر از {users.length.toLocaleString("fa-IR")} کاربر</div>

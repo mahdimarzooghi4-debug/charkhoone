@@ -113,12 +113,12 @@ export default function OrganizationBankPlanDetailPage() {
 
       <footer className="org-plan-detail__activation">
         <div className="org-plan-detail__activation-actions">
-          <Link href="/organization/bank-plans/supportive-employees/activate" className="org-action-button org-action-button--primary">انتخاب و فعال‌سازی طرح</Link>
+          <Link href="/organization/bank-plans/supportive-employees/activate" className="org-action-button org-action-button--primary">وضعیت فعال‌سازی طرح</Link>
           <Link href="/organization/bank-plans" className="org-action-button org-action-button--surface">بازگشت</Link>
         </div>
         <div>
           <h2>فعال‌سازی برای سازمان</h2>
-          <p>بعد از فعال‌سازی، تعهدهای سازمان و انتخاب پرسنل براساس همین شرایط ایجاد می‌شود.</p>
+          <p>این طرح نمونه است. فعال‌سازی و ایجاد تعهد سازمان هنوز فعال نیست.</p>
         </div>
       </footer>
     </section>
