@@ -1144,6 +1144,33 @@ button:disabled {
   border-radius: 10px;
 }
 
+.ch-iphone-install {
+  max-width: 100%;
+  margin-block: 16px;
+  padding: 14px 16px;
+  color: #233e39;
+  text-align: start;
+  border: 1px solid #d5e5e2;
+  border-radius: 12px;
+  line-height: 1.65;
+  font-size: 0.875rem;
+  scroll-margin-block-start: 16px;
+}
+
+.ch-iphone-install h2,
+.ch-iphone-install p {
+  margin: 0;
+}
+
+.ch-iphone-install h2 {
+  font-size: 1rem;
+}
+
+.ch-iphone-install ol {
+  margin-block: 8px;
+  padding-inline-start: 20px;
+}
+
 .ch-download-content__note {
   width: 100%;
   margin: 0;

@@ -36,11 +36,23 @@ export default function AppDownloadPage() {
 
           <div className="ch-download-option" data-node-id="1002:34">
             <div className="ch-download-option__info" data-node-id="1002:37">
-              <strong data-node-id="1002:38">نسخه iOS</strong>
-              <span data-node-id="1002:39">نسخه آیفون در حال آماده‌سازی است</span>
+              <strong data-node-id="1002:38">نسخه نصب‌شدنی آیفون</strong>
+              <span data-node-id="1002:39">نصب از Safari، بدون نیاز به اپ‌استور</span>
             </div>
-            <span className="ch-coming-soon" data-node-id="1002:35">به‌زودی</span>
+            <a className="ch-download-option__button" href="#install-iphone" data-node-id="1002:35">
+              راهنمای نصب آیفون
+            </a>
           </div>
+
+          <section id="install-iphone" aria-labelledby="install-iphone-title" className="ch-iphone-install">
+            <h2 id="install-iphone-title">نصب چارخونه روی آیفون</h2>
+            <ol>
+              <li>همین صفحه را در Safari روی آیفون باز کنید.</li>
+              <li>از منوی اشتراک‌گذاری، «افزودن به صفحهٔ اصلی» (Add to Home Screen) را بزنید.</li>
+              <li>اگر «باز کردن به‌عنوان وب‌اپ» (Open as Web App) را می‌بینید، آن را روشن کنید و «افزودن» (Add) را بزنید.</li>
+            </ol>
+            <p>پس از نصب، از آیکون چارخونه روی صفحهٔ اصلی گوشی وارد شوید. استفاده از چارخونه به اینترنت نیاز دارد.</p>
+          </section>
 
           <p className="ch-download-content__note" data-node-id="1002:40">
             بعد از نصب، با همان شماره موبایل وارد حساب چارخونه شوید.
