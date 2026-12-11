@@ -37,10 +37,10 @@ export default function AppDownloadPage() {
           <div className="ch-download-option" data-node-id="1002:34">
             <div className="ch-download-option__info" data-node-id="1002:37">
               <strong data-node-id="1002:38">نسخه نصب‌شدنی آیفون</strong>
-              <span data-node-id="1002:39">نصب از Safari، بدون نیاز به اپ‌استور</span>
+              <span data-node-id="1002:39">مستقیم از Safari نصب می‌شود؛ بدون اپ‌استور یا فایل نصبی</span>
             </div>
             <a className="ch-download-option__button" href="#install-iphone" data-node-id="1002:35">
-              راهنمای نصب آیفون
+              دریافت نسخهٔ آیفون
             </a>
           </div>
 
