@@ -1,18 +1,7 @@
 import Link from "next/link";
 import { OrganizationCsvButton } from "@/components/organization/OrganizationCsvButton";
 
-type PlanStatus = "فعال" | "قابل انتخاب";
-
-type BankPlanRow = {
-  bank: string;
-  name: string;
-  limit: string;
-  interest: string;
-  organizationPayment: string;
-  eligible: string;
-  status: PlanStatus;
-  id: string;
-};
+import { sampleBankPlans as plans } from "./sample-records";
 
 const metrics = [
   { label: "طرح‌های فعال سازمان", value: "۲ طرح", note: "برای پرسنل فعال است" },
@@ -20,15 +9,6 @@ const metrics = [
   { label: "بانک‌های همکار", value: "۳ بانک", note: "دارای طرح سازمانی" },
   { label: "پرسنل بدون طرح", value: "۱۲ نفر", note: "نیازمند انتخاب طرح" },
 ] as const;
-
-const plans: BankPlanRow[] = [
-  { bank: "بانک نمونه", name: "طرح کارکنان سازمانی", limit: "تا ۵۰۰ میلیون تومان", interest: "۱۸٪", organizationPayment: "۲۴۰ میلیون / دوره", eligible: "۱۸۶ نفر", status: "فعال", id: "employee-plan" },
-  { bank: "بانک توسعه", name: "طرح مسکن کارکنان", limit: "تا ۷۵۰ میلیون تومان", interest: "۱۹٪", organizationPayment: "بدون تعهد", eligible: "۹۴ نفر", status: "فعال", id: "housing-plan" },
-  { bank: "بانک نمونه", name: "طرح حمایتی کارکنان", limit: "تا ۳۵۰ میلیون تومان", interest: "۱۷٪", organizationPayment: "پرداخت کامل سازمان", eligible: "۲۲۰ نفر", status: "قابل انتخاب", id: "supportive-employees" },
-  { bank: "بانک همکاری", name: "طرح ویژه سازمان‌ها", limit: "تا ۶۰۰ میلیون تومان", interest: "۱۸.۵٪", organizationPayment: "بدون تعهد", eligible: "۳۴۲ نفر", status: "قابل انتخاب", id: "organization-special" },
-  { bank: "بانک توسعه", name: "طرح کارکنان جدید", limit: "تا ۴۵۰ میلیون تومان", interest: "۲۰٪", organizationPayment: "۱۲۰ میلیون / دوره", eligible: "۱۲۸ نفر", status: "قابل انتخاب", id: "new-employees" },
-  { bank: "بانک همکاری", name: "طرح مسکن ۱۲ ماهه", limit: "تا ۸۰۰ میلیون تومان", interest: "۱۹.۵٪", organizationPayment: "پرداخت کامل سازمان", eligible: "۷۶ نفر", status: "قابل انتخاب", id: "housing-12-month" },
-];
 
 function param(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
@@ -73,7 +53,7 @@ export default async function OrganizationBankPlansPage({
     <section className="org-bank-plans" data-node-id="453:12">
       <header className="org-bank-plans__header">
         <div className="org-bank-plans__actions">
-          <Link className="org-action-button org-action-button--primary" href="/organization/bank-plans/supportive-employees">انتخاب طرح جدید</Link>
+          <Link className="org-action-button org-action-button--primary" href="/organization/bank-plans/supportive-employees">مشاهده طرح قابل انتخاب نمونه</Link>
           <OrganizationCsvButton
             className="org-action-button org-action-button--surface"
             filename="organization-bank-plans.csv"
@@ -119,7 +99,7 @@ export default async function OrganizationBankPlansPage({
               <tr key={plan.id}>
                 <td><strong>{plan.bank}</strong></td><td><strong>{plan.name}</strong></td><td>{plan.limit}</td><td>{plan.interest}</td><td>{plan.organizationPayment}</td><td>{plan.eligible}</td>
                 <td><span className={`org-plan-status org-plan-status--${plan.status === "فعال" ? "active" : "available"}`}>{plan.status}</span></td>
-                <td><Link className={`org-plan-table-action ${plan.status === "قابل انتخاب" ? "org-plan-table-action--primary" : ""}`} href={`/organization/bank-plans/${plan.id}`}>{plan.status === "فعال" ? "مشاهده" : "انتخاب"}</Link></td>
+                <td><Link className={`org-plan-table-action ${plan.status === "قابل انتخاب" ? "org-plan-table-action--primary" : ""}`} href={`/organization/bank-plans/${plan.id}`}>مشاهده</Link></td>
               </tr>
             ))}
             {visible.length === 0 && <tr><td colSpan={8}>طرحی مطابق فیلتر پیدا نشد.</td></tr>}
