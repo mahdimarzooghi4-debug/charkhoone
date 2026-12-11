@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
 
 type BrokerageLoginViewProps = {
@@ -15,46 +16,19 @@ export function BrokerageLoginView({ failed = false }: BrokerageLoginViewProps) 
         <div className="brokerage-login__card">
           <header className="brokerage-login__header">
             <h1>ورود به پنل کارگزاری</h1>
-            <p>برای ادامه، اطلاعات دسترسی پنل کارگزاری را وارد کنید.</p>
+            <p>پنل نمونه بدون ورود و فقط با داده‌های نمایشی.</p>
           </header>
 
-          <form className="brokerage-login__form" action="/brokerage" method="get">
-            <label className="brokerage-login__field">
-              <span>ایمیل یا شماره موبایل سازمانی</span>
-              <input
-                name="identity"
-                type="text"
-                autoComplete="username"
-                placeholder="user@broker.ir"
-                aria-invalid={failed || undefined}
-              />
-            </label>
-
-            <label className="brokerage-login__field">
-              <span>رمز عبور</span>
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••••••"
-                aria-invalid={failed || undefined}
-              />
-            </label>
-
-            <p className="brokerage-login__message" role={failed ? "alert" : undefined}>
-              {failed
-                ? "ایمیل/شماره موبایل یا رمز عبور نادرست است. دوباره تلاش کنید."
-                : "برای بازنشانی رمز، از مدیر دسترسی کارگزاری یا پشتیبانی چارخونه درخواست دهید."}
+          <div className="brokerage-login__form">
+            <p className="brokerage-login__message" role={failed ? "status" : undefined}>
+              {failed ? "این فقط نمونهٔ نمایش خطای ورود است؛ هیچ هویتی بررسی نشده است." : "ورود واقعی در این نسخه فعال نیست. اطلاعات ورود سازمانی وارد نکنید."}
             </p>
-
-            <button className="brokerage-login__submit" type="submit">
-              ورود به پنل کارگزاری
-            </button>
-          </form>
+            <Link href="/brokerage" className="brokerage-login__submit">مشاهدهٔ پنل نمونه</Link>
+          </div>
 
           <div className="brokerage-login__divider" />
           <p className="brokerage-login__activation-note">
-            دسترسی پنل توسط چارخونه برای مسئول معرفی‌شده کارگزاری فعال می‌شود.
+            دسترسی واقعی پس از راه‌اندازی ورود سازمانی خواهد بود.
           </p>
         </div>
 
@@ -65,7 +39,7 @@ export function BrokerageLoginView({ failed = false }: BrokerageLoginViewProps) 
         <BrandLogo source="login" className="brokerage-login__logo" />
         <h2>پنل کارگزاری چارخونه</h2>
         <strong>مدیریت منابع، سود و عملیات کارگزاری</strong>
-        <p>دسترسی این بخش فقط برای کاربران مجاز کارگزاری فعال است.</p>
+        <p>پنل عملیاتی کارگزاری به ورود سازمانی نیاز دارد.</p>
 
         <div className="brokerage-login__security-note">
           <h3>دسترسی امن</h3>
