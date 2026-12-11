@@ -20,3 +20,7 @@ Only cases enrolled through the authenticated route get the additional hold. Bot
 ### Reviewer display states
 
 Use separate badges for public code validity and independent trusted binding. «کد معتبر است · تطبیق پرونده هنوز کامل نشده» must not show a payment action.
+
+### Real analyst screen (not the demo)
+
+The draft screen at `/bank/review/{bankId}/{caseId}` is separate from preview links and refuses to render without a verified backend response for the signed-in, assigned analyst. A real bank OIDC gateway must forward each request's Bearer token, including Server Action POSTs; set the web enable switch `CHARKHOONE_BANK_REVIEW_WEB_ENABLED=true`, configured API origin `CHARKHOONE_API_BASE_URL` (HTTPS), and `CHARKHOONE_BANK_REVIEW_WEB_ORIGIN` to the exact browser origin for same-origin action checks. Do not enable on the public unauthenticated preview. The official URL is opened only when the analyst clicks, with no referrer. Borrower enrollment/correction remains a protected API until the actual borrower case screen is wired.
