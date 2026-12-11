@@ -66,7 +66,7 @@ function rightmostCells(items: TextPiece[]) {
   return groups;
 }
 
-export function extractKhodnevisFields(pages: TextPiece[][], options?: { webReview: boolean }): ContractDraft {
+export function extractKhodnevisFields(pages: TextPiece[][]): ContractDraft {
   if (pages.length < 2) throw new Error("template");
   const first = groupLines(pages[0]);
   const second = groupLines(pages[1]);
@@ -80,14 +80,12 @@ export function extractKhodnevisFields(pages: TextPiece[][], options?: { webRevi
   const put = (field: ContractField | "trackingCode", value: string | undefined, page: number) => {
     if (value && value.length <= 280) draft[field] = { value: value.trim(), page };
   };
-  if (options?.webReview) {
-    // The original may repeat its code in two header rows. Never guess when they disagree.
-    const codes = new Set(first.flatMap(({ text }) =>
-      [...text.matchAll(/(?:^|\s)کد\s*ره\s*گیری\s*[:：]?\s*(\d{13})(?![\d/.,٬])/gu)]
-        .filter(match => !/^\s+-?\s*\d/u.test(text.slice(match.index + match[0].length)))
-        .map(match => match[1])));
-    if (codes.size === 1) put("trackingCode", [...codes][0], 1);
-  }
+  // The original may repeat its code in two header rows. Never guess when they disagree.
+  const codes = new Set(first.flatMap(({ text }) =>
+    [...text.matchAll(/(?:^|\s)کد\s*ره\s*گیری\s*[:：]?\s*(\d{13})(?![\d/.,٬])/gu)]
+      .filter(match => !/^\s+-?\s*\d/u.test(text.slice(match.index + match[0].length)))
+      .map(match => match[1])));
+  if (codes.size === 1) put("trackingCode", [...codes][0], 1);
   const tenantHeading = first.findIndex(row => /هویتی.*مست[اأ]جر/u.test(row.text));
   const propertyHeading = first.findIndex(row => /مشخصات مورد اجاره/u.test(row.text));
   const ownerHeader = first.findIndex(row => /نام و نام خانوادگی.*کد ملی/u.test(row.text));
@@ -114,14 +112,10 @@ export function extractKhodnevisFields(pages: TextPiece[][], options?: { webRevi
   if (street) {
     put("address", street.match(/(?:نشانی|آدرس)\s*[:：]?\s*(.+?)(?=\s+به شماره\s+|$)/u)?.[1], 1);
     put("postalCode", street.match(/(?:^|\s)(\d{10})(?=\s|$)/u)?.[1], 1);
-    if (options?.webReview) {
-      // Ignore cadastral numbers after the civic address.
-      const civicAddress = street.match(/(?:نشانی|آدرس)\s*[:：]?\s*(.*)/u)?.[1]
-        ?.split(/پلاک\s*ثبتی/u, 1)[0];
-      put("plate", civicAddress?.match(/(?:^|\s|[،,؛()])پلاک\s*[:：\-–—]?\s*(\d{1,8})(?=\s|[،,؛()]|$)/u)?.[1], 1);
-    } else {
-      put("plate", street.match(/پلاک\s*[:：]?\s*(\d{1,8})(?=\s|$)/u)?.[1], 1);
-    }
+    // Ignore cadastral numbers after the civic address.
+    const civicAddress = street.match(/(?:نشانی|آدرس)\s*[:：]?\s*(.*)/u)?.[1]
+      ?.split(/پلاک\s*ثبتی/u, 1)[0];
+    put("plate", civicAddress?.match(/(?:^|\s|[،,؛()])پلاک\s*[:：\-–—]?\s*(\d{1,8})(?=\s|[،,؛()]|$)/u)?.[1], 1);
     put("unit", street.match(/واحد\s*[:：]?\s*(\d{1,4})(?=\s|$)/u)?.[1] ??
       street.match(/(?:^|\s)(\d{1,4})\s+واحد/u)?.[1], 1);
   }

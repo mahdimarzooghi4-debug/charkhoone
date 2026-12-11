@@ -56,10 +56,9 @@ test("web review reads an exact labelled tracking code and a dash-separated civi
     ...first.filter(row => row.y !== 352),
     p("1111111111 نشانی: شهر نمونه پلاک -۶ طبقه ۲ واحد ۳ پلاک ثبتی فرعی به شماره ۳۷", 288, 352, 255),
   ];
-  const draft = extractKhodnevisFields([withHeaders, second], { webReview: true });
+  const draft = extractKhodnevisFields([withHeaders, second]);
   assert.deepEqual(draft.trackingCode, { value: "1234567890123", page: 1 });
   assert.deepEqual(draft.plate, { value: "6", page: 1 });
-  assert.equal(extractKhodnevisFields([withHeaders, second]).trackingCode, undefined);
 });
 
 test("web review never borrows a cadastral number, unlabeled number or malformed/conflicting tracking codes", () => {
@@ -71,7 +70,7 @@ test("web review never borrows a cadastral number, unlabeled number or malformed
     p("کد رهگیری: 12345678901234", 290, 750, 150),
     p("کد رهگیری: 1234567890123 4", 290, 730, 150),
   ];
-  const draft = extractKhodnevisFields([withAddress, second], { webReview: true });
+  const draft = extractKhodnevisFields([withAddress, second]);
   assert.equal(draft.trackingCode, undefined);
   assert.equal(draft.plate, undefined);
   const conflict = [
@@ -79,5 +78,5 @@ test("web review never borrows a cadastral number, unlabeled number or malformed
     p("کد رهگیری: 1234567890124", 290, 810, 150),
     ...withAddress,
   ];
-  assert.equal(extractKhodnevisFields([conflict, second], { webReview: true }).trackingCode, undefined);
+  assert.equal(extractKhodnevisFields([conflict, second]).trackingCode, undefined);
 });
