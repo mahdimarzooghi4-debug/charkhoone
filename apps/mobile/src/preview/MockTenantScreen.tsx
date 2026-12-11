@@ -613,7 +613,7 @@ export function MockTenantScreen({ screen }: Props) {
       </View>
       <View style={styles.homeAction}>
         <Text style={styles.homeActionTitle}>اقدام بعدی شما</Text>
-        <Text style={styles.homeActionCopy}>{showLoanPreview ? "شرایط نمونه تأمین مالی را بررسی کنید یا به سناریوی نمایشی قرارداد بروید. هیچ درخواستی برای بانک ارسال نمی‌شود." : "برای شروع، شرایط تأمین مالی را محاسبه کنید یا در صورت داشتن قرارداد خودنویس، کد رهگیری آن را ثبت کنید."}</Text>
+        <Text style={styles.homeActionCopy}>{showLoanPreview ? "شرایط نمونه تأمین مالی را بررسی کنید یا به سناریوی نمایشی قرارداد بروید. هیچ درخواستی برای بانک ارسال نمی‌شود." : "برای شروع، شرایط تأمین مالی را محاسبه کنید یا فایل PDF قرارداد خودنویس را برای ثبت قرارداد انتخاب کنید."}</Text>
         <View style={styles.homeActionButtons}>
           <View style={styles.homeHalfButton}><Button label="بارگذاری PDF قرارداد" to="contract-tracking" tone="outline" /></View>
           <View style={styles.homeHalfButton}><Link href="/preview/calculator" style={StyleSheet.flatten([styles.button, styles.primary, styles.linkButton])}>محاسبه شرایط</Link></View>

@@ -213,6 +213,7 @@ require('Exclude<ContractField, "trackingCode">' in screen and
 owner_section = screen.split('case "owner-contract": body = <>')[1].split('case "financing-plans": {')[0]
 require('to="financing-plans"' not in owner_section and 'mockFinancialModel.monthlyInterest' not in owner_section, "owner MOCK must not inherit tenant financing or monthly bank interest")
 require('router.push("/preview/contract-lookup")' in screen, "MOCK inquiry must navigate on explicit user action")
+require('برای شروع، شرایط تأمین مالی را محاسبه کنید یا فایل PDF قرارداد خودنویس را برای ثبت قرارداد انتخاب کنید.' in screen, "mobile home must explain the PDF flow")
 require('href="/preview/calculator"' in screen, "home orange CTA must open Figma 65:55")
 require('href="/preview/calculator-result"' in calculator, "Figma 65:55 CTA must open Figma 71:43")
 
@@ -263,7 +264,7 @@ for token in (
     'cta: { width: "100%", height: 48, borderRadius: radii.md, backgroundColor: colors.page',
     'ورود یا ثبت نام',
     'دریافت کد تأیید',
-    'کد تأیید موبایل را وارد کنید؛ کد ملی هنگام استعلام خودنویس دریافت می‌شود.',
+    'پنج رقمِ نمونه وارد کنید. در پیش‌نمایش، پیامکی ارسال یا بررسی نمی‌شود.',
     'تأیید و ادامه',
     'پیش‌نمایش: هیچ پیامکی ارسال یا بررسی نمی‌شود.',
 ):
