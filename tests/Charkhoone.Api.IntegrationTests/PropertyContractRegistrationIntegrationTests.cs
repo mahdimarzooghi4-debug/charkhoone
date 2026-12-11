@@ -314,6 +314,148 @@ public sealed class PropertyContractRegistrationIntegrationTests(CharkhooneApiFa
             .AnyAsync(x => x.CreditApplicationId == applicationId));
     }
 
+    [Fact]
+    public async Task VerifiedKhodnevisCode_ConcurrentDistinctApplications_OnlyOneCanRegister()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var firstApplicant = Guid.NewGuid();
+        var secondApplicant = Guid.NewGuid();
+        var firstApplication = Guid.NewGuid();
+        var secondApplication = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var property = Guid.NewGuid();
+        var asciiCode = SyntheticTrackingCode();
+        var alternateDigits = string.Concat(asciiCode.Select(c => "۰۱۲۳۴۵۶۷۸۹"[c - '0']));
+        await SeedApplicationAsync(firstApplicant, owner, firstApplication, Guid.NewGuid(), "verified-v1", now);
+        await SeedApplicationAsync(secondApplicant, Guid.NewGuid(), secondApplication, Guid.NewGuid(), "verified-v1", now);
+
+        var bothReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readyCount = 0;
+        var adapter = new RecordingPropertyContractAdapter(request =>
+            KhodnevisEvidence(owner, property, now, request.CreditApplicationId == firstApplication ? asciiCode : alternateDigits),
+            ExternalPropertyContractEvidenceProviders.Khodnevis,
+            async () =>
+            {
+                if (Interlocked.Increment(ref readyCount) == 2) bothReady.TrySetResult();
+                await bothReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            });
+
+        var results = await Task.WhenAll(
+            RunReconciliationAsync(firstApplication, firstApplicant, now, adapter),
+            RunReconciliationAsync(secondApplication, secondApplicant, now, adapter));
+
+        var winner = Assert.Single(results, x => x.Outcome == ReconcilePropertyContractOutcome.Registered);
+        var loser = Assert.Single(results, x => x.Outcome == ReconcilePropertyContractOutcome.Conflict);
+        Assert.Null(loser.Registration);
+        Assert.NotNull(winner.Registration);
+        var firstWon = winner.Registration!.CreditApplicationId == firstApplication;
+        var replay = await RunReconciliationAsync(
+            firstWon ? firstApplication : secondApplication,
+            firstWon ? firstApplicant : secondApplicant, now.AddMinutes(1), adapter);
+        Assert.Equal(ReconcilePropertyContractOutcome.AlreadyRegistered, replay.Outcome);
+        Assert.Equal(winner.Registration.ContractId, replay.Registration!.ContractId);
+        Assert.Equal(2, adapter.CallCount);
+
+        await using var verify = CreateDbContext();
+        Assert.Equal(1, await verify.LeaseContracts.CountAsync(x =>
+            x.CreditApplicationId == firstApplication || x.CreditApplicationId == secondApplication));
+        Assert.False(await verify.VerificationRequests.AnyAsync(x =>
+            x.CreditApplicationId == (firstWon ? secondApplication : firstApplication)
+            && x.ExternalReference != null));
+    }
+
+    [Fact]
+    public async Task VerifiedKhodnevisCode_ClaimSurvivesInterruptedTermsCapture_OriginalCanResume()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var owner = Guid.NewGuid();
+        var applicant = Guid.NewGuid();
+        var otherApplicant = Guid.NewGuid();
+        var application = Guid.NewGuid();
+        var otherApplication = Guid.NewGuid();
+        var property = Guid.NewGuid();
+        var code = SyntheticTrackingCode();
+        await SeedApplicationAsync(applicant, owner, application, Guid.NewGuid(), "verified-v1", now);
+        await SeedApplicationAsync(otherApplicant, Guid.NewGuid(), otherApplication, Guid.NewGuid(), "verified-v1", now);
+        var adapter = new RecordingPropertyContractAdapter(_ => KhodnevisEvidence(owner, property, now, code),
+            ExternalPropertyContractEvidenceProviders.Khodnevis);
+
+        var interrupted = await RunReconciliationAsync(application, applicant, now, adapter, new InterruptedTermsService());
+        Assert.Equal(ReconcilePropertyContractOutcome.InvalidState, interrupted.Outcome);
+
+        var duplicate = await RunReconciliationAsync(otherApplication, otherApplicant, now, adapter);
+        Assert.Equal(ReconcilePropertyContractOutcome.Conflict, duplicate.Outcome);
+        Assert.Null(duplicate.Registration);
+
+        var resumed = await RunReconciliationAsync(application, applicant, now.AddMinutes(1), adapter);
+        Assert.Equal(ReconcilePropertyContractOutcome.Registered, resumed.Outcome);
+        Assert.NotNull(resumed.Registration);
+        Assert.NotEqual(code, resumed.Registration!.SourceReference);
+    }
+
+    [Fact]
+    public async Task UntrustedOrMalformedEvidence_DoesNotReserveCode()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var owner = Guid.NewGuid();
+        var application = Guid.NewGuid();
+        var applicant = Guid.NewGuid();
+        var otherApplication = Guid.NewGuid();
+        var otherApplicant = Guid.NewGuid();
+        var property = Guid.NewGuid();
+        var code = SyntheticTrackingCode();
+        await SeedApplicationAsync(applicant, owner, application, Guid.NewGuid(), "verified-v1", now);
+        await SeedApplicationAsync(otherApplicant, Guid.NewGuid(), otherApplication, Guid.NewGuid(), "verified-v1", now);
+
+        var malformed = new RecordingPropertyContractAdapter(_ => KhodnevisEvidence(owner, property, now, code + "0"),
+            ExternalPropertyContractEvidenceProviders.Khodnevis);
+        Assert.Equal(ReconcilePropertyContractOutcome.Indeterminate,
+            (await RunReconciliationAsync(otherApplication, otherApplicant, now, malformed)).Outcome);
+
+        // A non-Khodnevis adapter cannot enter the claim path even if its payload spoofs the provider name.
+        var generic = new RecordingPropertyContractAdapter(_ => KhodnevisEvidence(owner, property, now, code));
+        Assert.Equal(ReconcilePropertyContractOutcome.Registered,
+            (await RunReconciliationAsync(application, applicant, now, generic)).Outcome);
+
+        var trusted = new RecordingPropertyContractAdapter(_ => KhodnevisEvidence(owner, property, now, code),
+            ExternalPropertyContractEvidenceProviders.Khodnevis);
+        Assert.Equal(ReconcilePropertyContractOutcome.Registered,
+            (await RunReconciliationAsync(otherApplication, otherApplicant, now, trusted)).Outcome);
+    }
+
+    private async Task<ReconcilePropertyContractResult> RunReconciliationAsync(
+        Guid application, Guid applicant, DateTimeOffset now, IExternalPropertyContractEvidenceAdapter adapter,
+        ILeaseContractTermsService? terms = null)
+    {
+        await using var db = CreateDbContext();
+        return await new EfPropertyContractRegistrationService(db, adapter, terms ?? new EfLeaseContractTermsService(db))
+            .ReconcileAsync(application, applicant, now);
+    }
+
+    private static string SyntheticTrackingCode() =>
+        Random.Shared.NextInt64(1_000_000_000_000L, 10_000_000_000_000L)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static ExternalPropertyContractEvidenceResponse KhodnevisEvidence(
+        Guid owner, Guid property, DateTimeOffset now, string code) =>
+        ConfirmedEvidence(owner, property, "test-opaque-evidence-reference", now.AddDays(10)) with
+        {
+            Provider = ExternalPropertyContractEvidenceProviders.Khodnevis,
+            VerifiedKhodnevisTrackingCode = code,
+        };
+
+    private sealed class InterruptedTermsService : ILeaseContractTermsService
+    {
+        public Task<CaptureLeaseContractTermsResult> CaptureAsync(
+            CaptureLeaseContractTermsCommand command, DateTimeOffset occurredAtUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new CaptureLeaseContractTermsResult(CaptureLeaseContractTermsOutcome.InvalidState, null));
+
+        public Task<LeaseContractTermsSnapshot?> GetAsync(
+            Guid contractId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<LeaseContractTermsSnapshot?>(null);
+    }
+
     private async Task SeedApplicationAsync(
         Guid applicantId,
         Guid ownerId,
@@ -397,18 +539,21 @@ public sealed class PropertyContractRegistrationIntegrationTests(CharkhooneApiFa
     }
 
     private sealed class RecordingPropertyContractAdapter(
-        Func<ExternalPropertyContractEvidenceRequest, ExternalPropertyContractEvidenceResponse> responseFactory)
+        Func<ExternalPropertyContractEvidenceRequest, ExternalPropertyContractEvidenceResponse> responseFactory,
+        string provider = "integration-property-registry", Func<Task>? beforeResponse = null)
         : IExternalPropertyContractEvidenceAdapter
     {
-        public string Provider => "integration-property-registry";
-        public int CallCount { get; private set; }
+        private int callCount;
+        public string Provider => provider;
+        public int CallCount => Volatile.Read(ref callCount);
 
-        public Task<ExternalPropertyContractEvidenceResponse> CheckAsync(
+        public async Task<ExternalPropertyContractEvidenceResponse> CheckAsync(
             ExternalPropertyContractEvidenceRequest request,
             CancellationToken cancellationToken = default)
         {
-            CallCount++;
-            return Task.FromResult(responseFactory(request));
+            Interlocked.Increment(ref callCount);
+            if (beforeResponse is not null) await beforeResponse();
+            return responseFactory(request);
         }
     }
 }
