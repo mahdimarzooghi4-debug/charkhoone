@@ -24,6 +24,7 @@ public sealed class AddKhodnevisCaseReviews : Migration
             "ReviewedAtUtc" timestamp with time zone,
             "Reason" character varying(30),
             "InquirySource" character varying(16),
+            "Revision" integer NOT NULL DEFAULT 1 CHECK ("Revision" > 0),
             CONSTRAINT ck_khodnevis_case_assignment CHECK (("AssignedAnalystId" IS NULL AND "AssignedById" IS NULL AND "AssignedAtUtc" IS NULL)
                 OR ("AssignedAnalystId" IS NOT NULL AND "AssignedById" IS NOT NULL AND "AssignedAtUtc" IS NOT NULL
                     AND "AssignedAnalystId" <> "AssignedById")),

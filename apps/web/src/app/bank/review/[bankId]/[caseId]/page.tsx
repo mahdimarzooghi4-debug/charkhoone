@@ -29,6 +29,7 @@ export default async function BankContractReviewPage({ params, searchParams }: {
   const path = `/bank/review/${encodeURIComponent(bankId)}/${caseId}`;
   const error = (await searchParams).error === "1";
   const trackingCode = review.trackingCode;
+  const reviewRevision = review.reviewRevision;
   const formatted = trackingCode.replace(/[0-9]/gu, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
   const officialUrl = `https://khodnevis.mrud.ir/inquiry/?tracking_code=${trackingCode}`;
 
@@ -48,6 +49,7 @@ export default async function BankContractReviewPage({ params, searchParams }: {
       redirect(path + "?error=1");
     const saved = await reviewRequest(bankId, caseId, {
       trackingCode,
+      reviewRevision,
       checkedOfficialInquiry: true,
       source,
       decision: result === "yes" ? "valid" : result === "no" ? "returned_for_correction" : "unavailable",

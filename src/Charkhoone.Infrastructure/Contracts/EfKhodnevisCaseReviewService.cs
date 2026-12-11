@@ -8,7 +8,7 @@ namespace Charkhoone.Infrastructure.Contracts;
 public enum KhodnevisCaseOutcome { Ok, NotFound, Conflict, InvalidInput }
 
 public sealed record KhodnevisCaseView(string TrackingCode, string Status, string? Reason, DateTimeOffset? ReviewedAtUtc,
-    string? OfficialInquiryUrl = null, bool? IndependentBindingReady = null, string? InquirySource = null);
+    string? OfficialInquiryUrl = null, bool? IndependentBindingReady = null, string? InquirySource = null, int? ReviewRevision = null);
 
 public sealed record KhodnevisCaseResult(KhodnevisCaseOutcome Outcome, KhodnevisCaseView? Review = null);
 
@@ -47,7 +47,7 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
                 UPDATE khodnevis_case_reviews
                 SET "TrackingCode" = {code}, "Fingerprint" = {revised}, "Status" = 'pending',
                     "SubmittedAtUtc" = {now}, "ReviewedById" = NULL, "ReviewedAtUtc" = NULL,
-                    "Reason" = NULL, "InquirySource" = NULL
+                    "Reason" = NULL, "InquirySource" = NULL, "Revision" = "Revision" + 1
                 WHERE "CreditApplicationId" = {caseId}
                 """, ct);
             AddAudit(caseId, applicantId, "khodnevis_case_resubmitted", "Borrower resubmitted the returned case.", now);
@@ -124,9 +124,9 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
     }
 
     public async Task<KhodnevisCaseResult> RecordAsync(Guid caseId, string bankId, Guid analystId, string? rawCode,
-        bool checkedOfficialInquiry, string? source, string? decision, string? reason, DateTimeOffset now, CancellationToken ct)
+        bool checkedOfficialInquiry, string? source, string? decision, string? reason, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
-        if (!checkedOfficialInquiry || KhodnevisApplicationClaims.NormalizeCode(rawCode) is not { } code
+        if (!checkedOfficialInquiry || expectedRevision < 1 || KhodnevisApplicationClaims.NormalizeCode(rawCode) is not { } code
             || source is not ("registry_web" or "bank_connected")
             || !IsDecisionAllowed(decision, reason))
             return new(KhodnevisCaseOutcome.InvalidInput);
@@ -137,7 +137,8 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         if (app is null || review is null || review.AssignedAnalystId != analystId || !MatchesPlan(app, review, bankId)
             || await ResolveBankAsync(app, ct) != bankId)
             return new(KhodnevisCaseOutcome.NotFound);
-        if (review.TrackingCode != code || review.Fingerprint != KhodnevisApplicationClaims.Fingerprint(code))
+        if (review.Revision != expectedRevision || review.TrackingCode != code
+            || review.Fingerprint != KhodnevisApplicationClaims.Fingerprint(code))
             return new(KhodnevisCaseOutcome.Conflict);
         if (review.Status == decision && review.Reason == reason && review.InquirySource == source) return await ToAssignedResultAsync(caseId, review, ct);
         if (review.Status is Valid or Returned) return new(KhodnevisCaseOutcome.Conflict);
@@ -158,7 +159,7 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new(KhodnevisCaseOutcome.Ok, new(code, decision!, reason, now, InquiryUrl + code,
-            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, review.Fingerprint, ct), source));
+            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, review.Fingerprint, ct), source, review.Revision));
     }
 
     internal static Task<bool> IsFundingAllowedAsync(CharkhooneDbContext db, CreditApplicationRow application,
@@ -196,7 +197,7 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         db.Database.SqlQuery<ReviewRow>(
             $"""
             SELECT "TrackingCode", "Fingerprint", "BankId", "PlanId", "PlanVersion",
-                   "Status", "AssignedAnalystId", "ReviewedAtUtc", "Reason", "InquirySource"
+                   "Status", "AssignedAnalystId", "ReviewedAtUtc", "Reason", "InquirySource", "Revision"
             FROM khodnevis_case_reviews WHERE "CreditApplicationId" = {id}
             """).SingleOrDefaultAsync(ct);
 
@@ -217,7 +218,7 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
     private async Task<KhodnevisCaseResult> ToAssignedResultAsync(Guid caseId, ReviewRow row, CancellationToken ct) =>
         new(KhodnevisCaseOutcome.Ok, new(row.TrackingCode, row.Status, row.Reason, row.ReviewedAtUtc,
             InquiryUrl + row.TrackingCode,
-            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, row.Fingerprint, ct), row.InquirySource));
+            await KhodnevisApplicationClaims.HasMatchingClaimAsync(db, caseId, row.Fingerprint, ct), row.InquirySource, row.Revision));
 
     private void AddAudit(Guid id, Guid actor, string action, string reason, DateTimeOffset now) =>
         db.AuditEvents.Add(new AuditEventRow
@@ -238,5 +239,6 @@ public sealed class EfKhodnevisCaseReviewService(CharkhooneDbContext db)
         public DateTimeOffset? ReviewedAtUtc { get; set; }
         public string? Reason { get; set; }
         public string? InquirySource { get; set; }
+        public int Revision { get; set; }
     }
 }

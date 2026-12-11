@@ -8,6 +8,7 @@ export type AssignedReview = {
   status: ReviewStatus;
   reason: string | null;
   independentBindingReady: boolean;
+  reviewRevision: number;
 };
 
 export function validReviewRoute(bankId: string, caseId: string) {
@@ -45,6 +46,7 @@ export async function reviewRequest(bankId: string, caseId: string, payload?: ob
     if (!response.ok) return null;
     const data = await response.json() as AssignedReview;
     if (!/^[0-9]{13}$/u.test(data.trackingCode) || typeof data.independentBindingReady !== "boolean" ||
+        !Number.isSafeInteger(data.reviewRevision) || data.reviewRevision < 1 ||
         !["pending", "valid", "returned_for_correction", "unavailable"].includes(data.status)) return null;
     return data;
   } catch {

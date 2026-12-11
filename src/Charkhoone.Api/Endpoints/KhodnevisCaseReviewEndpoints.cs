@@ -23,7 +23,7 @@ public static class KhodnevisCaseReviewEndpoints
 
     private sealed record SubmitCode(string? TrackingCode, bool Confirm);
     private sealed record AssignAnalyst(string? AnalystSubject);
-    private sealed record RecordResult(string? TrackingCode, bool CheckedOfficialInquiry, string? Source, string? Decision, string? Reason);
+    private sealed record RecordResult(string? TrackingCode, bool CheckedOfficialInquiry, string? Source, string? Decision, string? Reason, int ReviewRevision);
 
     private static async Task<IResult> SubmitAsync(Guid caseId, SubmitCode request, ClaimsPrincipal principal,
         IUserIdentityLookup users, KhodnevisCaseReviewOptions options, EfKhodnevisCaseReviewService cases,
@@ -84,7 +84,7 @@ public static class KhodnevisCaseReviewEndpoints
             || await ResolveAsync(principal, users, ct) is not { } analyst)
             return Results.Forbid();
         return ToResponse(await cases.RecordAsync(caseId, bankId, analyst, request.TrackingCode,
-            request.CheckedOfficialInquiry, request.Source, request.Decision, request.Reason, time.GetUtcNow(), ct));
+            request.CheckedOfficialInquiry, request.Source, request.Decision, request.Reason, request.ReviewRevision, time.GetUtcNow(), ct));
     }
 
     private static Task<Guid?> ResolveAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
