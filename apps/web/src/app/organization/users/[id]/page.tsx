@@ -1,4 +1,5 @@
-import { OrganizationManageUserForm } from "./OrganizationManageUserForm";
+import Link from "next/link";
+import { notFound } from "next/navigation";
 import type { OrganizationUser } from "@/components/organization/OrganizationUsersOverview";
 
 const users: Record<string, OrganizationUser> = {
@@ -10,6 +11,13 @@ const users: Record<string, OrganizationUser> = {
 
 export default async function OrganizationManageUserPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = users[id] ?? { id, name: "کاربر جدید", email: "preview@org.ir", role: "مشاهده‌گر", access: "فقط مشاهده", lastLogin: "هنوز وارد نشده", twoFactor: "غیرفعال", active: true };
-  return <OrganizationManageUserForm id={id} initial={user} />;
+  if (!Object.hasOwn(users,id)) notFound();
+  const user = users[id];
+  return <section className="org-settings" dir="rtl">
+    <header className="org-settings__header"><h1>{user.name} (نمونه)</h1></header>
+    <article className="org-settings-card">
+      <h2>{user.role}</h2><p>{user.access}</p><p role="status">تغییر نقش یا دسترسی واقعی در این پیش‌نمایش امکان‌پذیر نیست.</p>
+      <Link className="org-settings-link" href="/organization/users">بازگشت به کاربران نمونه</Link>
+    </article>
+  </section>;
 }

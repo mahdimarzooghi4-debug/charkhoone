@@ -48,13 +48,10 @@ export default function OrganizationSettingsPage() {
 
         <article className="org-settings-small-card">
           <h2>اتصال منابع انسانی</h2>
-          <p>اتصال API منابع انسانی و همگام‌سازی پرسنل را مدیریت کنید.</p>
+          <p>اتصال معرفی و استعلام سازمانی هنوز فعال نیست.</p>
           <div className="org-settings-actions">
             <Link className="org-settings-link" href="/organization/settings/hr-api">
-              تنظیم اتصال API
-            </Link>
-            <Link className="org-settings-link org-settings-link--primary" href="/organization/settings/hr-api/sync-success">
-              همگام‌سازی الآن
+              وضعیت اتصال
             </Link>
           </div>
         </article>

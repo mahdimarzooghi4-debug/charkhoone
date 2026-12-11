@@ -8,9 +8,9 @@ const metrics = [
 ] as const;
 
 const requiredActions = [
-  { title: "۱۲ نفر هنوز طرح ندارند", note: "پرسنل ثبت‌شده بدون طرح بانکی", action: "انتخاب طرح", tone: "warning" },
-  { title: "۷ پرونده منتظر تأیید اطلاعات", note: "اطلاعات پرسنلی باید توسط سازمان بررسی شود", action: "بررسی", tone: "warning" },
-  { title: "۴ پرداخت نزدیک سررسید", note: "پرداخت‌های مربوط به تعهد سازمان", action: "مشاهده", tone: "primary" },
+  { title: "۱۲ نفر هنوز طرح ندارند", note: "پرسنل ثبت‌شده بدون طرح بانکی", action: "مشاهده پرسنل بدون طرح", href: "/organization/personnel?filter=noplan", tone: "warning" },
+  { title: "۷ پرونده منتظر تأیید اطلاعات", note: "اطلاعات پرسنلی باید توسط سازمان بررسی شود", action: "مشاهده پرونده‌های نمونه", href: "/organization/cases", tone: "warning" },
+  { title: "۴ پرداخت نزدیک سررسید", note: "پرداخت‌های مربوط به تعهد سازمان", action: "مشاهده پرداخت‌های نمونه", href: "/organization/payments", tone: "primary" },
 ] as const;
 
 const activePlans = [
@@ -26,8 +26,8 @@ const staffStatus = [
 ] as const;
 
 const employeeSources = [
-  { label: "اتصال منابع انسانی", value: "متصل" },
-  { label: "آخرین بروزرسانی", value: "امروز ۱۴:۱۰" },
+  { label: "اتصال منابع انسانی", value: "فعال نیست" },
+  { label: "آخرین بروزرسانی", value: "—" },
   { label: "ثبت دستی این ماه", value: "۲۷ نفر" },
 ] as const;
 
@@ -63,11 +63,11 @@ export default function OrganizationDashboardPage() {
       <header className="org-dashboard__header" data-node-id="435:131">
         <div className="org-dashboard__copy">
           <h1>خانه</h1>
-          <p>مدیریت پرسنل، طرح‌های بانکی و وضعیت پرونده‌های سازمان</p>
+          <p>پیش‌نمایش مدیریت پرسنل، طرح‌های بانکی و وضعیت پرونده‌های نمونه</p>
         </div>
         <div className="org-dashboard__actions">
           <Link className="org-action-button org-action-button--primary" href="/organization/personnel/new">
-            افزودن پرسنل
+            مسیر معرفی فرد
           </Link>
           <Link className="org-action-button org-action-button--surface" href="/organization/bank-plans">
             مشاهده طرح‌ها
@@ -95,7 +95,7 @@ export default function OrganizationDashboardPage() {
                   <strong>{item.title}</strong>
                   <span>{item.note}</span>
                 </div>
-                <span className={`org-pill org-pill--${item.tone}`}>{item.action}</span>
+                <Link href={item.href} className={`org-pill org-pill--${item.tone}`}>{item.action}</Link>
               </div>
             ))}
           </div>
