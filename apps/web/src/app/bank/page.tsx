@@ -1,5 +1,6 @@
 import Link from "next/link";
 import styles from "./panel.module.css";
+import { requests, sampleRequestId } from "./requests/preview-requests";
 
 const assets = {
   avatar: "/brand/bank-mark.svg",
@@ -12,17 +13,7 @@ const assets = {
   logout: "/brand/bank-preview-logout.svg",
 } as const;
 
-const requests = [
-  ["محمد رضایی", "طرح مسکن ویژه", "۵۰۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۸"],
-  ["فاطمه احمدی", "طرح مسکن ویژه", "۳۵۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۷"],
-  ["علی محمدی", "طرح مسکن جوانان", "۲۸۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۷"],
-  ["سارا کریمی", "طرح مسکن ویژه", "۴۲۰٬۰۰۰٬۰۰۰ تومان", "۱۴۰۵/۰۶/۰۶"],
-] as const;
-
-const sampleLinks = {
-  "محمد رضایی": "/bank/requests/1", "فاطمه احمدی": "/bank/requests/sample/1405-7542",
-  "علی محمدی": "/bank/requests/sample/1405-6103", "سارا کریمی": "/bank/requests/sample/1405-5987",
-} as const;
+const pendingRequests = requests.filter(row => row.status === "ready" || row.status === "review");
 
 function Sidebar() {
   return (
@@ -46,25 +37,29 @@ export default function BankDashboardPage() {
       <section className={styles.mainContent} data-node-id="260:219">
         <header className={styles.header} data-node-id="260:220">
           <div className={styles.userInfo} data-node-id="260:221"><div className={styles.userCopy}><strong data-node-id="260:223">شعبه مرکزی تهران</strong><span data-node-id="260:224">تیم چارخونه بانک</span></div><img className={styles.avatar} src={assets.avatar} alt="" width={40} height={40} /></div>
-          <div className={styles.headerCopy} data-node-id="260:226"><h1 data-node-id="260:227">خانه</h1><p data-node-id="260:228">نمای کلی فعالیت بانک در چارخونه</p></div>
+          <div className={styles.headerCopy} data-node-id="260:226"><h1 data-node-id="260:227">خانه</h1><p data-node-id="260:228">صف بررسی نمونه و دسترسی به سوابق بانک</p></div>
         </header>
 
-        <section className={styles.kpis} data-node-id="260:229">
-          <div className={styles.kpi} data-node-id="260:230"><div className={styles.kpiTop}><span className={styles.kpiBadge}>قراردادهای جاری</span><span className={styles.kpiLabel}>تسهیلات فعال</span></div><strong data-node-id="260:235">۲۴۶ قرارداد</strong></div>
-          <div className={styles.kpi} data-node-id="260:236"><div className={styles.kpiTop}><span className={styles.kpiBadge}>موفق</span><span className={styles.kpiLabel}>تأییدشده امروز</span></div><strong data-node-id="260:241">۸ درخواست</strong></div>
-          <div className={styles.kpi} data-node-id="260:242"><div className={styles.kpiTop}><span className={styles.warningBadge}>نیازمند اقدام</span><span className={styles.kpiLabel}>آماده بررسی بانک</span></div><strong data-node-id="260:247">۱۲ درخواست</strong></div>
-        </section>
-
         <section className={styles.section} data-node-id="260:248">
-          <h2 className={styles.sectionTitle} data-node-id="260:249">نیازمند اقدام</h2>
+          <h2 className={styles.sectionTitle} data-node-id="260:249">درخواست‌های نمونهٔ نیازمند بررسی</h2>
           <div className={styles.tableWrap} data-node-id="260:250"><div className={styles.table}>
             <div className={styles.tableHeader} data-node-id="260:251"><span>اقدام</span><span>وضعیت</span><span>زمان ثبت</span><span>مبلغ درخواست</span><span>طرح</span><span>متقاضی</span></div>
-            {requests.map(([applicant, plan, amount, date], index) => <div className={styles.tableRow} key={`${applicant}-${date}`} data-node-id={`260:${258 + index * 11}`}><Link href={sampleLinks[applicant]} className={styles.reviewLink}>بررسی درخواست</Link><span className={styles.statusReady}>آماده بررسی بانک</span><span className={styles.date}>{date}</span><span className={styles.amountCell}>{amount}</span><span>{plan}</span><span className={styles.applicant}>{applicant}</span></div>)}
+            {pendingRequests.map((row) => {
+              const href = row.contract === "۱۴۰۵-۸۳۲۱" ? "/bank/requests/1" : `/bank/requests/sample/${sampleRequestId(row.contract)}`;
+              return <div className={styles.tableRow} key={row.contract}>
+                <Link href={href} className={styles.reviewLink}>مشاهدهٔ درخواست</Link>
+                <span className={styles.statusReady}>{row.status === "review" ? "در حال بررسی" : "آمادهٔ بررسی بانک"}</span>
+                <span>{row.time}</span><span>{row.amount}</span><span>{row.plan}</span><span>{row.applicant}</span>
+              </div>;
+            })}
           </div></div>
           <Link href="/bank/requests" className={styles.viewAll} data-node-id="260:302">مشاهده همه درخواست‌ها ‹</Link>
         </section>
 
-        <section className={styles.section} data-node-id="260:304"><h2 className={styles.sectionTitle} data-node-id="260:305">خلاصه مالی</h2><div className={styles.financialCards} data-node-id="260:306"><div className={styles.financialCard} data-node-id="260:307"><span>اصل تسهیلات تسویه‌شده</span><strong>۴۲٬۰۰۰٬۰۰۰٬۰۰۰ تومان</strong><small>اصل تسهیلات وصول‌شده در پایان قرارداد</small></div><div className={styles.financialCard} data-node-id="260:311"><span>سود دریافتی این ماه</span><strong>۳٬۸۵۰٬۰۰۰٬۰۰۰ تومان</strong><small>سود ماهانه دریافت‌شده از قراردادها</small></div><div className={styles.financialCard} data-node-id="260:315"><span>اصل تسهیلات تأمین‌شده</span><strong>۱۲۵٬۰۰۰٬۰۰۰٬۰۰۰ تومان</strong><small>مبلغ تأمین‌شده برای تسهیلات فعال</small></div></div></section>
+        <nav className={styles.section} aria-label="دسترسی سریع بانک">
+          <Link href="/bank/receive-pay" className={styles.viewAll}>تاریخچهٔ دریافت و پرداخت ‹</Link>
+          <Link href="/bank/plans" className={styles.viewAll}>طرح‌های بانک ‹</Link>
+        </nav>
       </section>
       <Sidebar />
     </main>

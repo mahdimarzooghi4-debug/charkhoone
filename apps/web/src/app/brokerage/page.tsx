@@ -3,27 +3,6 @@ import Link from "next/link";
 // Use the committed Figma export: temporary MCP image links expire and leave a broken header icon.
 const brokerageAvatar = "/brand/dashboard-avatar.png";
 
-const kpis = [
-  {
-    label: "پرونده‌های مالی فعال",
-    badge: "پرونده‌های فعال",
-    value: "۲۴۶ پرونده",
-    tone: "success",
-  },
-  {
-    label: "سود تجمیعی ایجادشده",
-    badge: "این ماه",
-    value: "۲٬۴۶۰٬۰۰۰٬۰۰۰ تومان",
-    tone: "success",
-  },
-  {
-    label: "سود آماده انتقال به چارخونه",
-    badge: "نیازمند انتقال",
-    value: "۲٬۴۶۰٬۰۰۰٬۰۰۰ تومان",
-    tone: "warning",
-  },
-] as const;
-
 const actions = [
   {
     reference: "۱۴۰۵-۸۳۲۱",
@@ -39,7 +18,7 @@ const actions = [
     amount: "۲٬۴۶۰٬۰۰۰٬۰۰۰ تومان",
     due: "۱۴۰۵/۰۶/۰۹",
     status: "آماده انتقال",
-    href: "/brokerage/receive-transfer",
+    href: "/brokerage/receive-transfer/TRX-A4238",
   },
   {
     reference: "۱۴۰۵-۷۹۴۲",
@@ -55,25 +34,7 @@ const actions = [
     amount: "۳۵٬۵۰۰٬۰۰۰ تومان",
     due: "۱۴۰۵/۰۷/۰۱",
     status: "در انتظار تسویه",
-    href: "/brokerage/receive-transfer",
-  },
-] as const;
-
-const financialSummary = [
-  {
-    label: "سود منتقل‌شده به چارخونه",
-    value: "۰ تومان",
-    note: "کل سود منتقل‌شده در دوره جاری",
-  },
-  {
-    label: "سود تجمیعی ایجادشده",
-    value: "۲٬۴۶۰٬۰۰۰٬۰۰۰ تومان",
-    note: "کل بازده ساخته‌شده روی منابع",
-  },
-  {
-    label: "اصل منابع تحت مدیریت",
-    value: "۱۲۵٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
-    note: "اصل منابع پرونده‌ها با تفکیک دفتری",
+    href: "/brokerage/receive-transfer/TRX-A4088",
   },
 ] as const;
 
@@ -90,24 +51,12 @@ export default function BrokerageDashboardPage() {
         </div>
         <div className="brokerage-dashboard__copy">
           <h1>خانه</h1>
-          <p>نمای کلی منابع، سود و عملیات کارگزاری در چارخونه</p>
+          <p>صف پیگیری نمونه و دسترسی به سوابق کارگزاری</p>
         </div>
       </header>
 
-      <div className="brokerage-kpis">
-        {kpis.map((item) => (
-          <article className="brokerage-kpi" key={item.label}>
-            <div className="brokerage-kpi__top">
-              <span className={`brokerage-badge brokerage-badge--${item.tone}`}>{item.badge}</span>
-              <span>{item.label}</span>
-            </div>
-            <strong>{item.value}</strong>
-          </article>
-        ))}
-      </div>
-
       <section className="brokerage-section">
-        <h2>نیازمند اقدام</h2>
+        <h2>عملیات نمونهٔ قابل پیگیری</h2>
         <div className="brokerage-table-wrap">
           <div className="brokerage-action-table" role="table" aria-label="عملیات نیازمند اقدام">
             <div className="brokerage-action-table__row brokerage-action-table__head" role="row">
@@ -139,18 +88,10 @@ export default function BrokerageDashboardPage() {
         </Link>
       </section>
 
-      <section className="brokerage-section brokerage-financial">
-        <h2>خلاصه منابع و سود</h2>
-        <div className="brokerage-financial__grid">
-          {financialSummary.map((item) => (
-            <article className="brokerage-financial-card" key={item.label}>
-              <span>{item.label}</span>
-              <strong>{item.value}</strong>
-              <small>{item.note}</small>
-            </article>
-          ))}
-        </div>
-      </section>
+      <nav className="brokerage-section" aria-label="دسترسی سریع کارگزاری">
+        <Link className="brokerage-view-all" href="/brokerage/resources-profit">منابع و سود ‹</Link>
+        <Link className="brokerage-view-all" href="/brokerage/settings/sync-errors">نمونهٔ خطاهای تطبیق ‹</Link>
+      </nav>
     </section>
   );
 }
