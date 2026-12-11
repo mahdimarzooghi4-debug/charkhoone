@@ -106,8 +106,8 @@ export function OrganizationPaymentDetail({ confirmHref = "/organization/payment
       </div>
 
       <section className="org-payment-card org-payment-detail__action">
-        <Link href={confirmHref} className="org-payment-primary-button">پرداخت ۲۴٬۰۰۰٬۰۰۰ تومان</Link>
-        <div><strong>پرداخت این تعهد</strong><small>پس از پرداخت، وضعیت این سررسید در پنل سازمان و پرونده پرسنل به‌روزرسانی می‌شود.</small></div>
+        <Link href={confirmHref} className="org-payment-primary-button">وضعیت اتصال درگاه</Link>
+        <div><strong>پرداخت این تعهد</strong><small>این اطلاعات نمونه است. درگاه سازمان هنوز وصل نیست.</small></div>
       </section>
     </section>
   );
