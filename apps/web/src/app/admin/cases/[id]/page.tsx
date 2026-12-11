@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   getPilotCase,
+  isAdminPreviewMode,
   PilotApiError,
   type PilotCaseDetail,
   type PilotReconcileOperation,
@@ -159,9 +160,11 @@ function Badge({
 function ReconcileForm({
   applicationId,
   operation,
+  previewMode,
 }: {
   applicationId: string;
   operation: PilotReconcileOperation;
+  previewMode: boolean;
 }) {
   return (
     <form
@@ -173,7 +176,9 @@ function ReconcileForm({
       <div>
         <strong>عملیات پیشنهادی سامانه: {formatOperation(operation)}</strong>
         <p>
-          این فرم فقط تلاش مجدد همان سرویس اصلی را درخواست می‌کند؛ وضعیت، مبلغ، رتبه یا نتیجه سرویس قابل ورود نیست.
+          {previewMode
+            ? "در پیش‌نمایش، این فرم فقط ورودی نمونه را بررسی می‌کند؛ هیچ سرویسی فراخوانی نمی‌شود."
+            : "این فرم فقط تلاش مجدد همان سرویس اصلی را درخواست می‌کند؛ وضعیت، مبلغ، رتبه یا نتیجه سرویس قابل ورود نیست."}
         </p>
       </div>
       <label>
@@ -187,7 +192,7 @@ function ReconcileForm({
         />
       </label>
       <button className="admin-case-detail__action admin-case-detail__action--primary" type="submit">
-        ثبت درخواست پیگیری
+        {previewMode ? "آزمون درخواست پیگیری (نمونه)" : "ثبت درخواست پیگیری"}
       </button>
     </form>
   );
@@ -296,6 +301,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
     );
   }
 
+  const previewMode = isAdminPreviewMode();
   const reconcileResult = firstValue(query.reconcile);
   const reconcileCode = firstValue(query.code);
 
@@ -311,21 +317,23 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         </div>
       </header>
 
-      {reconcileResult ? (
+      {(reconcileResult === "error" || reconcileResult === "ok" || (previewMode && reconcileResult === "preview")) ? (
         <div
-          className={`admin-case-detail__notice admin-case-detail__notice--${reconcileResult === "ok" ? "success" : "warning"}`}
+          className={`admin-case-detail__notice admin-case-detail__notice--warning`}
           role="status"
         >
-          {reconcileResult === "ok"
-            ? "درخواست پیگیری توسط API پذیرفته شد و داده صفحه دوباره از backend خوانده شده است."
-            : `درخواست پیگیری انجام نشد. کد: ${reconcileCode ?? "pilot_reconcile_failed"}`}
+          {previewMode && reconcileResult === "preview"
+            ? "ورودی پیش‌نمایش معتبر است. هیچ درخواستی به سرویس بیرونی ارسال نشد و رویدادی ثبت نشد."
+            : reconcileResult === "ok"
+              ? "برای نتیجهٔ پیگیری، وضعیت فعلی و رویدادهای ثبت‌شدهٔ پرونده را بررسی کنید."
+              : `درخواست پیگیری انجام نشد. کد: ${reconcileCode ?? "pilot_reconcile_failed"}`}
         </div>
       ) : null}
 
       <section className="admin-case-detail__panel admin-case-detail__summary">
         <div className="admin-case-detail__section-heading">
-          <h2>خلاصه واقعی پرونده</h2>
-          <p>شناسه و stateها مستقیماً از protected /api/v1/pilot آمده‌اند.</p>
+          <h2>{previewMode ? "خلاصه پرونده نمونه" : "خلاصه پرونده"}</h2>
+          <p>{previewMode ? "اطلاعات آزمایشی است و به حساب یا پرداخت واقعی مربوط نیست." : "شناسه و وضعیت‌ها از سرویس محافظت‌شدهٔ پایلوت خوانده شده‌اند."}</p>
         </div>
         <div className="admin-case-detail__summary-grid">
           <article>
@@ -482,6 +490,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           <ReconcileForm
             applicationId={item.creditApplicationId}
             operation={item.suggestedOperation}
+            previewMode={previewMode}
           />
         ) : (
           <Badge value={item.applicationStatus}>در وضعیت فعلی عملیات پیشنهادی وجود ندارد</Badge>

@@ -57,7 +57,7 @@ export function AdminSidebar() {
       </nav>
 
       <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
-        <span>خروج از حساب</span>
+        <span>صفحهٔ ورود مدیران</span>
         <SidebarIcon name="logout" />
       </Link>
     </aside>

@@ -9,7 +9,7 @@ import {
 const guidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function redirectResult(request: NextRequest, applicationId: string, result: "ok" | "error", code?: string) {
+function redirectResult(request: NextRequest, applicationId: string, result: "ok" | "error" | "preview", code?: string) {
   const target = new URL(`/admin/cases/${applicationId}`, request.url);
   target.searchParams.set("reconcile", result);
   if (code) target.searchParams.set("code", code);
@@ -45,7 +45,7 @@ export async function POST(
   }
 
   if (isAdminPreviewMode()) {
-    return redirectResult(request, id, "ok");
+    return redirectResult(request, id, "preview");
   }
 
   const authorization = request.headers.get("authorization");

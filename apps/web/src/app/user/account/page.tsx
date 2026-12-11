@@ -13,30 +13,21 @@ function VerifiedBadge() {
   return <span className={styles.verifiedBadge}>تأیید شده</span>;
 }
 
-function toPersianDigits(value: string) {
-  return value.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
-}
-
-function maskIban(value: string) {
-  const clean = value.replace(/\s+/g, "").toUpperCase();
-  if (clean.length < 8) return toPersianDigits(clean);
-  return toPersianDigits(`${clean.slice(0, 4)} •••• •••• •••• •••• ${clean.slice(-4)}`);
-}
-
 export default function AccountPage() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [iban, setIban] = useState("");
 
   useEffect(() => {
-    const storedNotifications = window.localStorage.getItem(NOTIFICATION_KEY);
-    if (storedNotifications !== null) setNotificationsEnabled(storedNotifications !== "false");
-    setIban(window.localStorage.getItem(IBAN_KEY) ?? "");
+    try {
+      const storedNotifications = window.localStorage.getItem(NOTIFICATION_KEY);
+      if (storedNotifications !== null) setNotificationsEnabled(storedNotifications !== "false");
+      window.localStorage.removeItem(IBAN_KEY); // Discard the obsolete preview-only value without reading it.
+    } catch { /* Storage may be disabled. */ }
   }, []);
 
   function toggleNotifications() {
     setNotificationsEnabled((current) => {
       const next = !current;
-      window.localStorage.setItem(NOTIFICATION_KEY, String(next));
+      try { window.localStorage.setItem(NOTIFICATION_KEY, String(next)); } catch { /* Keep the local UI interactive. */ }
       return next;
     });
   }
@@ -44,7 +35,7 @@ export default function AccountPage() {
   return (
     <main className={styles.page} data-node-id="161:424" data-name="Web App / Account">
       <section className={styles.mainContent} data-node-id="161:425">
-        <header className={styles.header} data-node-id="161:426"><h1 data-node-id="161:428">حساب من</h1><p data-node-id="161:429">اطلاعات حساب و تنظیمات اصلی خود را مدیریت کنید.</p></header>
+        <header className={styles.header} data-node-id="161:426"><h1 data-node-id="161:428">حساب من</h1><p data-node-id="161:429">پیش‌نمایش حساب؛ اطلاعات نمونه است و تغییری در حساب واقعی ثبت نمی‌شود.</p></header>
 
         <div className={styles.columns} data-node-id="163:196">
           <aside className={styles.secondaryColumn} data-node-id="163:197">
@@ -60,7 +51,7 @@ export default function AccountPage() {
                   aria-label={notificationsEnabled ? "غیرفعال کردن اعلان‌ها" : "فعال کردن اعلان‌ها"}
                 >
                   <span className={`${styles.toggle} ${notificationsEnabled ? "" : styles.toggleOff}`} aria-hidden="true"><i /></span>
-                  <span>اعلان‌ها</span>
+                  <span>اعلان‌ها (فقط پیش‌نمایش)</span>
                 </button>
                 <div className={styles.divider} />
                 <Link className={styles.settingsRow} href="/terms"><img src={chevron} alt="" width={20} height={20} /><span>قوانین و مقررات</span></Link>
@@ -88,15 +79,14 @@ export default function AccountPage() {
             <section className={styles.card} data-node-id="671:220">
               <div className={styles.cardHeader}>
                 <Link className={styles.outlineButton} href="/user/account/iban">
-                  {iban ? "ویرایش شماره شبا" : "افزودن شماره شبا"}
+                  راهنمای شماره شبا
                 </Link>
                 <h2 data-node-id="671:223">شماره شبا</h2>
               </div>
               <div className={styles.valueRow}>
-                <strong className={styles.ibanValue} dir="ltr" data-node-id="671:225">{iban ? maskIban(iban) : "ثبت نشده"}</strong>
-                <span className={iban ? styles.verifiedBadge : styles.neutralBadge}>{iban ? "ثبت شده" : "ثبت نشده"}</span>
+                <span className={styles.neutralBadge} data-node-id="671:225">در پیش‌نمایش غیرفعال</span>
               </div>
-              <p className={styles.hint} data-node-id="671:227">شماره شبای بانکی خود را برای دریافت و تسویه ثبت کنید.</p>
+              <p className={styles.hint} data-node-id="671:227">اینجا شماره شبا دریافت یا ذخیره نمی‌شود.</p>
             </section>
 
             <section className={styles.card} data-node-id="163:241">

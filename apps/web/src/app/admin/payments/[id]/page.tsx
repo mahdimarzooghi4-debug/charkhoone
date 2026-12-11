@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 
 type PaymentTone = "success" | "warning" | "neutral" | "danger";
@@ -51,7 +52,8 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
 
 export default async function AdminPaymentDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const item = payments[id] ?? payments["payment-1182"];
+  if (!Object.hasOwn(payments, id)) notFound();
+  const item = payments[id];
   const isReferencePayment = item.routeId === "payment-1182";
   const displayPaymentId = item.paymentId === "—" ? item.routeId : item.paymentId;
 
@@ -129,7 +131,7 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
             <p>شناسه‌ها و اطلاعات مرتبط برای پیگیری مدیریتی این تراکنش.</p>
           </div>
           <dl className="admin-payment-detail__facts">
-            <div><dt>شماره پرونده</dt><dd><Link href={`/admin/cases/${item.caseId}`}>{item.caseId}</Link></dd></div>
+            <div><dt>شماره پرونده</dt><dd><span>{item.caseId} (نمونه)</span></dd></div>
             <div><dt>کاربر</dt><dd>{item.user} — {item.role}</dd></div>
             <div><dt>شریک مالی</dt><dd>{item.partner}</dd></div>
             <div><dt>شناسه پرداخت</dt><dd>{displayPaymentId}</dd></div>
@@ -158,10 +160,10 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
 
       <section className="admin-payment-detail__management" aria-label="مدیریت پرداخت">
         <div className="admin-payment-detail__actions">
-          <button className="admin-payment-detail__action" type="button">ثبت یادداشت</button>
+          <button className="admin-payment-detail__action" type="button" disabled>ثبت یادداشت</button>
           <Link className="admin-payment-detail__action" href="/admin/payments/settlements">مدیریت تسویه</Link>
           <Link className="admin-payment-detail__action admin-payment-detail__action--warning" href="/admin/payments/reconciliation">تطبیق مالی</Link>
-          <button className="admin-payment-detail__action admin-payment-detail__action--primary" type="button">اصلاح وضعیت</button>
+          <button className="admin-payment-detail__action admin-payment-detail__action--primary" type="button" disabled>اصلاح وضعیت</button>
         </div>
         <div className="admin-payment-detail__management-copy">
           <h2>مدیریت پرداخت</h2>

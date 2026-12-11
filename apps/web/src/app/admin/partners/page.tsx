@@ -1,11 +1,7 @@
-import Link from "next/link";
+"use client";
 
-const metrics = [
-  { label: "قرارداد نزدیک انقضا", value: "۳ قرارداد", note: "پایان اعتبار تا ۳۰ روز آینده" },
-  { label: "مانده در انتظار تسویه", value: "۱.۸ میلیارد تومان", note: "تسویه‌نشده با شرکا" },
-  { label: "اتصال‌های فعال", value: "۱۸ اتصال", note: "API و Webhook در دسترس" },
-  { label: "همکاران فعال", value: "۲۱ همکار", note: "از ۲۴ همکار ثبت‌شده" },
-] as const;
+import Link from "next/link";
+import { usePreviewRows } from "@/lib/usePreviewRows";
 
 const filters = [
   { label: "همه", tone: "active" },
@@ -28,11 +24,15 @@ const partners = [
 ] as const;
 
 export default function AdminPartnersPage() {
+  const { status, setStatus, search, setSearch, visibleRows } = usePreviewRows(partners,
+    (partner) => partner.type === "بانک" || partner.type === "صندوق" ? "بانک و صندوق" : partner.type,
+    (partner) => [partner.name, partner.id, partner.type].join(" "));
+
   return (
     <section className="admin-partners" data-node-id="717:12" data-name="Admin / Partners">
       <header className="admin-partners__header">
         <div className="admin-partners__header-actions">
-          <Link className="admin-partners__add" href="/admin/partners/new">افزودن همکار</Link>
+          <Link className="admin-partners__add" href="/admin/partners/new">پیش‌نمایش فرم افزودن همکار</Link>
         </div>
         <div className="admin-partners__heading">
           <h1>همکاران</h1>
@@ -40,27 +40,17 @@ export default function AdminPartnersPage() {
         </div>
       </header>
 
-      <section className="admin-partners__metrics" aria-label="آمار همکاران">
-        {metrics.map((item) => (
-          <article className="admin-partners__metric" key={item.label}>
-            <span>{item.label}</span>
-            <strong>{item.value}</strong>
-            <small>{item.note}</small>
-          </article>
-        ))}
-      </section>
-
       <section className="admin-partners__controls" aria-label="جستجو و فیلتر همکاران">
         <div className="admin-partners__filters">
           {filters.map((filter) => (
-            <button className={`admin-partners__filter admin-partners__filter--${filter.tone}`} type="button" key={filter.label}>
+            <button className={`admin-partners__filter admin-partners__filter--${status === filter.label ? "active" : filter.tone === "active" ? "neutral" : filter.tone}`} type="button" key={filter.label} aria-pressed={status === filter.label} onClick={() => setStatus(filter.label)}>
               {filter.label}
             </button>
           ))}
         </div>
         <label className="admin-partners__search">
           <span className="admin-partners__sr-only">جستجوی همکاران</span>
-          <input type="search" placeholder="جستجو با نام همکار، شناسه یا نوع همکاری" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="جستجو با نام همکار، شناسه یا نوع همکاری" />
         </label>
       </section>
 
@@ -77,7 +67,7 @@ export default function AdminPartnersPage() {
               <span role="columnheader">نام همکار</span>
             </div>
 
-            {partners.map((partner) => (
+            {visibleRows.map((partner) => (
               <div className="admin-partners__row" role="row" key={partner.id}>
                 <span role="cell">
                   <Link className="admin-partners__manage" href={`/admin/partners/${partner.id}`}>مدیریت</Link>
@@ -94,14 +84,8 @@ export default function AdminPartnersPage() {
         </div>
 
         <footer className="admin-partners__footer">
-          <nav className="admin-partners__pagination" aria-label="صفحه‌بندی همکاران">
-            <button type="button">قبلی</button>
-            <button className="admin-partners__page--active" type="button" aria-current="page">۱</button>
-            <button type="button">۲</button>
-            <button type="button">۳</button>
-            <button type="button">بعدی</button>
-          </nav>
-          <p>نمایش ۱۰ همکار از ۲۴ همکار</p>
+
+          <p role="status">{visibleRows.length ? `نمایش ${visibleRows.length.toLocaleString("fa-IR")} همکار نمونه` : "نتیجه‌ای برای فیلتر انتخاب‌شده وجود ندارد."}</p>
         </footer>
       </section>
     </section>

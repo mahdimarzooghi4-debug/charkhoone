@@ -1,82 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import styles from "./page.module.css";
 
-const IBAN_KEY = "charkhoone.preview.iban";
-
-function toLatinDigits(value: string) {
-  return value
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
-}
-
-function toPersianDigits(value: string) {
-  return value.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
-}
-
-function normalizeIban(value: string) {
-  return toLatinDigits(value).toUpperCase().replace(/\s+/g, "").replace(/[^A-Z0-9]/g, "");
-}
-
-function isIranIban(value: string) {
-  return /^IR\d{24}$/.test(normalizeIban(value));
-}
-
-function formatIban(value: string) {
-  const clean = normalizeIban(value).slice(0, 26);
-  return toPersianDigits(clean.replace(/(.{4})/g, "$1 ").trim());
-}
-
 export function IbanForm() {
-  const router = useRouter();
-  const [iban, setIban] = useState("IR");
-  const normalized = useMemo(() => normalizeIban(iban), [iban]);
-  const valid = isIranIban(normalized);
-
   useEffect(() => {
-    const stored = window.localStorage.getItem(IBAN_KEY);
-    if (stored) setIban(formatIban(stored));
+    // Migrate the public preview away from retaining bank details in the browser.
+    try { window.localStorage.removeItem("charkhoone.preview.iban"); } catch { /* Storage may be disabled. */ }
   }, []);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!valid) return;
-    window.localStorage.setItem(IBAN_KEY, normalized);
-    router.push("/user/account");
-  }
-
   return (
-    <form className={styles.modal} onSubmit={submit}>
+    <section className={styles.modal} aria-labelledby="preview-iban-title">
       <header className={styles.modalHeader}>
         <Link href="/user/account" className={styles.closeButton} aria-label="بستن">×</Link>
-        <h1>ثبت شماره شبا</h1>
+        <h1 id="preview-iban-title">شماره شبا</h1>
       </header>
-
       <div className={styles.modalBody}>
-        <p>شماره شبای بانکی متعلق به صاحب حساب را وارد کنید. شماره شبا با IR شروع می‌شود و ۲۴ رقم دارد.</p>
-        <label className={styles.field}>
-          <span>شماره شبا</span>
-          <input
-            dir="ltr"
-            inputMode="numeric"
-            autoComplete="off"
-            value={iban}
-            onChange={(event) => setIban(formatIban(event.target.value))}
-            placeholder="IR۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰"
-            aria-invalid={normalized.length > 2 && !valid}
-          />
-        </label>
-        {normalized.length > 2 && !valid && <p className={styles.error}>شماره شبا باید با IR شروع شود و شامل ۲۴ رقم باشد.</p>}
-        <p className={styles.note}>در نسخه فعلی این اطلاعات فقط برای پیش‌نمایش حساب روی همین مرورگر نگهداری می‌شود؛ اعتبارسنجی بانکی واقعی پس از اتصال سرویس مربوط انجام خواهد شد.</p>
+        <p>در پیش‌نمایش شماره شبا وارد یا ذخیره نمی‌شود. ثبت شماره شبا برای دریافت و تسویه پس از اتصال حساب احراز‌شده و سرویس اعتبارسنجی بانکی فعال خواهد شد.</p>
       </div>
-
       <div className={styles.actions}>
-        <button type="submit" className={styles.primaryAction} disabled={!valid}>ثبت شماره شبا</button>
-        <Link href="/user/account" className={styles.cancelAction}>انصراف</Link>
+        <Link href="/user/account" className={styles.cancelAction}>بازگشت به حساب</Link>
       </div>
-    </form>
+    </section>
   );
 }
