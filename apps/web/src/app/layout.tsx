@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import "./globals.css";
 
@@ -12,6 +12,14 @@ const vazirmatn = Vazirmatn({
 export const metadata: Metadata = {
   title: "چارخونه",
   description: "پلتفرم ملی چارخونه",
+  appleWebApp: { capable: true, title: "چارخونه", statusBarStyle: "default" },
+  // Next emits the unprefixed capability tag; retain the Safari fallback as well.
+  other: { "apple-mobile-web-app-capable": "yes" },
+  icons: { apple: { url: "/pwa/apple-touch-icon.png", sizes: "180x180", type: "image/png" } },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0D3B36",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
