@@ -13,7 +13,7 @@ export default function KhodnevisIdentityPreviewPage() {
           <div className={styles.headerRight}><h1>تطبیق هویت برای استعلام خودنویس</h1></div>
         </header>
         <section className={styles.pageHeader}>
-          <p>قراردادها / ثبت کد رهگیری / تطبیق هویت</p>
+          <p>قراردادها / ثبت قرارداد / تطبیق هویت</p>
           <h2>کد ملی فقط هنگام استعلام رسمی خودنویس لازم است</h2>
           <p>ورود به چارخونه به کد ملی نیازی ندارد.</p>
         </section>

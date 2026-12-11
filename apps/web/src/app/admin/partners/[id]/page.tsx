@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 
 type Partner = {
@@ -34,8 +35,9 @@ function Field({ label, children, ltr = false }: Readonly<{ label: string; child
 
 export default async function AdminManagePartnerPage({ params }: PageProps) {
   const { id } = await params;
-  const partner = partners[id] ?? partners["bank-tosee-maskan"];
-  const isReferencePartner = id === "bank-tosee-maskan" || !partners[id];
+  if (!Object.hasOwn(partners, id)) notFound();
+  const partner = partners[id];
+  const isReferencePartner = id === "bank-tosee-maskan";
 
   return (
     <section className="admin-partner-manage" data-node-id="725:137" data-name="Admin / Partners / Manage Partner">
@@ -64,7 +66,7 @@ export default async function AdminManagePartnerPage({ params }: PageProps) {
         </div>
         <div className="admin-partner-manage__actions">
           <Link className="admin-partner-manage__cancel" href="/admin/partners">انصراف</Link>
-          <button className="admin-partner-manage__primary" type="button">ذخیره تغییرات</button>
+          <button className="admin-partner-manage__primary" type="button" disabled>ذخیره تغییرات</button>
         </div>
       </section>
 
@@ -83,9 +85,9 @@ export default async function AdminManagePartnerPage({ params }: PageProps) {
           <Field label="آخرین ورود">{isReferencePartner ? "امروز ۱۱:۲۰" : "—"}</Field>
         </div>
         <div className="admin-partner-manage__access-actions">
-          <button type="button">ارسال مجدد دعوت</button>
-          <button type="button">بازنشانی رمز</button>
-          <button className="admin-partner-manage__warning" type="button">غیرفعال کردن</button>
+          <button type="button" disabled>ارسال مجدد دعوت</button>
+          <button type="button" disabled>بازنشانی رمز</button>
+          <button className="admin-partner-manage__warning" type="button" disabled>غیرفعال کردن</button>
         </div>
       </section>
 
@@ -101,8 +103,8 @@ export default async function AdminManagePartnerPage({ params }: PageProps) {
             <article><span>تسویه بعدی</span><strong>{isReferencePartner ? "۱۴۰۵/۰۶/۳۱" : "—"}</strong><small>دوره {partner.settlement}</small></article>
           </div>
           <div className="admin-partner-manage__finance-actions">
-            <Link className="admin-partner-manage__primary admin-partner-manage__small" href="/admin/payments/settlements">ثبت تسویه</Link>
-            <button className="admin-partner-manage__warning admin-partner-manage__small" type="button">اصلاحیه مالی</button>
+            <Link className="admin-partner-manage__primary admin-partner-manage__small" href="/admin/payments/settlements">مشاهده تسویه‌ها</Link>
+            <button className="admin-partner-manage__warning admin-partner-manage__small" type="button" disabled>اصلاحیه مالی</button>
             <Link className="admin-partner-manage__secondary admin-partner-manage__small" href="/admin/payments/reconciliation">مغایرت‌ها</Link>
           </div>
         </section>
@@ -118,7 +120,7 @@ export default async function AdminManagePartnerPage({ params }: PageProps) {
             <div><span className="admin-partner-manage__badge admin-partner-manage__badge--success">فعال</span><p><small>مدل کارمزد</small><strong>{isReferencePartner ? "۱.۵٪ از مبلغ تأمین مالی" : "—"}</strong></p></div>
           </div>
           <div className="admin-partner-manage__finance-actions">
-            <button className="admin-partner-manage__secondary admin-partner-manage__small" type="button">ثبت صورتحساب</button>
+            <button className="admin-partner-manage__secondary admin-partner-manage__small" type="button" disabled>ثبت صورتحساب</button>
             <Link className="admin-partner-manage__secondary admin-partner-manage__small" href="/admin/payments/settlements">مشاهده تسویه‌ها</Link>
           </div>
         </section>

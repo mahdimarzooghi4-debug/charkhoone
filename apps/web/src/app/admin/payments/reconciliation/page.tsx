@@ -1,11 +1,7 @@
-import Link from "next/link";
+"use client";
 
-const metrics = [
-  { label: "تراکنش بررسی‌شده", value: "۲۹۴ مورد", note: "امروز" },
-  { label: "مغایرت باز", value: "۷ مورد", note: "۱۱۰٬۰۰۰٬۰۰۰ تومان" },
-  { label: "مغایرت حل‌شده", value: "۱۸ مورد", note: "این هفته" },
-  { label: "نیازمند پیگیری", value: "۴ مورد", note: "اولویت بالا" },
-] as const;
+import Link from "next/link";
+import { usePreviewRows } from "@/lib/usePreviewRows";
 
 const filters = [
   { label: "همه", tone: "active" },
@@ -28,19 +24,20 @@ const rows = [
 ] as const;
 
 export default function AdminReconciliationPage() {
+  const { status, setStatus, search, setSearch, visibleRows } = usePreviewRows(rows, (item) => item.status, (item) => [item.reference, item.source, item.description].join(" "));
+
   return (
     <section className="admin-payments" data-node-id="730:383" data-name="Admin / Payments / Reconciliation">
       <header className="admin-payments__header">
-        <div className="admin-payments__header-actions"><button className="admin-payments__export" type="button">خروجی</button><Link className="admin-payments__manual" href="/admin/payments/manual">ثبت پرداخت دستی</Link></div>
+        <div className="admin-payments__header-actions"><button className="admin-payments__export" type="button" disabled>خروجی</button><Link className="admin-payments__manual" href="/admin/payments/manual">ثبت پرداخت دستی</Link></div>
         <div className="admin-payments__heading"><h1>پرداخت‌ها</h1><p>مدیریت تراکنش‌ها، تسویه‌ها، مغایرت‌های مالی و ثبت پرداخت دستی در چارخونه</p></div>
       </header>
-      <section className="admin-payments__metrics" aria-label="آمار مغایرت‌ها">{metrics.map((item) => <article className="admin-payments__metric" key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}</section>
       <nav className="admin-payments__tabs" aria-label="بخش‌های پرداخت"><Link className="admin-payments__tab" href="/admin/payments">تراکنش‌ها</Link><Link className="admin-payments__tab" href="/admin/payments/settlements">تسویه‌ها</Link><Link className="admin-payments__tab admin-payments__tab--active" href="/admin/payments/reconciliation" aria-current="page">مغایرت‌ها</Link></nav>
-      <section className="admin-payments__controls" aria-label="جستجو و فیلتر مغایرت‌ها"><div className="admin-payments__filters">{filters.map((item) => <button className={`admin-payments__filter admin-payments__filter--${item.tone}`} type="button" key={item.label}>{item.label}</button>)}</div><label className="admin-payments__search"><span className="admin-payments__sr-only">جستجوی مغایرت‌ها</span><input type="search" placeholder="جستجو با شناسه مرجع، منبع یا شرح مغایرت" /></label></section>
+      <section className="admin-payments__controls" aria-label="جستجو و فیلتر مغایرت‌ها"><div className="admin-payments__filters">{filters.map((item) => <button className={`admin-payments__filter admin-payments__filter--${status === item.label ? "active" : item.tone === "active" ? "neutral" : item.tone}`} type="button" key={item.label} aria-pressed={status === item.label} onClick={() => setStatus(item.label)}>{item.label}</button>)}</div><label className="admin-payments__search"><span className="admin-payments__sr-only">جستجوی مغایرت‌ها</span><input type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="جستجو با شناسه مرجع، منبع یا شرح مغایرت" /></label></section>
       <section className="admin-payments__table-card"><div className="admin-payments__table-wrap"><div className="admin-payments__table" role="table" aria-label="فهرست مغایرت‌ها">
         <div className="admin-payments__row admin-payments__row--head" role="row"><span role="columnheader">اقدام</span><span role="columnheader">به‌روزرسانی</span><span role="columnheader">وضعیت</span><span role="columnheader">اختلاف</span><span role="columnheader">منبع</span><span role="columnheader">شناسه مرجع</span><span role="columnheader">شرح مغایرت</span></div>
-        {rows.map((item) => <div className="admin-payments__row" role="row" key={item.reference}><span role="cell"><button className={`admin-payments__action admin-payments__action--${item.actionTone}`} type="button">{item.action}</button></span><span className="admin-payments__muted" role="cell">{item.time}</span><span role="cell"><span className={`admin-payments__badge admin-payments__badge--${item.tone}`}>{item.status}</span></span><strong role="cell">{item.difference}</strong><span role="cell">{item.source}</span><strong role="cell">{item.reference}</strong><strong role="cell">{item.description}</strong></div>)}
-      </div></div><footer className="admin-payments__footer"><nav className="admin-payments__pagination" aria-label="صفحه‌بندی مغایرت‌ها"><button type="button">قبلی</button><button className="admin-payments__page--active" type="button" aria-current="page">۱</button><button type="button">۲</button><button type="button">۳</button><button type="button">بعدی</button></nav><p>نمایش ۱۰ پرداخت از ۱٬۲۸۴ پرداخت</p></footer></section>
+        {visibleRows.map((item) => <div className="admin-payments__row" role="row" key={item.reference}><span role="cell"><button className={`admin-payments__action admin-payments__action--${item.actionTone}`} type="button" disabled>{item.action}</button></span><span className="admin-payments__muted" role="cell">{item.time}</span><span role="cell"><span className={`admin-payments__badge admin-payments__badge--${item.tone}`}>{item.status}</span></span><strong role="cell">{item.difference}</strong><span role="cell">{item.source}</span><strong role="cell">{item.reference}</strong><strong role="cell">{item.description}</strong></div>)}
+      </div></div><footer className="admin-payments__footer"><p role="status">{visibleRows.length ? `نمایش ${visibleRows.length.toLocaleString("fa-IR")} مغایرت نمونه` : "نتیجه‌ای برای فیلتر انتخاب‌شده وجود ندارد."}</p></footer></section>
     </section>
   );
 }

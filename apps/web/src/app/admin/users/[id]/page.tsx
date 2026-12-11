@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 
 const users = {
@@ -32,7 +33,8 @@ const events = [
 
 export default async function AdminUserDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const user = users[id as UserId] ?? users["usr-001"];
+  if (!Object.hasOwn(users, id)) notFound();
+  const user = users[id as UserId];
 
   return (
     <section className="admin-user-detail" data-node-id="691:6" data-name="Admin / User Detail">
@@ -71,7 +73,7 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
             <article><span>قرارداد فعال</span><strong>۲ قرارداد</strong></article>
             <article><span>آخرین فعالیت</span><strong>امروز ۱۴:۳۲</strong></article>
           </div>
-          <Link className="admin-user-detail__small-action" href="/admin/cases">مشاهده قراردادها</Link>
+          <Link className="admin-user-detail__small-action" href="/admin/cases">رفتن به صف پرونده‌ها</Link>
         </section>
 
         <section className="admin-user-detail__panel admin-user-detail__compact-panel">
@@ -85,7 +87,7 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
             <article><span>وضعیت احراز</span><strong>تأیید شده</strong></article>
             <article><span>تاریخ ثبت‌نام</span><strong>۱۴۰۵/۰۵/۱۰</strong></article>
           </div>
-          <Link className="admin-user-detail__small-action" href="/admin/cases">مشاهده پرونده‌ها</Link>
+          <Link className="admin-user-detail__small-action" href="/admin/cases">رفتن به صف پرونده‌ها</Link>
         </section>
       </div>
 

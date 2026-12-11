@@ -17,24 +17,24 @@ export default function AdminAddPartnerPage() {
         </div>
       </header>
 
-      <form className="admin-partner-form__card" aria-label="افزودن همکار جدید">
+      <section className="admin-partner-form__card" aria-label="افزودن همکار جدید">
         <h2>اطلاعات پایه و اتصال</h2>
         <div className="admin-partner-form__divider" aria-hidden="true" />
 
         <div className="admin-partner-form__grid">
           <label className="admin-partner-form__field">
             <span>نام همکار</span>
-            <input type="text" placeholder="نام رسمی همکار" />
+            <input disabled type="text" placeholder="نام رسمی همکار" />
           </label>
 
           <label className="admin-partner-form__field">
             <span>شناسه همکار</span>
-            <input type="text" defaultValue="PRT-۱۴۰۵-۰۲۵" readOnly />
+            <input disabled type="text" defaultValue="PRT-۱۴۰۵-۰۲۵" readOnly />
           </label>
 
           <label className="admin-partner-form__field">
             <span>نوع اتصال</span>
-            <select defaultValue="">
+            <select disabled defaultValue="">
               <option value="" disabled>API / Webhook / دستی</option>
               <option value="api">API</option>
               <option value="webhook">Webhook</option>
@@ -44,7 +44,7 @@ export default function AdminAddPartnerPage() {
 
           <label className="admin-partner-form__field">
             <span>نوع همکار</span>
-            <select defaultValue="">
+            <select disabled defaultValue="">
               <option value="" disabled>بانک / صندوق / کارگزاری / سازمان</option>
               <option value="bank">بانک</option>
               <option value="fund">صندوق</option>
@@ -55,7 +55,7 @@ export default function AdminAddPartnerPage() {
 
           <label className="admin-partner-form__field">
             <span>دوره تسویه</span>
-            <select defaultValue="">
+            <select disabled defaultValue="">
               <option value="" disabled>روزانه / هفتگی / ماهانه</option>
               <option value="daily">روزانه</option>
               <option value="weekly">هفتگی</option>
@@ -65,7 +65,7 @@ export default function AdminAddPartnerPage() {
 
           <label className="admin-partner-form__field">
             <span>مدل مالی همکاری</span>
-            <select defaultValue="">
+            <select disabled defaultValue="">
               <option value="" disabled>درصدی / ثابت / ترکیبی</option>
               <option value="percentage">درصدی</option>
               <option value="fixed">ثابت</option>
@@ -75,22 +75,22 @@ export default function AdminAddPartnerPage() {
 
           <label className="admin-partner-form__field">
             <span>سهم چارخونه</span>
-            <input type="text" inputMode="decimal" placeholder="مثلاً ۱.۵٪" />
+            <input disabled type="text" inputMode="decimal" placeholder="مثلاً ۱.۵٪" />
           </label>
 
           <label className="admin-partner-form__field">
             <span>شماره شبا تسویه</span>
-            <input type="text" dir="ltr" placeholder="IR-- ---- ---- ---- ---- ---- --" />
+            <input disabled type="text" dir="ltr" placeholder="IR-- ---- ---- ---- ---- ---- --" />
           </label>
 
           <label className="admin-partner-form__field">
             <span>پایان قرارداد</span>
-            <input type="text" inputMode="numeric" defaultValue="۱۴۰۶/۰۱/۰۱" />
+            <input disabled type="text" inputMode="numeric" defaultValue="۱۴۰۶/۰۱/۰۱" />
           </label>
 
           <label className="admin-partner-form__field">
             <span>شروع قرارداد</span>
-            <input type="text" inputMode="numeric" defaultValue="۱۴۰۵/۰۱/۰۱" />
+            <input disabled type="text" inputMode="numeric" defaultValue="۱۴۰۵/۰۱/۰۱" />
           </label>
         </div>
 
@@ -98,11 +98,11 @@ export default function AdminAddPartnerPage() {
           <Link className="admin-partner-form__cancel" href="/admin/partners">
             انصراف
           </Link>
-          <button className="admin-partner-form__submit" type="button">
+          <button className="admin-partner-form__submit" type="button" disabled>
             ثبت همکار
           </button>
         </div>
-      </form>
+      </section>
     </section>
   );
 }
