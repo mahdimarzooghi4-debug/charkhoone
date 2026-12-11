@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import BrokerageSettingsPage from "../../page";
 import { ResyncButton } from "../ResyncButton";
@@ -50,7 +51,8 @@ type PageProps = {
 
 export default async function BrokerageSettingsSyncErrorDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const error = syncErrorDetails[id as SyncErrorId] ?? syncErrorDetails["TRX-A4196"];
+  if (!Object.hasOwn(syncErrorDetails, id)) notFound();
+  const error = syncErrorDetails[id as SyncErrorId];
 
   return (
     <div

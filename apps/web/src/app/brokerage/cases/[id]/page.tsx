@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 
 const cases = {
@@ -21,7 +22,8 @@ type PageProps = {
 
 export default async function BrokerageCaseDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const item = cases[id as CaseId] ?? cases["1405-8321"];
+  if (!Object.hasOwn(cases, id)) notFound();
+  const item = cases[id as CaseId];
 
   return (
     <section className="brokerage-case-detail" data-node-id="368:2" data-name="Brokerage / Financial Case Detail">

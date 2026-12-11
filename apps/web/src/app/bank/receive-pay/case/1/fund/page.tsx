@@ -8,7 +8,7 @@ export default function BankFundingConfirmationPage() {
       <BankReceivePayPage />
       <div className={styles.backdrop} aria-hidden="true" />
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="fund-title">
-        <div className={styles.header}><Link href="/bank/receive-pay" className={styles.close} aria-label="بستن">×</Link><h1 id="fund-title">تأیید تأمین وجه</h1></div>
+        <div className={styles.header}><Link href="/bank/receive-pay" className={styles.close} aria-label="بستن">×</Link><h1 id="fund-title">پیش‌نمایش تأمین وجه</h1></div>
         <p className={styles.lead}>پیش از اجرای تراکنش، اطلاعات انتقال را بررسی کنید.</p>
         <div className={styles.divider} />
         <div className={styles.summary}><strong>تأمین اصل تسهیلات</strong><div className={styles.infoRow}><span>۱۴۰۵-۸۳۲۱ — محمد رضایی</span><label>پرونده</label></div><div className={styles.infoRow}><span>۵۰۰٬۰۰۰٬۰۰۰ تومان</span><label>مبلغ</label></div></div>
@@ -18,7 +18,7 @@ export default function BankFundingConfirmationPage() {
         <div className={styles.prereqs}><span>✓ وجه مستأجر واریز شده</span><span>✓ وجه در کارگزاری همین بانک تأیید شده</span><span>✓ درخواست بانک تأیید شده</span></div>
         <p className={styles.note}>با تأیید این عملیات، دستور انتقال وجه به‌صورت سیستمی به بانک/کارگزاری ارسال می‌شود. وضعیت و شناسه تراکنش به‌صورت خودکار ثبت خواهد شد.</p>
         <div className={styles.divider} />
-        <div className={styles.actions}><Link href="/bank/receive-pay" className={styles.cancel}>انصراف</Link><Link href="/bank/receive-pay/case/1/fund/processing" className={styles.confirm}>تأیید و تأمین وجه</Link></div>
+        <div className={styles.actions}><Link href="/bank/receive-pay" className={styles.cancel}>انصراف</Link><Link href="/bank/receive-pay/case/1/fund/processing" className={styles.confirm}>مشاهدهٔ مراحل نمونه</Link></div>
       </section>
     </div>
   );

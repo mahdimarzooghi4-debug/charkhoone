@@ -196,3 +196,7 @@
   line-height: 1;
 }
 .navActive[href="/bank/settings"]::after { color: var(--ch-color-accent, #ff8a00); }
+
+.filterTab { cursor: pointer; }
+.searchBox input { width: 100%; min-width: 0; background: transparent; padding: 8px; border: 0; font: inherit; }
+.dropdownFilter { font: inherit; }

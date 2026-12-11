@@ -5,14 +5,14 @@ import styles from "./page.module.css";
 const assets = {
   avatar: "/brand/bank-mark.svg",
   logo: "/brand/dashboard-logo.png",
-  dot: "https://www.figma.com/api/mcp/asset/55eb3629-5b32-40b0-b543-fd42247f7531.svg",
-  check: "https://www.figma.com/api/mcp/asset/62514dd8-b7ce-4fc4-b639-ecedee701ba3.svg",
-  home: "https://www.figma.com/api/mcp/asset/097e947a-09d7-4ad3-88ee-da8230794fc3.svg",
-  requests: "https://www.figma.com/api/mcp/asset/76013cde-ad2f-462c-8ace-55488306af27.svg",
-  plans: "https://www.figma.com/api/mcp/asset/53d7ecf0-feef-400b-bedb-c8a63ebeaa01.svg",
-  payments: "https://www.figma.com/api/mcp/asset/3ae6c32f-4f76-4630-b208-6f6cfbd09b6c.svg",
-  settings: "https://www.figma.com/api/mcp/asset/fd8cefbe-7c83-4934-a285-f6bab805b89e.svg",
-  logout: "https://www.figma.com/api/mcp/asset/a959f9d0-a4cb-4df1-a052-d2742f8e6c8f.svg",
+  dot: "/brand/bank-preview-dot.svg",
+  check: "/brand/bank-preview-check.svg",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
 
 const summary = [

@@ -1,38 +1,22 @@
+"use client";
+
+import { useState } from "react";
+import { requests, sampleRequestId, type Status } from "./preview-requests";
 import Link from "next/link";
 import styles from "../panel.module.css";
 
 const assets = {
   avatar: "/brand/bank-mark.svg",
   logo: "/brand/dashboard-logo.png",
-  chevron: "https://www.figma.com/api/mcp/asset/43f84162-f1d6-4130-9cd0-187ddc70d979.svg",
-  search: "https://www.figma.com/api/mcp/asset/ffacea3d-2b80-4000-93f9-26bc8aaec75e.svg",
-  home: "https://www.figma.com/api/mcp/asset/829b1b9f-6254-47c3-8c0f-c48fd86859b8.svg",
-  requests: "https://www.figma.com/api/mcp/asset/98683132-cb26-4a95-bd6b-1baac7d7feea.svg",
-  plans: "https://www.figma.com/api/mcp/asset/e12ab1cf-5179-45ea-a524-737f4e773c30.svg",
-  payments: "https://www.figma.com/api/mcp/asset/3bdc0143-d4f6-4bca-8edb-4e987b2fe9d2.svg",
-  settings: "https://www.figma.com/api/mcp/asset/9f7cbf00-667e-496e-b7a6-8f5b2ae34d73.svg",
-  logout: "https://www.figma.com/api/mcp/asset/8e427c97-c1d9-4f49-bed7-a845854d4c3f.svg",
+  chevron: "/brand/bank-preview-chevron.svg",
+  search: "/brand/bank-preview-search.svg",
+  home: "/brand/bank-preview-home.svg",
+  requests: "/brand/bank-preview-requests.svg",
+  plans: "/brand/bank-preview-plans.svg",
+  payments: "/brand/bank-preview-payments.svg",
+  settings: "/brand/bank-preview-settings.svg",
+  logout: "/brand/bank-preview-logout.svg",
 } as const;
-
-type Status = "ready" | "review" | "approved" | "rejected";
-
-type RequestRow = {
-  applicant: string;
-  contract: string;
-  plan: string;
-  amount: string;
-  time: string;
-  status: Status;
-};
-
-const requests: RequestRow[] = [
-  { applicant: "محمد رضایی", contract: "۱۴۰۵-۸۳۲۱", plan: "طرح مسکن ویژه", amount: "۵۰۰٬۰۰۰٬۰۰۰ تومان", time: "امروز، ۱۰:۴۵", status: "ready" },
-  { applicant: "فاطمه احمدی", contract: "۱۴۰۵-۷۵۴۲", plan: "طرح مسکن ویژه", amount: "۳۵۰٬۰۰۰٬۰۰۰ تومان", time: "دیروز، ۱۴:۳۰", status: "review" },
-  { applicant: "علی محمدی", contract: "۱۴۰۵-۶۱۰۳", plan: "طرح مسکن جوانان", amount: "۲۸۰٬۰۰۰٬۰۰۰ تومان", time: "۱۴۰۴/۰۶/۱۵", status: "approved" },
-  { applicant: "سارا کریمی", contract: "۱۴۰۵-۵۹۸۷", plan: "طرح مسکن ویژه", amount: "۴۲۰٬۰۰۰٬۰۰۰ تومان", time: "۱۴۰۴/۰۶/۱۴", status: "rejected" },
-  { applicant: "رضا حسینی", contract: "۱۴۰۵-۵۴۳۲", plan: "طرح عمومی بانک", amount: "۶۰۰٬۰۰۰٬۰۰۰ تومان", time: "۱۴۰۴/۰۶/۱۳", status: "approved" },
-  { applicant: "مریم نوری", contract: "۱۴۰۵-۵۱۰۰", plan: "طرح مسکن جوانان", amount: "۳۱۰٬۰۰۰٬۰۰۰ تومان", time: "۱۴۰۴/۰۶/۱۲", status: "ready" },
-];
 
 const statusMeta: Record<Status, { label: string; className: string; action: string; href: string }> = {
   ready: { label: "آماده بررسی بانک", className: styles.statusReady, action: "بررسی", href: "/bank/requests/1" },
@@ -42,6 +26,13 @@ const statusMeta: Record<Status, { label: string; className: string; action: str
 };
 
 export default function BankRequestsPage() {
+  const [filter, setFilter] = useState<Status | "all">("all");
+  const [plan, setPlan] = useState("");
+  const [query, setQuery] = useState("");
+  const normalized = sampleRequestId(query.trim());
+  const visible = requests.filter(row => (filter === "all" || row.status === filter) &&
+    (!plan || plan === row.plan) &&
+    (!normalized || sampleRequestId(`${row.applicant} ${row.contract} ${row.plan}`).includes(normalized)));
   return (
     <main className={`${styles.page} ${styles.reviewedPanel}`} data-node-id="264:160" data-name="Bank / Requests">
       <section className={styles.mainContent} data-node-id="264:161">
@@ -54,29 +45,33 @@ export default function BankRequestsPage() {
         </header>
 
         <div className={styles.filterTabs} data-node-id="264:171" data-name="status-filters">
-          <span className={styles.filterTab}><span className={styles.tabCount}>۱۴</span>ردشده</span>
-          <span className={styles.filterTab}><span className={styles.tabCount}>۹۴</span>تأییدشده</span>
-          <span className={styles.filterTab}><span className={styles.tabCount}>۸</span>در حال بررسی</span>
-          <span className={styles.filterTab}><span className={styles.tabCount}>۱۲</span>آماده بررسی بانک</span>
-          <span className={`${styles.filterTab} ${styles.filterTabActive}`}><span className={styles.tabCount}>۱۲۸</span>همه</span>
+          {[["rejected", "ردشده"], ["approved", "تأییدشده"], ["review", "در حال بررسی"], ["ready", "آماده بررسی بانک"], ["all", "همه"]].map(([value, label]) => (
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value as Status | "all")}
+              className={`${styles.filterTab} ${filter === value ? styles.filterTabActive : ""}`}>
+              <span className={styles.tabCount}>{requests.filter(row => value === "all" || row.status === value).length.toLocaleString("fa-IR")}</span>{label}
+            </button>
+          ))}
         </div>
-
-        <div className={styles.toolbar} data-node-id="264:192">
-          <div className={styles.toolbarFilters} data-node-id="264:193">
-            <span className={styles.dropdownFilter} data-node-id="264:194"><img src={assets.chevron} alt="" width={10} height={6} /><span>کارشناس</span></span>
-            <span className={styles.dropdownFilter} data-node-id="264:197"><img src={assets.chevron} alt="" width={10} height={6} /><span>طرح</span></span>
+        <div className={styles.toolbar}>
+          <div className={styles.toolbarFilters}>
+            <select className={styles.dropdownFilter} aria-label="طرح نمونه" value={plan} onChange={event => setPlan(event.target.value)}>
+              <option value="">همهٔ طرح‌ها</option>{[...new Set(requests.map(row => row.plan))].map(item => <option key={item}>{item}</option>)}
+            </select>
           </div>
-          <div className={styles.searchBox} data-node-id="264:200"><span data-node-id="264:201">جستجو نام، کد قرارداد یا کد درخواست</span><img src={assets.search} alt="" width={16} height={16} /></div>
+          <label className={styles.searchBox}>
+            <input aria-label="جستجوی پرونده‌های نمونه" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="نام یا کد قرارداد نمونه" />
+          </label>
         </div>
 
         <div className={styles.tableWrap} data-node-id="264:203">
           <div className={styles.requestsTable}>
             <div className={styles.requestsHeader} data-node-id="264:204"><span>اقدام</span><span>وضعیت</span><span>زمان ثبت</span><span>مبلغ درخواست</span><span>طرح</span><span>کد قرارداد</span><span>متقاضی</span></div>
-            {requests.map((request) => {
+            {visible.length === 0 && <p role="status">پروندهٔ نمونه‌ای پیدا نشد.</p>}
+            {visible.map((request) => {
               const meta = statusMeta[request.status];
               return (
                 <div className={styles.requestsRow} key={request.contract}>
-                  <Link href={meta.href} className={styles.requestAction}>{meta.action}</Link>
+                  <Link href={request.contract === "۱۴۰۵-۸۳۲۱" ? "/bank/requests/1" : `/bank/requests/sample/${sampleRequestId(request.contract)}`} className={styles.requestAction}>{meta.action}</Link>
                   <span className={`${styles.requestStatus} ${meta.className}`}>{meta.label}</span>
                   <span className={styles.requestTime}>{request.time}</span>
                   <span className={styles.amountCell}>{request.amount}</span>

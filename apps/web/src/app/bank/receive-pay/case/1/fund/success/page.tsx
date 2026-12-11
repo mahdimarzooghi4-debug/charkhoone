@@ -8,7 +8,7 @@ export default function BankFundingSuccessPage() {
       <BankReceivePayPage />
       <div className={styles.backdrop} aria-hidden="true" />
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="success-title">
-        <h1 id="success-title">تأمین وجه با موفقیت انجام شد</h1>
+        <h1 id="success-title">نمونهٔ نتیجهٔ موفق تأمین وجه</h1>
         <p className={styles.lead}>اصل تسهیلات به حساب کنترل‌شده چارخونه در کارگزاری همان بانک منتقل شد.</p>
         <div className={styles.divider} />
         <div className={`${styles.resultBox} ${styles.successBox}`}><div className={styles.resultTop}><span className={styles.symbol}>✓</span><strong>تراکنش موفق</strong></div><p>شناسه تراکنش و زمان انجام به‌صورت خودکار ثبت شد.</p></div>
