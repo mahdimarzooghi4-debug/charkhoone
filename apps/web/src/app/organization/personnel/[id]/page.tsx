@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { samplePersonnel } from "../sample-personnel";
+import { personnelRouteId, samplePersonnel } from "../sample-personnel";
 
 export default async function OrganizationPersonnelDetailPage({ params }: { params: Promise<{id:string}> }) {
   const { id } = await params;
-  const record = samplePersonnel.find(row => row.employeeCode === id);
+  const record = samplePersonnel.find(row => personnelRouteId(row.employeeCode) === personnelRouteId(id));
   if (!record) notFound();
   const details = [["کد پرسنلی", record.employeeCode], ["واحد سازمانی", record.unit], ["طرح بانکی", record.plan], ["وضعیت نمونه", record.status]];
   return <section className="org-personnel-detail" data-node-id="448:6" dir="rtl">

@@ -13,3 +13,9 @@ export const samplePersonnel:PersonnelRow[]=[
   {name:"حسین عباسی",nationalCode:"***۲۱۹۸",employeeCode:"۱۴۲۲",unit:"تدارکات",source:"دستی",plan:"طرح مسکن کارکنان",status:"فعال"},
   {name:"الهام یوسفی",nationalCode:"***۶۰۳۱",employeeCode:"۱۴۴۰",unit:"فناوری",source:"API",plan:"طرح کارکنان سازمانی",status:"بررسی بانک"},
 ];
+
+export function personnelRouteId(value: string) {
+  let decoded: string;
+  try { decoded = decodeURIComponent(value); } catch { return ""; }
+  return decoded.replace(/[۰-۹٠-٩]/gu, char => String(char.charCodeAt(0) - (char < "۰" ? 1632 : 1776)));
+}

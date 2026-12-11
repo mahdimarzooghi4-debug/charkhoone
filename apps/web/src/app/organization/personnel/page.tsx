@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { OrganizationCsvButton } from "@/components/organization/OrganizationCsvButton";
 
-import { samplePersonnel as personnel, type PersonnelStatus } from "./sample-personnel";
+import { samplePersonnel as personnel, personnelRouteId, type PersonnelStatus } from "./sample-personnel";
 
 const metrics=[
   {label:"نیازمند اقدام سازمان",value:"۱۹ نفر",note:"اطلاعات یا طرح نیاز به بررسی دارد"},
@@ -44,7 +44,7 @@ export default async function OrganizationPersonnelPage({searchParams}:{searchPa
     </div>
     <div className="org-personnel__source-strip" role="status"><div><strong>پرسنل نمونه</strong><span>این فهرست آموزشی است؛ اطلاعاتی از منابع انسانی دریافت نشده است.</span></div></div>
     <div className="org-personnel-table-wrap"><table className="org-personnel-table"><thead><tr><th>پرسنل</th><th>کد پرسنلی</th><th>واحد سازمانی</th><th>روش ثبت</th><th>طرح بانکی</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>
-      {visible.map(p=><tr key={p.employeeCode}><td><div className="org-personnel-table__person"><strong>{p.name}</strong><span>کد ملی {p.nationalCode}</span></div></td><td><strong>{p.employeeCode}</strong></td><td>{p.unit}</td><td>{p.source}</td><td className={p.plan==="—"?"org-personnel-table__muted":"org-personnel-table__plan"}>{p.plan}</td><td><span className={`org-status org-status--${tone(p.status)}`}>{p.status}</span></td><td><Link className="org-personnel-table__view" href={`/organization/personnel/${p.employeeCode}`}>مشاهده</Link></td></tr>)}
+      {visible.map(p=><tr key={p.employeeCode}><td><div className="org-personnel-table__person"><strong>{p.name}</strong><span>کد ملی {p.nationalCode}</span></div></td><td><strong>{p.employeeCode}</strong></td><td>{p.unit}</td><td>{p.source}</td><td className={p.plan==="—"?"org-personnel-table__muted":"org-personnel-table__plan"}>{p.plan}</td><td><span className={`org-status org-status--${tone(p.status)}`}>{p.status}</span></td><td><Link className="org-personnel-table__view" href={`/organization/personnel/${personnelRouteId(p.employeeCode)}`}>مشاهده</Link></td></tr>)}
       {visible.length===0&&<tr><td colSpan={7}>پرسنلی مطابق فیلتر پیدا نشد.</td></tr>}
     </tbody></table></div>
     <footer className="org-personnel__footer"><div className="org-pagination">{currentPage>1&&<Link href={hrefFor(q,filter,currentPage-1)}>قبلی</Link>}{Array.from({length:pageCount},(_,i)=>i+1).map(n=><Link key={n} className={n===currentPage?"org-pagination__active":undefined} href={hrefFor(q,filter,n)}>{n.toLocaleString("fa-IR")}</Link>)}{currentPage<pageCount&&<Link href={hrefFor(q,filter,currentPage+1)}>بعدی</Link>}</div><span>نمایش {visible.length.toLocaleString("fa-IR")} نفر از {filtered.length.toLocaleString("fa-IR")} رکورد نمونه</span></footer>
