@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Exercise the actual stage realm in a disposable local Keycloak (no SMS)."""
+import base64
+import hashlib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from html import unescape
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import (HTTPSHandler, HTTPRedirectHandler, HTTPCookieProcessor,
+                            ProxyHandler, Request, build_opener)
+
+REALM = 'charkhoone-stage'
+API = 'charkhoone-api'
+MOBILE = 'charkhoone-mobile-stage'
+CALLBACK = 'charkhoone://auth/callback'
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def rehearsal(home: Path, work: Path) -> None:
+    instance = work / 'keycloak'
+    shutil.copytree(home, instance, ignore=shutil.ignore_patterns('data'))
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    cert, key = work / 'tls.pem', work / 'tls.key'
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                    '-keyout', str(key), '-out', str(cert), '-days', '1',
+                    '-subj', '/CN=localhost',
+                    '-addext', 'subjectAltName=DNS:localhost'],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    realm_json = ROOT / 'deploy/keycloak/charkhoone-stage-realm.json'
+    imported = instance / 'data/import'
+    imported.mkdir(parents=True)
+    shutil.copy2(realm_json, imported / realm_json.name)
+    base = f'https://localhost:{port}'
+    issuer = f'{base}/realms/{REALM}'
+    admin_name, admin_password = 'temporary-bootstrap', secrets.token_urlsafe(27)
+    tls = ssl.create_default_context(cafile=str(cert))
+
+    def opener():
+        return build_opener(ProxyHandler({}), HTTPSHandler(context=tls),
+                            HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+
+    api_http = opener()
+
+    def call(url, *, form=None, body=None, token=None, method=None, browser=api_http):
+        headers = {}
+        data = None
+        if form is not None:
+            data = urlencode(form).encode()
+            headers['Content-Type'] = 'application/x-www-form-urlencoded'
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers['Content-Type'] = 'application/json'
+        if token:
+            headers['Authorization'] = f'Bearer {token}'
+        return browser.open(Request(url, data=data, headers=headers, method=method), timeout=12)
+
+    def decode(response):
+        return json.load(response)
+
+    def login(name, password):
+        browser = opener()
+        verifier = secrets.token_urlsafe(55)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        state = secrets.token_urlsafe(18)
+        params = dict(client_id=MOBILE, response_type='code', scope='openid', state=state,
+                      redirect_uri=CALLBACK, code_challenge=challenge, code_challenge_method='S256')
+        url = f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}'
+        with call(url, browser=browser) as response:
+            html = response.read().decode()
+        form = re.search(r'<form\b[^>]*\baction="([^"]+)"', html)
+        assert form, 'Keycloak login form missing'
+        form_url = unescape(form[1])
+        assert form_url.startswith(issuer + '/login-actions/')
+        try:
+            with call(form_url, form=dict(username=name, password=password, credentialId=''),
+                      browser=browser):
+                raise AssertionError('Expected OAuth redirect after logging in')
+        except HTTPError as e:
+            assert e.code == 302, f'Unexpected sign-in response {e.code}'
+            location = e.headers['Location']
+        assert location.startswith(CALLBACK + '?')
+        query = parse_qs(urlsplit(location).query)
+        assert query['state'] == [state]
+        result = decode(call(f'{issuer}/protocol/openid-connect/token', form=dict(
+            client_id=MOBILE, grant_type='authorization_code', redirect_uri=CALLBACK,
+            code=query['code'][0], code_verifier=verifier)))
+        jwt = result['access_token'].split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(jwt + '=' * (-len(jwt) % 4)))
+        aud = claims['aud']
+        assert claims['iss'] == issuer and API in ([aud] if isinstance(aud, str) else aud)
+        assert claims['azp'] == MOBILE
+        try:
+            with call(f'{base}/admin/realms/{REALM}/users', token=result['access_token']):
+                raise AssertionError('An application account must not administer Keycloak')
+        except HTTPError as err:
+            assert err.code in (401, 403), f'Unexpected access rejection: {err.code}'
+        return claims['sub'], set(claims.get('charkhoone_roles', []))
+
+    settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
+                    KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password)
+    with (work / 'server.log').open('w+') as log:
+        proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
+                                 '--import-realm', '--http-port=0', '--http-host=127.0.0.1',
+                                 f'--https-port={port}', f'--https-certificate-file={cert}',
+                                 f'--https-certificate-key-file={key}', f'--hostname={base}'],
+                                env=settings, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f'Temporary Keycloak exited: {proc.returncode}')
+                try:
+                    discovery = decode(call(f'{issuer}/.well-known/openid-configuration'))
+                    assert discovery['issuer'] == issuer
+                    break
+                except (URLError, TimeoutError):
+                    time.sleep(1)
+            else:
+                raise RuntimeError('Temporary Keycloak did not become ready')
+            token = decode(call(base + '/realms/master/protocol/openid-connect/token',
+                                form=dict(client_id='admin-cli', grant_type='password',
+                                          username=admin_name, password=admin_password)))['access_token']
+            admin = f'{base}/admin/realms/{REALM}'
+            clients = decode(call(f'{admin}/clients?clientId={API}', token=token))
+            assert len(clients) == 1
+            client_id = clients[0]['id']
+            role_root = f'{admin}/clients/{client_id}/roles'
+            roles = {r['name']: r for r in decode(call(role_root, token=token))}
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'organization-staff'} <= roles.keys()
+
+            def make_user(name, role_names):
+                password = secrets.token_urlsafe(25)
+                response = call(f'{admin}/users', token=token, body=dict(
+                    username=name, enabled=True, firstName='Stage', lastName='Test',
+                    email=f'{name}@example.invalid', credentials=[
+                        dict(type='password', value=password, temporary=False)]))
+                assert response.status == 201
+                user_id = response.headers['Location'].rsplit('/', 1)[1]
+                mapping = f'{admin}/users/{user_id}/role-mappings/clients/{client_id}'
+                if role_names:
+                    assert call(mapping, token=token, body=[roles[x] for x in role_names]).status == 204
+                return user_id, password, mapping
+
+            user_id, password, mapping = make_user('multi-role', ['platform-admin', 'organization-staff'])
+            assert login('multi-role', password) == (user_id, {'platform-admin', 'organization-staff'})
+            assert call(mapping, token=token, method='DELETE', body=[roles['organization-staff']]).status == 204
+            assert login('multi-role', password) == (user_id, {'platform-admin'})
+            plain_id, plain_password, _ = make_user('ordinary', ['customer'])
+            assert login('ordinary', plain_password) == (plain_id, {'customer'})
+            print('PASS: HTTPS OIDC / PKCE, API audience, two roles on one subject, independent role removal, ordinary account isolation, Keycloak admin boundary')
+        except Exception:
+            log.seek(0)
+            print(log.read()[-6000:], file=sys.stderr)
+            raise
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2 or not (Path(sys.argv[1]) / 'bin/kc.sh').is_file():
+        sys.exit('Usage: smoke_keycloak_stage.py /path/to/official/keycloak-distribution')
+    with tempfile.TemporaryDirectory(prefix='charkhoone-idp-smoke-') as tmp:
+        rehearsal(Path(sys.argv[1]).resolve(), Path(tmp))
