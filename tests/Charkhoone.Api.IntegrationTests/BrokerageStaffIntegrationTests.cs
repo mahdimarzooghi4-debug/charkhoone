@@ -1,0 +1,109 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Charkhoone.Api.IntegrationTests;
+
+public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
+    : IClassFixture<CharkhooneApiFactory>, IAsyncLifetime
+{
+    public Task InitializeAsync() => factory.MigrateAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task StaffManagerCanOnlyManagePreauthorizedStaffOfOwnActiveBrokerage()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid(), actor = Guid.NewGuid(),
+            own = Guid.NewGuid(), foreign = Guid.NewGuid(), otherManager = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var actorSubject = $"staff-test-manager-{actor}";
+        var ordinarySubject = $"staff-test-user-{own}";
+        await using var db = CreateDbContext();
+        db.Users.AddRange(
+            new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = now },
+            new UserRow { Id = own, OidcSubject = ordinarySubject, PreferredName = "Local eligible staff", CreatedAtUtc = now },
+            new UserRow { Id = foreign, OidcSubject = $"staff-test-user-{foreign}", PreferredName = "Other brokerage staff", CreatedAtUtc = now },
+            new UserRow { Id = otherManager, OidcSubject = $"staff-test-manager-{otherManager}", CreatedAtUtc = now });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_partners ("Id", "Name", "IsActive") VALUES ({first}, 'First', true), ({second}, 'Second', true);
+            INSERT INTO brokerage_staff ("BrokerageId", "UserId", "Role", "IsActive", "UpdatedAtUtc") VALUES
+                ({first}, {actor}, 'manager', true, {now}),
+                ({first}, {otherManager}, 'manager', true, {now}),
+                ({first}, {own}, NULL, false, {now}),
+                ({second}, {foreign}, NULL, false, {now})
+            """);
+
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("BrokerageStaff:Enabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureStaffRole>());
+        });
+        using var anonymous = enabled.CreateClient();
+        using var actorClient = enabled.CreateClient();
+        actorClient.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        using var ordinary = enabled.CreateClient();
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", ordinarySubject);
+        using var disabled = factory.CreateAuthenticatedClient(actorSubject);
+        string Own(Guid user) => $"/api/v1/brokerages/{first:D}/staff/{user:D}";
+        string List(Guid broker) => $"/api/v1/brokerages/{broker:D}/staff";
+        var grant = new { Role = "operations", Active = true };
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.GetAsync(List(second))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(foreign), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(otherManager), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await actorClient.PutAsJsonAsync(Own(actor), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await actorClient.PutAsJsonAsync(Own(own), new { Role = "manager", Active = true })).StatusCode);
+
+        using var listed = await actorClient.GetAsync(List(first));
+        Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
+        Assert.True(listed.Headers.CacheControl!.NoStore);
+        var before = await listed.Content.ReadAsStringAsync();
+        Assert.Contains("Local eligible staff", before);
+        Assert.DoesNotContain("Other brokerage staff", before);
+
+        Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), new { Role = "viewer", Active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), new { Active = false })).StatusCode);
+        Assert.Equal(3, await db.AuditEvents.CountAsync(x => x.AggregateType == "BrokerageStaff" && x.AggregateId == first));
+
+        var after = await actorClient.GetFromJsonAsync<List<StaffFixture>>(List(first));
+        var entry = Assert.Single(after!, x => x.UserId == own);
+        Assert.False(entry.IsActive);
+        Assert.Equal("viewer", entry.Role);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE brokerage_staff SET \"IsActive\" = false WHERE \"BrokerageId\" = {first} AND \"UserId\" = {actor}");
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
+    }
+
+    private CharkhooneDbContext CreateDbContext() =>
+        new(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+
+    private sealed record StaffFixture(Guid UserId, string? Role, bool IsActive);
+
+    private sealed class FixtureStaffRole : IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            if (principal.Identity is ClaimsIdentity identity &&
+                principal.FindFirstValue("sub")?.StartsWith("staff-test-manager-", StringComparison.Ordinal) == true &&
+                !principal.HasClaim("role", "brokerage-staff-manager"))
+                identity.AddClaim(new Claim("role", "brokerage-staff-manager"));
+            return Task.FromResult(principal);
+        }
+    }
+}

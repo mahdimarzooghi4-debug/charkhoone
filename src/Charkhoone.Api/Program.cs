@@ -73,6 +73,7 @@ builder.Services
     });
 var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(pilotOperationsOptions);
+builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -157,6 +158,7 @@ api.MapGet("", () => Results.Ok(new
     status = "ready"
 })).AllowAnonymous();
 api.MapCreditApplicationEndpoints();
+api.MapBrokerageStaffEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
