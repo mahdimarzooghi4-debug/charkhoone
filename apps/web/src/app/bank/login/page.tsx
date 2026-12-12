@@ -1,7 +1,7 @@
 import Link from "next/link";
 import styles from "./page.module.css";
 
-const logo = "/brand/dashboard-logo.png";
+import { BrandLogo } from "@/components/marketing/BrandLogo";
 const divider = "/brand/bank-preview-divider.svg";
 
 export default function BankLoginPage() {
@@ -24,7 +24,7 @@ export default function BankLoginPage() {
       </section>
 
       <aside className={styles.identityPanel} data-node-id="790:13" data-name="identity-panel">
-        <img className={styles.logo} src={logo} alt="چارخونه" width={180} height={78} data-node-id="790:14" />
+        <div data-node-id="790:14"><BrandLogo source="login" className={styles.logo} /></div>
         <h2 data-node-id="790:15">پنل بانک چارخونه</h2>
         <p data-node-id="790:16">مدیریت پرونده‌ها و همکاری مالی</p>
         <p data-node-id="790:17">پنل عملیاتی بانک به ورود سازمانی نیاز دارد.</p>
