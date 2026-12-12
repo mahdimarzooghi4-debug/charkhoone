@@ -18,7 +18,6 @@ export const metadata: Metadata = {
   // Setting custom Apple icons also requires explicit browser tab icons.
   icons: {
     icon: [
-      { url: "/pwa/charkhoone-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon.svg", sizes: "256x256", type: "image/svg+xml" },
     ],
     apple: { url: "/pwa/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
