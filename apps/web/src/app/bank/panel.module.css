@@ -21,6 +21,15 @@
 .kpi strong { color: var(--ch-color-text); font-size: 24px; font-weight: 700; }
 .section { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .sectionTitle { width: 100%; color: var(--ch-color-text); font-size: 16px; font-weight: 700; text-align: right; }
+.quickGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.quickCard { min-width: 0; min-height: 84px; display: flex; align-items: center; gap: 12px; padding: 14px; color: var(--ch-color-primary); background: #fff; border: 1px solid var(--ch-color-border); border-radius: 16px; text-decoration: none; }
+.quickCard:hover { border-color: var(--ch-color-primary); }
+.quickCard:focus-visible { outline: 2px solid var(--ch-color-primary); outline-offset: 3px; }
+.quickIcon { flex: 0 0 40px; height: 40px; display: grid; place-items: center; background: var(--ch-color-page); border-radius: 10px; }
+.quickCopy { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.quickCopy strong { color: var(--ch-color-primary); font-size: 14px; }
+.quickCopy small { color: var(--ch-color-text); font-size: 12px; }
+.quickArrow { flex: 0 0 auto; font-size: 22px; line-height: 1; }
 .tableWrap { width: 100%; overflow-x: auto; background: #fff; border: 1px solid var(--ch-color-border); border-radius: 16px; }
 .table { min-width: 1110px; display: flex; flex-direction: column; }
 .tableHeader, .tableRow { display: grid; grid-template-columns: 150px 150px 150px 220px 250px 188px; align-items: center; padding: 14px 24px; direction: ltr; }

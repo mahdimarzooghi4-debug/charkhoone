@@ -13,6 +13,12 @@ const assets = {
   logout: "/brand/bank-preview-logout.svg",
 } as const;
 
+const shortcuts = [
+  { href: "/bank/requests", title: "مشاهدهٔ همه درخواست‌ها", summary: "فهرست درخواست‌ها و وضعیت بررسی آن‌ها", icon: assets.requests },
+  { href: "/bank/receive-pay", title: "تاریخچهٔ دریافت و پرداخت", summary: "سوابق نمونهٔ دریافت‌ها و پرداخت‌ها", icon: assets.payments },
+  { href: "/bank/plans", title: "طرح‌های بانک", summary: "فهرست طرح‌های نمونهٔ تسهیلات", icon: assets.plans },
+] as const;
+
 const pendingRequests = requests.filter(row => row.status === "ready" || row.status === "review");
 
 function Sidebar() {
@@ -53,12 +59,19 @@ export default function BankDashboardPage() {
               </div>;
             })}
           </div></div>
-          <Link href="/bank/requests" className={styles.viewAll} data-node-id="260:302">مشاهده همه درخواست‌ها ‹</Link>
         </section>
 
-        <nav className={styles.section} aria-label="دسترسی سریع بانک">
-          <Link href="/bank/receive-pay" className={styles.viewAll}>تاریخچهٔ دریافت و پرداخت ‹</Link>
-          <Link href="/bank/plans" className={styles.viewAll}>طرح‌های بانک ‹</Link>
+        <nav className={styles.section} aria-labelledby="bank-quick-links">
+          <h2 className={styles.sectionTitle} id="bank-quick-links">دسترسی سریع</h2>
+          <div className={styles.quickGrid}>
+            {shortcuts.map(({ href, title, summary, icon }) => (
+              <Link key={href} href={href} className={styles.quickCard}>
+                <span className={styles.quickIcon}><img src={icon} width={20} height={20} alt="" /></span>
+                <span className={styles.quickCopy}><strong>{title}</strong><small>{summary}</small></span>
+                <span className={styles.quickArrow} aria-hidden="true">‹</span>
+              </Link>
+            ))}
+          </div>
         </nav>
       </section>
       <Sidebar />
