@@ -2,6 +2,7 @@ using System.Text.Json;
 using Charkhoone.Application.BankFunding;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
+using Charkhoone.Infrastructure.Contracts;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -73,7 +74,8 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, allocation, principal));
             }
 
-            if (!IsProcessableState(application.Status))
+            if (!IsProcessableState(application.Status)
+                || !await EfKhodnevisCaseReviewService.IsFundingAllowedAsync(dbContext, application, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(

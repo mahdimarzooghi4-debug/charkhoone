@@ -201,6 +201,25 @@ public sealed class EfPropertyContractRegistrationService(
                 cancellationToken);
         }
 
+        var isKhodnevis = string.Equals(evidenceAdapter.Provider,
+            ExternalPropertyContractEvidenceProviders.Khodnevis, StringComparison.Ordinal);
+        string? khodnevisFingerprint = null;
+        if (isKhodnevis)
+        {
+            if (!string.Equals(response.Provider, ExternalPropertyContractEvidenceProviders.Khodnevis, StringComparison.Ordinal)
+                || !KhodnevisApplicationClaims.TryFingerprintCode(response.VerifiedKhodnevisTrackingCode, out khodnevisFingerprint))
+            {
+                return await ApplyIndeterminateAsync(
+                    applicationId, applicantUserId, verificationRequest.Id,
+                    response with
+                    {
+                        Status = ExternalPropertyContractEvidenceStatus.Indeterminate,
+                        ReasonCode = "khodnevis_verified_tracking_code_missing_or_invalid",
+                    },
+                    occurredAtUtc, cancellationToken);
+            }
+        }
+
         Guid contractId;
 
         await using (var resultTransaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
@@ -268,7 +287,14 @@ public sealed class EfPropertyContractRegistrationService(
                     return Empty(ReconcilePropertyContractOutcome.Conflict);
                 }
             }
-            else
+            if (khodnevisFingerprint is not null
+                && !await KhodnevisApplicationClaims.TryClaimAsync(dbContext, applicationId, khodnevisFingerprint, cancellationToken))
+            {
+                await resultTransaction.RollbackAsync(cancellationToken);
+                return Empty(ReconcilePropertyContractOutcome.Conflict);
+            }
+
+            if (contract is null)
             {
                 contract = new LeaseContractRow
                 {

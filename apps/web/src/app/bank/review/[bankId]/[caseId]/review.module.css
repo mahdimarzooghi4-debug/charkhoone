@@ -1,0 +1,16 @@
+.review { padding: clamp(16px, 5vw, 48px); background: var(--ch-color-page); min-height: 100svh; }
+.card { max-width: 720px; margin-inline: auto; padding: clamp(16px, 4vw, 30px); background: #fff; border: 1px solid var(--ch-color-border); border-radius: 16px; }
+.card h1 { font-size: clamp(20px, 5vw, 26px); margin-block: 0 16px; }
+.card p { line-height: 1.8; }
+.kicker, .summary dt { color: var(--ch-color-muted); font-size: 13px; }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.summary div { background: var(--ch-color-page); padding: 10px 12px; border-radius: 10px; }
+.summary dd { margin: 4px 0 0; font-weight: 700; }
+.card a { color: var(--ch-color-primary); text-decoration: underline; }
+.form { margin-top: 20px; border-top: 1px solid var(--ch-color-border); padding-top: 14px; display: grid; gap: 10px; }
+.form label { display: grid; gap: 4px; max-width: 420px; }
+.form select, .buttons button { border: 1px solid var(--ch-color-border); border-radius: 8px; padding: 8px 12px; min-height: 44px; background: #fff; color: var(--ch-color-primary); font: inherit; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.buttons button:first-child { background: var(--ch-color-primary); color: #fff; }
+.buttons button { cursor: pointer; }
+.card :is(select, button, a):focus-visible { outline: 2px solid var(--ch-color-primary); outline-offset: 3px; }

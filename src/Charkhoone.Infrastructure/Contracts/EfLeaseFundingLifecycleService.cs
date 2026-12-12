@@ -75,7 +75,8 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
 
         var application = await dbContext.CreditApplications
             .SingleOrDefaultAsync(x => x.Id == contract.CreditApplicationId.Value, cancellationToken);
-        if (application is null || application.ApplicantUserId != contract.TenantUserId)
+        if (application is null || application.ApplicantUserId != contract.TenantUserId
+            || !await EfKhodnevisCaseReviewService.IsFundingAllowedAsync(dbContext, application, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
             return Invalid(contract.Id, initialStatus);
