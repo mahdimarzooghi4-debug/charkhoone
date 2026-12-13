@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e563070cc2389d1b07d60a2d9512402361d445ebe624630e1edf89ae50bcd AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props global.json ./
