@@ -11,7 +11,7 @@ RUN dotnet publish src/Charkhoone.Api/Charkhoone.Api.csproj \
     --output /app/publish \
     /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dac6e30 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS runtime
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/mahdimarzooghi4-debug/charkhoone" \
       org.opencontainers.image.revision="$VCS_REF" \
