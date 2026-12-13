@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:2fa828c68761b1b8c23d7662dc134421b9d3b59fe1425fdbc80804e390cdb24d AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e563070cc2389d1b07d60a2d9512402361d445ebe624630e1edf89ae50bcd AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props global.json ./
@@ -11,7 +11,7 @@ RUN dotnet publish src/Charkhoone.Api/Charkhoone.Api.csproj \
     --output /app/publish \
     /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:6385dc0eaef704fad88d3f65c334e791a371bbe448f52ca39d83d2df49251e28 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dac6e30 AS runtime
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/mahdimarzooghi4-debug/charkhoone" \
       org.opencontainers.image.revision="$VCS_REF" \
