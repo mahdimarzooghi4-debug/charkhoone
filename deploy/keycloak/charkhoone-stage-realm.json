@@ -1,0 +1,84 @@
+{
+  "realm": "charkhoone-stage",
+  "displayName": "چارخونه | آزمایشی",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 6,
+  "permanentLockout": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "roles": {
+    "client": {
+      "charkhoone-api": [
+        {"name": "customer", "description": "Ordinary customer"},
+        {"name": "platform-admin", "description": "Application administrator; not a Keycloak administrator"},
+        {"name": "organization-staff", "description": "Organization staff; application organization binding required"},
+        {"name": "brokerage-staff", "description": "Brokerage staff; application brokerage binding required"},
+        {"name": "bank-staff", "description": "Bank staff; application bank binding required"}
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "charkhoone-api",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "implicitFlowEnabled": false
+    },
+    {
+      "clientId": "charkhoone-mobile-stage",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": ["charkhoone://auth/callback"],
+      "webOrigins": [],
+      "defaultClientScopes": ["basic", "profile"],
+      "optionalClientScopes": [],
+      "attributes": {"pkce.code.challenge.method": "S256"},
+      "protocolMappers": [
+        {
+          "name": "charkhoone-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "charkhoone-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "charkhoone application roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+            "claim.name": "charkhoone_roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}
