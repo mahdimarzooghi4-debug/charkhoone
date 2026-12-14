@@ -135,6 +135,24 @@ export type PilotAuditEventView = {
   occurredAtUtc: string;
 };
 
+export type PlatformUser = {
+  id: string;
+  username: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  enabled: boolean;
+  emailVerified: boolean;
+  createdTimestamp: number | null;
+};
+
+export type PlatformUserListResponse = {
+  items: PlatformUser[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+};
+
 export type PilotCaseDetail = {
   creditApplicationId: string;
   applicantUserId: string;
@@ -313,11 +331,15 @@ export async function pilotApiRequest<T>(
 
   const baseUrl = getApiBaseUrl();
   const target = new URL(path, baseUrl);
-  if (target.origin !== baseUrl.origin || !target.pathname.startsWith("/api/v1/pilot/")) {
+  const allowedAdminPath =
+    target.pathname === "/api/v1/admin/users" ||
+    target.pathname.startsWith("/api/v1/admin/users/");
+  const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
+  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath)) {
     throw new PilotApiError(
       500,
       "pilot_api_path_invalid",
-      "The admin web attempted to call a non-pilot API path.",
+      "The admin web attempted to call an API path outside its approved route groups.",
     );
   }
 
@@ -394,4 +416,10 @@ export async function getPilotCase(applicationId: string) {
   return pilotApiRequest<PilotCaseDetail>(
     `/api/v1/pilot/cases/${encodeURIComponent(applicationId)}`,
   );
+}
+
+export async function getPlatformUsers(search: string, page: number, pageSize: number) {
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (search) query.set("search", search);
+  return pilotApiRequest<PlatformUserListResponse>(`/api/v1/admin/users?${query.toString()}`);
 }

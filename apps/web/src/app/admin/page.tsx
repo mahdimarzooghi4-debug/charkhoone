@@ -36,8 +36,8 @@ export default function AdminDashboardPage() {
       </section>
       <section className="admin-dashboard__panel">
         <div className="admin-dashboard__section-title">
-          <h2>پیش‌نمایش تنظیمات و مدیریت</h2>
-          <p>صفحه‌های کاربران، همکاران و تنظیمات برای مرور رابط موجودند؛ تغییرات آن‌ها ثبت نمی‌شود.</p>
+          <h2>مدیریت سامانه</h2>
+          <p>مدیریت حساب‌های واقعی در مسیر کاربران است؛ فعال‌سازی آن به اتصال OIDC و سرویس هویت چارخونه وابسته است.</p>
         </div>
         <div className="admin-dashboard__list">
           <Link className="admin-dashboard__button" href="/admin/settings">مشاهدهٔ تنظیمات</Link>

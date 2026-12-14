@@ -9,7 +9,7 @@ Bootstrap اولیه مخزن بر اساس سند فنی نسخه ۳.
 - Data: PostgreSQL + EF Core + Npgsql
 - Architecture: Modular Monolith با API و Worker مستقل
 - Background: RabbitMQ
-- Identity: OIDC/Keycloak به‌عنوان پیشنهاد فعلی؛ هنوز اتصال عملیاتی نشده است
+- Identity: realm مستقل Keycloak برای چارخونه؛ ورود مدیر از OAuth2 Proxy با نقش `platform-admin` محافظت می‌شود و فعال‌سازی production به gateway HTTPS نیاز دارد
 - Deployment target: Linux + Docker + Nginx
 
 ## ساختار
