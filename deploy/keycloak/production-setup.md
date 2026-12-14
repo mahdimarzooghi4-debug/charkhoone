@@ -60,7 +60,9 @@ https://auth.char-khoone.ir/realms/master/.well-known/openid-configuration
 
 ## تعریف ادمین برنامه
 
-بعد از بالا آمدن سرویس، realm عملیاتی `charkhoone` را جدا از `master` بسازید. clientهای API و mobile، audience، نقش‌ها و callbackهای دقیق باید با تنظیم واقعی backend/web و mobile چارخونه تطبیق داده شوند. `platform-admin` فقط نقش برنامه است و هیچ مجوز `realm-management` نمی‌گیرد. ادمین اصلی برنامه باید از مسیر کنترل‌شدهٔ Keycloak ساخته شود و نقش `platform-admin` را بگیرد. تا وقتی gateway ورود OIDC و service account مدیریت کاربران تنظیم و با حساب واقعی بررسی نشده‌اند، پنل مدیریت کاربران عملیاتی نیست.
+بعد از بالا آمدن سرویس، realm عملیاتی `charkhoone` را جدا از `master` بسازید. برای ورود پنل، client محرمانهٔ `charkhoone-admin-web` از نوع OIDC با Standard Flow و callback دقیق `https://char-khoone.ir/oauth2/callback` بسازید؛ secret فقط در فایل محیط سرور با نام `CHARKHOONE_ADMIN_WEB_CLIENT_SECRET` قرار بگیرد. به dedicated scope کلاینت یک Audience mapper اضافه کنید: `Included Custom Audience=charkhoone-api`، **Add to access token روشن** و **Add to ID token خاموش**. نقش `platform-admin` فقط نقش برنامه است و هیچ مجوز `realm-management` نمی‌گیرد. ادمین اصلی برنامه باید از مسیر کنترل‌شدهٔ Keycloak ساخته شود و نقش `platform-admin` را بگیرد.
+
+در تنظیمات نشست realm، `SSO Session Idle` و `SSO Session Max` هر دو ۲۴ ساعت باشند. OAuth2 Proxy کوکی را ۲۴ ساعت نگه می‌دارد و نشست را هر یک ساعت تازه می‌کند؛ عمر Access Token را کوتاه نگه دارید. secret کوکی را با `openssl rand -base64 32` بسازید و به فرمت base64url تبدیل کنید؛ هر دو secret فقط داخل فایل محیط سرور باشند. تا وقتی shared HTTPS gateway مسیرهای `/oauth2/*` و `/admin*` را به Nginx انتشار چارخونه وصل نکرده و ورود واقعی بررسی نشده، پنل مدیریت کاربران عملیاتی نیست.
 
 ## انتقال بعدی به سرور جدا
 

@@ -70,18 +70,55 @@ services:
     expose:
       - "3000"
 
+  admin-auth:
+    image: ${CHARKHOONE_OAUTH2_PROXY_IMAGE:?set an immutable OAuth2 Proxy image reference}
+    restart: unless-stopped
+    command:
+      - --provider=keycloak-oidc
+      - --oidc-issuer-url=${CHARKHOONE_ADMIN_OIDC_ISSUER:?set the Charkhoone Keycloak realm issuer}
+      - --client-id=charkhoone-admin-web
+      - --redirect-url=${CHARKHOONE_ADMIN_OIDC_REDIRECT_URL:?set the HTTPS OAuth callback URL}
+      - --scope=openid profile email
+      - --email-domain=*
+      - --oidc-email-claim=preferred_username
+      - --allowed-role=platform-admin
+      - --upstream=static://200
+      - --reverse-proxy=true
+      - --set-xauthrequest=true
+      - --pass-access-token=true
+      - --code-challenge-method=S256
+      - --skip-provider-button=true
+      - --cookie-secure=true
+      - --cookie-samesite=lax
+      - --cookie-expire=24h
+      - --cookie-refresh=1h
+      - --trusted-proxy-ip=172.16.0.0/12
+    environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ${CHARKHOONE_ADMIN_WEB_CLIENT_SECRET:?set the admin web OIDC client secret}
+      OAUTH2_PROXY_COOKIE_SECRET: ${CHARKHOONE_ADMIN_OAUTH_COOKIE_SECRET:?set a unique 32-byte base64url cookie secret}
+    expose:
+      - "4180"
+    networks:
+      - admin-auth
+
   nginx:
     image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
     restart: unless-stopped
     depends_on:
       - api
       - web
+      - admin-auth
     ports:
       - "${CHARKHOONE_HTTP_BIND:-127.0.0.1:8080}:80"
     volumes:
       - ./nginx/charkhoone.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default: {}
+      admin-auth: {}
 
 networks:
+  admin-auth:
+    name: charkhoone-admin-auth
   identity-admin-api:
     name: charkhoone-identity-admin-api
     external: true
