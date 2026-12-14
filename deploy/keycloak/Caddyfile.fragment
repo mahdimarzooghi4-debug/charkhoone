@@ -1,0 +1,9 @@
+auth.char-khoone.ir {
+    encode zstd gzip
+
+    # Keep Keycloak administration off the public internet.
+    @keycloak_admin path /admin /admin/* /admin-cli/* /realms/master/*
+    respond @keycloak_admin 403
+
+    reverse_proxy charkhoone-identity:8080
+}
