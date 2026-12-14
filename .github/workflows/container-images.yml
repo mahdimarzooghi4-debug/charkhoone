@@ -36,7 +36,12 @@ jobs:
           CHARKHOONE_POSTGRES_CONNECTION: Host=postgres.example.internal;Port=5432;Database=charkhoone;Username=runtime;Password=fixture
           CHARKHOONE_AUTHORITY: https://identity.example.test/realms/charkhoone
           CHARKHOONE_AUDIENCE: charkhoone-api
-          CHARKHOONE_ADMIN_OIDC_LOGIN_URL: https://identity.example.test/admin/login
+          CHARKHOONE_ADMIN_OIDC_LOGIN_URL: https://char-khoone.ir/oauth2/start?rd=%2Fadmin
+          CHARKHOONE_OAUTH2_PROXY_IMAGE: example.invalid/oauth2-proxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          CHARKHOONE_ADMIN_OIDC_ISSUER: https://auth.char-khoone.ir/realms/charkhoone
+          CHARKHOONE_ADMIN_OIDC_REDIRECT_URL: https://char-khoone.ir/oauth2/callback
+          CHARKHOONE_ADMIN_WEB_CLIENT_SECRET: fixture-only-secret
+          CHARKHOONE_ADMIN_OAUTH_COOKIE_SECRET: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           CHARKHOONE_RABBITMQ_HOST: rabbitmq.example.internal
           CHARKHOONE_RABBITMQ_USERNAME: runtime
           CHARKHOONE_RABBITMQ_PASSWORD: fixture
