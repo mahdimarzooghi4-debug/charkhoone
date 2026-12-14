@@ -44,6 +44,12 @@ OAuth2 Proxy authenticates the admin session, requires `platform-admin`, and ret
 
 The compose file binds Nginx to `127.0.0.1:8080` by default. Public TLS termination, certificates, firewall rules, and public DNS remain the responsibility of the chosen deployment platform or ingress. Do not expose the default HTTP listener publicly without the approved TLS boundary.
 
+## Existing Charkhoone VPS network attachment
+
+The current VPS keeps PostgreSQL and RabbitMQ on the external `charkhoone_private` network and the HTTPS gateway on `charkhoone_edge`. Set `CHARKHOONE_RUNTIME_NETWORK=charkhoone_private` and `CHARKHOONE_EDGE_NETWORK=charkhoone_edge`: API and Worker join the runtime network, and Nginx joins the edge network with the DNS alias `charkhoone-admin`. Use the existing database container hostname `charkhoone-postgres` and RabbitMQ hostname `charkhoone-rabbitmq` in the server-only runtime settings, with the approved runtime database role and RabbitMQ credentials.
+
+In the existing Caddy site block for `char-khoone.ir`, route to `charkhoone-admin:80` so `/oauth2/*`, `/admin*`, and `/api/*` reach Nginx. Merge this upstream into the existing domain block; do not create a duplicate site block.
+
 ## Admin pilot activation
 
 Keep `CHARKHOONE_PILOT_OPERATIONS_ENABLED=false` until the environment has a real OIDC boundary and the exact approved operator `sub` values.
