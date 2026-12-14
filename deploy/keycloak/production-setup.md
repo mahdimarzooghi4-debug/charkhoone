@@ -8,7 +8,7 @@
 - PostgreSQL فقط روی شبکهٔ داخلی هویت است و port mapping ندارد.
 - داده‌ها در volume پایدار `charkhoone-identity-postgres` می‌مانند.
 - bootstrap admin برای عملیات خود Keycloak است؛ با نقش `platform-admin` در برنامه یکی نیست.
-- این بسته به‌تنهایی ورود برنامه، مدیریت کاربران از پنل، OTP، پیامک یا مجوزهای عملیاتی را فعال نمی‌کند. realm آزمایشی موجود را روی کاربران واقعی import نکنید.
+- این بسته به‌تنهایی ورود برنامه، OTP یا پیامک را فعال نمی‌کند. مسیر API مدیریت کاربران در مخزن چارخونه آماده شده، اما تا تنظیم OIDC، service account و credential delivery عملیاتی نیست. realm آزمایشی موجود را روی کاربران واقعی import نکنید.
 - پیش از استفادهٔ عملیاتی باید gateway دامنهٔ `auth.char-khoone.ir` به alias داخلی `charkhoone-identity:8080` وصل شود. نمونهٔ محدودکننده در `Caddyfile.fragment` مسیرهای مدیریتی و realm master را از اینترنت می‌بندد؛ عملیات هویت از داخل سرور انجام می‌شود. در VPS فعلی gateway مشترک است؛ منبع و دادهٔ هویت همچنان مستقل می‌مانند. هیچ تغییر یا PR در مخزن ماه لازم نیست.
 - دامنه باید با TLS به gateway برسد و proxy باید `Host` و `X-Forwarded-Proto: https` را حفظ کند. مسیرهای کنسول مدیریت Keycloak را برای اینترنت عمومی باز نگذارید.
 
@@ -48,6 +48,8 @@ docker compose \
   ps
 ```
 
+این مرحله شبکهٔ خصوصی API مدیریت کاربران را نیز می‌سازد. سرویس هویت را پیش از compose برنامه بالا بیاورید تا شبکهٔ `charkhoone-identity-admin-api` هنگام استقرار API موجود باشد. راه‌اندازی service account فقط طبق `docs/implementation/keycloak-user-management-v1.md` انجام شود.
+
 تنظیمات proxy/gateway باید قبل از اعلام آمادگی login مستقر و از داخل شبکهٔ gateway بررسی شود. سپس discovery را از بیرون بررسی کنید:
 
 ```
@@ -58,7 +60,7 @@ https://auth.char-khoone.ir/realms/master/.well-known/openid-configuration
 
 ## تعریف ادمین برنامه
 
-بعد از بالا آمدن سرویس، realm عملیاتی `charkhoone` را جدا از `master` بسازید. clientهای API و mobile، audience، نقش‌ها و callbackهای دقیق باید با تنظیم واقعی backend/web و mobile چارخونه تطبیق داده شوند. `platform-admin` فقط نقش برنامه است و هیچ مجوز `realm-management` نمی‌گیرد. ادمین اصلی برنامه باید از مسیر کنترل‌شدهٔ Keycloak ساخته شود و subject دقیق او به allowlist اپراتورهای چارخونه اضافه شود؛ تا وقتی endpointهای مدیریت کاربران و gateway ورود OIDC در برنامه پیاده نشده‌اند، این کار به معنی آماده بودن پنل مدیریت کاربران نیست.
+بعد از بالا آمدن سرویس، realm عملیاتی `charkhoone` را جدا از `master` بسازید. clientهای API و mobile، audience، نقش‌ها و callbackهای دقیق باید با تنظیم واقعی backend/web و mobile چارخونه تطبیق داده شوند. `platform-admin` فقط نقش برنامه است و هیچ مجوز `realm-management` نمی‌گیرد. ادمین اصلی برنامه باید از مسیر کنترل‌شدهٔ Keycloak ساخته شود و نقش `platform-admin` را بگیرد. تا وقتی gateway ورود OIDC و service account مدیریت کاربران تنظیم و با حساب واقعی بررسی نشده‌اند، پنل مدیریت کاربران عملیاتی نیست.
 
 ## انتقال بعدی به سرور جدا
 

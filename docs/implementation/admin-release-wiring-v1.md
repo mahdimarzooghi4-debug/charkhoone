@@ -12,6 +12,7 @@ The release Compose contract now wires:
 - Nginx -> Next.js Web on `web:3000`
 - Nginx -> API on `api:8080`
 - Next.js server -> protected Pilot API on the internal origin `http://api:8080`
+- API -> Charkhoone Keycloak admin API over the dedicated Docker network `charkhoone-identity-admin-api`
 
 The Web API origin is server-only. It is not exposed through a `NEXT_PUBLIC_` variable and is not baked into the image at build time.
 
@@ -28,7 +29,9 @@ The repository still does not:
 - impersonate an applicant;
 - trust an email address in place of `sub`.
 
-An external approved OIDC gateway/ingress is responsible for authentication. Nginx explicitly forwards the incoming `Authorization` header to both Web and API so the server-side Admin pages can pass the bearer to `/api/v1/pilot/*`.
+An external approved OIDC gateway/ingress is responsible for authentication. Nginx explicitly forwards the incoming `Authorization` header to both Web and API so the server-side Admin pages can pass the bearer to protected API routes.
+
+Platform user administration additionally requires the caller's `platform-admin` realm role in `realm_access.roles`. The API uses a separate confidential Keycloak service account for listing, creating, enabling, and disabling users. Its secret is API-only, and its network does not include the identity PostgreSQL container. See `keycloak-user-management-v1.md` for the setup contract. The UI does not issue passwords or send SMS; account creation must wait for an approved credential setup flow.
 
 ## Pilot authorization configuration
 
@@ -82,5 +85,8 @@ Real activation still requires:
 - an approved HTTPS OIDC authority/login flow;
 - real operator `sub` values;
 - an ingress/gateway that supplies the authenticated bearer;
+- a Keycloak `charkhoone-admin-api` service account with only the documented user-management roles;
+- the identity stack started first so it creates the dedicated API network;
+- an approved credential setup/delivery flow before created accounts are used;
 - real deployment/server credentials;
 - normal staging promotion evidence for the exact release SHA.

@@ -1,0 +1,304 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Charkhoone.Api.Identity;
+
+public sealed record KeycloakManagedUser(
+    string Id,
+    string Username,
+    string? Email,
+    string? FirstName,
+    string? LastName,
+    bool Enabled,
+    bool EmailVerified,
+    long? CreatedTimestamp);
+
+public sealed record KeycloakUserSearchResult(
+    IReadOnlyList<KeycloakManagedUser> Items,
+    int Page,
+    int PageSize,
+    bool HasMore);
+
+public enum KeycloakUserMutationResult
+{
+    Succeeded,
+    Conflict,
+    NotFound,
+    NotConfigured,
+    ProviderUnavailable,
+}
+
+public sealed class KeycloakAdminUsersClient(
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    IHostEnvironment environment)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public async Task<KeycloakUserSearchResult?> SearchAsync(
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var settings = ReadSettings();
+        if (settings is null)
+        {
+            return null;
+        }
+
+        var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+        var accessToken = await GetAccessTokenAsync(client, settings, cancellationToken);
+        if (accessToken is null)
+        {
+            return null;
+        }
+
+        var query = new List<string>
+        {
+            $"first={(page - 1) * pageSize}",
+            $"max={pageSize + 1}",
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        }
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            BuildAdminUri(settings, $"users?{string.Join("&", query)}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        ApplyPublicHostHeaders(request, settings);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        await using var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var users = await JsonSerializer.DeserializeAsync<List<KeycloakManagedUser>>(
+            content,
+            JsonOptions,
+            cancellationToken) ?? [];
+        var hasMore = users.Count > pageSize;
+        if (hasMore)
+        {
+            users.RemoveAt(users.Count - 1);
+        }
+
+        return new KeycloakUserSearchResult(users, page, pageSize, hasMore);
+    }
+
+    public async Task<KeycloakUserMutationResult> CreateAsync(
+        CreateKeycloakUserRequest input,
+        CancellationToken cancellationToken)
+    {
+        var settings = ReadSettings();
+        if (settings is null)
+        {
+            return KeycloakUserMutationResult.NotConfigured;
+        }
+
+        var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+        var accessToken = await GetAccessTokenAsync(client, settings, cancellationToken);
+        if (accessToken is null)
+        {
+            return KeycloakUserMutationResult.ProviderUnavailable;
+        }
+
+        var payload = new
+        {
+            username = input.Username.Trim(),
+            email = string.IsNullOrWhiteSpace(input.Email) ? null : input.Email.Trim(),
+            firstName = string.IsNullOrWhiteSpace(input.FirstName) ? null : input.FirstName.Trim(),
+            lastName = string.IsNullOrWhiteSpace(input.LastName) ? null : input.LastName.Trim(),
+            enabled = true,
+            emailVerified = false,
+            requiredActions = new[] { "UPDATE_PASSWORD" },
+        };
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            BuildAdminUri(settings, "users"))
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload, JsonOptions), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        ApplyPublicHostHeaders(request, settings);
+        using var response = await client.SendAsync(request, cancellationToken);
+        return response.StatusCode switch
+        {
+            HttpStatusCode.Created => KeycloakUserMutationResult.Succeeded,
+            HttpStatusCode.Conflict => KeycloakUserMutationResult.Conflict,
+            _ when response.IsSuccessStatusCode => KeycloakUserMutationResult.Succeeded,
+            _ => KeycloakUserMutationResult.ProviderUnavailable,
+        };
+    }
+
+    public async Task<KeycloakUserMutationResult> SetEnabledAsync(
+        string userId,
+        bool enabled,
+        CancellationToken cancellationToken)
+    {
+        var settings = ReadSettings();
+        if (settings is null)
+        {
+            return KeycloakUserMutationResult.NotConfigured;
+        }
+
+        var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+        var accessToken = await GetAccessTokenAsync(client, settings, cancellationToken);
+        if (accessToken is null)
+        {
+            return KeycloakUserMutationResult.ProviderUnavailable;
+        }
+
+        var target = BuildAdminUri(settings, $"users/{Uri.EscapeDataString(userId)}");
+        using var getRequest = new HttpRequestMessage(HttpMethod.Get, target);
+        getRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        ApplyPublicHostHeaders(getRequest, settings);
+        using var currentResponse = await client.SendAsync(getRequest, cancellationToken);
+        if (currentResponse.StatusCode == HttpStatusCode.NotFound)
+        {
+            return KeycloakUserMutationResult.NotFound;
+        }
+
+        if (!currentResponse.IsSuccessStatusCode)
+        {
+            return KeycloakUserMutationResult.ProviderUnavailable;
+        }
+
+        await using var content = await currentResponse.Content.ReadAsStreamAsync(cancellationToken);
+        var current = await JsonNode.ParseAsync(content, cancellationToken: cancellationToken);
+        if (current is null
+            || current["id"] is null
+            || current["username"] is null)
+        {
+            return KeycloakUserMutationResult.ProviderUnavailable;
+        }
+        current["enabled"] = enabled;
+
+        using var updateRequest = new HttpRequestMessage(HttpMethod.Put, target)
+        {
+            Content = new StringContent(current.ToJsonString(JsonOptions), Encoding.UTF8, "application/json"),
+        };
+        updateRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        ApplyPublicHostHeaders(updateRequest, settings);
+        using var updateResponse = await client.SendAsync(updateRequest, cancellationToken);
+        return updateResponse.StatusCode == HttpStatusCode.NotFound
+            ? KeycloakUserMutationResult.NotFound
+            : updateResponse.IsSuccessStatusCode
+                ? KeycloakUserMutationResult.Succeeded
+                : KeycloakUserMutationResult.ProviderUnavailable;
+    }
+
+    private async Task<string?> GetAccessTokenAsync(
+        HttpClient client,
+        AdminClientSettings settings,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri(settings.BaseUrl, $"realms/{Uri.EscapeDataString(settings.Realm)}/protocol/openid-connect/token"))
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "client_credentials",
+                ["client_id"] = settings.ClientId,
+                ["client_secret"] = settings.ClientSecret,
+            }),
+        };
+        ApplyPublicHostHeaders(request, settings);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        await using var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(content, cancellationToken: cancellationToken);
+        return document.RootElement.TryGetProperty("access_token", out var token)
+            ? token.GetString()
+            : null;
+    }
+
+    private AdminClientSettings? ReadSettings()
+    {
+        var baseUrlText = configuration["KeycloakAdmin:BaseUrl"]?.Trim();
+        var realm = configuration["KeycloakAdmin:Realm"]?.Trim();
+        var clientId = configuration["KeycloakAdmin:ClientId"]?.Trim();
+        var clientSecret = configuration["KeycloakAdmin:ClientSecret"];
+        var authorityText = configuration["Authentication:Authority"]?.Trim();
+        Uri? publicBaseUrl = null;
+        if (Uri.TryCreate(authorityText, UriKind.Absolute, out var authorityUri)
+            && authorityUri.Scheme == Uri.UriSchemeHttps
+            && string.Equals(authorityUri.AbsolutePath.TrimEnd('/'), $"/realms/{realm}", StringComparison.Ordinal))
+        {
+            publicBaseUrl = new Uri(authorityUri.GetLeftPart(UriPartial.Authority) + "/", UriKind.Absolute);
+        }
+        var baseUrlIsInternalIdentityApi = baseUrlText is not null
+            && Uri.TryCreate(baseUrlText, UriKind.Absolute, out var internalUrl)
+            && internalUrl.Scheme == Uri.UriSchemeHttp
+            && string.Equals(internalUrl.Host, "charkhoone-identity-admin", StringComparison.OrdinalIgnoreCase)
+            && internalUrl.Port == 8080;
+        if (string.IsNullOrWhiteSpace(baseUrlText)
+            || string.IsNullOrWhiteSpace(realm)
+            || string.IsNullOrWhiteSpace(clientId)
+            || string.IsNullOrWhiteSpace(clientSecret)
+            || !Uri.TryCreate(baseUrlText, UriKind.Absolute, out var baseUrl)
+            || (baseUrl.Scheme != Uri.UriSchemeHttps && !baseUrlIsInternalIdentityApi && !environment.IsDevelopment())
+            || !string.IsNullOrEmpty(baseUrl.UserInfo)
+            || !string.IsNullOrEmpty(baseUrl.Query)
+            || !string.IsNullOrEmpty(baseUrl.Fragment)
+            || baseUrl.AbsolutePath != "/")
+        {
+            return null;
+        }
+
+        var matchesPublicAuthority = publicBaseUrl is not null
+            && Uri.Compare(
+                new Uri(baseUrl.GetLeftPart(UriPartial.Authority) + "/", UriKind.Absolute),
+                publicBaseUrl,
+                UriComponents.AbsoluteUri,
+                UriFormat.SafeUnescaped,
+                StringComparison.OrdinalIgnoreCase) == 0;
+        if (!baseUrlIsInternalIdentityApi && !matchesPublicAuthority && !environment.IsDevelopment())
+        {
+            return null;
+        }
+
+        return new AdminClientSettings(baseUrl, realm, clientId, clientSecret, publicBaseUrl);
+    }
+
+    private static void ApplyPublicHostHeaders(HttpRequestMessage request, AdminClientSettings settings)
+    {
+        if (settings.PublicBaseUrl is null)
+        {
+            return;
+        }
+
+        var publicHost = settings.PublicBaseUrl.Authority;
+        request.Headers.Host = publicHost;
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Host", publicHost);
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", Uri.UriSchemeHttps);
+    }
+
+    private static Uri BuildAdminUri(AdminClientSettings settings, string path) =>
+        new(settings.BaseUrl, $"admin/realms/{Uri.EscapeDataString(settings.Realm)}/{path}");
+
+    private sealed record AdminClientSettings(
+        Uri BaseUrl,
+        string Realm,
+        string ClientId,
+        string ClientSecret,
+        Uri? PublicBaseUrl);
+}
+
+public sealed record CreateKeycloakUserRequest(
+    string Username,
+    string? Email,
+    string? FirstName,
+    string? LastName);

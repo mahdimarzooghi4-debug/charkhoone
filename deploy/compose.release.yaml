@@ -11,6 +11,10 @@ services:
       ConnectionStrings__Postgres: ${CHARKHOONE_POSTGRES_CONNECTION:?set the runtime PostgreSQL connection}
       Authentication__Authority: ${CHARKHOONE_AUTHORITY:?set the HTTPS OIDC authority}
       Authentication__Audience: ${CHARKHOONE_AUDIENCE:?set the OIDC audience}
+      KeycloakAdmin__BaseUrl: ${CHARKHOONE_KEYCLOAK_ADMIN_BASE_URL:-}
+      KeycloakAdmin__Realm: ${CHARKHOONE_KEYCLOAK_ADMIN_REALM:-charkhoone}
+      KeycloakAdmin__ClientId: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_ID:-}
+      KeycloakAdmin__ClientSecret: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_SECRET:-}
       PilotOperations__Enabled: ${CHARKHOONE_PILOT_OPERATIONS_ENABLED:-false}
       PilotOperations__AllowedSubjects__0: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_0:-}
       PilotOperations__AllowedSubjects__1: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_1:-}
@@ -27,6 +31,9 @@ services:
       ExternalAdapters__PropertyContract__Mode: "Unavailable"
     expose:
       - "8080"
+    networks:
+      default: {}
+      identity-admin-api: {}
 
   worker:
     image: ${CHARKHOONE_WORKER_IMAGE:?set an immutable Worker image reference}
@@ -73,3 +80,8 @@ services:
       - "${CHARKHOONE_HTTP_BIND:-127.0.0.1:8080}:80"
     volumes:
       - ./nginx/charkhoone.conf:/etc/nginx/conf.d/default.conf:ro
+
+networks:
+  identity-admin-api:
+    name: charkhoone-identity-admin-api
+    external: true

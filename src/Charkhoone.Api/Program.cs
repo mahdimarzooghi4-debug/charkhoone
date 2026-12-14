@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Charkhoone.Api.Endpoints;
 using Charkhoone.Api.Health;
+using Charkhoone.Api.Identity;
 using Charkhoone.Api.Release;
 using Charkhoone.Api.Security;
 using Charkhoone.Infrastructure;
@@ -76,6 +77,10 @@ builder.Services.AddSingleton(pilotOperationsOptions);
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
+        PlatformAdminRole.AuthorizationPolicy,
+        policy => policy.RequireAuthenticatedUser()
+            .RequireAssertion(context => PlatformAdminRole.IsAssigned(context.User)));
+    options.AddPolicy(
         PilotOperationsOptions.AuthorizationPolicy,
         policy =>
         {
@@ -90,6 +95,11 @@ builder.Services.AddInfrastructure(
     allowDevelopmentMocks: builder.Environment.IsDevelopment(),
     databasePoolName: "Charkhoone.Api.Postgres");
 builder.Services.AddCharkhooneObservability(builder.Configuration, "Charkhoone.Api");
+builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddSingleton<KeycloakAdminUsersClient>();
 builder.Services
     .AddOpenTelemetry()
     .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation(options =>
@@ -162,6 +172,7 @@ api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
 api.MapContractEndpoints();
 api.MapPilotOperationsEndpoints();
+api.MapPlatformUserEndpoints();
 
 app.Run();
 
