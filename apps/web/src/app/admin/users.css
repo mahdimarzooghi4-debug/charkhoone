@@ -497,3 +497,38 @@
   justify-content: flex-start;
   text-align: right;
 }
+
+.admin-users__empty {
+  width: 100%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  direction: rtl;
+  text-align: right;
+  background: var(--ch-color-surface);
+  border: 1px solid var(--ch-color-border);
+  border-radius: 14px;
+}
+
+.admin-users__empty strong {
+  color: var(--ch-color-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.admin-users__empty p,
+.admin-users__empty small {
+  max-width: 720px;
+  margin: 0;
+  color: var(--ch-color-text-subtle);
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.admin-users__empty small {
+  font-size: 11px;
+}
