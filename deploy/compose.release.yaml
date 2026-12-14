@@ -34,6 +34,7 @@ services:
     networks:
       default: {}
       identity-admin-api: {}
+      charkhoone-runtime: {}
 
   worker:
     image: ${CHARKHOONE_WORKER_IMAGE:?set an immutable Worker image reference}
@@ -60,6 +61,9 @@ services:
       FinancialReconciliation__Enabled: ${CHARKHOONE_FINANCIAL_RECONCILIATION_ENABLED:-false}
     depends_on:
       - api
+    networks:
+      default: {}
+      charkhoone-runtime: {}
 
   web:
     image: ${CHARKHOONE_WEB_IMAGE:?set an immutable Web image reference}
@@ -115,10 +119,19 @@ services:
     networks:
       default: {}
       admin-auth: {}
+      charkhoone-edge:
+        aliases:
+          - charkhoone-admin
 
 networks:
   admin-auth:
     name: charkhoone-admin-auth
   identity-admin-api:
     name: charkhoone-identity-admin-api
+    external: true
+  charkhoone-runtime:
+    name: ${CHARKHOONE_RUNTIME_NETWORK:-charkhoone_private}
+    external: true
+  charkhoone-edge:
+    name: ${CHARKHOONE_EDGE_NETWORK:-charkhoone_edge}
     external: true
