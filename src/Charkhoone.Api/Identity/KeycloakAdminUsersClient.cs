@@ -23,6 +23,7 @@ public sealed record KeycloakUserSearchResult(
     bool HasMore);
 
 public enum KeycloakAccountState { Enabled, Disabled, Missing, Unavailable }
+public enum KeycloakBrokerageManagerRoleState { Assigned, NotAssigned, Unavailable }
 
 public enum KeycloakUserMutationResult
 {
@@ -132,6 +133,68 @@ public sealed class KeycloakAdminUsersClient(
         catch (InvalidOperationException) { return KeycloakAccountState.Unavailable; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         { return KeycloakAccountState.Unavailable; }
+    }
+
+    // Read effective client roles, including composite roles. No role writes or new service-account permissions.
+    public async Task<KeycloakBrokerageManagerRoleState> ReadBrokerageManagerRoleStateAsync(
+        string subject, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
+            return KeycloakBrokerageManagerRoleState.Unavailable;
+        var settings = ReadSettings();
+        if (settings is null) return KeycloakBrokerageManagerRoleState.Unavailable;
+        try
+        {
+            var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+            var token = await GetAccessTokenAsync(client, settings, cancellationToken);
+            if (string.IsNullOrWhiteSpace(token)) return KeycloakBrokerageManagerRoleState.Unavailable;
+
+            async Task<JsonDocument?> ReadAsync(string path)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, BuildAdminUri(settings, path));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                ApplyPublicHostHeaders(request, settings);
+                using var response = await client.SendAsync(request, cancellationToken);
+                if (!response.IsSuccessStatusCode) return null;
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            }
+
+            using var clients = await ReadAsync("clients?clientId=charkhoone-api");
+            if (clients is null || clients.RootElement.ValueKind != JsonValueKind.Array ||
+                clients.RootElement.GetArrayLength() != 1)
+                return KeycloakBrokerageManagerRoleState.Unavailable;
+            var target = clients.RootElement[0];
+            if (target.ValueKind != JsonValueKind.Object ||
+                !target.TryGetProperty("clientId", out var name) || name.ValueKind != JsonValueKind.String ||
+                name.GetString() != "charkhoone-api" ||
+                !target.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(key.GetString(), "D", out var clientUuid) || clientUuid == Guid.Empty)
+                return KeycloakBrokerageManagerRoleState.Unavailable;
+
+            using var roles = await ReadAsync($"users/{Uri.EscapeDataString(subject)}/role-mappings/clients/{clientUuid:D}/composite");
+            if (roles is null || roles.RootElement.ValueKind != JsonValueKind.Array)
+                return KeycloakBrokerageManagerRoleState.Unavailable;
+            var assigned = false;
+            foreach (var role in roles.RootElement.EnumerateArray())
+            {
+                if (role.ValueKind != JsonValueKind.Object ||
+                    !role.TryGetProperty("name", out var roleName) || roleName.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(roleName.GetString()) ||
+                    !role.TryGetProperty("clientRole", out var clientRole) || clientRole.ValueKind != JsonValueKind.True ||
+                    !role.TryGetProperty("containerId", out var container) || container.ValueKind != JsonValueKind.String ||
+                    !string.Equals(container.GetString(), clientUuid.ToString("D"), StringComparison.Ordinal))
+                    return KeycloakBrokerageManagerRoleState.Unavailable;
+                if (string.Equals(roleName.GetString(), "brokerage-staff-manager", StringComparison.Ordinal))
+                    assigned = true;
+            }
+            return assigned ? KeycloakBrokerageManagerRoleState.Assigned : KeycloakBrokerageManagerRoleState.NotAssigned;
+        }
+        catch (HttpRequestException) { return KeycloakBrokerageManagerRoleState.Unavailable; }
+        catch (JsonException) { return KeycloakBrokerageManagerRoleState.Unavailable; }
+        catch (InvalidOperationException) { return KeycloakBrokerageManagerRoleState.Unavailable; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        { return KeycloakBrokerageManagerRoleState.Unavailable; }
     }
 
     public async Task<KeycloakUserMutationResult> CreateAsync(

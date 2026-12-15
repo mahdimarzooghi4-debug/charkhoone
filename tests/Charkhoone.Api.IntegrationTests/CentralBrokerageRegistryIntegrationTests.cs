@@ -327,6 +327,33 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(path)).StatusCode);
         }
         Assert.Equal(14, provider.Calls);
+
+        var rolePath = path.Replace("/account-state", "/role-state", StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(rolePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Path(other, target).Replace("/account-state", "/role-state", StringComparison.Ordinal))).StatusCode);
+        Assert.Equal(14, provider.Calls);
+        provider.Status = HttpStatusCode.OK;
+        provider.ClientBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { id = provider.ClientId, clientId = "charkhoone-api" } });
+        foreach (var (roleName, expected) in new[] { ("brokerage-staff-manager", "assigned"), ("brokerage-staff", "not_assigned") })
+        {
+            provider.RoleBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = roleName, clientRole = true, containerId = provider.ClientId } });
+            using var response = await admin.GetAsync(rolePath);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var roleState = await response.Content.ReadFromJsonAsync<RoleStateResponse>();
+            Assert.NotNull(roleState);
+            Assert.Equal(expected, roleState.RoleState);
+        }
+        provider.RoleBody = "[]";
+        Assert.Equal("not_assigned", (await admin.GetFromJsonAsync<RoleStateResponse>(rolePath))!.RoleState);
+        provider.RoleBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = "brokerage-staff-manager", clientRole = true, containerId = Guid.NewGuid() } });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(rolePath)).StatusCode);
+        provider.RoleBody = "{";
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(rolePath)).StatusCode);
+        provider.ClientBody = "[]";
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(rolePath)).StatusCode);
+        provider.ClientBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { id = provider.ClientId, clientId = "other-api" } });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(rolePath)).StatusCode);
+        Assert.Equal(33, provider.Calls);
         Assert.False(await db.Database.SqlQuery<bool>(
             $"""SELECT "IsActive" AS "Value" FROM brokerage_partners WHERE "Id" = {brokerage}""").SingleAsync());
         Assert.False(await db.Database.SqlQuery<bool>(
@@ -335,12 +362,16 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
     }
 
     public sealed record AccountStateResponse(string AccountState);
+    public sealed record RoleStateResponse(string RoleState);
 
     private sealed class AccountStateFixture(string subject) : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public HttpStatusCode Status { get; set; }
         public string Body { get; set; } = "{}";
+        public Guid ClientId { get; } = Guid.NewGuid();
+        public string ClientBody { get; set; } = "[]";
+        public string RoleBody { get; set; } = "[]";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -352,8 +383,15 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
                     Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""")
                 });
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal($"/admin/realms/fixture/users/{subject}", request.RequestUri.AbsolutePath);
             Assert.Equal("synthetic-fixture-token", request.Headers.Authorization?.Parameter);
+            if (request.RequestUri.AbsolutePath == "/admin/realms/fixture/clients")
+            {
+                Assert.Equal("?clientId=charkhoone-api", request.RequestUri.Query);
+                return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(ClientBody) });
+            }
+            if (request.RequestUri.AbsolutePath == $"/admin/realms/fixture/users/{subject}/role-mappings/clients/{ClientId:D}/composite")
+                return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(RoleBody) });
+            Assert.Equal($"/admin/realms/fixture/users/{subject}", request.RequestUri.AbsolutePath);
             return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Body) });
         }
     }

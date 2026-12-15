@@ -21,6 +21,7 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
         route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
         route.MapGet("/{brokerageId:guid}/initial-manager/{userId:guid}/account-state", ReadManagerAccountStateAsync);
+        route.MapGet("/{brokerageId:guid}/initial-manager/{userId:guid}/role-state", ReadManagerRoleStateAsync);
         route.MapPost("/{brokerageId:guid}/managers/{userId:guid}/revoke", RevokeManagerAsync);
         route.MapPost("/{brokerageId:guid}/suspend", SuspendAsync);
         return api;
@@ -128,6 +129,27 @@ public static class CentralBrokerageRegistryEndpoints
             KeycloakAccountState.Disabled => Results.Ok(new { accountState = "disabled" }),
             KeycloakAccountState.Missing => Results.Ok(new { accountState = "missing" }),
             _ => Results.Json(new { code = "identity_account_state_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable)
+        };
+    }
+
+    private static async Task<IResult> ReadManagerRoleStateAsync(Guid brokerageId, Guid userId,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        KeycloakAdminUsersClient keycloak, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is null) return Results.Forbid();
+        if (brokerageId == Guid.Empty || userId == Guid.Empty)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+        var subject = await registry.FindPreparedManagerSubjectAsync(brokerageId, userId, ct);
+        if (subject is null)
+            return Results.NotFound(new { code = "brokerage_membership_target_not_found" });
+        var state = await keycloak.ReadBrokerageManagerRoleStateAsync(subject, ct);
+        return state switch
+        {
+            KeycloakBrokerageManagerRoleState.Assigned => Results.Ok(new { roleState = "assigned" }),
+            KeycloakBrokerageManagerRoleState.NotAssigned => Results.Ok(new { roleState = "not_assigned" }),
+            _ => Results.Json(new { code = "identity_role_state_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable)
         };
     }
