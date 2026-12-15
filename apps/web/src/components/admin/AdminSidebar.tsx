@@ -26,7 +26,7 @@ function isActive(pathname: string, item: AdminNavItem) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function AdminSidebar() {
+export function AdminSidebar({ accessMode = "admin", staffPaths = [] }: { accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[] }) {
   const pathname = usePathname();
 
   return (
@@ -40,7 +40,7 @@ export function AdminSidebar() {
       </div>
 
       <nav className="admin-sidebar__nav">
-        {navItems.map((item) => {
+        {navItems.filter(item => accessMode === "admin" || (accessMode === "staff" && staffPaths.includes(item.href))).map((item) => {
           const active = isActive(pathname, item);
           return (
             <Link

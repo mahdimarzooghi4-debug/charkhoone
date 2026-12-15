@@ -17,7 +17,7 @@ public sealed class CharkhooneApiFactory : WebApplicationFactory<Program>
 
     public const string TestAuthenticationScheme = "IntegrationTest";
 
-    public string ConnectionString { get; } =
+    public string ConnectionString { get; init; } =
         Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
         ?? "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
 

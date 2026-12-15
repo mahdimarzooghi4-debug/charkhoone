@@ -76,13 +76,13 @@ def rehearsal(home: Path, work: Path) -> None:
     def decode(response):
         return json.load(response)
 
-    def login(name, password):
+    def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None):
         browser = opener()
         verifier = secrets.token_urlsafe(55)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         state = secrets.token_urlsafe(18)
-        params = dict(client_id=MOBILE, response_type='code', scope='openid', state=state,
-                      redirect_uri=CALLBACK, code_challenge=challenge, code_challenge_method='S256')
+        params = dict(client_id=client, response_type='code', scope='openid', state=state,
+                      redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
         url = f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}'
         with call(url, browser=browser) as response:
             html = response.read().decode()
@@ -97,23 +97,28 @@ def rehearsal(home: Path, work: Path) -> None:
         except HTTPError as e:
             assert e.code == 302, f'Unexpected sign-in response {e.code}'
             location = e.headers['Location']
-        assert location.startswith(CALLBACK + '?')
+        assert location.startswith(callback + '?')
         query = parse_qs(urlsplit(location).query)
         assert query['state'] == [state]
-        result = decode(call(f'{issuer}/protocol/openid-connect/token', form=dict(
-            client_id=MOBILE, grant_type='authorization_code', redirect_uri=CALLBACK,
-            code=query['code'][0], code_verifier=verifier)))
+        form = dict(client_id=client, grant_type='authorization_code', redirect_uri=callback,
+                    code=query['code'][0], code_verifier=verifier)
+        if client_secret is not None:
+            form['client_secret'] = client_secret
+        result = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))
         jwt = result['access_token'].split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(jwt + '=' * (-len(jwt) % 4)))
         aud = claims['aud']
         assert claims['iss'] == issuer and API in ([aud] if isinstance(aud, str) else aud)
-        assert claims['azp'] == MOBILE
+        assert claims['azp'] == client
         try:
             with call(f'{base}/admin/realms/{REALM}/users', token=result['access_token']):
                 raise AssertionError('An application account must not administer Keycloak')
         except HTTPError as err:
             assert err.code in (401, 403), f'Unexpected access rejection: {err.code}'
-        return claims['sub'], set(claims.get('charkhoone_roles', []))
+        roles = claims.get('charkhoone_roles')
+        assert isinstance(roles, list) and all(isinstance(role, str) for role in roles)
+        assert len(roles) == len(set(roles)), 'Duplicate application role claims'
+        return claims['sub'], set(roles)
 
     settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
                     KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password)
@@ -143,9 +148,18 @@ def rehearsal(home: Path, work: Path) -> None:
             clients = decode(call(f'{admin}/clients?clientId={API}', token=token))
             assert len(clients) == 1
             client_id = clients[0]['id']
+            # Create an isolated confidential web client at runtime; no production URL or secret.
+            mobile_template = next(c for c in json.loads(realm_json.read_text())['clients']
+                                   if c['clientId'] == MOBILE)
+            web_client = 'charkhoone-partner-web-rehearsal'
+            web_callback = base + '/fixture-web-callback'
+            web_secret = secrets.token_urlsafe(32)
+            web = dict(mobile_template, clientId=web_client, publicClient=False,
+                       secret=web_secret, redirectUris=[web_callback], webOrigins=[])
+            assert call(f'{admin}/clients', token=token, body=web).status == 201
             role_root = f'{admin}/clients/{client_id}/roles'
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
-            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'organization-staff'} <= roles.keys()
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
 
             def make_user(name, role_names):
                 password = secrets.token_urlsafe(25)
@@ -166,7 +180,23 @@ def rehearsal(home: Path, work: Path) -> None:
             assert login('multi-role', password) == (user_id, {'platform-admin'})
             plain_id, plain_password, _ = make_user('ordinary', ['customer'])
             assert login('ordinary', plain_password) == (plain_id, {'customer'})
-            print('PASS: HTTPS OIDC / PKCE, API audience, two roles on one subject, independent role removal, ordinary account isolation, Keycloak admin boundary')
+            manager_id, manager_password, manager_mapping = make_user(
+                'brokerage-manager', ['brokerage-staff', 'brokerage-staff-manager'])
+            assert login('brokerage-manager', manager_password) == (
+                manager_id, {'brokerage-staff', 'brokerage-staff-manager'})
+            assert login('brokerage-manager', manager_password, web_client, web_callback, web_secret) == (
+                manager_id, {'brokerage-staff', 'brokerage-staff-manager'})
+            effective = decode(call(manager_mapping + '/composite', token=token))
+            assert any(r['name'] == 'brokerage-staff-manager' and r['clientRole'] is True
+                       and r['containerId'] == client_id for r in effective)
+            assert call(manager_mapping, token=token, method='DELETE',
+                        body=[roles['brokerage-staff-manager']]).status == 204
+            assert login('brokerage-manager', manager_password) == (manager_id, {'brokerage-staff'})
+            assert login('brokerage-manager', manager_password, web_client, web_callback, web_secret) == (
+                manager_id, {'brokerage-staff'})
+            effective = decode(call(manager_mapping + '/composite', token=token))
+            assert all(r['name'] != 'brokerage-staff-manager' for r in effective)
+            print('PASS: HTTPS OIDC / PKCE, API audience, independent role removal, explicit brokerage manager role, confidential web fixture, effective role lookup, ordinary account isolation, Keycloak admin boundary')
         except Exception:
             log.seek(0)
             print(log.read()[-6000:], file=sys.stderr)

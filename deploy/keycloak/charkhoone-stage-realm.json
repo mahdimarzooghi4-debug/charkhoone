@@ -24,6 +24,7 @@
         {"name": "platform-admin", "description": "Application administrator; not a Keycloak administrator"},
         {"name": "organization-staff", "description": "Organization staff; application organization binding required"},
         {"name": "brokerage-staff", "description": "Brokerage staff; application brokerage binding required"},
+        {"name": "brokerage-staff-manager", "description": "Existing draft brokerage staff manager capability; active scoped application membership also required"},
         {"name": "bank-staff", "description": "Bank staff; application bank binding required"}
       ]
     }

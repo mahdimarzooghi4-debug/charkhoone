@@ -434,3 +434,7 @@
     direction: rtl;
   }
 }
+
+.admin-directory-tabs { display:flex; flex-wrap:wrap; gap:8px; }
+.admin-directory-tabs a { padding:8px 16px; border:1px solid var(--ch-color-border); border-radius:8px; color:var(--ch-color-text); }
+.admin-directory-tabs a[aria-current="page"] { color:var(--ch-color-primary); background:#e2f4e5; }

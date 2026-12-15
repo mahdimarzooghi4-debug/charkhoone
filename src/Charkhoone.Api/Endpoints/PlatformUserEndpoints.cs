@@ -2,9 +2,12 @@ using System.ComponentModel.DataAnnotations;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -16,12 +19,106 @@ public static partial class PlatformUserEndpoints
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
 
         users.MapGet("", SearchAsync);
+        users.MapGet("/{userId:guid}/protection-evidence", ReadProtectionEvidenceAsync)
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPost("", CreateAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPatch("/{userId:guid}/enabled", SetEnabledAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
 
+        api.MapGet("/internal-staff/operations/users", StaffSearchAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        api.MapPost("/internal-staff/operations/users/create", StaffCreateAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record StaffCreateRequest(string? Username, string? Email, string? FirstName, string? LastName);
+
+    private static async Task<IResult> StaffCreateAsync(HttpRequest request, ClaimsPrincipal principal,
+        IUserIdentityLookup identity, EfInternalStaffOperations permissions, IConfiguration config,
+        KeycloakAdminUsersClient users, ILoggerFactory loggerFactory, TimeProvider time, CancellationToken ct)
+    {
+        if (!InternalStaffOperationEndpoints.UserCreateRuntimeEnabled(config)) return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        if (!request.HasJsonContentType()) return Results.BadRequest();
+        StaffCreateRequest? input;
+        try { input = await request.ReadFromJsonAsync<StaffCreateRequest>(ct); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input is null) return Results.BadRequest();
+        var username = input.Username?.Trim();
+        var email = input.Email?.Trim();
+        var firstName = input.FirstName?.Trim();
+        var lastName = input.LastName?.Trim();
+        if (username is null || !ValidUsername().IsMatch(username)) return Results.BadRequest(new { code = "user_username_invalid" });
+        if (!string.IsNullOrEmpty(email) && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
+            return Results.BadRequest(new { code = "user_email_invalid" });
+        if (firstName?.Length > 100 || lastName?.Length > 100)
+            return Results.BadRequest(new { code = "user_name_too_long" });
+
+        var attempt = await permissions.AdmitUserCreateAsync(actor, subject, time.GetUtcNow(), ct);
+        if (attempt is null) return Results.NotFound();
+        // An admitted call may finish after revocation. Never retry or claim rollback on an uncertain provider result.
+        var outcome = "unknown";
+        try
+        {
+            var result = await CreateAsync(new CreatePlatformUserRequest(username, email, firstName, lastName),
+                principal, users, loggerFactory, ct);
+            outcome = result is IStatusCodeHttpResult status ? status.StatusCode switch
+            {
+                201 => "created",
+                409 => "conflict",
+                _ => "unknown"
+            } : "unknown";
+            return result;
+        }
+        finally
+        {
+            // Persist the result even if the browser disconnects; a missing result remains indeterminate.
+            await permissions.RecordUserCreateOutcomeAsync(attempt.Value, actor, outcome, time.GetUtcNow(), CancellationToken.None);
+        }
+    }
+
+    private static async Task<IResult> ReadProtectionEvidenceAsync(Guid userId, IConfiguration config,
+        KeycloakAdminUsersClient users, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("InternalStaffRegistry:AccountProtectionEvidenceEnabled"))
+            return Results.NotFound();
+        if (userId == Guid.Empty) return Results.BadRequest();
+        var evidence = await users.ReadAccountProtectionEvidenceAsync(userId.ToString("D"), ct);
+        return evidence switch
+        {
+            KeycloakAccountProtectionEvidence.Missing => Results.NotFound(),
+            KeycloakAccountProtectionEvidence.Unavailable => IdentityUnavailable(),
+            KeycloakAccountProtectionEvidence.ProtectedRoleObserved =>
+                Results.Ok(new { evidence = "protected_role_observed", delegatedMutationAuthorized = false }),
+            _ => Results.Ok(new { evidence = "unclassified", delegatedMutationAuthorized = false })
+        };
+    }
+
+    private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfInternalStaffOperations permissions,
+        IConfiguration config, KeycloakAdminUsersClient users, CancellationToken ct)
+    {
+        if (!InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config)) return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        var admission = await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct);
+        if (admission is null) return Results.NotFound();
+        var result = await SearchAsync(search, page, pageSize, users, ct);
+        // Revoke/regrant or cancellation during provider I/O invalidates the response.
+        if (admission != await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct))
+            return Results.NotFound();
+        return result;
     }
 
     private static async Task<IResult> SearchAsync(
@@ -137,7 +234,7 @@ public static partial class PlatformUserEndpoints
 
     private static async Task<IResult> SetEnabledAsync(
         Guid userId,
-        SetPlatformUserEnabledRequest request,
+        HttpRequest request,
         ClaimsPrincipal principal,
         KeycloakAdminUsersClient users,
         ILoggerFactory loggerFactory,
@@ -149,7 +246,14 @@ public static partial class PlatformUserEndpoints
             return Results.Unauthorized();
         }
 
-        if (!request.Enabled && string.Equals(subject, userId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+        if (userId == Guid.Empty || !request.HasJsonContentType()) return Results.BadRequest();
+        SetPlatformUserEnabledRequest? input;
+        try { input = await request.ReadFromJsonAsync<SetPlatformUserEnabledRequest>(cancellationToken); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input?.Enabled is not { } enabled) return Results.BadRequest(new { code = "user_enabled_value_invalid" });
+
+        if (!enabled && string.Equals(subject, userId.ToString("D"), StringComparison.OrdinalIgnoreCase))
         {
             return Results.Conflict(new { code = "cannot_disable_current_operator" });
         }
@@ -157,7 +261,7 @@ public static partial class PlatformUserEndpoints
         KeycloakUserMutationResult result;
         try
         {
-            result = await users.SetEnabledAsync(userId.ToString("D"), request.Enabled, cancellationToken);
+            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken);
         }
         catch (HttpRequestException)
         {
@@ -175,7 +279,7 @@ public static partial class PlatformUserEndpoints
             "User administration enabled state changed by {ActorSubject} for {TargetUserId} to {Enabled}; outcome {Outcome}",
             subject,
             userId,
-            request.Enabled,
+            enabled,
             result);
 
         return result switch
@@ -201,4 +305,5 @@ public sealed record CreatePlatformUserRequest(
     string? FirstName,
     string? LastName);
 
-public sealed record SetPlatformUserEnabledRequest(bool Enabled);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SetPlatformUserEnabledRequest(bool? Enabled);

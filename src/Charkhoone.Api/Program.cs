@@ -74,6 +74,15 @@ builder.Services
     });
 var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(pilotOperationsOptions);
+builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralPartnerDirectory>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffPermissions>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffOperations>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -167,6 +176,15 @@ api.MapGet("", () => Results.Ok(new
     status = "ready"
 })).AllowAnonymous();
 api.MapCreditApplicationEndpoints();
+api.MapBrokerageStaffEndpoints();
+api.MapCentralBrokerageRegistryEndpoints();
+api.MapCentralPartnerDirectoryEndpoints();
+api.MapPartnerManagerNominationEndpoints();
+api.MapPartnerStaffNominationEndpoints();
+api.MapPartnerStaffDelegationEndpoints();
+api.MapInternalStaffRegistryEndpoints();
+api.MapInternalStaffPermissionEndpoints();
+api.MapInternalStaffOperationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();

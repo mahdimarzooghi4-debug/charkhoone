@@ -1,0 +1,41 @@
+import Link from "next/link";
+import { brokeragePeopleEnabled, readBrokeragePeople, readManagerPreflight, type BrokerageAction, type BrokeragePeople } from "@/lib/adminBrokeragePeople";
+import { isUuid } from "@/lib/adminPartnerPeople";
+import { AccountPicker, readAccountSelection } from "../AccountPicker";
+type Query=Record<string,string|string[]|undefined>;
+function first(v:Query[string]) {return Array.isArray(v)?v[0]:v;}
+export default async function BrokeragePeoplePage({searchParams}:{searchParams:Promise<Query>}) {
+  const q=await searchParams; const partner=first(q.partner);
+  if (!brokeragePeopleEnabled() || !isUuid(partner)) return <section className="admin-users" dir="rtl"><h1>مدیریت کارگزاری</h1><p role="alert">این بخش در دسترس نیست.</p></section>;
+  const parsed=Number(first(q.page)??"1"); const page=Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
+  let data:BrokeragePeople|undefined; try{data=await readBrokeragePeople(partner,page);}catch{}
+  const account=data?await readAccountSelection(first(q.search),first(q.subject),first(q.accountPage)):undefined;
+  const href=`/admin/partners/brokerage-people?partner=${partner}`;
+  const form=(action:BrokerageAction,label:string,user?:string)=> <form action="/admin/api/partners/brokerage-people" method="post">
+    <input type="hidden" name="partner" value={partner}/><input type="hidden" name="action" value={action}/>
+    {user?<input type="hidden" name="userId" value={user}/>:null}<button className="admin-users__toggle" type="submit">{label}</button></form>;
+  const checks=await Promise.all((data?.items??[]).map(async row=>{
+    if(row.role!=="manager"||row.isActive||data?.partner.isActive)return null;
+    const [account,role]=await Promise.all([readManagerPreflight(partner,row.userId,"account-state").catch(()=>null),readManagerPreflight(partner,row.userId,"role-state").catch(()=>null)]);
+    return {userId:row.userId,account:account?.accountState,role:role?.roleState};
+  }));
+  return <section className="admin-users" dir="rtl">
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"}</p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
+    {first(q.result)==="saved"?<p role="status">درخواست توسط Backend تأیید شد؛ مجوز اولیه به معنی فعال‌سازی نیست.</p>:null}
+    {first(q.result)==="error"?<p role="alert">درخواست تأیید نشد.</p>:null}
+    {data?<><section className="admin-users__create"><h2>وضعیت مجموعه</h2><p>{data.partner.isActive?"فعال":"غیرفعال"}</p>
+      <p>فعال‌سازی اولیه: {data.activationState==="pending"?"در انتظار تأیید مدیر":data.activationState==="consumed"?"انجام‌شده":data.activationState==="cancelled"?"لغوشده":"ثبت نشده"}</p>
+      {data.partner.isActive||data.activationState==="pending"?form("suspend","تعلیق کارگزاری"):null}</section>
+      {account?<AccountPicker selection={account} target="brokerage" kind="brokerages" partner={partner}/>:null}
+      {account?.userId?<section className="admin-users__create"><h2>معرفی حساب انتخاب‌شده</h2>{!data.partner.isActive?form("prepare-manager","آماده‌سازی مدیر اولیه",account.userId):null}{form("preclear","معرفی کارمند بدون فعال‌سازی",account.userId)}</section>:null}
+      <section className="admin-users__create"><h2>عضویت‌های ثبت‌شده</h2><div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کاربر</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+      {data.items.map(row=>{const check=checks.find(x=>x?.userId===row.userId);return <tr key={row.userId}><td>{row.name||"—"}<small dir="ltr">{row.userId}</small></td><td>{row.role==="manager"?"مدیر":row.role==="viewer"?"مشاهده":row.role==="operations"?"عملیات":"بدون نقش"}</td><td>{row.isActive?"فعال":"غیرفعال"}</td><td>
+        {row.role==="manager"?<>{check?<p>حساب: {check.account==="enabled"?"فعال":check.account==="disabled"?"غیرفعال":check.account==="missing"?"یافت نشد":"نامشخص"}؛ نقش: {check.role==="assigned"?"ثبت‌شده":check.role==="not_assigned"?"ثبت نشده":"نامشخص"}</p>:null}
+        {check?.account==="enabled"&&check.role==="assigned"&&!data.activationState?form("authorize","صدور مجوز اولیه",row.userId):null}
+        {row.isActive||(data.activationState==="pending"&&data.activationUserId===row.userId)?form("revoke","لغو دسترسی مدیر",row.userId):null}</>:null}</td></tr>;})}
+      {data.items.length===0?<tr><td colSpan={4}>عضوی ثبت نشده است.</td></tr>:null}</tbody></table></div>
+      <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>{page>1?<Link href={href+`&page=${page-1}`}>صفحه قبل</Link>:null}{data.hasMore&&page<10000?<Link href={href+`&page=${page+1}`}>صفحه بعد</Link>:null}</footer></section>
+    </>:<p role="alert">دریافت اطلاعات واقعی ناموفق بود.</p>}
+    <p>فعال‌سازی نهایی فقط از نشست تأییدشده شخص معرفی‌شده انجام می‌شود. هیچ نقش مالی از این صفحه اعطا نمی‌شود.</p>
+  </section>;
+}

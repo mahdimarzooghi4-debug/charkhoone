@@ -1,0 +1,26 @@
+import Link from "next/link";
+import { getPlatformUsers, pilotApiRequest, type PlatformUserListResponse } from "@/lib/pilotOperations";
+import { isUuid } from "@/lib/adminPartnerPeople";
+export async function readAccountSelection(rawSearch:string|undefined,rawSubject:string|undefined,rawPage:string|undefined) {
+  const search=(rawSearch??"").trim().slice(0,120), parsed=Number(rawPage??"1");
+  const page=Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
+  let accounts:PlatformUserListResponse|undefined;
+  try{accounts=await getPlatformUsers(search,page,25);}catch{}
+  const selected=accounts?.items.find(x=>x.id===rawSubject&&x.enabled&&isUuid(x.id));
+  let userId:string|undefined;
+  if(selected){try{const result=await pilotApiRequest<{userId:string}>(`/api/v1/admin/users/${selected.id}/internal-identity`);if(isUuid(result.userId))userId=result.userId;}catch{}}
+  return {search,page,accounts,selected,userId};
+}
+export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people"|"internal";kind:string;partner:string}) {
+  const path=target==="internal"?"/admin/users/internal-staff":target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";
+  const href=(page:number,subject?:string)=>path+"?"+new URLSearchParams({kind,partner,search:selection.search,accountPage:String(page),...(subject?{subject}:{})});
+  return <section className="admin-users__create"><h2>انتخاب کاربر از حساب‌های واقعی</h2>
+    <form action={path} method="get" className="admin-users__search-form"><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><label>جست‌وجوی حساب<input name="search" defaultValue={selection.search} maxLength={120}/></label><button type="submit">جست‌وجو</button></form>
+    {selection.accounts?<><div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>نام کاربری</th><th>نام</th><th>وضعیت</th><th>انتخاب</th></tr></thead><tbody>{selection.accounts.items.map(u=><tr key={u.id}><td>{u.username}</td><td>{[u.firstName,u.lastName].filter(Boolean).join(" ")||"—"}</td><td>{u.enabled?"فعال":"غیرفعال"}</td><td>{u.enabled&&isUuid(u.id)?<Link href={href(selection.page,u.id)}>انتخاب</Link>:null}</td></tr>)}</tbody></table></div>
+    {selection.accounts.items.length===0?<p>حسابی یافت نشد.</p>:null}
+    {selection.page>1?<Link href={href(selection.page-1)}>صفحه قبل</Link>:null} {selection.accounts.hasMore&&selection.page<10000?<Link href={href(selection.page+1)}>صفحه بعد</Link>:null}
+    </>:<p role="alert">فهرست حساب‌ها در دسترس نیست.</p>}
+    {selection.selected?<><p>حساب انتخاب‌شده: {selection.selected.username}</p>{selection.userId?<p>شناسه داخلی تأیید شد.</p>:<><p>اتصال هویت تأیید نشد. در صورت مجاز بودن، اتصال را صریحاً درخواست کنید.</p>
+      <form method="post" action="/admin/api/partners/bind-account"><input type="hidden" name="target" value={target}/><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><input type="hidden" name="subject" value={selection.selected.id}/><input type="hidden" name="search" value={selection.search}/><input type="hidden" name="accountPage" value={selection.page}/><button type="submit">اتصال هویت داخلی</button></form></>}</>:null}
+  </section>;
+}

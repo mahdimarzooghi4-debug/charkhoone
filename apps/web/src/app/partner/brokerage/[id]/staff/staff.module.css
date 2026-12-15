@@ -1,0 +1,8 @@
+.page { max-width: 900px; margin-inline: auto; padding: clamp(14px, 4vw, 36px); }
+.people { list-style: none; padding: 0; display: grid; gap: 10px; }
+.person { padding: 14px; border: 1px solid var(--ch-color-border); background: #fff; border-radius: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.person p { margin: 4px 0 0; color: var(--ch-color-muted); }
+.controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.controls :is(select,button) { font: inherit; padding: 7px 10px; min-height: 44px; border: 1px solid var(--ch-color-border); border-radius: 8px; background: #fff; color: var(--ch-color-primary); }
+.controls button { cursor: pointer; }
+.controls :is(button,select):focus-visible { outline: 2px solid var(--ch-color-primary); outline-offset: 3px; }

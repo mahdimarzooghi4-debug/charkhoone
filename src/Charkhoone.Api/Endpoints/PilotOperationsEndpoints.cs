@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Security.Claims;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.PilotOperations;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Microsoft.AspNetCore.Mvc;
@@ -21,8 +23,38 @@ public static class PilotOperationsEndpoints
         pilot.MapPost("/cases/{applicationId:guid}/reconcile", ReconcileAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
 
+        // Separate read-only staff surface. Existing pilot exact-sub policy and reconcile are unchanged.
+        var staff = api.MapGroup("/internal-staff/operations").RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        staff.MapGet("/cases", StaffCasesAsync);
+        staff.MapGet("/cases/{applicationId:guid}", StaffCaseDetailAsync);
+        staff.MapGet("/payments", StaffPaymentsAsync);
+
         return api;
     }
+
+    private static Task<IResult> StaffCasesAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, CancellationToken ct) =>
+        InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.CaseQueueRead, principal, users,
+            permissions, config, pilot, () => ListCasesAsync(status, page, pageSize, service, ct), ct);
+
+    private static Task<IResult> StaffCaseDetailAsync(Guid applicationId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, CancellationToken ct) =>
+        InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.CaseDetailRead, principal, users,
+            permissions, config, pilot, async () =>
+            {
+                if (applicationId == Guid.Empty) return Results.NotFound();
+                var detail = await service.GetCaseAsync(applicationId, ct);
+                return detail is null ? Results.NotFound() : Results.Ok(ToDetailResponse(detail, staffRead: true));
+            }, ct);
+
+    private static Task<IResult> StaffPaymentsAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, CancellationToken ct) =>
+        InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentQueueRead, principal, users,
+            permissions, config, pilot, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
 
     private static async Task<IResult> ListPaymentsAsync(
         [FromQuery] string? status,
@@ -258,7 +290,7 @@ public static class PilotOperationsEndpoints
         updatedAtUtc = item.UpdatedAtUtc,
     };
 
-    private static object ToDetailResponse(PilotCaseDetail detail) => new
+    private static object ToDetailResponse(PilotCaseDetail detail, bool staffRead = false) => new
     {
         creditApplicationId = detail.CreditApplicationId,
         applicantUserId = detail.ApplicantUserId,
@@ -277,7 +309,7 @@ public static class PilotOperationsEndpoints
         tenantContributionFunding = detail.TenantContributionFunding is null
             ? null
             : ToTenantContributionFundingResponse(detail.TenantContributionFunding),
-        recentAuditEvents = detail.RecentAuditEvents,
+        recentAuditEvents = staffRead ? Array.Empty<PilotAuditEventView>() : detail.RecentAuditEvents,
         suggestedOperation = detail.SuggestedOperation?.ToString(),
         updatedAtUtc = detail.UpdatedAtUtc,
     };

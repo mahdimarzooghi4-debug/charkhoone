@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
   getPilotCases,
   isAdminPreviewMode,
@@ -165,6 +167,10 @@ function FailureState({ error }: { error: unknown }) {
 }
 
 export default async function AdminCasesPage({ searchParams }: { searchParams: SearchParams }) {
+  const access = await readAdminPanelAccess();
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadCaseQueue))
+    return <p role="alert">دسترسی تأیید نشد.</p>;
+  const staffRead = access.mode === "staff";
   const query = await searchParams;
   const previewMode = isAdminPreviewMode();
   const page = parsePage(firstValue(query.page));
@@ -172,7 +178,9 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
 
   let response: Awaited<ReturnType<typeof getPilotCases>>;
   try {
-    response = await getPilotCases(page, PAGE_SIZE, status);
+    const requestQuery = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    if (status) requestQuery.set("status", status);
+    response = staffRead ? await pilotApiRequest<Awaited<ReturnType<typeof getPilotCases>>>(`/api/v1/internal-staff/operations/cases?${requestQuery}`) : await getPilotCases(page, PAGE_SIZE, status);
   } catch (error) {
     return (
       <section className="admin-cases" data-name="Admin / Pilot Cases">
@@ -270,12 +278,12 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
             {items.map((item) => (
               <div className="admin-cases__row" role="row" key={item.creditApplicationId}>
                 <span role="cell">
-                  <Link
+                  {staffRead && !access.operations.canReadCaseDetail ? <span>فقط مشاهده</span> : <Link
                     className="admin-cases__manage"
                     href={`/admin/cases/${item.creditApplicationId}`}
                   >
-                    مدیریت
-                  </Link>
+                    {staffRead ? "مشاهده جزئیات" : "مدیریت"}
+                  </Link>}
                 </span>
                 <span className="admin-cases__muted" role="cell">
                   {formatUpdatedAt(item.updatedAtUtc)}

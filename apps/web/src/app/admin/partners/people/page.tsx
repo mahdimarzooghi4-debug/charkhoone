@@ -1,0 +1,84 @@
+import Link from "next/link";
+import { AccountPicker, readAccountSelection } from "../AccountPicker";
+import { randomUUID } from "node:crypto";
+import { PilotApiError } from "@/lib/pilotOperations";
+import { currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
+
+type Query = Record<string, string | string[] | undefined>;
+function first(value: Query[string]) { return Array.isArray(value) ? value[0] : value; }
+function missing(error: unknown) { return error instanceof PilotApiError && error.status === 404; }
+function Unavailable() { return <p role="alert">اطلاعات در دسترس نیست یا این قابلیت هنوز فعال نشده است.</p>; }
+
+export default async function PeoplePage({ searchParams }: { searchParams: Promise<Query> }) {
+  const q = await searchParams;
+  const kind = first(q.kind), partner = first(q.partner);
+  if (!peopleWebEnabled() || !isPeopleKind(kind) || !isUuid(partner))
+    return <section className="admin-users" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
+  const parsedPage = Number(first(q.page) ?? "1");
+  const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1;
+  let manager: Nomination | undefined, staff: NominationPage | undefined, grant: Delegation | undefined;
+  let managerError = false, grantError = false;
+  try { manager = await currentManager(kind, partner); } catch (e) { managerError = !missing(e); }
+  try { staff = await staffNominations(kind, partner, page); } catch { /* No fixture fallback. */ }
+  if (manager) {
+    try { grant = await staffDelegation(kind, partner, manager.id); } catch (e) { grantError = !missing(e); }
+  }
+  const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage));
+  const retry = first(q.nominationId);
+  const retryAction = first(q.retryAction);
+  const newId = (action: PeopleAction) => retryAction === action && isUuid(retry) ? retry : randomUUID();
+  const url = `/admin/partners/people?kind=${kind}&partner=${partner}`;
+  const hidden = (action: PeopleAction, id: string) => <>
+    <input type="hidden" name="kind" value={kind} /><input type="hidden" name="partner" value={partner} />
+    <input type="hidden" name="action" value={action} /><input type="hidden" name="nominationId" value={id} />
+  </>;
+  const nomineeForm = (action: "manager-nominate" | "staff-nominate", label: string) =>
+    <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
+      {hidden(action, newId(action))}
+      {account.userId ? <input type="hidden" name="userId" value={account.userId} /> : null}
+      <button type="submit" disabled={!account.userId}>{label}</button>
+    </form>;
+  const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
+    <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
+
+  return <section className="admin-users" dir="rtl">
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
+      <p>شناسه مجموعه: <bdi>{partner}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
+    <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
+    <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
+    {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">عملیات توسط سرویس تأیید شد.</p> : null}
+    {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">عملیات تأیید نشد؛ وضعیت را بررسی کنید. شناسه تلاش قبلی برای معرفی حفظ می‌شود.</p> : null}
+    <section className="admin-users__create"><h2>مدیر معرفی‌شده</h2>
+      {managerError ? <Unavailable /> : manager ? <>
+        <p>شناسه کاربر: <bdi>{manager.userId}</bdi></p>
+        {cancelForm("manager-cancel", manager.id, "لغو معرفی مدیر")}
+        <h3>اختیار مدیریت معرفی کارکنان</h3>
+        {grantError ? <Unavailable /> : grant ? <>
+          <p>وضعیت مجوز: {grant.revokedAtUtc ? "لغوشده" : "ثبت‌شده"}</p>
+          <p>مشاهده: {grant.canList ? "مجاز" : "غیرمجاز"} · معرفی: {grant.canNominate ? "مجاز" : "غیرمجاز"} · لغو معرفی: {grant.canCancel ? "مجاز" : "غیرمجاز"}</p>
+          {!grant.revokedAtUtc ? cancelForm("revoke", manager.id, "لغو اختیار") : <small>برای اختیار جدید، معرفی و تأیید جدید لازم است.</small>}
+        </> : <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
+          {hidden("grant",manager.id)}
+          <label><input type="checkbox" name="canList" value="true" /> مشاهده فهرست</label>
+          <label><input type="checkbox" name="canNominate" value="true" /> معرفی کارکنان</label>
+          <label><input type="checkbox" name="canCancel" value="true" /> لغو معرفی کارکنان</label>
+          <button type="submit">ثبت صریح اختیار</button>
+          <small>نبود رکورد مجوز و غیرفعال بودن API ممکن است پاسخ یکسان داشته باشند؛ ثبت فقط با تأیید Backend انجام می‌شود.</small>
+        </form>}
+      </> : <><p>مدیر معرفی‌شده قابل مشاهده نیست؛ ممکن است رکوردی وجود نداشته باشد یا قابلیت غیرفعال باشد.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
+    </section>
+    <section className="admin-users__create"><h2>کارکنان معرفی‌شده</h2>
+      {staff ? <>
+        {nomineeForm("staff-nominate","معرفی کارمند")}
+        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>شناسه داخلی کاربر</th><th>عملیات</th></tr></thead>
+          <tbody>{staff.items.map(row => <tr key={row.id}><td dir="ltr">{row.userId}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
+            {staff.items.length === 0 ? <tr><td colSpan={2}>فهرست خالی است.</td></tr> : null}</tbody>
+        </table></div>
+        <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>
+          {page > 1 ? <Link href={url + `&page=${page-1}`}>صفحه قبل</Link> : null}
+          {staff.hasMore && page < 10000 ? <Link href={url + `&page=${page+1}`}>صفحه بعد</Link> : null}
+        </footer>
+      </> : <Unavailable />}
+    </section>
+  </section>;
+}

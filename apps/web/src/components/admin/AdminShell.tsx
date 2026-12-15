@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { isCaseDetailPath } from "@/lib/adminRoutePolicy";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 
-export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AdminShell({ children, accessMode = "admin", staffPaths = [], staffCaseDetail = false }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[]; staffCaseDetail?: boolean }>) {
   const pathname = usePathname();
   const isAuthRoute = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
@@ -11,6 +12,7 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
+  const allowed = accessMode === "admin" || (accessMode === "staff" && (staffPaths.includes(pathname) || (staffCaseDetail && isCaseDetailPath(pathname))));
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");
 
@@ -18,11 +20,11 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     <div className="admin-shell" lang="fa" dir="rtl">
       <main className="admin-shell__main">
         <div className="admin-shell__frame">
-          {!isOperationalRoute && <p className="admin-shell__preview-note" role="note">پیش‌نمایش: داده‌ها نمونه‌اند. دکمه‌های غیرفعال به سرویس عملیاتی متصل نیستند و هیچ تغییری ثبت نمی‌کنند.</p>}
-          {children}
+          {accessMode === "admin" && !isOperationalRoute && <p className="admin-shell__preview-note" role="note">پیش‌نمایش: داده‌ها نمونه‌اند. دکمه‌های غیرفعال به سرویس عملیاتی متصل نیستند و هیچ تغییری ثبت نمی‌کنند.</p>}
+          {allowed ? children : <p role="alert">دسترسی به این بخش تأیید نشد.</p>}
         </div>
       </main>
-      <AdminSidebar />
+      <AdminSidebar accessMode={accessMode} staffPaths={staffPaths} />
     </div>
   );
 }

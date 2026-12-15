@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { isAdminPreviewMode, pilotApiRequest, PilotApiError } from "@/lib/pilotOperations";
 
 const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -25,7 +26,12 @@ export async function POST(
     return redirectResult(request, "error", "preview_mode_is_read_only");
   }
 
-  const form = await request.formData();
+  if ((await readAdminPanelAccess()).mode !== "admin")
+    return new NextResponse(null, { status: 403 });
+  let form: FormData;
+  try { form = await request.formData(); } catch { return new NextResponse(null, { status: 400 }); }
+  if ([...form.keys()].some(key => key !== "enabled") || form.getAll("enabled").length !== 1)
+    return new NextResponse(null, { status: 400 });
   const enabled = form.get("enabled");
   if (enabled !== "true" && enabled !== "false") {
     return redirectResult(request, "error", "user_enabled_value_invalid");
