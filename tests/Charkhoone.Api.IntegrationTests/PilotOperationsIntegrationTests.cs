@@ -403,6 +403,9 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
     [Fact]
     public async Task AllowlistedOperator_ReadsRealPostgresPaymentQueue_WithExactAmountAndEvidence()
     {
+        await using var isolated = new IsolatedQueueDatabase(_factory.ConnectionString);
+        var isolatedFactory = isolated.Factory;
+        await isolatedFactory.MigrateAsync();
         var now = DateTimeOffset.Parse("2199-09-19T01:00:00+00:00");
         var operatorSubject = $"pilot-payment-operator-{Guid.NewGuid():D}";
         var tenantUserId = Guid.NewGuid();
@@ -414,7 +417,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
         var externalTransactionId = Guid.NewGuid();
         const decimal amountRial = 1234567890123456.78m;
 
-        await using (var seedScope = _factory.Services.CreateAsyncScope())
+        await using (var seedScope = isolatedFactory.Services.CreateAsyncScope())
         {
             var db = seedScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             db.Users.AddRange(
@@ -498,7 +501,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
 
         try
         {
-            using var pilotFactory = _factory.WithWebHostBuilder(builder =>
+            using var pilotFactory = isolatedFactory.WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("PilotOperations:Enabled", "true");
                 builder.UseSetting("PilotOperations:AllowedSubjects:0", operatorSubject);
@@ -509,7 +512,8 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
 
             var response = await client.GetAsync(
                 "/api/v1/pilot/payments?status=ReconciliationRequired&page=1&pageSize=25");
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.StatusCode == HttpStatusCode.OK,
+                $"Expected payment queue HTTP 200, got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
 
             using var document = JsonDocument.Parse(
                 await response.Content.ReadAsStringAsync());
@@ -541,7 +545,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
         }
         finally
         {
-            await using var cleanupScope = _factory.Services.CreateAsyncScope();
+            await using var cleanupScope = isolatedFactory.Services.CreateAsyncScope();
             var db = cleanupScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             await db.ExternalTransactions
                 .Where(x => x.Id == externalTransactionId)

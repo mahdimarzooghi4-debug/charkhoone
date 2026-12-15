@@ -267,18 +267,21 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
     [Fact]
     public async Task OperationPermissionsAreIndependentVersionedAndNeverGrantPilotMutation()
     {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        var isolatedFactory = isolated.Factory;
+        await isolatedFactory.MigrateAsync();
         var adminId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
         var nominationId = Guid.NewGuid();
         var adminSubject = $"internal-staff-admin-{adminId:D}";
         var staffSubject = $"staff-operation-{staffId:D}";
         await using var db = new CharkhooneDbContext(
-            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolatedFactory.ConnectionString).Options);
         db.Users.AddRange(
             new UserRow { Id = adminId, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
             new UserRow { Id = staffId, OidcSubject = staffSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
-        using var enabled = factory.WithWebHostBuilder(builder =>
+        using var enabled = isolatedFactory.WithWebHostBuilder(builder =>
         {
             foreach (var flag in new[] { "NominationsEnabled", "OperationPermissionsEnabled", "OperationRuntimeEnabled" })
                 builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
@@ -286,7 +289,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             builder.UseSetting("PilotOperations:AllowedSubjects:0", adminSubject);
             builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
         });
-        using var disabled = factory.WithWebHostBuilder(builder =>
+        using var disabled = isolatedFactory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("InternalStaffRegistry:NominationsEnabled", "true");
             builder.UseSetting("InternalStaffRegistry:OperationPermissionsEnabled", "true");
@@ -328,7 +331,11 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync($"/api/v1/pilot/cases/{Guid.NewGuid():D}/reconcile",
             new { operation = "Identity", reason = "not authorized" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/payments.queue.read", grantCase)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(payments)).StatusCode);
+        using (var paymentResponse = await staff.GetAsync(payments))
+        {
+            Assert.True(paymentResponse.StatusCode == HttpStatusCode.OK,
+                $"Expected staff payment queue HTTP 200, got {(int)paymentResponse.StatusCode}: {await paymentResponse.Content.ReadAsStringAsync()}");
+        }
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
             new { expectedRevision = 1L, allowed = false })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
