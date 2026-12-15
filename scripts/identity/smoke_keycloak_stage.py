@@ -113,7 +113,10 @@ def rehearsal(home: Path, work: Path) -> None:
                 raise AssertionError('An application account must not administer Keycloak')
         except HTTPError as err:
             assert err.code in (401, 403), f'Unexpected access rejection: {err.code}'
-        return claims['sub'], set(claims.get('charkhoone_roles', []))
+        roles = claims.get('charkhoone_roles')
+        assert isinstance(roles, list) and all(isinstance(role, str) for role in roles)
+        assert len(roles) == len(set(roles)), 'Duplicate application role claims'
+        return claims['sub'], set(roles)
 
     settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
                     KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password)

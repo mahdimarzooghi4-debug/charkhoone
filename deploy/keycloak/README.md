@@ -21,3 +21,7 @@ python3 scripts/identity/smoke_keycloak_stage.py /path/to/keycloak-26.7.3
 [مستندات رسمی وارد کردن realm](https://www.keycloak.org/server/importExport) · [مستندات مدیریت کاربران و نقش‌ها](https://www.keycloak.org/docs/26.7.3/server_admin/)
 
 در نسخهٔ آزمایشی جدید، نقش موجود `brokerage-staff-manager` نیز به نقش‌های client افزوده شده است. این نقش از claim امضاشدهٔ `charkhoone_roles` در access token خوانده می‌شود و بدون عضویت فعال و کارگزاری فعال مجوز مدیریت نمی‌دهد. نقش معمول `brokerage-staff` کافی نیست. آزمون محلی صدور و حذف نقش در اسکریپت smoke پیش‌بینی شده؛ اجرای آن و تنظیم client وب همکار پیش از فعال‌سازی ضروری است. این تغییر نباید روی realm عملیاتی import شود.
+
+## اجرای خودکار آزمون صادرکننده هویت در CI
+
+Job موجود Backend در workflow ci، پیش از Build/Test، اسکریپت `scripts/identity/ci-keycloak-rehearsal.sh` را اجرا می‌کند. توزیع رسمی 26.7.3 فقط از asset انتشار رسمی GitHub با SHA-256 ثابت `77657f30b7e90d70f727712ce1c967f430fd6a5e9f458d32d8c6df0635345f47` (منبع: https://api.github.com/repos/keycloak/keycloak/releases/tags/26.7.3) دریافت و پیش از استخراج کنترل می‌شود. از Java 21 و action از قبل قفل‌شده استفاده می‌شود. خطای دریافت، هش، اجرای آزمون یا claim نامعتبر، job را ناموفق می‌کند. این آزمون محلی CI است، نه Stage واقعی یا تأیید فعال‌سازی. هیچ حساب عملیاتی، پیامک، سرویس مالی، secret واقعی، realm ماه یا سرور چارخونه استفاده نمی‌شود. آزمون صدور نقش از طریق client موبایل آزمایشی است؛ قرارداد و آزمایش client وب همکار هنوز باز است.
