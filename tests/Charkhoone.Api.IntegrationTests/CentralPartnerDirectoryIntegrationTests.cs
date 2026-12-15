@@ -170,6 +170,84 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "OrganizationManagerNomination" && x.AggregateId == nomination && x.Action == "manager_nominated"));
     }
 
+    [Fact]
+    public async Task StaffNominationsSupportMultipleCandidatesAndNeverGrantAccess()
+    {
+        var actor = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var partner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var nomination = Guid.NewGuid();
+        var next = Guid.NewGuid();
+        var subject = $"partner-directory-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        foreach (var id in new[] { actor, first, second })
+            db.Users.Add(new UserRow { Id = id, OidcSubject = id == actor ? subject : $"staff-nominee-{id:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES
+                ({partner}, {$"fixture-{partner:D}"}, 'Fixture bank'), ({other}, {$"fixture-{other:D}"}, 'Other bank');
+            INSERT INTO central_organization_directory ("Id", "Name") VALUES ({partner}, 'Fixture organization');
+            """);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:StaffNominationsEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var disabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        using var off = disabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-nominee-{first:D}");
+        off.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        string Base(string type, Guid id) => $"/api/v1/admin/{type}/{id:D}/staff-nominations";
+        var bank = Base("banks", partner);
+        var org = Base("organizations", partner);
+        var path = $"{bank}/{nomination:D}";
+        var payload = new { userId = first };
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.PutAsJsonAsync(path, payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, new { userId = first, role = "manager" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, new { userId = actor })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(path, new { userId = Guid.NewGuid() })).StatusCode);
+        var attempts = await Task.WhenAll(admin.PutAsJsonAsync(path, payload), admin.PutAsJsonAsync(path, payload));
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"{bank}/{next:D}", payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"{bank}/{next:D}", new { userId = second })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"{org}/{nomination:D}", payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"{Base("banks", other)}/{nomination:D}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync($"{bank}?pageSize=101")).StatusCode);
+        var listed = await admin.GetFromJsonAsync<StaffPage>($"{bank}?pageSize=1");
+        Assert.NotNull(listed);
+        Assert.Single(listed.Items);
+        Assert.True(listed.HasMore);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{path}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{path}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(path, payload)).StatusCode);
+        Assert.Equal(second, Assert.Single((await admin.GetFromJsonAsync<StaffPage>(bank))!.Items).UserId);
+        Assert.Equal(first, Assert.Single((await admin.GetFromJsonAsync<StaffPage>(org))!.Items).UserId);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"{bank}/{Guid.NewGuid():D}", payload)).StatusCode);
+        Assert.Equal(0, await db.Database.SqlQuery<int>(
+            $"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "UserId" = {first} OR "UserId" = {second}""").SingleAsync());
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == nomination && x.Action == "staff_nominated"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == nomination && x.Action == "staff_nomination_cancelled"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "OrganizationStaffNomination" && x.AggregateId == nomination && x.Action == "staff_nominated"));
+    }
+
+    public sealed record StaffItem(Guid UserId);
+    public sealed record StaffPage(List<StaffItem> Items, bool HasMore);
+
     public sealed record BankEntry(Guid Id, string BankId, string Name);
     public sealed record BankPage(List<BankEntry> Items);
 

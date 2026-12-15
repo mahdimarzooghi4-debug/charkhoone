@@ -78,6 +78,7 @@ builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfBrokerageStaff
 builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralPartnerDirectory>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -175,6 +176,7 @@ api.MapBrokerageStaffEndpoints();
 api.MapCentralBrokerageRegistryEndpoints();
 api.MapCentralPartnerDirectoryEndpoints();
 api.MapPartnerManagerNominationEndpoints();
+api.MapPartnerStaffNominationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
