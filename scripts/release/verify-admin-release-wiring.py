@@ -128,6 +128,22 @@ for prohibited in (
         f"release env example must not contain enabled/credential-like production values: {prohibited}",
     )
 
+sidebar = read(ROOT / "apps/web/src/components/admin/AdminSidebar.tsx")
+shell = read(ROOT / "apps/web/src/components/admin/AdminShell.tsx")
+require(
+    re.search(r'<a\s+href="/admin/logout"\s+className="admin-sidebar__link admin-sidebar__logout">', sidebar) is not None
+    and "خروج از حساب کاربری" in sidebar,
+    "admin logout must be a full browser navigation to the gateway logout route",
+)
+require(
+    re.search(r'<Link[^>]*href="/admin/(?:logout|login)"[^>]*admin-sidebar__logout', sidebar) is None,
+    "logout must not use a prefetchable client-side navigation or link to login",
+)
+require(
+    'pathname === "/admin/users"' in shell and 'pathname.startsWith("/admin/users/")' not in shell,
+    "only the live users list may suppress the preview notice",
+)
+
 if failures:
     for failure in failures:
         print(f"admin release wiring verification failed: {failure}", file=sys.stderr)

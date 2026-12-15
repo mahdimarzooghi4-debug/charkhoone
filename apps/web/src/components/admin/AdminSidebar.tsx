@@ -56,10 +56,12 @@ export function AdminSidebar() {
         })}
       </nav>
 
-      <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
-        <span>صفحهٔ ورود مدیران</span>
+      {/* A full browser navigation is required for the gateway to end the session.
+          Do not use a prefetching Next.js Link for a logout action. */}
+      <a href="/admin/logout" className="admin-sidebar__link admin-sidebar__logout">
+        <span>خروج از حساب کاربری</span>
         <SidebarIcon name="logout" />
-      </Link>
+      </a>
     </aside>
   );
 }
