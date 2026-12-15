@@ -215,7 +215,7 @@ public static partial class PlatformUserEndpoints
 
     private static async Task<IResult> SetEnabledAsync(
         Guid userId,
-        SetPlatformUserEnabledRequest request,
+        HttpRequest request,
         ClaimsPrincipal principal,
         KeycloakAdminUsersClient users,
         ILoggerFactory loggerFactory,
@@ -227,7 +227,14 @@ public static partial class PlatformUserEndpoints
             return Results.Unauthorized();
         }
 
-        if (!request.Enabled && string.Equals(subject, userId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+        if (userId == Guid.Empty || !request.HasJsonContentType()) return Results.BadRequest();
+        SetPlatformUserEnabledRequest? input;
+        try { input = await request.ReadFromJsonAsync<SetPlatformUserEnabledRequest>(cancellationToken); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input?.Enabled is not { } enabled) return Results.BadRequest(new { code = "user_enabled_value_invalid" });
+
+        if (!enabled && string.Equals(subject, userId.ToString("D"), StringComparison.OrdinalIgnoreCase))
         {
             return Results.Conflict(new { code = "cannot_disable_current_operator" });
         }
@@ -235,7 +242,7 @@ public static partial class PlatformUserEndpoints
         KeycloakUserMutationResult result;
         try
         {
-            result = await users.SetEnabledAsync(userId.ToString("D"), request.Enabled, cancellationToken);
+            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken);
         }
         catch (HttpRequestException)
         {
@@ -253,7 +260,7 @@ public static partial class PlatformUserEndpoints
             "User administration enabled state changed by {ActorSubject} for {TargetUserId} to {Enabled}; outcome {Outcome}",
             subject,
             userId,
-            request.Enabled,
+            enabled,
             result);
 
         return result switch
@@ -279,4 +286,5 @@ public sealed record CreatePlatformUserRequest(
     string? FirstName,
     string? LastName);
 
-public sealed record SetPlatformUserEnabledRequest(bool Enabled);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SetPlatformUserEnabledRequest(bool? Enabled);

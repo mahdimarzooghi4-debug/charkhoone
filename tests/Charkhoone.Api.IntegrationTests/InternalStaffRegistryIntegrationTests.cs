@@ -523,6 +523,86 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         }
     }
 
+    [Fact]
+    public async Task AccountStatusRequiresExplicitBooleanAndExactProviderTarget()
+    {
+        var target = Guid.NewGuid();
+        var adminSubject = $"internal-staff-admin-{Guid.NewGuid():D}";
+        using var provider = new AccountStatusFixture(target);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = enabled.CreateClient();
+        using var staff = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        staff.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-status-{Guid.NewGuid():D}");
+        var path = $"/api/v1/admin/users/{target:D}/enabled";
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PatchAsJsonAsync(path, new { enabled = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync(path, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync(path, new { enabled = (bool?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync(path, new { enabled = false, roles = new[] { "platform-admin" } })).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        provider.ReturnedId = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PatchAsJsonAsync(path, new { enabled = false })).StatusCode);
+        Assert.Equal(0, provider.Writes);
+        provider.ReturnedId = target;
+        provider.Malformed = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PatchAsJsonAsync(path, new { enabled = false })).StatusCode);
+        Assert.Equal(0, provider.Writes);
+        provider.Malformed = false;
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchAsJsonAsync(path, new { enabled = true })).StatusCode);
+        Assert.Equal(0, provider.Writes);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchAsJsonAsync(path, new { enabled = false })).StatusCode);
+        Assert.Equal(1, provider.Writes);
+        Assert.False(provider.Enabled);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchAsJsonAsync(path, new { enabled = false })).StatusCode);
+        Assert.Equal(1, provider.Writes);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchAsJsonAsync(path, new { enabled = true })).StatusCode);
+        Assert.Equal(2, provider.Writes);
+        Assert.True(provider.Enabled);
+    }
+
+    private sealed class AccountStatusFixture(Guid target) : HttpMessageHandler
+    {
+        public Guid ReturnedId { get; set; } = target;
+        public bool Enabled { get; private set; } = true;
+        public bool Malformed { get; set; }
+        public int Calls { get; private set; }
+        public int Writes { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            if (request.Method == HttpMethod.Post && request.RequestUri.AbsolutePath == "/realms/fixture/protocol/openid-connect/token")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") };
+            Assert.Equal($"/admin/realms/fixture/users/{target:D}", request.RequestUri.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+            {
+                var response = Malformed
+                    ? System.Text.Json.JsonSerializer.Serialize(new { id = ReturnedId, username = "fixture-target" })
+                    : System.Text.Json.JsonSerializer.Serialize(new { id = ReturnedId, username = "fixture-target", enabled = Enabled, attributes = new { sample = "not-for-update" }, realmRoles = new[] { "fixture-role" } });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) };
+            }
+            Assert.Equal(HttpMethod.Put, request.Method);
+            using var json = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal("enabled", Assert.Single(json.RootElement.EnumerateObject()).Name);
+            Enabled = json.RootElement.GetProperty("enabled").GetBoolean();
+            Writes++;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+    }
+
     private sealed class DirectorySearchFixture : HttpMessageHandler
     {
         private int calls;

@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Charkhoone.Api.Identity;
 
@@ -277,18 +276,25 @@ public sealed class KeycloakAdminUsersClient(
         }
 
         await using var content = await currentResponse.Content.ReadAsStreamAsync(cancellationToken);
-        var current = await JsonNode.ParseAsync(content, cancellationToken: cancellationToken);
-        if (current is null
-            || current["id"] is null
-            || current["username"] is null)
+        using var document = await JsonDocument.ParseAsync(content, cancellationToken: cancellationToken);
+        var current = document.RootElement;
+        if (current.ValueKind != JsonValueKind.Object ||
+            !current.TryGetProperty("id", out var returnedId) || returnedId.ValueKind != JsonValueKind.String ||
+            !string.Equals(returnedId.GetString(), userId, StringComparison.Ordinal) ||
+            !current.TryGetProperty("username", out var username) || username.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(username.GetString()) ||
+            !current.TryGetProperty("enabled", out var state) ||
+            state.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             return KeycloakUserMutationResult.ProviderUnavailable;
         }
-        current["enabled"] = enabled;
+        if (state.GetBoolean() == enabled) return KeycloakUserMutationResult.Succeeded;
 
+        // Only the requested account state may change. Never round-trip roles, attributes,
+        // credentials or other identity metadata from the provider's representation.
         using var updateRequest = new HttpRequestMessage(HttpMethod.Put, target)
         {
-            Content = new StringContent(current.ToJsonString(JsonOptions), Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(new { enabled }, JsonOptions), Encoding.UTF8, "application/json"),
         };
         updateRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         ApplyPublicHostHeaders(updateRequest, settings);
