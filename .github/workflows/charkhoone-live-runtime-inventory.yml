@@ -1,0 +1,73 @@
+name: charkhoone-live-runtime-inventory
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: charkhoone-dedicated-server-release-bundle
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: github.repository == 'mahdimarzooghi4-debug/charkhoone' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read existing dedicated Charkhoone runtime without changing it
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.CHARKHOONE_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.CHARKHOONE_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.CHARKHOONE_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.CHARKHOONE_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test "$DEPLOY_HOST" = 89.45.89.228
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh -T -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/charkhoone
+          test "$(pwd -P)" = /opt/charkhoone
+          case "$(git config --get remote.origin.url)" in
+            https://github.com/mahdimarzooghi4-debug/charkhoone.git|https://github.com/mahdimarzooghi4-debug/charkhoone|git@github.com:mahdimarzooghi4-debug/charkhoone.git) ;;
+            *) echo REPOSITORY_IDENTITY_MISMATCH; exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = 75946e2fd862594fe4189d769ed183d2a3ff8693
+          git diff --cached --quiet || { echo UNEXPECTED_STAGED_CHANGES; exit 1; }
+          expected=$(printf '%s\n' deploy/compose.release.yaml deploy/keycloak/compose.identity.yaml deploy/nginx/charkhoone.conf | LC_ALL=C sort)
+          actual=$(git diff --name-only | LC_ALL=C sort)
+          test "$actual" = "$expected" || { echo UNEXPECTED_TRACKED_CHANGES; exit 1; }
+          for file in deploy/compose.release.yaml deploy/keycloak/compose.identity.yaml deploy/nginx/charkhoone.conf runtime/release.env; do
+            test -f "$file" && test ! -L "$file"
+          done
+          # Never display raw configuration, environment, database credentials, tokens or diff contents.
+          sha256sum deploy/compose.release.yaml deploy/keycloak/compose.identity.yaml deploy/nginx/charkhoone.conf
+          compose=(docker compose -p charkhoone-release --env-file /opt/charkhoone/runtime/release.env -f /opt/charkhoone/deploy/compose.release.yaml)
+          "${compose[@]}" config --quiet >/dev/null 2>&1 || { echo COMPOSE_INVALID; exit 1; }
+          for service in api web worker admin-auth session-redis nginx; do
+            cid=$("${compose[@]}" ps -q "$service" 2>/dev/null || true)
+            if [ -z "$cid" ]; then printf '%s_status=not-running-or-not-configured\n' "$service"; continue; fi
+            test "$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$cid")" = charkhoone-release
+            test "$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.service" }}' "$cid")" = "$service"
+            test "$(docker inspect --format '{{.State.Running}}' "$cid")" = true
+            printf '%s_image_id=%s\n' "$service" "$(docker inspect --format '{{.Image}}' "$cid")"
+            if [[ "$service" == api || "$service" == web ]]; then
+              image=$(docker inspect --format '{{.Config.Image}}' "$cid")
+              case "$service:$image" in
+                api:charkhoone-api:75946e2fd862594fe4189d769ed183d2a3ff8693|web:charkhoone-web:f0d77883|web:charkhoone-web:f0d778839e6b11131904c44c38260019ad6ce58f) printf '%s_expected_tag=matched\n' "$service" ;;
+                *) echo UNEXPECTED_APPLICATION_IMAGE; exit 1 ;;
+              esac
+            fi
+          done
+          for service in api web admin-auth session-redis nginx; do
+            test -n "$("${compose[@]}" ps -q "$service" 2>/dev/null)" || { echo EXPECTED_SERVICE_NOT_RUNNING; exit 1; }
+          done
+          df -h /opt/charkhoone
+          echo CHARKHOONE_RUNTIME_INVENTORY_VERIFIED
+          echo DEPLOYMENT_ACTION_NONE
+          REMOTE

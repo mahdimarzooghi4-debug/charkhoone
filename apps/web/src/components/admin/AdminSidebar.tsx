@@ -26,7 +26,7 @@ function isActive(pathname: string, item: AdminNavItem) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function AdminSidebar({ accessMode = "admin", staffPaths = [] }: { accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[] }) {
+export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogout = false }: { accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[]; nativeLogout?: boolean }) {
   const pathname = usePathname();
 
   return (
@@ -56,10 +56,19 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [] }: { access
         })}
       </nav>
 
-      <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
-        <span>صفحهٔ ورود مدیران</span>
-        <SidebarIcon name="logout" />
-      </Link>
+      {nativeLogout && accessMode !== "denied" ? (
+        <form method="post" action="/admin/logout" className="admin-sidebar__logout-form">
+          <button type="submit" className="admin-sidebar__link admin-sidebar__logout">
+            <span>خروج از حساب کاربری</span>
+            <SidebarIcon name="logout" />
+          </button>
+        </form>
+      ) : (
+        <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
+          <span>صفحهٔ ورود مدیران</span>
+          <SidebarIcon name="logout" />
+        </Link>
+      )}
     </aside>
   );
 }
