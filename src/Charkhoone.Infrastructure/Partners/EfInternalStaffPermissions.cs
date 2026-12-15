@@ -107,11 +107,13 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
             // An exact retry is acknowledged only while its resulting revision is still current.
             if (!same || current.Revision != expectedRevision + 1) return NominationOutcome.Conflict;
             var replay = await db.Database.SqlQuery<bool>(
-                $"""SELECT EXISTS (SELECT 1 FROM internal_staff_directory_permission_changes
+                $"""
+                SELECT EXISTS (SELECT 1 FROM internal_staff_directory_permission_changes
                     WHERE "NominationId" = {nomination} AND "Revision" = {current.Revision}
                     AND "ChangedBy" = {actor} AND "NewCanReadBanks" = {permissions.CanReadBanks}
                     AND "NewCanReadOrganizations" = {permissions.CanReadOrganizations}
-                    AND "NewCanReadBrokerages" = {permissions.CanReadBrokerages}) AS "Value" """).SingleAsync(ct);
+                    AND "NewCanReadBrokerages" = {permissions.CanReadBrokerages}) AS "Value"
+                """).SingleAsync(ct);
             return replay ? NominationOutcome.Existing : NominationOutcome.Conflict;
         }
         if (same) return NominationOutcome.Existing;
