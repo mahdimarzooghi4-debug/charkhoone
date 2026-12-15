@@ -109,6 +109,89 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             $"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "UserId" = {first.UserId}""").SingleAsync());
     }
 
+    [Fact]
+    public async Task DirectoryPermissionsAreExplicitReadOnlyAndRevocable()
+    {
+        var adminId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var nominee = Guid.NewGuid();
+        var bank = Guid.NewGuid();
+        var adminSubject = $"internal-staff-admin-{adminId:D}";
+        var staffSubject = $"staff-permissions-{staffId:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = adminId, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = staffId, OidcSubject = staffSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES ({bank}, {$"fixture-{bank:D}"}, 'Directory fixture')""");
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "NominationsEnabled", "DirectoryPermissionsEnabled", "DirectoryRuntimeEnabled" })
+                builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
+            builder.UseSetting("CentralBrokerageRegistry:Enabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var disabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("InternalStaffRegistry:NominationsEnabled", "true");
+            builder.UseSetting("InternalStaffRegistry:DirectoryPermissionsEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var staff = enabled.CreateClient();
+        using var unverified = enabled.CreateClient();
+        using var off = disabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        foreach (var client in new[] { staff, off, unverified })
+            client.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject);
+        foreach (var client in new[] { staff, off })
+        {
+            client.DefaultRequestHeaders.Add("X-Test-Phone", "+10000000000");
+            client.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        }
+        var nomination = $"/api/v1/admin/internal-staff/nomination/{nominee:D}";
+        var grant = nomination + "/directory-permissions";
+        var banks = "/api/v1/internal-staff/directories/banks";
+        var orgs = "/api/v1/internal-staff/directories/organizations";
+        var brokers = "/api/v1/internal-staff/directories/brokerages";
+        var permission = new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false };
+
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(grant, permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canReadBanks = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false, canPay = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, new { canReadBanks = true, canReadOrganizations = true, canReadBrokerages = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.GetAsync(banks + "?pageSize=101")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(orgs)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(brokers)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/admin/banks")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(nomination + "/cancel", null)).StatusCode);
+        var second = $"/api/v1/admin/internal-staff/nomination/{Guid.NewGuid():D}";
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(second, new { userId = staffId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(second + "/directory-permissions", permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(second + "/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_authorized"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_revoked"));
+    }
+
     public sealed record Binding(Guid UserId);
 
     private sealed class IdentityFixture(Guid subject) : HttpMessageHandler

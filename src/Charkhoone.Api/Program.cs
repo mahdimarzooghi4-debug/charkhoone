@@ -81,6 +81,7 @@ builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNo
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffPermissions>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -181,6 +182,7 @@ api.MapPartnerManagerNominationEndpoints();
 api.MapPartnerStaffNominationEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapInternalStaffRegistryEndpoints();
+api.MapInternalStaffPermissionEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();

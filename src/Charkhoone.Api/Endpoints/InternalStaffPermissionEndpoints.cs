@@ -1,0 +1,113 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Charkhoone.Api.Security;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
+using Microsoft.AspNetCore.Http.Features;
+
+namespace Charkhoone.Api.Endpoints;
+
+public static class InternalStaffPermissionEndpoints
+{
+    public static RouteGroupBuilder MapInternalStaffPermissionEndpoints(this RouteGroupBuilder api)
+    {
+        var admin = api.MapGroup("/admin/internal-staff/nomination/{id:guid}/directory-permissions")
+            .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy)
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        admin.MapPut("", AuthorizeAsync);
+        admin.MapGet("", ReadAsync);
+        admin.MapPost("/revoke", RevokeAsync);
+        var staff = api.MapGroup("/internal-staff/directories").RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        Map(staff, "/banks", InternalDirectory.Banks);
+        Map(staff, "/organizations", InternalDirectory.Organizations);
+        Map(staff, "/brokerages", InternalDirectory.Brokerages);
+        return api;
+    }
+
+    private static void Map(RouteGroupBuilder route, string path, InternalDirectory directory) =>
+        route.MapGet(path, (int? page, int? pageSize, ClaimsPrincipal principal, IUserIdentityLookup users,
+            EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct) =>
+            ListAsync(directory, page, pageSize, principal, users, service, config, ct));
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record PermissionRequest(bool? CanReadBanks, bool? CanReadOrganizations, bool? CanReadBrokerages);
+
+    private static bool Enabled(IConfiguration config) =>
+        config.GetValue<bool>("InternalStaffRegistry:NominationsEnabled") &&
+        config.GetValue<bool>("InternalStaffRegistry:DirectoryPermissionsEnabled");
+
+    private static Task<Guid?> Actor(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
+        principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
+            ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
+
+    private static IResult Result(NominationOutcome outcome) => outcome switch
+    {
+        NominationOutcome.Created or NominationOutcome.Existing => Results.NoContent(),
+        NominationOutcome.NotFound => Results.NotFound(),
+        _ => Results.Conflict(new { code = "internal_directory_permission_conflict" })
+    };
+
+    private static async Task<IResult> AuthorizeAsync(Guid id, HttpRequest request, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffPermissions service, IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty || !request.HasJsonContentType()) return Results.BadRequest();
+        PermissionRequest? input;
+        try { input = await request.ReadFromJsonAsync<PermissionRequest>(ct); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input?.CanReadBanks is not { } banks || input.CanReadOrganizations is not { } organizations ||
+            input.CanReadBrokerages is not { } brokerages || (!banks && !organizations && !brokerages))
+            return Results.BadRequest();
+        return Result(await service.AuthorizeAsync(id, new(banks, organizations, brokerages), actor, time.GetUtcNow(), ct));
+    }
+
+    private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is null) return Results.Forbid();
+        if (id == Guid.Empty) return Results.BadRequest();
+        var entry = await service.ReadAsync(id, ct);
+        return entry is null ? Results.NotFound() : Results.Ok(entry);
+    }
+
+    private static async Task<IResult> RevokeAsync(Guid id, HttpRequest request, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffPermissions service, IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty || request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest();
+        return Result(await service.RevokeAsync(id, actor, time.GetUtcNow(), ct));
+    }
+
+    private static async Task<IResult> ListAsync(InternalDirectory directory, int? page, int? pageSize,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfInternalStaffPermissions service,
+        IConfiguration config, CancellationToken ct)
+    {
+        var sourceEnabled = directory switch
+        {
+            InternalDirectory.Banks => config.GetValue<bool>("CentralPartnerDirectory:BanksEnabled"),
+            InternalDirectory.Organizations => config.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled"),
+            InternalDirectory.Brokerages => config.GetValue<bool>("CentralBrokerageRegistry:Enabled"),
+            _ => false
+        };
+        if (!Enabled(config) || !sourceEnabled || !config.GetValue<bool>("InternalStaffRegistry:DirectoryRuntimeEnabled"))
+            return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } actor)
+            return Results.Forbid();
+        var number = page ?? 1;
+        var size = pageSize ?? 25;
+        if (number is < 1 or > 10000 || size is < 1 or > 100) return Results.BadRequest();
+        var rows = await service.ListAsync(directory, actor, subject, (number - 1) * size, size + 1, ct);
+        return rows is null ? Results.NotFound() : Results.Ok(new { items = rows.Take(size), page = number, pageSize = size, hasMore = rows.Count > size });
+    }
+}
