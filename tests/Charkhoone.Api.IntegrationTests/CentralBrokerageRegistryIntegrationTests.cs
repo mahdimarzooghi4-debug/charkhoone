@@ -379,6 +379,7 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
 
         using var provider = new AccountStateFixture(subject)
         {
+            Status = HttpStatusCode.OK,
             Body = System.Text.Json.JsonSerializer.Serialize(new { id = subject, enabled = true })
         };
         provider.ClientBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { id = provider.ClientId, clientId = "charkhoone-api" } });
