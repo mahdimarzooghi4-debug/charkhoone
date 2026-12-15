@@ -26,6 +26,9 @@ public sealed class InitialActivationRecord
     public string State { get; set; } = string.Empty;
 }
 
+public sealed record CentralBrokeragePeoplePage(CentralBrokerageEntry Partner, IReadOnlyList<BrokerageStaffEntry> Items,
+    Guid? ActivationUserId, string? ActivationState);
+
 public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
 {
     public async Task<IReadOnlyList<CentralBrokerageEntry>> ListAsync(int offset, int limit, CancellationToken ct) =>
@@ -34,6 +37,21 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
             SELECT "Id", "Name", "IsActive" FROM brokerage_partners
             ORDER BY "Id" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct);
+
+    public async Task<CentralBrokeragePeoplePage?> ReadPeopleAsync(Guid brokerage, int offset, int limit, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var partner = await LockPartnerAsync(brokerage, ct);
+        if (partner is null) return null;
+        var rows = await db.Database.SqlQuery<BrokerageStaffEntry>(
+            $"""
+            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
+            WHERE s."BrokerageId" = {brokerage} ORDER BY s."UserId" LIMIT {limit} OFFSET {offset}
+            """).ToListAsync(ct);
+        var activation = await ReadInitialActivationAsync(brokerage, ct);
+        return new(partner, rows, activation?.UserId, activation?.State);
+    }
 
     public async Task<CentralBrokerageRegistrationResult> RegisterAsync(Guid id, string name, Guid actor,
         DateTimeOffset now, CancellationToken ct)

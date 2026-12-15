@@ -4,6 +4,7 @@ import { isAdminPreviewMode, PilotApiError } from "@/lib/pilotOperations";
 import { isPartnerKind, listPartners, partnerKinds, partnerLabels, partnerRegistrationEnabled, type PartnerPage } from "@/lib/adminPartnerDirectory";
 import PreviewPartners from "./PreviewPartners";
 import { peopleWebEnabled } from "@/lib/adminPartnerPeople";
+import { brokeragePeopleEnabled } from "@/lib/adminBrokeragePeople";
 
 type Query = Record<string, string | string[] | undefined>;
 function first(value: Query[string]) { return Array.isArray(value) ? value[0] : value; }
@@ -20,7 +21,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
   try { result = await listPartners(kind, page); } catch (caught) { error = caught; }
   const status = error instanceof PilotApiError ? error.status : undefined;
   const registration = partnerRegistrationEnabled() && result !== undefined;
-  const people = peopleWebEnabled() && kind !== "brokerages";
+  const people = kind === "brokerages" ? brokeragePeopleEnabled() : peopleWebEnabled();
   const retryId = first(query.registrationId);
   const registrationId = retryId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(retryId) ? retryId : randomUUID();
 
@@ -54,7 +55,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
           <thead><tr><th>نام همکار</th><th>شناسه</th>{kind === "banks" ? <th>شناسه بانک</th> : null}{kind === "brokerages" ? <th>وضعیت</th> : null}{people ? <th>مدیران و کارکنان</th> : null}</tr></thead>
           <tbody>{result.items.map(item => <tr key={item.id}><td>{item.name}</td><td dir="ltr">{item.id}</td>
             {kind === "banks" ? <td dir="ltr">{item.bankId}</td> : null}
-            {kind === "brokerages" ? <td>{item.isActive === true ? "فعال" : "غیرفعال"}</td> : null}{people ? <td><Link href={`/admin/partners/people?kind=${kind}&partner=${encodeURIComponent(item.id)}`}>مدیریت</Link></td> : null}</tr>)}
+            {kind === "brokerages" ? <td>{item.isActive === true ? "فعال" : "غیرفعال"}</td> : null}{people ? <td><Link href={`/admin/partners/${kind === "brokerages" ? "brokerage-people" : "people"}?kind=${kind}&partner=${encodeURIComponent(item.id)}`}>مدیریت</Link></td> : null}</tr>)}
             {result.items.length === 0 ? <tr><td colSpan={(kind === "organizations" ? 2 : 3) + (people ? 1 : 0)}>هنوز رکوردی ثبت نشده است.</td></tr> : null}
           </tbody>
         </table></div>

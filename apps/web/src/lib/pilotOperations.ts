@@ -334,6 +334,7 @@ export async function pilotApiRequest<T>(
   const allowedAdminPath =
     target.pathname === "/api/v1/admin/users" ||
     target.pathname.startsWith("/api/v1/admin/users/") ||
+    /^\/api\/v1\/admin\/brokerages\/[0-9a-f-]{36}\/(people|suspend|eligible-staff\/[0-9a-f-]{36}|managers\/[0-9a-f-]{36}\/revoke|initial-manager\/[0-9a-f-]{36}(\/(account-state|role-state|authorize-activation))?)$/i.test(target.pathname) ||
     /^\/api\/v1\/admin\/(banks|organizations)\/[0-9a-f-]{36}\/(manager-nominations\/(current|[0-9a-f-]{36}(\/cancel|\/staff-delegation(\/revoke)?)?)|staff-nominations(\/[0-9a-f-]{36}(\/cancel)?)?)$/i.test(target.pathname) ||
     /^\/api\/v1\/admin\/(banks|organizations|brokerages)(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i.test(target.pathname);
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");

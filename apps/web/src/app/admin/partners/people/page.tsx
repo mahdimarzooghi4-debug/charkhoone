@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import { currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
@@ -22,6 +23,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if (manager) {
     try { grant = await staffDelegation(kind, partner, manager.id); } catch (e) { grantError = !missing(e); }
   }
+  const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage));
   const retry = first(q.nominationId);
   const retryAction = first(q.retryAction);
   const newId = (action: PeopleAction) => retryAction === action && isUuid(retry) ? retry : randomUUID();
@@ -33,8 +35,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const nomineeForm = (action: "manager-nominate" | "staff-nominate", label: string) =>
     <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
       {hidden(action, newId(action))}
-      <label>شناسه داخلی کاربر<input name="userId" required maxLength={36} dir="ltr" /></label>
-      <button type="submit">{label}</button>
+      {account.userId ? <input type="hidden" name="userId" value={account.userId} /> : null}
+      <button type="submit" disabled={!account.userId}>{label}</button>
     </form>;
   const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
     <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
@@ -42,7 +44,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   return <section className="admin-users" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
       <p>شناسه مجموعه: <bdi>{partner}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
-    <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. شناسه داخلی کاربر را از مدیریت کاربران دریافت کنید.</p>
+    <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
+    <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">عملیات توسط سرویس تأیید شد.</p> : null}
     {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">عملیات تأیید نشد؛ وضعیت را بررسی کنید. شناسه تلاش قبلی برای معرفی حفظ می‌شود.</p> : null}
     <section className="admin-users__create"><h2>مدیر معرفی‌شده</h2>

@@ -17,6 +17,7 @@ public static class CentralBrokerageRegistryEndpoints
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("", ListAsync);
+        route.MapGet("/{brokerageId:guid}/people", ReadPeopleAsync);
         route.MapPut("/{brokerageId:guid}", RegisterAsync);
         route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
         route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
@@ -44,6 +45,24 @@ public static class CentralBrokerageRegistryEndpoints
             return Results.BadRequest(new { code = "brokerage_pagination_invalid" });
         var rows = await registry.ListAsync((number - 1) * size, size + 1, ct);
         return Results.Ok(new { items = rows.Take(size), page = number, pageSize = size, hasMore = rows.Count > size });
+    }
+
+    private static async Task<IResult> ReadPeopleAsync(Guid brokerageId, int? page, int? pageSize, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfCentralBrokerageRegistry registry, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is null) return Results.Forbid();
+        var number = page ?? 1;
+        var size = pageSize ?? 25;
+        if (brokerageId == Guid.Empty || number is < 1 or > 10000 || size is < 1 or > 100)
+            return Results.BadRequest();
+        var result = await registry.ReadPeopleAsync(brokerageId, (number - 1) * size, size + 1, ct);
+        return result is null ? Results.NotFound() : Results.Ok(new
+        {
+            partner = result.Partner, items = result.Items.Take(size), page = number, pageSize = size,
+            hasMore = result.Items.Count > size, activationUserId = result.ActivationUserId,
+            activationState = result.ActivationState
+        });
     }
 
     private static async Task<IResult> RegisterAsync(Guid brokerageId, HttpRequest httpRequest,
