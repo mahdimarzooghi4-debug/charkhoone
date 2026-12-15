@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Security.Claims;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.PilotOperations;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Microsoft.AspNetCore.Mvc;
@@ -21,8 +23,26 @@ public static class PilotOperationsEndpoints
         pilot.MapPost("/cases/{applicationId:guid}/reconcile", ReconcileAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
 
+        // Separate read-only staff surface. Existing pilot exact-sub policy and reconcile are unchanged.
+        var staff = api.MapGroup("/internal-staff/operations").RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        staff.MapGet("/cases", StaffCasesAsync);
+        staff.MapGet("/payments", StaffPaymentsAsync);
+
         return api;
     }
+
+    private static Task<IResult> StaffCasesAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, CancellationToken ct) =>
+        InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.CaseQueueRead, principal, users,
+            permissions, config, pilot, () => ListCasesAsync(status, page, pageSize, service, ct), ct);
+
+    private static Task<IResult> StaffPaymentsAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, CancellationToken ct) =>
+        InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentQueueRead, principal, users,
+            permissions, config, pilot, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
 
     private static async Task<IResult> ListPaymentsAsync(
         [FromQuery] string? status,

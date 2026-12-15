@@ -264,6 +264,92 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_revoked"));
     }
 
+    [Fact]
+    public async Task OperationPermissionsAreIndependentVersionedAndNeverGrantPilotMutation()
+    {
+        var adminId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var nominationId = Guid.NewGuid();
+        var adminSubject = $"internal-staff-admin-{adminId:D}";
+        var staffSubject = $"staff-operation-{staffId:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = adminId, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = staffId, OidcSubject = staffSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "NominationsEnabled", "OperationPermissionsEnabled", "OperationRuntimeEnabled" })
+                builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
+            builder.UseSetting("PilotOperations:Enabled", "true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0", adminSubject);
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var disabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("InternalStaffRegistry:NominationsEnabled", "true");
+            builder.UseSetting("InternalStaffRegistry:OperationPermissionsEnabled", "true");
+            builder.UseSetting("InternalStaffRegistry:OperationRuntimeEnabled", "false");
+            builder.UseSetting("PilotOperations:Enabled", "true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0", adminSubject);
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var staff = enabled.CreateClient();
+        using var unverified = enabled.CreateClient();
+        using var off = disabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        foreach (var client in new[] { staff, unverified, off })
+            client.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject);
+        foreach (var client in new[] { staff, off })
+        {
+            client.DefaultRequestHeaders.Add("X-Test-Phone", "+10000000000");
+            client.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        }
+        var nomination = $"/api/v1/admin/internal-staff/nomination/{nominationId:D}";
+        var operations = nomination + "/operation-permissions";
+        var cases = "/api/v1/internal-staff/operations/cases?page=1&pageSize=1";
+        var payments = "/api/v1/internal-staff/operations/payments?page=1&pageSize=1";
+        var grantCase = new { expectedRevision = 0L, allowed = true };
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(operations + "/cases.reconcile", grantCase)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(operations + "/cases.queue.read", new { allowed = true })).StatusCode);
+        var concurrent = await Task.WhenAll(admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase),
+            admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase));
+        Assert.All(concurrent, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/pilot/cases")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync($"/api/v1/pilot/cases/{Guid.NewGuid():D}/reconcile",
+            new { operation = "Identity", reason = "not authorized" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/payments.queue.read", grantCase)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(payments)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
+            new { expectedRevision = 1L, allowed = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(payments)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
+            new { expectedRevision = 2L, allowed = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(operations)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(operations)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(nomination + "/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
+            new { expectedRevision = 3L, allowed = false })).StatusCode);
+        Assert.Equal(4, await db.Database.SqlQuery<int>(
+            $"""SELECT count(*)::int AS "Value" FROM internal_staff_operation_revisions WHERE "NominationId" = {nominationId}""").SingleAsync());
+        Assert.Equal(4, await db.AuditEvents.CountAsync(x => x.AggregateId == nominationId &&
+            x.AggregateType == "InternalStaffOperationPermission"));
+    }
+
     public sealed record Binding(Guid UserId);
     public sealed record GrantRevision(long Revision);
     public sealed record EffectiveDirectoryAccess(bool CanReadBanks, bool CanReadOrganizations, bool CanReadBrokerages);
