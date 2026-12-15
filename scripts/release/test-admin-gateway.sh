@@ -40,7 +40,7 @@ request() {
   curl --silent --show-error --max-time 5 -H 'Host: admin.example.test' -D "$tmp/headers" -o /dev/null -w '%{http_code}' "$@"
 }
 for _ in $(seq 1 20); do
-  if curl --silent --fail --max-time 2 "$base/" >/dev/null; then break; fi
+  if curl --silent --fail --max-time 2 "$base/admin/login" >/dev/null; then break; fi
   sleep 1
 done
 [[ "$(request "$base/admin/logout")" == 405 ]]
