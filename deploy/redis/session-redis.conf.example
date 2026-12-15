@@ -1,0 +1,10 @@
+# Copy outside version control; replace the password with a unique secret.
+bind 0.0.0.0
+protected-mode yes
+port 6379
+dir /data
+appendonly yes
+appendfsync everysec
+maxmemory 48mb
+maxmemory-policy noeviction
+requirepass <unique-redis-session-password>

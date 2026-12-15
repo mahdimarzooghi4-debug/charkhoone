@@ -56,12 +56,13 @@ export function AdminSidebar() {
         })}
       </nav>
 
-      {/* A full browser navigation is required for the gateway to end the session.
-          Do not use a prefetching Next.js Link for a logout action. */}
-      <a href="/admin/logout" className="admin-sidebar__link admin-sidebar__logout">
-        <span>خروج از حساب کاربری</span>
-        <SidebarIcon name="logout" />
-      </a>
+      {/* Native POST navigation; no prefetch or confirmation dialog. */}
+      <form method="post" action="/admin/logout" className="admin-sidebar__logout-form">
+        <button type="submit" className="admin-sidebar__link admin-sidebar__logout">
+          <span>خروج از حساب کاربری</span>
+          <SidebarIcon name="logout" />
+        </button>
+      </form>
     </aside>
   );
 }

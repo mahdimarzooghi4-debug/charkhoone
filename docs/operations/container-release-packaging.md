@@ -24,7 +24,7 @@ For promotion, use immutable registry digests rather than mutable tags wherever 
 
 ## Release compose contract
 
-`deploy/compose.release.yaml` is a provider-neutral runtime wiring contract. It expects externally provisioned PostgreSQL, RabbitMQ, and Keycloak, and runs OAuth2 Proxy as the OIDC login boundary. It does not run EF migrations and it does not provision infrastructure.
+`deploy/compose.release.yaml` is a provider-neutral runtime wiring contract. It expects externally provisioned PostgreSQL, RabbitMQ, and Keycloak, and runs OAuth2 Proxy as the OIDC login boundary with its own private Redis service. It does not run EF migrations or provision external infrastructure.
 
 Required deployment inputs include:
 
@@ -34,13 +34,14 @@ Required deployment inputs include:
 - runtime PostgreSQL connection;
 - HTTPS OIDC authority and audience;
 - immutable OAuth2 Proxy image, Keycloak issuer, callback URL, and the two server-only OAuth client/cookie secrets;
-- RabbitMQ host and credentials.
+- RabbitMQ host and credentials;
+- immutable Redis session image, unique Redis password, and external read-only Redis configuration.
 
 The compose file intentionally does not contain real secrets. `deploy/release.env.example` documents the provider-neutral input names with placeholders only.
 
 For the admin pilot surface, the Web container receives the internal server-only API origin `http://api:8080` as `CHARKHOONE_API_BASE_URL` and receives `CHARKHOONE_ADMIN_OIDC_LOGIN_URL` at runtime. Neither value is compiled into a `NEXT_PUBLIC_` variable. The API receives `PilotOperations__Enabled` plus indexed exact-subject allowlist values. Pilot operations remain disabled by default, and API startup fails if they are enabled without at least one nonblank subject.
 
-OAuth2 Proxy authenticates the admin session, requires `platform-admin`, and returns the access token to Nginx through `auth_request`. Nginx forwards that token only to `/admin` and `/api/v1/admin/users`; the API independently validates it. The proxy cookie expires after 24 hours and refreshes hourly. Keep Keycloak Access Token Lifespan short.
+OAuth2 Proxy authenticates the admin session, requires `platform-admin`, and returns the access token to Nginx through `auth_request`. Nginx forwards that token only to `/admin` and `/api/v1/admin/users`; the API independently validates it. The proxy uses a dedicated Redis-backed session store; its cookie expires after 24 hours and refreshes every two minutes. Keep Keycloak Access Token Lifespan at five minutes and configure the admin web client session idle/max to 86400 seconds. The one-click logout is a same-origin POST with a server-side provider logout, not a prefetchable GET link. See the [admin session runbook](admin-session-release-v1.md) for private Redis provisioning and the outstanding acceptance gates.
 
 The compose file binds Nginx to `127.0.0.1:8080` by default. Public TLS termination, certificates, firewall rules, and public DNS remain the responsibility of the chosen deployment platform or ingress. Do not expose the default HTTP listener publicly without the approved TLS boundary.
 
