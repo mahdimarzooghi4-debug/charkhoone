@@ -145,7 +145,7 @@ def rehearsal(home: Path, work: Path) -> None:
             client_id = clients[0]['id']
             role_root = f'{admin}/clients/{client_id}/roles'
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
-            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'organization-staff'} <= roles.keys()
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
 
             def make_user(name, role_names):
                 password = secrets.token_urlsafe(25)
@@ -166,7 +166,14 @@ def rehearsal(home: Path, work: Path) -> None:
             assert login('multi-role', password) == (user_id, {'platform-admin'})
             plain_id, plain_password, _ = make_user('ordinary', ['customer'])
             assert login('ordinary', plain_password) == (plain_id, {'customer'})
-            print('PASS: HTTPS OIDC / PKCE, API audience, two roles on one subject, independent role removal, ordinary account isolation, Keycloak admin boundary')
+            manager_id, manager_password, manager_mapping = make_user(
+                'brokerage-manager', ['brokerage-staff', 'brokerage-staff-manager'])
+            assert login('brokerage-manager', manager_password) == (
+                manager_id, {'brokerage-staff', 'brokerage-staff-manager'})
+            assert call(manager_mapping, token=token, method='DELETE',
+                        body=[roles['brokerage-staff-manager']]).status == 204
+            assert login('brokerage-manager', manager_password) == (manager_id, {'brokerage-staff'})
+            print('PASS: HTTPS OIDC / PKCE, API audience, independent role removal, explicit brokerage manager role, ordinary account isolation, Keycloak admin boundary')
         except Exception:
             log.seek(0)
             print(log.read()[-6000:], file=sys.stderr)

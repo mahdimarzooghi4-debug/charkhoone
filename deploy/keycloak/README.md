@@ -19,3 +19,5 @@ python3 scripts/identity/smoke_keycloak_stage.py /path/to/keycloak-26.7.3
 این آزمون فقط روی loopback یک نمونهٔ موقت راه می‌اندازد و از داده و رمز ساختگی استفاده می‌کند. ورود OAuth با PKCE، ثبت حساب و نقش از کنسول مدیریتی (از طریق Admin API)، audience، ماندن یک شناسه در چند نقش و برداشت یک نقش را بررسی می‌کند. این آزمون، فعال شدن ورود وب یا دسترسی عملیاتی سامانه را اثبات نمی‌کند.
 
 [مستندات رسمی وارد کردن realm](https://www.keycloak.org/server/importExport) · [مستندات مدیریت کاربران و نقش‌ها](https://www.keycloak.org/docs/26.7.3/server_admin/)
+
+در نسخهٔ آزمایشی جدید، نقش موجود `brokerage-staff-manager` نیز به نقش‌های client افزوده شده است. این نقش از claim امضاشدهٔ `charkhoone_roles` در access token خوانده می‌شود و بدون عضویت فعال و کارگزاری فعال مجوز مدیریت نمی‌دهد. نقش معمول `brokerage-staff` کافی نیست. آزمون محلی صدور و حذف نقش در اسکریپت smoke پیش‌بینی شده؛ اجرای آن و تنظیم client وب همکار پیش از فعال‌سازی ضروری است. این تغییر نباید روی realm عملیاتی import شود.

@@ -8,6 +8,7 @@ namespace Charkhoone.Api.Endpoints;
 public static class BrokerageStaffEndpoints
 {
     public const string ManagerClaim = "brokerage-staff-manager";
+    public const string ApplicationRolesClaim = "charkhoone_roles";
 
     public static RouteGroupBuilder MapBrokerageStaffEndpoints(this RouteGroupBuilder api)
     {
@@ -51,7 +52,9 @@ public static class BrokerageStaffEndpoints
     private static IResult Missing() => Results.NotFound(new { code = "brokerage_staff_not_found" });
 
     private static Task<Guid?> ResolveManagerAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
-        principal.Identity?.IsAuthenticated == true && principal.HasClaim("role", ManagerClaim)
+        principal.Identity?.IsAuthenticated == true && principal.Claims.Any(claim =>
+            string.Equals(claim.Type, ApplicationRolesClaim, StringComparison.Ordinal) &&
+            string.Equals(claim.Value, ManagerClaim, StringComparison.Ordinal))
             && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct)
             : Task.FromResult<Guid?>(null);

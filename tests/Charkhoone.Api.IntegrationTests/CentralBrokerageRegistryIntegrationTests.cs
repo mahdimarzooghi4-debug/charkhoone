@@ -372,8 +372,8 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
                 identity.AddClaim(new Claim("realm_access", """{"roles":["platform-admin"]}"""));
             if (principal.Identity is ClaimsIdentity managerIdentity &&
                 principal.FindFirstValue("sub")?.StartsWith("central-manager-fixture-", StringComparison.Ordinal) == true &&
-                !principal.HasClaim("role", "brokerage-staff-manager"))
-                managerIdentity.AddClaim(new Claim("role", "brokerage-staff-manager"));
+                !principal.HasClaim("charkhoone_roles", "brokerage-staff-manager"))
+                managerIdentity.AddClaim(new Claim("charkhoone_roles", "brokerage-staff-manager"));
             return Task.FromResult(principal);
         }
     }

@@ -25,13 +25,19 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         var now = DateTimeOffset.UtcNow;
         var actorSubject = $"staff-test-manager-{actor}";
         var ordinarySubject = $"staff-test-user-{own}";
+        var legacySubject = $"staff-test-legacy-{Guid.NewGuid():D}";
+        var genericSubject = $"staff-test-generic-{Guid.NewGuid():D}";
+        var legacy = Guid.NewGuid();
+        var generic = Guid.NewGuid();
         await using var db = CreateDbContext();
         db.Users.AddRange(
             new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = now },
             new UserRow { Id = own, OidcSubject = ordinarySubject, PreferredName = "Local eligible staff", CreatedAtUtc = now },
             new UserRow { Id = foreign, OidcSubject = $"staff-test-user-{foreign}", PreferredName = "Other brokerage staff", CreatedAtUtc = now },
             new UserRow { Id = otherManager, OidcSubject = $"staff-test-manager-{otherManager}", CreatedAtUtc = now },
-            new UserRow { Id = unlisted, OidcSubject = $"staff-test-user-{unlisted}", CreatedAtUtc = now });
+            new UserRow { Id = unlisted, OidcSubject = $"staff-test-user-{unlisted}", CreatedAtUtc = now },
+            new UserRow { Id = legacy, OidcSubject = legacySubject, CreatedAtUtc = now },
+            new UserRow { Id = generic, OidcSubject = genericSubject, CreatedAtUtc = now });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -39,6 +45,8 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
             INSERT INTO brokerage_staff ("BrokerageId", "UserId", "Role", "IsActive", "UpdatedAtUtc") VALUES
                 ({first}, {actor}, 'manager', true, {now}),
                 ({first}, {otherManager}, 'manager', true, {now}),
+                ({first}, {legacy}, 'manager', true, {now}),
+                ({first}, {generic}, 'manager', true, {now}),
                 ({first}, {own}, NULL, false, {now}),
                 ({second}, {foreign}, NULL, false, {now})
             """);
@@ -53,6 +61,10 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         actorClient.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
         using var ordinary = enabled.CreateClient();
         ordinary.DefaultRequestHeaders.Add("X-Test-Subject", ordinarySubject);
+        using var legacyClient = enabled.CreateClient();
+        legacyClient.DefaultRequestHeaders.Add("X-Test-Subject", legacySubject);
+        using var genericClient = enabled.CreateClient();
+        genericClient.DefaultRequestHeaders.Add("X-Test-Subject", genericSubject);
         using var disabled = factory.CreateAuthenticatedClient(actorSubject);
         using var unmapped = enabled.CreateClient();
         unmapped.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-test-manager-{Guid.NewGuid()}");
@@ -63,6 +75,10 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(List(first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(List(first))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await legacyClient.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await genericClient.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await legacyClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await genericClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.GetAsync(List(first))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.PutAsJsonAsync(Own(own), grant)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(unlisted), grant)).StatusCode);
@@ -118,8 +134,16 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         {
             if (principal.Identity is ClaimsIdentity identity &&
                 principal.FindFirstValue("sub")?.StartsWith("staff-test-manager-", StringComparison.Ordinal) == true &&
-                !principal.HasClaim("role", "brokerage-staff-manager"))
-                identity.AddClaim(new Claim("role", "brokerage-staff-manager"));
+                !principal.HasClaim("charkhoone_roles", "brokerage-staff-manager"))
+                identity.AddClaim(new Claim("charkhoone_roles", "brokerage-staff-manager"));
+            if (principal.Identity is ClaimsIdentity other)
+            {
+                var subject = principal.FindFirstValue("sub");
+                if (subject?.StartsWith("staff-test-legacy-", StringComparison.Ordinal) == true)
+                    other.AddClaim(new Claim("role", "brokerage-staff-manager"));
+                if (subject?.StartsWith("staff-test-generic-", StringComparison.Ordinal) == true)
+                    other.AddClaim(new Claim("charkhoone_roles", "brokerage-staff"));
+            }
             return Task.FromResult(principal);
         }
     }
