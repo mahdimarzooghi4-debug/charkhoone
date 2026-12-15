@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
+
+const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
+const queues = { canReadCaseQueue: false, canReadPaymentQueue: false };
+const staff = (p = {}, o = {}) => parseAdminPanelAccess({ mode: "staff", permissions: { ...directory, ...p }, operations: { ...queues, ...o } });
+
+test("no implicit staff access or malformed context", () => {
+  for (const v of [null, {}, {mode:"staff"}, {mode:"staff",permissions:directory,operations:queues}, {mode:"staff",permissions:{...directory,canReadBanks:"true"},operations:queues}]) {
+    const a = parseAdminPanelAccess(v);
+    assert.deepEqual(a,{mode:"denied"});
+    assert.equal(mayEnterAdminRoute(a,"/admin","GET"),false);
+  }
+});
+test("queue grant opens only exact existing read route; never details or actions", () => {
+  const a = staff({}, {canReadCaseQueue:true});
+  assert.deepEqual(staffPanelPaths(a),["/admin","/admin/cases"]);
+  assert.equal(mayEnterAdminRoute(a,"/admin/cases","GET"),true);
+  assert.equal(mayEnterAdminRoute(a,"/admin/cases","HEAD"),true);
+  for(const path of ["/admin/payments","/admin/cases/123","/admin/users","/admin/settings","/admin/partners","/admin/api/pilot/cases/123/reconcile","/admin/cases%2f123","/admin/cases/","/admin/cases-extra"])
+    assert.equal(mayEnterAdminRoute(a,path,"GET"),false,path);
+  for(const method of ["POST","PUT","PATCH","DELETE","OPTIONS"])
+    assert.equal(mayEnterAdminRoute(a,"/admin/cases",method),false,method);
+});
+test("independent queue and directory grants, revocation and admin compatibility", () => {
+  const a = staff({canReadBanks:true},{canReadPaymentQueue:true});
+  assert.deepEqual(staffPanelPaths(a),["/admin","/admin/partners","/admin/payments"]);
+  assert.equal(mayEnterAdminRoute(a,"/admin/payments/manual","GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/partners/people","GET"),false);
+  assert.equal(mayEnterAdminRoute(staff({canReadBanks:true}),"/admin/payments","GET"),false);
+  assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),true);
+  assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login","GET"),true);
+  assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login/anything","GET"),false);
+});

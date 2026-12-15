@@ -210,6 +210,8 @@ jobs:
         run: npm run typecheck
       - name: Verify Khodnevis PDF field extraction
         run: node --experimental-strip-types --test tests/khodnevis-fields.test.mjs
+      - name: Verify exact scoped admin route policy
+        run: node --experimental-strip-types --test tests/admin-route-policy.test.mjs
       - name: Build
         run: npm run build
 

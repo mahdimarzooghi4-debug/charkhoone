@@ -1,0 +1,36 @@
+export type StaffDirectoryPermissions = { canReadBanks: boolean; canReadOrganizations: boolean; canReadBrokerages: boolean };
+export type StaffQueuePermissions = { canReadCaseQueue: boolean; canReadPaymentQueue: boolean };
+export type AdminPanelAccess = { mode: "admin" } | { mode: "staff"; permissions: StaffDirectoryPermissions; operations: StaffQueuePermissions } | { mode: "denied" };
+
+export function parseAdminPanelAccess(value: unknown): AdminPanelAccess {
+  if (!value || typeof value !== "object") return { mode: "denied" };
+  const v = value as { mode?: unknown; permissions?: Partial<StaffDirectoryPermissions>; operations?: Partial<StaffQueuePermissions> };
+  if (v.mode === "admin") return { mode: "admin" };
+  const p = v.permissions;
+  const o = v.operations;
+  if (v.mode === "staff" && p && o && typeof p.canReadBanks === "boolean" &&
+      typeof p.canReadOrganizations === "boolean" && typeof p.canReadBrokerages === "boolean" &&
+      typeof o.canReadCaseQueue === "boolean" && typeof o.canReadPaymentQueue === "boolean" &&
+      (p.canReadBanks || p.canReadOrganizations || p.canReadBrokerages || o.canReadCaseQueue || o.canReadPaymentQueue))
+    return { mode: "staff", permissions: { canReadBanks: p.canReadBanks, canReadOrganizations: p.canReadOrganizations, canReadBrokerages: p.canReadBrokerages },
+      operations: { canReadCaseQueue: o.canReadCaseQueue, canReadPaymentQueue: o.canReadPaymentQueue } };
+  return { mode: "denied" };
+}
+
+export function staffPanelPaths(access: AdminPanelAccess): string[] {
+  if (access.mode !== "staff") return [];
+  return ["/admin", ...(Object.values(access.permissions).some(Boolean) ? ["/admin/partners"] : []),
+    ...(access.operations.canReadCaseQueue ? ["/admin/cases"] : []),
+    ...(access.operations.canReadPaymentQueue ? ["/admin/payments"] : [])];
+}
+
+export function isAdminLoginPath(path: string): boolean {
+  return path === "/admin/login" || path === "/admin/login/failed";
+}
+
+// Exact normalized path matching; no prefix-based staff permissions, no staff actions.
+export function mayEnterAdminRoute(access: AdminPanelAccess, path: string, method: string): boolean {
+  if (access.mode === "admin") return true;
+  return (method === "GET" || method === "HEAD") &&
+    (isAdminLoginPath(path) || staffPanelPaths(access).includes(path));
+}
