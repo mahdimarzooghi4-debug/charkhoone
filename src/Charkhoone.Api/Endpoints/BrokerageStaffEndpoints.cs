@@ -1,0 +1,58 @@
+using System.Security.Claims;
+using Charkhoone.Api.Security;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Brokerages;
+
+namespace Charkhoone.Api.Endpoints;
+
+public static class BrokerageStaffEndpoints
+{
+    public const string ManagerClaim = "brokerage-staff-manager";
+
+    public static RouteGroupBuilder MapBrokerageStaffEndpoints(this RouteGroupBuilder api)
+    {
+        var route = api.MapGroup("/brokerages/{brokerageId:guid}/staff").RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        route.MapGet("", ListAsync);
+        route.MapPut("/{userId:guid}", UpdateAsync);
+        return api;
+    }
+
+    private sealed record UpdateStaff(string? Role, bool? Active);
+
+    private static async Task<IResult> ListAsync(Guid brokerageId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfBrokerageStaffDirectory staff, IConfiguration config,
+        HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        if (!config.GetValue<bool>("BrokerageStaff:Enabled")) return Results.NotFound();
+        if (await ResolveManagerAsync(principal, users, ct) is not { } manager) return Results.Forbid();
+        var list = await staff.ListAsync(brokerageId, manager, ct);
+        return list is null ? Missing() : Results.Ok(list);
+    }
+
+    private static async Task<IResult> UpdateAsync(Guid brokerageId, Guid userId, UpdateStaff request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfBrokerageStaffDirectory staff, IConfiguration config,
+        TimeProvider time, HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        if (!config.GetValue<bool>("BrokerageStaff:Enabled")) return Results.NotFound();
+        if (await ResolveManagerAsync(principal, users, ct) is not { } manager) return Results.Forbid();
+        if (request.Active is not { } active) return Results.BadRequest(new { code = "brokerage_staff_input_invalid" });
+        var result = await staff.UpdateAsync(brokerageId, manager, userId, request.Role, active, time.GetUtcNow(), ct);
+        return result.Outcome switch
+        {
+            BrokerageStaffOutcome.Updated => Results.Ok(result.Entry),
+            BrokerageStaffOutcome.Invalid => Results.BadRequest(new { code = "brokerage_staff_input_invalid" }),
+            _ => Missing(),
+        };
+    }
+
+    private static IResult Missing() => Results.NotFound(new { code = "brokerage_staff_not_found" });
+
+    private static Task<Guid?> ResolveManagerAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
+        principal.Identity?.IsAuthenticated == true && principal.HasClaim("role", ManagerClaim)
+            && principal.FindFirstValue("sub") is { Length: > 0 } subject
+            ? users.FindInternalUserIdAsync(subject, ct)
+            : Task.FromResult<Guid?>(null);
+}
