@@ -29,7 +29,17 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
   const grantView = (grant: DirectoryGrant, id: string) => <>
     <p>مجوز ثبت‌شده: {grant.revokedAtUtc ? "لغوشده" : "لغو نشده"}</p>
     <p>بانک‌ها: {grant.canReadBanks ? "مجاز" : "غیرمجاز"} · سازمان‌ها: {grant.canReadOrganizations ? "مجاز" : "غیرمجاز"} · کارگزاری‌ها: {grant.canReadBrokerages ? "مجاز" : "غیرمجاز"}</p>
-    {grant.revokedAtUtc ? <small>برای اعطای اختیار جدید، معرفی و تأیید جدید لازم است.</small> : actionForm("revoke",id,"لغو مجوزها")}
+    {grant.revokedAtUtc ? <small>برای اعطای اختیار جدید، معرفی و تأیید جدید لازم است.</small> : <>
+      {Number.isSafeInteger(grant.revision) && grant.revision >= 1 ? <form action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">
+        {hidden("change",id)}<input type="hidden" name="expectedRevision" value={grant.revision}/>
+        <label><input type="checkbox" name="canReadBanks" value="true" defaultChecked={grant.canReadBanks}/> مشاهده بانک‌ها</label>
+        <label><input type="checkbox" name="canReadOrganizations" value="true" defaultChecked={grant.canReadOrganizations}/> مشاهده سازمان‌ها</label>
+        <label><input type="checkbox" name="canReadBrokerages" value="true" defaultChecked={grant.canReadBrokerages}/> مشاهده کارگزاری‌ها</label>
+        <button type="submit">ذخیره تغییر اختیارات</button>
+        <small>برای حذف همه اختیارات از گزینه لغو مجوزها استفاده کنید.</small>
+      </form> : <p role="alert">نسخه مجوز در دسترس نیست؛ ویرایش غیرفعال است.</p>}
+      {actionForm("revoke",id,"لغو مجوزها")}
+    </>}
   </>;
   return <section className="admin-users" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و تعیین مجوزهای مستقل مشاهده مجموعه‌ها</p></div><Link href="/admin/users">بازگشت به کاربران</Link></header>

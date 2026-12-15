@@ -13,6 +13,7 @@ public sealed class InternalDirectoryGrant
     public bool CanReadBanks { get; set; }
     public bool CanReadOrganizations { get; set; }
     public bool CanReadBrokerages { get; set; }
+    public long Revision { get; set; }
     public DateTimeOffset AuthorizedAtUtc { get; set; }
     public DateTimeOffset? RevokedAtUtc { get; set; }
 }
@@ -43,7 +44,7 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         db.Database.SqlQuery<InternalDirectoryGrant>(
             $"""
             SELECT p."NominationId", n."UserId", p."CanReadBanks", p."CanReadOrganizations", p."CanReadBrokerages",
-                   p."AuthorizedAtUtc", p."RevokedAtUtc"
+                   p."Revision", p."AuthorizedAtUtc", p."RevokedAtUtc"
             FROM internal_staff_directory_permissions p INNER JOIN internal_staff_nominations n ON n."Id" = p."NominationId"
             WHERE n."Id" = {nomination}
             """).SingleOrDefaultAsync(ct);
@@ -80,6 +81,63 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         return NominationOutcome.Created;
     }
 
+    // Change only a live grant; use the same user lock as authorization, revocation and runtime reads.
+    public async Task<NominationOutcome> ChangeAsync(Guid nomination, long expectedRevision,
+        InternalDirectoryPermissionSet permissions, Guid actor, DateTimeOffset now, CancellationToken ct)
+    {
+        if (expectedRevision < 1 || expectedRevision == long.MaxValue ||
+            (!permissions.CanReadBanks && !permissions.CanReadOrganizations && !permissions.CanReadBrokerages))
+            return NominationOutcome.Conflict;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var target = await TargetAsync(nomination, ct);
+        if (target is null) return NominationOutcome.NotFound;
+        var subject = await LockUserAsync(target.UserId, ct);
+        target = await TargetAsync(nomination, ct);
+        if (target is null || target.CancelledAtUtc is not null || string.IsNullOrWhiteSpace(subject) ||
+            !string.Equals(subject, target.Subject, StringComparison.Ordinal)) return NominationOutcome.NotFound;
+        if (target.UserId == actor) return NominationOutcome.Conflict;
+        var current = await ReadAsync(nomination, ct);
+        if (current is null) return NominationOutcome.NotFound;
+        if (current.RevokedAtUtc is not null) return NominationOutcome.Conflict;
+        var same = current.CanReadBanks == permissions.CanReadBanks &&
+            current.CanReadOrganizations == permissions.CanReadOrganizations &&
+            current.CanReadBrokerages == permissions.CanReadBrokerages;
+        if (current.Revision != expectedRevision)
+        {
+            // An exact retry is acknowledged only while its resulting revision is still current.
+            if (!same || current.Revision != expectedRevision + 1) return NominationOutcome.Conflict;
+            var replay = await db.Database.SqlQuery<bool>(
+                $"""SELECT EXISTS (SELECT 1 FROM internal_staff_directory_permission_changes
+                    WHERE "NominationId" = {nomination} AND "Revision" = {current.Revision}
+                    AND "ChangedBy" = {actor} AND "NewCanReadBanks" = {permissions.CanReadBanks}
+                    AND "NewCanReadOrganizations" = {permissions.CanReadOrganizations}
+                    AND "NewCanReadBrokerages" = {permissions.CanReadBrokerages}) AS "Value" """).SingleAsync(ct);
+            return replay ? NominationOutcome.Existing : NominationOutcome.Conflict;
+        }
+        if (same) return NominationOutcome.Existing;
+        var revision = expectedRevision + 1;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO internal_staff_directory_permission_changes ("NominationId", "Revision",
+                "OldCanReadBanks", "OldCanReadOrganizations", "OldCanReadBrokerages",
+                "NewCanReadBanks", "NewCanReadOrganizations", "NewCanReadBrokerages", "ChangedBy", "ChangedAtUtc")
+            VALUES ({nomination}, {revision}, {current.CanReadBanks}, {current.CanReadOrganizations}, {current.CanReadBrokerages},
+                {permissions.CanReadBanks}, {permissions.CanReadOrganizations}, {permissions.CanReadBrokerages}, {actor}, {now})
+            """, ct);
+        var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE internal_staff_directory_permissions SET "Revision" = {revision},
+                "CanReadBanks" = {permissions.CanReadBanks}, "CanReadOrganizations" = {permissions.CanReadOrganizations},
+                "CanReadBrokerages" = {permissions.CanReadBrokerages}
+            WHERE "NominationId" = {nomination} AND "Revision" = {expectedRevision} AND "RevokedAtUtc" IS NULL
+            """, ct);
+        if (updated != 1) return NominationOutcome.Conflict;
+        Audit(nomination, actor, target.UserId, "internal_directory_permission_changed", now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return NominationOutcome.Created;
+    }
+
     public async Task<NominationOutcome> RevokeAsync(Guid nomination, Guid actor, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -105,7 +163,7 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         var grant = await db.Database.SqlQuery<InternalDirectoryGrant>(
             $"""
             SELECT p."NominationId", n."UserId", p."CanReadBanks", p."CanReadOrganizations", p."CanReadBrokerages",
-                   p."AuthorizedAtUtc", p."RevokedAtUtc"
+                   p."Revision", p."AuthorizedAtUtc", p."RevokedAtUtc"
             FROM internal_staff_directory_permissions p INNER JOIN internal_staff_nominations n ON n."Id" = p."NominationId"
             WHERE n."UserId" = {actor} AND n."Subject" = {subject} AND n."CancelledAtUtc" IS NULL AND p."RevokedAtUtc" IS NULL
             """).SingleOrDefaultAsync(ct);

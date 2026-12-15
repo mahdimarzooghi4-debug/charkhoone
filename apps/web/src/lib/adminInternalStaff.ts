@@ -4,8 +4,8 @@ import { isUuid } from "@/lib/adminPartnerPeople";
 export type InternalStaffEntry = { id: string; userId: string; nominatedAtUtc: string; cancelledAtUtc: string | null };
 export type InternalStaffPage = { items: InternalStaffEntry[]; page: number; pageSize: number; hasMore: boolean };
 export type DirectoryPermissions = { canReadBanks: boolean; canReadOrganizations: boolean; canReadBrokerages: boolean };
-export type DirectoryGrant = DirectoryPermissions & { nominationId: string; userId: string; authorizedAtUtc: string; revokedAtUtc: string | null };
-export type InternalStaffAction = "nominate" | "cancel" | "grant" | "revoke";
+export type DirectoryGrant = DirectoryPermissions & { nominationId: string; userId: string; revision: number; authorizedAtUtc: string; revokedAtUtc: string | null };
+export type InternalStaffAction = "nominate" | "cancel" | "grant" | "revoke" | "change";
 
 export function internalStaffWebEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_INTERNAL_STAFF_ENABLED === "true";
@@ -22,7 +22,7 @@ export function readDirectoryGrant(id: string) {
   if (!isUuid(id)) throw new Error("Invalid nomination");
   return pilotApiRequest<DirectoryGrant>(base() + `/${id}/directory-permissions`);
 }
-export function mutateInternalStaff(id: string, action: InternalStaffAction, userId?: string, permissions?: DirectoryPermissions) {
+export function mutateInternalStaff(id: string, action: InternalStaffAction, userId?: string, permissions?: DirectoryPermissions, expectedRevision?: number) {
   if (!isUuid(id)) throw new Error("Invalid nomination");
   const path = base() + "/" + id;
   const json = (body: object): RequestInit => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -34,6 +34,13 @@ export function mutateInternalStaff(id: string, action: InternalStaffAction, use
     case "grant":
       if (!permissions || !Object.values(permissions).some(Boolean)) throw new Error("Invalid permissions");
       return pilotApiRequest<void>(path + "/directory-permissions", json(permissions));
+    case "change":
+      if (!permissions || !Object.values(permissions).some(Boolean) || typeof expectedRevision !== "number" ||
+          !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new Error("Invalid permission change");
+      return pilotApiRequest<void>(path + "/directory-permissions/change", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...permissions, expectedRevision }),
+      });
     case "revoke": return pilotApiRequest<void>(path + "/directory-permissions/revoke", { method: "POST" });
     default: throw new Error("Invalid action");
   }

@@ -18,6 +18,7 @@ public static class InternalStaffPermissionEndpoints
         admin.MapPut("", AuthorizeAsync);
         admin.MapGet("", ReadAsync);
         admin.MapPost("/revoke", RevokeAsync);
+        admin.MapPost("/change", ChangeAsync);
         var staff = api.MapGroup("/internal-staff/directories").RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         Map(staff, "/banks", InternalDirectory.Banks);
@@ -33,6 +34,10 @@ public static class InternalStaffPermissionEndpoints
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record PermissionRequest(bool? CanReadBanks, bool? CanReadOrganizations, bool? CanReadBrokerages);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ChangePermissionRequest(long? ExpectedRevision, bool? CanReadBanks,
+        bool? CanReadOrganizations, bool? CanReadBrokerages);
 
     private static bool Enabled(IConfiguration config) =>
         config.GetValue<bool>("InternalStaffRegistry:NominationsEnabled") &&
@@ -63,6 +68,23 @@ public static class InternalStaffPermissionEndpoints
             input.CanReadBrokerages is not { } brokerages || (!banks && !organizations && !brokerages))
             return Results.BadRequest();
         return Result(await service.AuthorizeAsync(id, new(banks, organizations, brokerages), actor, time.GetUtcNow(), ct));
+    }
+
+    private static async Task<IResult> ChangeAsync(Guid id, HttpRequest request, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffPermissions service, IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty || !request.HasJsonContentType()) return Results.BadRequest();
+        ChangePermissionRequest? input;
+        try { input = await request.ReadFromJsonAsync<ChangePermissionRequest>(ct); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input?.ExpectedRevision is not { } revision || revision < 1 || revision == long.MaxValue ||
+            input.CanReadBanks is not { } banks || input.CanReadOrganizations is not { } organizations ||
+            input.CanReadBrokerages is not { } brokerages || (!banks && !organizations && !brokerages))
+            return Results.BadRequest();
+        return Result(await service.ChangeAsync(id, revision, new(banks, organizations, brokerages), actor, time.GetUtcNow(), ct));
     }
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
