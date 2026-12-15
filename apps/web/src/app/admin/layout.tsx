@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const access = await readAdminPanelAccess();
-  return <AdminShell accessMode={access.mode} staffPaths={staffPanelPaths(access)}>{children}</AdminShell>;
+  return <AdminShell accessMode={access.mode} staffPaths={staffPanelPaths(access)} staffCaseDetail={access.mode === "staff" && access.operations.canReadCaseDetail}>{children}</AdminShell>;
 }

@@ -11,7 +11,8 @@ public static class InternalStaffOperation
     public const string PaymentQueueRead = "payments.queue.read";
     public const string UserDirectoryRead = "users.directory.read";
     public const string UserCreate = "users.account.create";
-    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead or UserDirectoryRead or UserCreate;
+    public const string CaseDetailRead = "cases.detail.read";
+    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead or UserDirectoryRead or UserCreate or CaseDetailRead;
 }
 
 public sealed record InternalStaffOperationAdmission(Guid NominationId, long Revision);

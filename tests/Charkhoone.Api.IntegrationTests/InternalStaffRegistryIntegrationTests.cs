@@ -280,6 +280,18 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         db.Users.AddRange(
             new UserRow { Id = adminId, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
             new UserRow { Id = staffId, OidcSubject = staffSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        var applicationId = Guid.NewGuid();
+        db.CreditApplications.Add(new CreditApplicationRow
+        {
+            Id = applicationId, ApplicantUserId = staffId,
+            Status = Charkhoone.Domain.CreditApplications.CreditApplicationStatus.IdentityPending,
+            CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow
+        });
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "CreditApplication", AggregateId = applicationId,
+            ActorId = "fixture-actor", Action = "fixture-case-event", Reason = "internal-audit-reason", OccurredAtUtc = DateTimeOffset.UtcNow
+        });
         await db.SaveChangesAsync();
         using var enabled = isolatedFactory.WithWebHostBuilder(builder =>
         {
@@ -316,6 +328,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var payments = "/api/v1/internal-staff/operations/payments?page=1&pageSize=1";
         var grantCase = new { expectedRevision = 0L, allowed = true };
         var panel = "/api/v1/internal-staff/directories/panel-access";
+        var detail = $"/api/v1/internal-staff/operations/cases/{applicationId:D}";
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
@@ -327,6 +340,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(new QueueAccess(true, false), (await staff.GetFromJsonAsync<QueuePanelAccess>(panel))!.Operations);
         Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(panel)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(detail)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(cases)).StatusCode);
@@ -344,6 +358,21 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
         Assert.Equal(new QueueAccess(false, true), (await staff.GetFromJsonAsync<QueuePanelAccess>(panel))!.Operations);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(payments)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.detail.read", grantCase)).StatusCode);
+        using (var doc = System.Text.Json.JsonDocument.Parse(await staff.GetStringAsync(detail)))
+        {
+            Assert.Equal(applicationId, doc.RootElement.GetProperty("creditApplicationId").GetGuid());
+            Assert.Equal(0, doc.RootElement.GetProperty("recentAuditEvents").GetArrayLength());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(detail)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(detail)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync($"/api/v1/internal-staff/operations/cases/{Guid.NewGuid():D}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"/api/v1/pilot/cases/{applicationId:D}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync($"/api/v1/pilot/cases/{applicationId:D}/reconcile", new { operation = "Identity", reason = "blocked" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.detail.read",
+            new { expectedRevision = 1L, allowed = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(detail)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
             new { expectedRevision = 2L, allowed = true })).StatusCode);
@@ -356,9 +385,9 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
             new { expectedRevision = 3L, allowed = false })).StatusCode);
-        Assert.Equal(4, await db.Database.SqlQuery<int>(
+        Assert.Equal(6, await db.Database.SqlQuery<int>(
             $"""SELECT count(*)::int AS "Value" FROM internal_staff_operation_revisions WHERE "NominationId" = {nominationId}""").SingleAsync());
-        Assert.Equal(4, await db.AuditEvents.CountAsync(x => x.AggregateId == nominationId &&
+        Assert.Equal(6, await db.AuditEvents.CountAsync(x => x.AggregateId == nominationId &&
             x.AggregateType == "InternalStaffOperationPermission"));
     }
 

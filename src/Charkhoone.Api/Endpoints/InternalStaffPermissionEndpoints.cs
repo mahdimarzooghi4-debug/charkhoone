@@ -145,9 +145,10 @@ public static class InternalStaffPermissionEndpoints
         IReadOnlyList<string> keys = operationsEnabled || userDirectoryEnabled || userCreateEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
         var cases = operationsEnabled && keys.Contains(InternalStaffOperation.CaseQueueRead);
         var payments = operationsEnabled && keys.Contains(InternalStaffOperation.PaymentQueueRead);
+        var caseDetail = operationsEnabled && keys.Contains(InternalStaffOperation.CaseDetailRead);
         var userDirectory = userDirectoryEnabled && keys.Contains(InternalStaffOperation.UserDirectoryRead);
         var userCreate = userCreateEnabled && keys.Contains(InternalStaffOperation.UserCreate);
-        if (effective is null && !cases && !payments && !userDirectory && !userCreate) return Results.NotFound();
+        if (effective is null && !cases && !payments && !userDirectory && !userCreate && !caseDetail) return Results.NotFound();
         return Results.Ok(new
         {
             mode = "staff",
@@ -155,6 +156,7 @@ public static class InternalStaffPermissionEndpoints
             operations = new
             {
                 canReadCaseQueue = cases,
+                canReadCaseDetail = caseDetail,
                 canReadPaymentQueue = payments,
                 canReadUserDirectory = userDirectory,
                 canCreateUser = userCreate

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
   getPilotCase,
   isAdminPreviewMode,
@@ -214,8 +215,8 @@ function FailureState({ error }: { error: unknown }) {
       <small>
         {pilotError ? `کد: ${pilotError.code} • HTTP ${pilotError.status}` : "کد: pilot_web_unexpected_error"}
       </small>
-      <Link className="admin-case-detail__back" href="/admin/cases">
-        بازگشت به پرونده‌ها
+      <Link className="admin-case-detail__back" href={backPath}>
+        بازگشت
       </Link>
     </section>
   );
@@ -279,19 +280,25 @@ function FinancialEvidence({ item }: { item: PilotCaseDetail }) {
 }
 
 export default async function AdminCaseDetailPage({ params, searchParams }: PageProps) {
-  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  const access = await readAdminPanelAccess();
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadCaseDetail))
+    return <p role="alert">دسترسی تأیید نشد.</p>;
+  const staffRead = access.mode === "staff";
+  const backPath = access.mode === "staff" && !access.operations.canReadCaseQueue ? "/admin" : "/admin/cases";
   const { id } = await params;
+  if (staffRead && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    return <p role="alert">شناسه پرونده نامعتبر است.</p>;
   const query = await searchParams;
 
   let item: PilotCaseDetail;
   try {
-    item = await getPilotCase(id);
+    item = staffRead ? await pilotApiRequest<PilotCaseDetail>(`/api/v1/internal-staff/operations/cases/${encodeURIComponent(id)}`) : await getPilotCase(id);
   } catch (error) {
     return (
       <section className="admin-case-detail" data-name="Admin / Pilot Case Detail">
         <header className="admin-case-detail__header">
-          <Link className="admin-case-detail__back" href="/admin/cases">
-            بازگشت به پرونده‌ها
+          <Link className="admin-case-detail__back" href={backPath}>
+            بازگشت
           </Link>
           <div className="admin-case-detail__heading">
             <h1>جزئیات پرونده پایلوت</h1>
@@ -310,8 +317,8 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
   return (
     <section className="admin-case-detail" data-name="Admin / Pilot Case Detail">
       <header className="admin-case-detail__header">
-        <Link className="admin-case-detail__back" href="/admin/cases">
-          بازگشت به پرونده‌ها
+        <Link className="admin-case-detail__back" href={backPath}>
+          بازگشت
         </Link>
         <div className="admin-case-detail__heading">
           <h1>جزئیات پرونده پایلوت</h1>
@@ -319,7 +326,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         </div>
       </header>
 
-      {(reconcileResult === "error" || reconcileResult === "ok" || (previewMode && reconcileResult === "preview")) ? (
+      {!staffRead && (reconcileResult === "error" || reconcileResult === "ok" || (previewMode && reconcileResult === "preview")) ? (
         <div
           className={`admin-case-detail__notice admin-case-detail__notice--warning`}
           role="status"
@@ -454,7 +461,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           )}
         </section>
 
-        <section className="admin-case-detail__panel">
+        {!staffRead ? <section className="admin-case-detail__panel">
           <div className="admin-case-detail__section-heading">
             <h2>آخرین رویدادهای سیستمی</h2>
             <p>رویدادهای persist‌شده CreditApplication؛ جدیدترین‌ها در این نما.</p>
@@ -478,10 +485,10 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
               <p>audit event قابل نمایش وجود ندارد.</p>
             </div>
           )}
-        </section>
+        </section> : <p>متن رویدادهای حسابرسی در اختیار مشاهده جزئیات کارکنان قرار ندارد.</p>}
       </div>
 
-      <section className="admin-case-detail__management" aria-label="reconcile پرونده">
+      {!staffRead ? <section className="admin-case-detail__management" aria-label="reconcile پرونده">
         <div className="admin-case-detail__management-copy">
           <h2>کنترل محدود اپراتور</h2>
           <p>
@@ -497,7 +504,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         ) : (
           <Badge value={item.applicationStatus}>در وضعیت فعلی عملیات پیشنهادی وجود ندارد</Badge>
         )}
-      </section>
+      </section> : null}
     </section>
   );
 }

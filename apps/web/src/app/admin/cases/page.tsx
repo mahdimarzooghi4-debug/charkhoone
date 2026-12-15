@@ -278,11 +278,11 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
             {items.map((item) => (
               <div className="admin-cases__row" role="row" key={item.creditApplicationId}>
                 <span role="cell">
-                  {staffRead ? <span>فقط مشاهده</span> : <Link
+                  {staffRead && !access.operations.canReadCaseDetail ? <span>فقط مشاهده</span> : <Link
                     className="admin-cases__manage"
                     href={`/admin/cases/${item.creditApplicationId}`}
                   >
-                    مدیریت
+                    {staffRead ? "مشاهده جزئیات" : "مدیریت"}
                   </Link>}
                 </span>
                 <span className="admin-cases__muted" role="cell">

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
-const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false, canCreateUser: false };
+const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false, canCreateUser: false, canReadCaseDetail: false };
 const staff = (p = {}, o = {}) => parseAdminPanelAccess({ mode: "staff", permissions: { ...directory, ...p }, operations: { ...queues, ...o } });
 
 test("no implicit staff access or malformed context", () => {
@@ -50,4 +50,16 @@ test("account create grant opens only explicit create form and action, not other
   assert.equal(mayEnterAdminRoute(a,"/admin/api/users/123/enabled","POST"),false);
   assert.equal(mayEnterAdminRoute(a,"/admin/users/internal-staff","GET"),false);
   assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users","POST"),false);
+});
+
+test("case detail grant is separate from case queue and never opens reconciliation", () => {
+  const id = "a136c6d2-667f-4b13-9864-b64f8b595f01";
+  const path = "/admin/cases/" + id;
+  const a = staff({}, {canReadCaseDetail:true});
+  assert.equal(mayEnterAdminRoute(a,path,"GET"),true);
+  assert.equal(mayEnterAdminRoute(a,path,"POST"),false);
+  assert.equal(mayEnterAdminRoute(a,path+"/other","GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/cases","GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/api/pilot/cases/"+id+"/reconcile","POST"),false);
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadCaseQueue:true}),path,"GET"),false);
 });

@@ -46,7 +46,7 @@ export function mutateInternalStaff(id: string, action: InternalStaffAction, use
   }
 }
 
-export const operationKeys = ["cases.queue.read", "payments.queue.read", "users.directory.read", "users.account.create"] as const;
+export const operationKeys = ["cases.queue.read", "payments.queue.read", "users.directory.read", "users.account.create", "cases.detail.read"] as const;
 export type OperationKey = (typeof operationKeys)[number];
 export type OperationGrant = { capability: OperationKey; revision: number; allowed: boolean };
 export function isOperationKey(value: unknown): value is OperationKey {

@@ -82,7 +82,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
                   <input type="hidden" name="action" value="operation"/><input type="hidden" name="id" value={row.id}/>
                   <input type="hidden" name="capability" value={key}/><input type="hidden" name="expectedRevision" value={current?.revision ?? 0}/>
                   <input type="hidden" name="allowed" value={String(!allowed)}/>
-                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : "ایجاد حساب کاربر"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
+                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : key === "users.account.create" ? "ایجاد حساب کاربر" : "مشاهده جزئیات پرونده"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
                   <button type="submit">{allowed ? "لغو اختیار" : "اعطای اختیار"}</button>
                 </form>;
               })}

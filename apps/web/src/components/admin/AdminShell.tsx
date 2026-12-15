@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { isCaseDetailPath } from "@/lib/adminRoutePolicy";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 
-export function AdminShell({ children, accessMode = "admin", staffPaths = [] }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[] }>) {
+export function AdminShell({ children, accessMode = "admin", staffPaths = [], staffCaseDetail = false }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[]; staffCaseDetail?: boolean }>) {
   const pathname = usePathname();
   const isAuthRoute = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
@@ -11,7 +12,7 @@ export function AdminShell({ children, accessMode = "admin", staffPaths = [] }: 
     return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
-  const allowed = accessMode === "admin" || (accessMode === "staff" && staffPaths.includes(pathname));
+  const allowed = accessMode === "admin" || (accessMode === "staff" && (staffPaths.includes(pathname) || (staffCaseDetail && isCaseDetailPath(pathname))));
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");
 
