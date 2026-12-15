@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
@@ -34,13 +35,30 @@ public static class CentralBrokerageRegistryEndpoints
         return Results.Ok(new { items = rows.Take(size), page = number, pageSize = size, hasMore = rows.Count > size });
     }
 
-    private static async Task<IResult> RegisterAsync(Guid brokerageId, RegisterBrokerageRequest request,
+    private static async Task<IResult> RegisterAsync(Guid brokerageId, HttpRequest httpRequest,
         ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
         IConfiguration config, TimeProvider time, CancellationToken ct)
     {
         if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
         if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
-        var name = request.Name?.Trim();
+        // Handle strict JSON parsing here so malformed or unknown input is a
+        // client error even when the host enables ThrowOnBadRequest.
+        if (!httpRequest.HasJsonContentType())
+            return Results.BadRequest(new { code = "brokerage_registration_invalid" });
+        RegisterBrokerageRequest? request;
+        try
+        {
+            request = await httpRequest.ReadFromJsonAsync<RegisterBrokerageRequest>(ct);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "brokerage_registration_invalid" });
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == StatusCodes.Status400BadRequest)
+        {
+            return Results.BadRequest(new { code = "brokerage_registration_invalid" });
+        }
+        var name = request?.Name?.Trim();
         if (brokerageId == Guid.Empty || string.IsNullOrWhiteSpace(name) || name.Length > 120 || name.Any(char.IsControl))
             return Results.BadRequest(new { code = "brokerage_registration_invalid" });
 

@@ -59,6 +59,10 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         Assert.Equal(HttpStatusCode.NotFound, (await off.PutAsJsonAsync(path, payload)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"{listPath}/{invalidId:D}", new { Name = " " })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"{listPath}/{invalidId:D}", new { Name = "Fixture", IsActive = true })).StatusCode);
+        using var malformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync($"{listPath}/{invalidId:D}", malformed)).StatusCode);
+        using var nullBody = new StringContent("null", System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync($"{listPath}/{invalidId:D}", nullBody)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync($"{listPath}?pageSize=101")).StatusCode);
         Assert.Equal(0, await db.Database.SqlQuery<int>(
             $"""SELECT count(*)::int AS "Value" FROM brokerage_partners WHERE "Id" = {id} OR "Id" = {invalidId}""").SingleAsync());
