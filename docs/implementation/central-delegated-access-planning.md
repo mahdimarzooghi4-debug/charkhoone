@@ -24,3 +24,7 @@ The platform-admin realm claim and the draft brokerage manager top-level role cl
 5. Code Review, Stage, QA, release approval and monitoring remain distinct. No merge, enabling flags, live migrations, deployments or real financial permissions in this planning/test slice.
 
 Next implementation prerequisite: inspect and reconcile current main with the draft brokerage branch (including migrations, Program registration and actual claim shape), then select the smallest central provisioning contract supported by approved source material. Unspecified policy remains open rather than hardcoded.
+
+## Unified identity extension
+
+The owner-approved mobile/web login direction, owner and tenant resource relationships, and credential lifecycle requirements are recorded in [unified identity and login policy](unified-identity-login-policy-v1.md). Apply those boundaries to the central and delegated access design; do not treat authentication as authorization.
