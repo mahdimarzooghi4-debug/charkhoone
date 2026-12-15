@@ -67,3 +67,18 @@ https://auth.char-khoone.ir/realms/master/.well-known/openid-configuration
 ## انتقال بعدی به سرور جدا
 
 پیش از انتقال، بکاپ PostgreSQL را با روش dump/restore مصوب بگیرید؛ volume را تنها منبع بکاپ تلقی نکنید. روی سرور مقصد ابتدا شبکهٔ ورودی چارخونه و TLS را بسازید، سپس DB و Keycloak را با همان نسخه و تنظیمات بالا بیاورید، صحت discovery و login را بررسی کنید و در پایان DNS/gateway را جابه‌جا کنید. volume را حذف نکنید و `start --import-realm` را روی realm دارای کاربران اجرا نکنید.
+
+## Controlled theme packaging (candidate only)
+
+The 12 committed assets are captured from the live server and pinned in `deploy/keycloak/themes/charkhoone-login/SHA256SUMS`. The remaining three exact WOFF2 assets originated from the deployed Web build (Next.js `next/font/google`, Vazirmatn). The operator must establish the exact build provenance and applicable license/notices before provisioning; no fonts are distributed by this repository change. A changed build is not assumed to produce the same bytes.
+
+From the approved checkout run `python3 scripts/release/verify-keycloak-theme.py --source`. To assemble a **new** external directory, supply an approved, already available font directory (no downloading or regeneration by the script):
+
+```sh
+python3 scripts/release/verify-keycloak-theme.py --prepare /opt/charkhoone/runtime/themes/charkhoone-login-APPROVED-SHA --font-dir /path/to/approved/font-directory
+python3 scripts/release/verify-keycloak-theme.py --runtime-root /opt/charkhoone/runtime/themes/charkhoone-login-APPROVED-SHA
+````
+
+Replace APPROVED-SHA with the exact approved release SHA. The runtime parent must exist, be operator-controlled and not writable by the container; maintain readable directory traversal and file modes. For the existing live directory, verify it in place using --runtime-root; do not overwrite or recreate it. No secrets belong in the theme. A missing, extra, changed or symlinked asset blocks the verifier. These checks are mandatory operator preflight, not automatic Compose enforcement of hashes or a license grant.
+
+Set CHARKHOONE_LOGIN_THEME_PATH to that verified absolute directory in the private identity env and add `-f deploy/keycloak/compose.identity.theme.yaml` AFTER the base identity Compose file for every identity command using this opt-in configuration. Run config --quiet before any approved release. The override mounts only the theme read-only with create_host_path disabled, leaving the base stack unchanged. Do not select or change a realm theme, restart Keycloak, import a realm or deploy without explicit approval; record the existing realm theme before any eventual change. Verify the exact Keycloak version, template compatibility, license notices, browser login/error/required-action flows and client isolation. Rollback uses the prior verified theme path and prior realm setting, never deletes the identity database.

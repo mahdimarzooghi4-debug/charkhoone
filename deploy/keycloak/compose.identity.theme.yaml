@@ -1,0 +1,10 @@
+# Opt-in only. Verify the complete external theme directory before use.
+services:
+  keycloak:
+    volumes:
+      - type: bind
+        source: ${CHARKHOONE_LOGIN_THEME_PATH:?set the verified absolute runtime theme directory}
+        target: /opt/keycloak/themes/charkhoone-login
+        read_only: true
+        bind:
+          create_host_path: false

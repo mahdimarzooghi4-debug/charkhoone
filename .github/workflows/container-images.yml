@@ -25,6 +25,18 @@ jobs:
           python3 scripts/release/verify-ci-dependency-pins.py
           python3 scripts/release/verify-node-dependency-locks.py
           python3 scripts/release/verify-admin-release-wiring.py
+          python3 scripts/release/verify-keycloak-theme.py --source
+          python3 scripts/release/verify-keycloak-theme.py --self-test
+      - name: Validate opt-in Keycloak theme compose
+        env:
+          CHARKHOONE_KEYCLOAK_IMAGE: example.invalid/keycloak:fixture
+          CHARKHOONE_IDENTITY_POSTGRES_IMAGE: example.invalid/postgres:fixture
+          CHARKHOONE_IDENTITY_DB_PASSWORD: fixture-only
+          CHARKHOONE_AUTH_BASE_URL: https://identity.example.test
+          CHARKHOONE_LOGIN_THEME_PATH: /tmp/charkhoone-theme-fixture
+        run: |
+          docker compose -f deploy/keycloak/compose.identity.yaml -f deploy/keycloak/compose.identity.theme.yaml config --quiet
+          docker compose -f deploy/keycloak/compose.identity.yaml -f deploy/keycloak/compose.identity.theme.yaml config --format json | python3 -c 'import json,sys; v=json.load(sys.stdin)["services"]["keycloak"]["volumes"]; assert len(v)==1 and v[0]["target"]=="/opt/keycloak/themes/charkhoone-login" and v[0]["read_only"] and not v[0]["bind"]["create_host_path"]'
       - name: Render provider-neutral release compose
         shell: bash
         env:

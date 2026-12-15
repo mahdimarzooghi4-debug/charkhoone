@@ -8,3 +8,7 @@ Three font binaries are deliberately not committed here. The exact deployed file
 - f13113086225013b-s.10ayu6ka6csf1.woff2: a448627c36553c00e67cc488376e13f8f4211f3ddc9d12de22e48a468d306a90
 
 Confirm the origin and license of these exact generated font assets and provision them in the theme's login/resources/fonts directory on the target using the approved source/build process. Until then, the theme is not a self-contained release asset. No live mount, realm setting, image or deployment is changed by this capture. Review the copied Keycloak template overrides against the exact deployed Keycloak 26.7.3 parent and upstream license/notice requirements before release. Verify normal login, incorrect credentials, required actions, alternate login flows, accessibility and client isolation with the real provider before approval. The displayed admin username label and placeholder and fallback language are preserved as supplied, not corrected in this capture.
+
+## Packaging
+
+Use the SHA256SUMS manifest and `scripts/release/verify-keycloak-theme.py` to verify source and the complete external runtime directory. The opt-in Compose override and operator instructions are in `../../production-setup.md`. The original operator script copied the fonts from the deployed Next.js static media; `apps/web/src/app/layout.tsx` declares Vazirmatn via next/font/google. This establishes the technical path, not licensing or independent reproducibility of the exact font binaries.
