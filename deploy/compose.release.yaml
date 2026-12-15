@@ -137,7 +137,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - REDISCLI_AUTH=$(sed -n 's/^requirepass //p' /run/redis.conf) redis-cli ping | grep -qx PONG
+        - sed -n 's/^requirepass //p' /run/redis.conf | (read -r REDISCLI_AUTH && export REDISCLI_AUTH && redis-cli ping | grep -qx PONG)
       interval: 10s
       timeout: 5s
       retries: 5
