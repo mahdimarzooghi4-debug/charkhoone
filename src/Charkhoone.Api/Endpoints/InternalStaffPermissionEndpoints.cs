@@ -22,6 +22,7 @@ public static class InternalStaffPermissionEndpoints
         var staff = api.MapGroup("/internal-staff/directories").RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         staff.MapGet("/access", EffectiveAccessAsync);
+        staff.MapGet("/panel-access", PanelAccessAsync);
         Map(staff, "/banks", InternalDirectory.Banks);
         Map(staff, "/organizations", InternalDirectory.Organizations);
         Map(staff, "/brokerages", InternalDirectory.Brokerages);
@@ -125,21 +126,41 @@ public static class InternalStaffPermissionEndpoints
         !string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) &&
         principal.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
 
+    private static async Task<IResult> PanelAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+    {
+        if (principal.Identity?.IsAuthenticated != true) return Results.Forbid();
+        // This is a presentation context, not a grant or replacement for endpoint authorization.
+        if (PlatformAdminRole.IsAssigned(principal))
+            return Results.Ok(new { mode = "admin" });
+        if (!RuntimeEnabled(config)) return Results.NotFound();
+        if (VerifiedSubject(principal) is not { } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        var effective = await ReadAvailableAsync(actor, subject, service, config, ct);
+        if (effective is null) return Results.NotFound();
+        return Results.Ok(new { mode = "staff", permissions = effective });
+    }
+
+    private static async Task<InternalDirectoryPermissionSet?> ReadAvailableAsync(Guid actor, string subject,
+        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+    {
+        var grant = await service.ReadEffectiveAsync(actor, subject, ct);
+        if (grant is null) return null;
+        var effective = new InternalDirectoryPermissionSet(
+            grant.CanReadBanks && SourceEnabled(InternalDirectory.Banks, config),
+            grant.CanReadOrganizations && SourceEnabled(InternalDirectory.Organizations, config),
+            grant.CanReadBrokerages && SourceEnabled(InternalDirectory.Brokerages, config));
+        return effective.CanReadBanks || effective.CanReadOrganizations || effective.CanReadBrokerages ? effective : null;
+    }
+
     private static async Task<IResult> EffectiveAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
         EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
     {
         if (!RuntimeEnabled(config)) return Results.NotFound();
         if (VerifiedSubject(principal) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
-        var grant = await service.ReadEffectiveAsync(actor, subject, ct);
-        if (grant is null) return Results.NotFound();
-        var effective = new InternalDirectoryPermissionSet(
-            grant.CanReadBanks && SourceEnabled(InternalDirectory.Banks, config),
-            grant.CanReadOrganizations && SourceEnabled(InternalDirectory.Organizations, config),
-            grant.CanReadBrokerages && SourceEnabled(InternalDirectory.Brokerages, config));
-        if (!effective.CanReadBanks && !effective.CanReadOrganizations && !effective.CanReadBrokerages)
-            return Results.NotFound();
-        return Results.Ok(effective);
+        var effective = await ReadAvailableAsync(actor, subject, service, config, ct);
+        return effective is null ? Results.NotFound() : Results.Ok(effective);
     }
 
     private static async Task<IResult> ListAsync(InternalDirectory directory, int? page, int? pageSize,
