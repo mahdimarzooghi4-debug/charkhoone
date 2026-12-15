@@ -1,0 +1,8 @@
+
+body, .pf-v5-c-login { direction: rtl; font-family: Tahoma, Arial, sans-serif !important; background: #f1f4f3 !important; }
+.pf-v5-c-login__main { border-radius: 20px; box-shadow: 0 16px 40px #063f361c; overflow: hidden; }
+.pf-v5-c-login__main-header { border-top: 5px solid #f39200; }
+#kc-header-wrapper { display:block; width:170px; height:68px; margin:0 auto 18px; font-size:0; background:url("../img/login-card.png") center/contain no-repeat; }
+#kc-page-title { color:#123f37; font-weight:700; }
+.pf-v5-c-form-control { direction:rtl; border-radius:10px; }
+.pf-v5-c-button.pf-m-primary { background:#0b4038; border-radius:10px; min-height:46px; }

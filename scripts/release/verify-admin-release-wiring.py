@@ -128,6 +128,58 @@ for prohibited in (
         f"release env example must not contain enabled/credential-like production values: {prohibited}",
     )
 
+sidebar = read(ROOT / "apps/web/src/components/admin/AdminSidebar.tsx")
+shell = read(ROOT / "apps/web/src/components/admin/AdminShell.tsx")
+require(
+    '<form method="post" action="/admin/logout"' in sidebar
+    and '<button type="submit" className="admin-sidebar__link admin-sidebar__logout">' in sidebar
+    and "خروج از حساب کاربری" in sidebar,
+    "admin logout must be a native POST navigation to the gateway logout route",
+)
+require(
+    re.search(r'<Link[^>]*href="/admin/(?:logout|login)"[^>]*admin-sidebar__logout', sidebar) is None,
+    "logout must not use a prefetchable client-side navigation or link to login",
+)
+require(
+    'pathname === "/admin/users"' in shell and 'pathname.startsWith("/admin/users/")' not in shell,
+    "only the live users list may suppress the preview notice",
+)
+
+# Static contract: a private, persistent session store and a same-origin POST
+# logout. The container workflow separately exercises the Nginx routes.
+for token in (
+    "--cookie-refresh=2m", "--cookie-csrf-per-request=true",
+    "--cookie-csrf-per-request-limit=5", "--prompt=login",
+    "--session-store-type=redis", "--redis-connection-url=redis://session-redis:6379/0",
+    "--cookie-name=_charkhoone_admin_session", "logout?id_token_hint={id_token}",
+    "OAUTH2_PROXY_REDIS_PASSWORD: ${CHARKHOONE_SESSION_REDIS_PASSWORD:?",
+):
+    require(token in compose, f"missing session wiring: {token}")
+require("--cookie-refresh=1h" not in compose, "hourly refresh is incompatible with five-minute tokens")
+redis_block = compose.split("  session-redis:\n", 1)[-1].split("\n  nginx:", 1)[0]
+require(
+    "ports:" not in redis_block and "admin-session" in redis_block
+    and "session-redis-data:/data" in redis_block and "mem_limit: 128m" in redis_block
+    and "create_host_path: false" in redis_block and "read_only: true" in redis_block,
+    "Redis must use private networking, persistent storage, bounded memory and an existing external config",
+)
+require("name: charkhoone-admin-session\n    internal: true" in compose, "session network must be internal")
+for token in ("CHARKHOONE_SESSION_REDIS_IMAGE=", "CHARKHOONE_SESSION_REDIS_PASSWORD=", "CHARKHOONE_SESSION_REDIS_CONFIG_PATH="):
+    require(token in release_env, f"missing session release input: {token}")
+require(
+    nginx.count("auth_request_set $ck_session_cookie $upstream_http_set_cookie;") == 3
+    and nginx.count("add_header Set-Cookie $ck_session_cookie always;") == 3,
+    "all admin auth_request routes must relay refreshed session cookies",
+)
+for token in (
+    "location ^~ /oauth2/sign_out", "location = /admin/logout",
+    'if ($request_method != POST) { return 405; }',
+    'if ($http_origin != "https://$host") { return 403; }',
+    "proxy_method GET;", "proxy_pass http://admin-auth:4180/oauth2/sign_out?rd=%2Fadmin%2Flogin;",
+    "location = /admin/login", "return 302 /oauth2/start?rd=%2Fadmin;",
+):
+    require(token in nginx, f"missing gateway session contract: {token}")
+
 if failures:
     for failure in failures:
         print(f"admin release wiring verification failed: {failure}", file=sys.stderr)

@@ -11,7 +11,9 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
+  // Only the users list is live; its legacy detail route is still a preview.
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" ||
+    pathname === "/admin/users" ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");
 
   return (

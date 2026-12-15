@@ -91,19 +91,56 @@ services:
       - --set-xauthrequest=true
       - --pass-access-token=true
       - --code-challenge-method=S256
+      - --cookie-csrf-per-request=true
+      - --cookie-csrf-per-request-limit=5
       - --skip-provider-button=true
       - --cookie-secure=true
       - --cookie-samesite=lax
       - --cookie-expire=24h
-      - --cookie-refresh=1h
+      - --cookie-refresh=2m
+      - --prompt=login
+      - --session-store-type=redis
+      - --redis-connection-url=redis://session-redis:6379/0
+      - --cookie-name=_charkhoone_admin_session
+      - "--backend-logout-url=${CHARKHOONE_ADMIN_OIDC_ISSUER:?set the Charkhoone Keycloak realm issuer}/protocol/openid-connect/logout?id_token_hint={id_token}"
       - --trusted-proxy-ip=172.16.0.0/12
     environment:
+      OAUTH2_PROXY_REDIS_PASSWORD: ${CHARKHOONE_SESSION_REDIS_PASSWORD:?set the Redis session password}
       OAUTH2_PROXY_CLIENT_SECRET: ${CHARKHOONE_ADMIN_WEB_CLIENT_SECRET:?set the admin web OIDC client secret}
       OAUTH2_PROXY_COOKIE_SECRET: ${CHARKHOONE_ADMIN_OAUTH_COOKIE_SECRET:?set a unique 32-byte base64url cookie secret}
     expose:
       - "4180"
     networks:
       - admin-auth
+      - admin-session
+    depends_on:
+      session-redis:
+        condition: service_healthy
+
+  session-redis:
+    image: ${CHARKHOONE_SESSION_REDIS_IMAGE:?set an immutable Redis image reference}
+    restart: unless-stopped
+    command: ["redis-server", "/run/redis.conf"]
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: ${CHARKHOONE_SESSION_REDIS_CONFIG_PATH:-../runtime/session-redis/redis.conf}
+        target: /run/redis.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - session-redis-data:/data
+    networks:
+      - admin-session
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - sed -n 's/^requirepass //p' /run/redis.conf | (read -r REDISCLI_AUTH && export REDISCLI_AUTH && redis-cli ping | grep -qx PONG)
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   nginx:
     image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
@@ -124,6 +161,9 @@ services:
           - charkhoone-admin
 
 networks:
+  admin-session:
+    name: charkhoone-admin-session
+    internal: true
   admin-auth:
     name: charkhoone-admin-auth
   identity-admin-api:
@@ -135,3 +175,6 @@ networks:
   charkhoone-edge:
     name: ${CHARKHOONE_EDGE_NETWORK:-charkhoone_edge}
     external: true
+
+volumes:
+  session-redis-data:

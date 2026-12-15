@@ -56,10 +56,13 @@ export function AdminSidebar() {
         })}
       </nav>
 
-      <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
-        <span>صفحهٔ ورود مدیران</span>
-        <SidebarIcon name="logout" />
-      </Link>
+      {/* Native POST navigation; no prefetch or confirmation dialog. */}
+      <form method="post" action="/admin/logout" className="admin-sidebar__logout-form">
+        <button type="submit" className="admin-sidebar__link admin-sidebar__logout">
+          <span>خروج از حساب کاربری</span>
+          <SidebarIcon name="logout" />
+        </button>
+      </form>
     </aside>
   );
 }
