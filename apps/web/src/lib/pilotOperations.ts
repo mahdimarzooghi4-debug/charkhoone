@@ -339,7 +339,8 @@ export async function pilotApiRequest<T>(
     /^\/api\/v1\/admin\/(banks|organizations)\/[0-9a-f-]{36}\/(manager-nominations\/(current|[0-9a-f-]{36}(\/cancel|\/staff-delegation(\/revoke)?)?)|staff-nominations(\/[0-9a-f-]{36}(\/cancel)?)?)$/i.test(target.pathname) ||
     /^\/api\/v1\/admin\/(banks|organizations|brokerages)(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i.test(target.pathname);
   const allowedStaffRead = (init.method ?? "GET").toUpperCase() === "GET" &&
-    /^\/api\/v1\/internal-staff\/directories\/(access|panel-access|banks|organizations|brokerages)$/.test(target.pathname);
+    (/^\/api\/v1\/internal-staff\/directories\/(access|panel-access|banks|organizations|brokerages)$/.test(target.pathname) ||
+    /^\/api\/v1\/internal-staff\/operations\/(cases|payments)$/.test(target.pathname));
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
   if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !allowedStaffRead)) {
     throw new PilotApiError(

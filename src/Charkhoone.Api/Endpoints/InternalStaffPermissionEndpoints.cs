@@ -127,18 +127,31 @@ public static class InternalStaffPermissionEndpoints
         principal.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
 
     private static async Task<IResult> PanelAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
-        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+        EfInternalStaffPermissions service, EfInternalStaffOperations operations, IConfiguration config,
+        PilotOperationsOptions pilot, CancellationToken ct)
     {
         if (principal.Identity?.IsAuthenticated != true) return Results.Forbid();
         // This is a presentation context, not a grant or replacement for endpoint authorization.
         if (PlatformAdminRole.IsAssigned(principal))
             return Results.Ok(new { mode = "admin" });
-        if (!RuntimeEnabled(config)) return Results.NotFound();
+        var directoryEnabled = RuntimeEnabled(config);
+        var operationsEnabled = InternalStaffOperationEndpoints.RuntimeEnabled(config, pilot);
+        if (!directoryEnabled && !operationsEnabled) return Results.NotFound();
         if (VerifiedSubject(principal) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
-        var effective = await ReadAvailableAsync(actor, subject, service, config, ct);
-        if (effective is null) return Results.NotFound();
-        return Results.Ok(new { mode = "staff", permissions = effective });
+        var effective = directoryEnabled ? await ReadAvailableAsync(actor, subject, service, config, ct) : null;
+        IReadOnlyList<string> keys = operationsEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
+        if (effective is null && keys.Count == 0) return Results.NotFound();
+        return Results.Ok(new
+        {
+            mode = "staff",
+            permissions = effective ?? new InternalDirectoryPermissionSet(false, false, false),
+            operations = new
+            {
+                canReadCaseQueue = keys.Contains(InternalStaffOperation.CaseQueueRead),
+                canReadPaymentQueue = keys.Contains(InternalStaffOperation.PaymentQueueRead)
+            }
+        });
     }
 
     private static async Task<InternalDirectoryPermissionSet?> ReadAvailableAsync(Guid actor, string subject,

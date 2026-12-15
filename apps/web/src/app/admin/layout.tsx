@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import { readAdminPanelAccess, staffPanelPaths } from "@/lib/adminPanelAccess";
 import "./admin.css";
 import "./users.css";
 import "./preview.css";
@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const access = await readAdminPanelAccess();
-  return <AdminShell accessMode={access.mode}>{children}</AdminShell>;
+  return <AdminShell accessMode={access.mode} staffPaths={staffPanelPaths(access)}>{children}</AdminShell>;
 }

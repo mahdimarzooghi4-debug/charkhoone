@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
   getPilotPayments,
   isAdminPreviewMode,
@@ -170,6 +172,10 @@ function FailureState({ error }: { error: unknown }) {
 }
 
 export default async function AdminPaymentsPage({ searchParams }: { searchParams: SearchParams }) {
+  const access = await readAdminPanelAccess();
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadPaymentQueue))
+    return <p role="alert">دسترسی تأیید نشد.</p>;
+  const staffRead = access.mode === "staff";
   const query = await searchParams;
   const previewMode = isAdminPreviewMode();
   const page = parsePage(firstValue(query.page));
@@ -177,7 +183,9 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
 
   let response: Awaited<ReturnType<typeof getPilotPayments>>;
   try {
-    response = await getPilotPayments(page, PAGE_SIZE, status);
+    const requestQuery = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    if (status) requestQuery.set("status", status);
+    response = staffRead ? await pilotApiRequest<Awaited<ReturnType<typeof getPilotPayments>>>(`/api/v1/internal-staff/operations/payments?${requestQuery}`) : await getPilotPayments(page, PAGE_SIZE, status);
   } catch (error) {
     return (
       <section className="admin-payments" data-name="Admin / Pilot Payments">
@@ -271,7 +279,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
             {items.map((item) => (
               <div className="admin-payments__row" role="row" key={item.paymentInstructionId}>
                 <span role="cell">
-                  {item.creditApplicationId ? (
+                  {!staffRead && item.creditApplicationId ? (
                     <Link
                       className="admin-payments__action admin-payments__action--secondary"
                       href={`/admin/cases/${item.creditApplicationId}`}

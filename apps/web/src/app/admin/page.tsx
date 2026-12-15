@@ -14,7 +14,9 @@ export default async function AdminDashboardPage() {
   if (access.mode === "denied") return <p role="alert">دسترسی تأیید نشد.</p>;
   if (access.mode === "staff") return <section className="admin-dashboard" dir="rtl">
     <h1>داشبورد عملیات</h1><p>امکانات بر اساس اختیارات فعلی شما نمایش داده می‌شوند.</p>
-    <Link className="admin-dashboard__button" href="/admin/partners">مشاهده همکاران مجاز</Link>
+    {Object.values(access.permissions).some(Boolean) ? <Link className="admin-dashboard__button" href="/admin/partners">مشاهده همکاران مجاز</Link> : null}
+    {access.operations.canReadCaseQueue ? <Link className="admin-dashboard__button" href="/admin/cases">مشاهده صف پرونده‌ها</Link> : null}
+    {access.operations.canReadPaymentQueue ? <Link className="admin-dashboard__button" href="/admin/payments">مشاهده صف پرداخت‌ها</Link> : null}
   </section>;
   const previewMode = isAdminPreviewMode();
   return (

@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 
-export function AdminShell({ children, accessMode = "admin" }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied" }>) {
+export function AdminShell({ children, accessMode = "admin", staffPaths = [] }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[] }>) {
   const pathname = usePathname();
   const isAuthRoute = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
@@ -11,7 +11,7 @@ export function AdminShell({ children, accessMode = "admin" }: Readonly<{ childr
     return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
-  const allowed = accessMode === "admin" || (accessMode === "staff" && (pathname === "/admin" || pathname === "/admin/partners"));
+  const allowed = accessMode === "admin" || (accessMode === "staff" && staffPaths.includes(pathname));
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");
 
@@ -23,7 +23,7 @@ export function AdminShell({ children, accessMode = "admin" }: Readonly<{ childr
           {allowed ? children : <p role="alert">دسترسی به این بخش تأیید نشد.</p>}
         </div>
       </main>
-      <AdminSidebar accessMode={accessMode} />
+      <AdminSidebar accessMode={accessMode} staffPaths={staffPaths} />
     </div>
   );
 }

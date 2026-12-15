@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import {
   getPilotCase,
   isAdminPreviewMode,
@@ -278,6 +279,7 @@ function FinancialEvidence({ item }: { item: PilotCaseDetail }) {
 }
 
 export default async function AdminCaseDetailPage({ params, searchParams }: PageProps) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   const { id } = await params;
   const query = await searchParams;
 

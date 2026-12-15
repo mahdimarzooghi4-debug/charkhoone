@@ -315,6 +315,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var cases = "/api/v1/internal-staff/operations/cases?page=1&pageSize=1";
         var payments = "/api/v1/internal-staff/operations/payments?page=1&pageSize=1";
         var grantCase = new { expectedRevision = 0L, allowed = true };
+        var panel = "/api/v1/internal-staff/directories/panel-access";
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
@@ -323,6 +324,8 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var concurrent = await Task.WhenAll(admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase),
             admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase));
         Assert.All(concurrent, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
+        Assert.Equal(new QueueAccess(true, false), (await staff.GetFromJsonAsync<QueuePanelAccess>(panel))!.Operations);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(panel)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(cases)).StatusCode);
@@ -339,6 +342,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
             new { expectedRevision = 1L, allowed = false })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
+        Assert.Equal(new QueueAccess(false, true), (await staff.GetFromJsonAsync<QueuePanelAccess>(panel))!.Operations);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(payments)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(operations + "/cases.queue.read", grantCase)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
@@ -347,6 +351,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(operations)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(operations)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(nomination + "/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(payments)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(operations + "/cases.queue.read",
@@ -357,6 +362,8 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             x.AggregateType == "InternalStaffOperationPermission"));
     }
 
+    public sealed record QueueAccess(bool CanReadCaseQueue, bool CanReadPaymentQueue);
+    public sealed record QueuePanelAccess(string Mode, QueueAccess Operations);
     public sealed record Binding(Guid UserId);
     public sealed record GrantRevision(long Revision);
     public sealed record EffectiveDirectoryAccess(bool CanReadBanks, bool CanReadOrganizations, bool CanReadBrokerages);

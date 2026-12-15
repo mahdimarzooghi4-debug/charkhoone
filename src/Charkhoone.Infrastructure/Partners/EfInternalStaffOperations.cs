@@ -97,6 +97,21 @@ public sealed class EfInternalStaffOperations(CharkhooneDbContext db)
         return NominationOutcome.Created;
     }
 
+    public async Task<IReadOnlyList<string>> ReadEffectiveKeysAsync(Guid actor, string subject, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!string.Equals(await LockUserAsync(actor, ct), subject, StringComparison.Ordinal)) return [];
+        var nomination = await db.Database.SqlQuery<Guid>(
+            $"""
+            SELECT "Id" AS "Value" FROM internal_staff_nominations
+            WHERE "UserId" = {actor} AND "Subject" = {subject} AND "CancelledAtUtc" IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (nomination == Guid.Empty) return [];
+        var rows = await ReadAsync(nomination, ct);
+        return (rows ?? []).Where(row => row.Allowed && InternalStaffOperation.IsKnown(row.Capability))
+            .Select(row => row.Capability).ToArray();
+    }
+
     // Same user-row lock as nomination cancellation and permission mutations. The callback
     // must use the scoped read-only service; do not use this for external calls or writes.
     public async Task<T?> WithReadAccessAsync<T>(Guid actor, string subject, string key, Func<Task<T>> read,

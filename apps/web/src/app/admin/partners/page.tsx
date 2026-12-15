@@ -15,6 +15,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
   const access = await readAdminPanelAccess();
   if (access.mode === "denied") return <p role="alert">دسترسی تأیید نشد.</p>;
   const query = await searchParams;
+  if (access.mode === "staff" && !Object.values(access.permissions).some(Boolean)) return <p role="alert">دسترسی تأیید نشد.</p>;
   if (access.mode === "staff") return <StaffPartnerDirectory query={query} permissions={access.permissions}/>;
   const requested = first(query.kind);
   const kind = isPartnerKind(requested) ? requested : "banks";
