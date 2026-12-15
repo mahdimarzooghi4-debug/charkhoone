@@ -16,22 +16,26 @@ public static class PartnerStaffNominationEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         Map(route.MapGroup("/banks/{partnerId:guid}/staff-nominations"), CentralPartnerKind.Bank);
         Map(route.MapGroup("/organizations/{partnerId:guid}/staff-nominations"), CentralPartnerKind.Organization);
+        var delegated = api.MapGroup("/partners").RequireAuthorization()
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        Map(delegated.MapGroup("/banks/{partnerId:guid}/staff-nominations"), CentralPartnerKind.Bank, true);
+        Map(delegated.MapGroup("/organizations/{partnerId:guid}/staff-nominations"), CentralPartnerKind.Organization, true);
         return api;
     }
 
-    private static void Map(RouteGroupBuilder route, CentralPartnerKind kind)
+    private static void Map(RouteGroupBuilder route, CentralPartnerKind kind, bool delegated = false)
     {
         route.MapGet("", (Guid partnerId, int? page, int? pageSize, ClaimsPrincipal principal, IUserIdentityLookup users,
             EfPartnerStaffNominations service, IConfiguration config, CancellationToken ct) =>
-            ListAsync(kind, partnerId, page, pageSize, principal, users, service, config, ct));
+            ListAsync(kind, partnerId, page, pageSize, principal, users, service, config, ct, delegated));
         route.MapPut("/{nominationId:guid}", (Guid partnerId, Guid nominationId, HttpRequest request,
             ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
             IConfiguration config, TimeProvider time, CancellationToken ct) =>
-            NominateAsync(kind, partnerId, nominationId, request, principal, users, service, config, time, ct));
+            NominateAsync(kind, partnerId, nominationId, request, principal, users, service, config, time, ct, delegated));
         route.MapPost("/{nominationId:guid}/cancel", (Guid partnerId, Guid nominationId, HttpRequest request,
             ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
             IConfiguration config, TimeProvider time, CancellationToken ct) =>
-            CancelAsync(kind, partnerId, nominationId, request, principal, users, service, config, time, ct));
+            CancelAsync(kind, partnerId, nominationId, request, principal, users, service, config, time, ct, delegated));
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -46,6 +50,24 @@ public static class PartnerStaffNominationEndpoints
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
 
+    private static bool DelegatedEnabled(CentralPartnerKind kind, IConfiguration config) =>
+        config.GetValue<bool>("CentralPartnerDirectory:DelegatedStaffRuntimeEnabled") &&
+        PartnerStaffDelegationEndpoints.Enabled(kind, config);
+
+    private static async Task<StaffDelegationActor?> DelegatedActor(CentralPartnerKind kind, ClaimsPrincipal principal,
+        IUserIdentityLookup users, CancellationToken ct)
+    {
+        var role = kind == CentralPartnerKind.Bank ? "bank-staff" : "organization-staff";
+        if (principal.Identity?.IsAuthenticated != true ||
+            !principal.Claims.Any(c => c.Type == "charkhoone_roles" && c.Value == role) ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } actor)
+            return null;
+        return new(actor, subject);
+    }
+
     private static IResult Invalid() => Results.BadRequest(new { code = "staff_nomination_invalid" });
     private static IResult Result(StaffNominationResult result) => result.Outcome switch
     {
@@ -57,23 +79,26 @@ public static class PartnerStaffNominationEndpoints
 
     private static async Task<IResult> ListAsync(CentralPartnerKind kind, Guid partner, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service, IConfiguration config,
-        CancellationToken ct)
+        CancellationToken ct, bool delegated)
     {
-        if (!Enabled(kind, config)) return Results.NotFound();
-        if (await Actor(principal, users, ct) is null) return Results.Forbid();
+        if (!Enabled(kind, config) || (delegated && !DelegatedEnabled(kind, config))) return Results.NotFound();
+        var context = delegated ? await DelegatedActor(kind, principal, users, ct) : null;
+        if (delegated ? context is null : await Actor(principal, users, ct) is null) return Results.Forbid();
         var number = page ?? 1;
         var size = pageSize ?? 25;
         if (partner == Guid.Empty || number is < 1 or > 10000 || size is < 1 or > 100) return Invalid();
-        var rows = await service.ListAsync(kind, partner, (number - 1) * size, size + 1, ct);
+        var rows = await service.ListAsync(kind, partner, (number - 1) * size, size + 1, ct, context);
         return rows is null ? Results.NotFound() : Results.Ok(new { items = rows.Take(size), page = number, pageSize = size, hasMore = rows.Count > size });
     }
 
     private static async Task<IResult> NominateAsync(CentralPartnerKind kind, Guid partner, Guid nomination,
         HttpRequest request, ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
-        IConfiguration config, TimeProvider time, CancellationToken ct)
+        IConfiguration config, TimeProvider time, CancellationToken ct, bool delegated)
     {
-        if (!Enabled(kind, config)) return Results.NotFound();
-        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (!Enabled(kind, config) || (delegated && !DelegatedEnabled(kind, config))) return Results.NotFound();
+        var context = delegated ? await DelegatedActor(kind, principal, users, ct) : null;
+        var resolved = delegated ? context?.UserId : await Actor(principal, users, ct);
+        if (resolved is not { } actor) return Results.Forbid();
         if (!request.HasJsonContentType()) return Invalid();
         NominationRequest? input;
         try { input = await request.ReadFromJsonAsync<NominationRequest>(ct); }
@@ -81,17 +106,19 @@ public static class PartnerStaffNominationEndpoints
         catch (BadHttpRequestException error) when (error.StatusCode == StatusCodes.Status400BadRequest) { return Invalid(); }
         if (partner == Guid.Empty || nomination == Guid.Empty || input?.UserId is not { } target ||
             target == Guid.Empty || target == actor) return Invalid();
-        return Result(await service.NominateAsync(kind, partner, nomination, target, actor, time.GetUtcNow(), ct));
+        return Result(await service.NominateAsync(kind, partner, nomination, target, actor, time.GetUtcNow(), ct, context));
     }
 
     private static async Task<IResult> CancelAsync(CentralPartnerKind kind, Guid partner, Guid nomination,
         HttpRequest request, ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
-        IConfiguration config, TimeProvider time, CancellationToken ct)
+        IConfiguration config, TimeProvider time, CancellationToken ct, bool delegated)
     {
-        if (!Enabled(kind, config)) return Results.NotFound();
-        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (!Enabled(kind, config) || (delegated && !DelegatedEnabled(kind, config))) return Results.NotFound();
+        var context = delegated ? await DelegatedActor(kind, principal, users, ct) : null;
+        var resolved = delegated ? context?.UserId : await Actor(principal, users, ct);
+        if (resolved is not { } actor) return Results.Forbid();
         if (partner == Guid.Empty || nomination == Guid.Empty ||
             request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false) return Invalid();
-        return Result(await service.CancelAsync(kind, partner, nomination, actor, time.GetUtcNow(), ct));
+        return Result(await service.CancelAsync(kind, partner, nomination, actor, time.GetUtcNow(), ct, context));
     }
 }

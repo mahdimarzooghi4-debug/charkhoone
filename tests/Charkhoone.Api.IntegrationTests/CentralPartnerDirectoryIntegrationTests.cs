@@ -248,6 +248,105 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
     public sealed record StaffItem(Guid UserId);
     public sealed record StaffPage(List<StaffItem> Items, bool HasMore);
 
+    [Fact]
+    public async Task DelegatedStaffPermissionsRequireExplicitGrantAndLiveScopedNomination()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var staff = Guid.NewGuid();
+        var partner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var nomination = Guid.NewGuid();
+        var staffNomination = Guid.NewGuid();
+        var adminSubject = $"partner-directory-admin-{actor:D}";
+        var managerSubject = $"delegated-manager-{manager:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = actor, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = manager, OidcSubject = managerSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = staff, OidcSubject = $"staff-{staff:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES
+                ({partner}, {$"fixture-{partner:D}"}, 'Fixture bank'), ({other}, {$"fixture-{other:D}"}, 'Other bank');
+            INSERT INTO central_organization_directory ("Id", "Name") VALUES ({partner}, 'Fixture organization');
+            """);
+
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "BanksEnabled", "OrganizationsEnabled", "ManagerNominationsEnabled",
+                         "StaffNominationsEnabled", "StaffDelegationsEnabled", "DelegatedStaffRuntimeEnabled" })
+                builder.UseSetting($"CentralPartnerDirectory:{flag}", "true");
+            builder.ConfigureServices(services =>
+                services.AddSingleton<IClaimsTransformation>(new DelegationFixtureRole(managerSubject)));
+        });
+        using var admin = enabled.CreateClient();
+        using var delegated = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        delegated.DefaultRequestHeaders.Add("X-Test-Subject", managerSubject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-{staff:D}");
+
+        string ManagerPath(string kind) => $"/api/v1/admin/{kind}/{partner:D}/manager-nominations/{nomination:D}";
+        string StaffPath(string kind, Guid scope) => $"/api/v1/partners/{kind}/{scope:D}/staff-nominations";
+        var bank = StaffPath("banks", partner);
+        var org = StaffPath("organizations", partner);
+        var bankManager = ManagerPath("banks");
+        var orgManager = ManagerPath("organizations");
+        var grant = bankManager + "/staff-delegation";
+        var orgGrant = orgManager + "/staff-delegation";
+        var permissions = new { canList = true, canNominate = true, canCancel = false };
+
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(bankManager, new { userId = manager })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(orgManager, new { userId = manager })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await delegated.PutAsJsonAsync(grant, permissions)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canList = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canList = false, canNominate = false, canCancel = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, permissions)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, permissions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, new { canList = true, canNominate = true, canCancel = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(StaffPath("banks", other))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = manager })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = staff })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.PostAsync($"{bank}/{staffNomination:D}/cancel", null)).StatusCode);
+        Assert.Equal(staff, Assert.Single((await delegated.GetFromJsonAsync<StaffPage>(bank))!.Items).UserId);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(orgGrant, new { canList = true, canNominate = false, canCancel = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(org)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.PutAsJsonAsync($"{org}/{staffNomination:D}", new { userId = staff })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permissions)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(org)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{orgManager}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org)).StatusCode);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffDelegation" && x.AggregateId == nomination && x.Action == "staff_delegation_authorized"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffDelegation" && x.AggregateId == nomination && x.Action == "staff_delegation_revoked"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == staffNomination && x.ActorId == $"user:{manager:D}"));
+    }
+
+    private sealed class DelegationFixtureRole(string subject) : IClaimsTransformation
+    {
+        public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            principal = await new FixtureRole().TransformAsync(principal);
+            if (principal.Identity is ClaimsIdentity identity && principal.FindFirstValue("sub") == subject)
+            {
+                identity.AddClaim(new Claim("charkhoone_roles", "bank-staff"));
+                identity.AddClaim(new Claim("charkhoone_roles", "organization-staff"));
+                identity.AddClaim(new Claim("phone_number_verified", "true"));
+                identity.AddClaim(new Claim("phone_number", "+10000000000"));
+            }
+            return principal;
+        }
+    }
+
     public sealed record BankEntry(Guid Id, string BankId, string Name);
     public sealed record BankPage(List<BankEntry> Items);
 

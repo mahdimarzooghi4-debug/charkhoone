@@ -42,10 +42,12 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
         }).SingleOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<StaffNomination>?> ListAsync(CentralPartnerKind kind, Guid partner, int offset,
-        int limit, CancellationToken ct)
+        int limit, CancellationToken ct, StaffDelegationActor? delegated = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await LockAsync(kind, partner, ct) == Guid.Empty) return null;
+        if (delegated is not null && !await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.List, ct))
+            return null;
         var rows = await db.Database.SqlQuery<StaffNomination>(kind switch
         {
             CentralPartnerKind.Bank => $"""SELECT "Id", "PartnerId", "UserId", "NominatedAtUtc", "CancelledAtUtc" FROM central_bank_staff_nominations WHERE "PartnerId" = {partner} AND "CancelledAtUtc" IS NULL ORDER BY "Id" LIMIT {limit} OFFSET {offset}""",
@@ -56,11 +58,14 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
     }
 
     public async Task<StaffNominationResult> NominateAsync(CentralPartnerKind kind, Guid partner, Guid id, Guid target,
-        Guid actor, DateTimeOffset now, CancellationToken ct)
+        Guid actor, DateTimeOffset now, CancellationToken ct, StaffDelegationActor? delegated = null)
     {
         if (target == actor) return new(StaffNominationOutcome.Conflict);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await LockAsync(kind, partner, ct) == Guid.Empty) return new(StaffNominationOutcome.NotFound);
+        if (delegated is not null && (delegated.UserId != actor ||
+            !await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.Nominate, ct)))
+            return new(StaffNominationOutcome.NotFound);
         var prior = await FindAsync(kind, id, ct);
         if (prior is not null)
             return prior.PartnerId == partner && prior.UserId == target && prior.CancelledAtUtc is null
@@ -84,12 +89,15 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
     }
 
     public async Task<StaffNominationResult> CancelAsync(CentralPartnerKind kind, Guid partner, Guid id, Guid actor,
-        DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct, StaffDelegationActor? delegated = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await LockAsync(kind, partner, ct) == Guid.Empty) return new(StaffNominationOutcome.NotFound);
+        if (delegated is not null && (delegated.UserId != actor ||
+            !await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.Cancel, ct)))
+            return new(StaffNominationOutcome.NotFound);
         var prior = await FindAsync(kind, id, ct);
-        if (prior is null || prior.PartnerId != partner) return new(StaffNominationOutcome.NotFound);
+        if (prior is null || prior.PartnerId != partner || (delegated is not null && prior.UserId == actor)) return new(StaffNominationOutcome.NotFound);
         if (prior.CancelledAtUtc is not null) return new(StaffNominationOutcome.Existing, prior);
         await db.Database.ExecuteSqlInterpolatedAsync(kind switch
         {
