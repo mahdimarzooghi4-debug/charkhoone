@@ -21,6 +21,7 @@ public static class InternalStaffPermissionEndpoints
         admin.MapPost("/change", ChangeAsync);
         var staff = api.MapGroup("/internal-staff/directories").RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        staff.MapGet("/access", EffectiveAccessAsync);
         Map(staff, "/banks", InternalDirectory.Banks);
         Map(staff, "/organizations", InternalDirectory.Organizations);
         Map(staff, "/brokerages", InternalDirectory.Brokerages);
@@ -107,25 +108,47 @@ public static class InternalStaffPermissionEndpoints
         return Result(await service.RevokeAsync(id, actor, time.GetUtcNow(), ct));
     }
 
+    private static bool RuntimeEnabled(IConfiguration config) =>
+        Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:DirectoryRuntimeEnabled");
+
+    private static bool SourceEnabled(InternalDirectory directory, IConfiguration config) => directory switch
+    {
+        InternalDirectory.Banks => config.GetValue<bool>("CentralPartnerDirectory:BanksEnabled"),
+        InternalDirectory.Organizations => config.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled"),
+        InternalDirectory.Brokerages => config.GetValue<bool>("CentralBrokerageRegistry:Enabled"),
+        _ => false
+    };
+
+    private static string? VerifiedSubject(ClaimsPrincipal principal) =>
+        principal.Identity?.IsAuthenticated == true &&
+        string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) &&
+        principal.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
+
+    private static async Task<IResult> EffectiveAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+    {
+        if (!RuntimeEnabled(config)) return Results.NotFound();
+        if (VerifiedSubject(principal) is not { } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        var grant = await service.ReadEffectiveAsync(actor, subject, ct);
+        if (grant is null) return Results.NotFound();
+        var effective = new InternalDirectoryPermissionSet(
+            grant.CanReadBanks && SourceEnabled(InternalDirectory.Banks, config),
+            grant.CanReadOrganizations && SourceEnabled(InternalDirectory.Organizations, config),
+            grant.CanReadBrokerages && SourceEnabled(InternalDirectory.Brokerages, config));
+        if (!effective.CanReadBanks && !effective.CanReadOrganizations && !effective.CanReadBrokerages)
+            return Results.NotFound();
+        return Results.Ok(effective);
+    }
+
     private static async Task<IResult> ListAsync(InternalDirectory directory, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup users, EfInternalStaffPermissions service,
         IConfiguration config, CancellationToken ct)
     {
-        var sourceEnabled = directory switch
-        {
-            InternalDirectory.Banks => config.GetValue<bool>("CentralPartnerDirectory:BanksEnabled"),
-            InternalDirectory.Organizations => config.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled"),
-            InternalDirectory.Brokerages => config.GetValue<bool>("CentralBrokerageRegistry:Enabled"),
-            _ => false
-        };
-        if (!Enabled(config) || !sourceEnabled || !config.GetValue<bool>("InternalStaffRegistry:DirectoryRuntimeEnabled"))
-            return Results.NotFound();
-        if (principal.Identity?.IsAuthenticated != true ||
-            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
-            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
-            await users.FindInternalUserIdAsync(subject, ct) is not { } actor)
-            return Results.Forbid();
+        if (!RuntimeEnabled(config) || !SourceEnabled(directory, config)) return Results.NotFound();
+        if (VerifiedSubject(principal) is not { } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var number = page ?? 1;
         var size = pageSize ?? 25;
         if (number is < 1 or > 10000 || size is < 1 or > 100) return Results.BadRequest();

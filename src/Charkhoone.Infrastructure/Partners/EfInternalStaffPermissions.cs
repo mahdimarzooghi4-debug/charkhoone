@@ -163,13 +163,7 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var actualSubject = await LockUserAsync(actor, ct);
         if (!string.Equals(actualSubject, subject, StringComparison.Ordinal)) return null;
-        var grant = await db.Database.SqlQuery<InternalDirectoryGrant>(
-            $"""
-            SELECT p."NominationId", n."UserId", p."CanReadBanks", p."CanReadOrganizations", p."CanReadBrokerages",
-                   p."Revision", p."AuthorizedAtUtc", p."RevokedAtUtc"
-            FROM internal_staff_directory_permissions p INNER JOIN internal_staff_nominations n ON n."Id" = p."NominationId"
-            WHERE n."UserId" = {actor} AND n."Subject" = {subject} AND n."CancelledAtUtc" IS NULL AND p."RevokedAtUtc" IS NULL
-            """).SingleOrDefaultAsync(ct);
+        var grant = await ReadEffectiveGrantAsync(actor, subject, ct);
         if (grant is null || !(directory switch
         {
             InternalDirectory.Banks => grant.CanReadBanks,
@@ -185,6 +179,26 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
             InternalDirectory.Brokerages => $"""SELECT "Id", "Name" FROM brokerage_partners ORDER BY "Id" LIMIT {limit} OFFSET {offset}""",
             _ => throw new ArgumentOutOfRangeException(nameof(directory))
         }).ToListAsync(ct);
+    }
+
+    private async Task<InternalDirectoryGrant?> ReadEffectiveGrantAsync(Guid actor, string subject, CancellationToken ct)
+    {
+        return await db.Database.SqlQuery<InternalDirectoryGrant>(
+            $"""
+            SELECT p."NominationId", n."UserId", p."CanReadBanks", p."CanReadOrganizations", p."CanReadBrokerages",
+                   p."Revision", p."AuthorizedAtUtc", p."RevokedAtUtc"
+            FROM internal_staff_directory_permissions p INNER JOIN internal_staff_nominations n ON n."Id" = p."NominationId"
+            WHERE n."UserId" = {actor} AND n."Subject" = {subject} AND n."CancelledAtUtc" IS NULL AND p."RevokedAtUtc" IS NULL
+            """).SingleOrDefaultAsync(ct);
+    }
+
+    public async Task<InternalDirectoryPermissionSet?> ReadEffectiveAsync(Guid actor, string subject, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var actualSubject = await LockUserAsync(actor, ct);
+        if (!string.Equals(actualSubject, subject, StringComparison.Ordinal)) return null;
+        var grant = await ReadEffectiveGrantAsync(actor, subject, ct);
+        return grant is null ? null : new(grant.CanReadBanks, grant.CanReadOrganizations, grant.CanReadBrokerages);
     }
 
     private void Audit(Guid nomination, Guid actor, Guid target, string action, DateTimeOffset now) =>

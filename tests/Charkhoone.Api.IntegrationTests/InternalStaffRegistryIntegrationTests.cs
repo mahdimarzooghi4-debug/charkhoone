@@ -159,10 +159,14 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var banks = "/api/v1/internal-staff/directories/banks";
         var orgs = "/api/v1/internal-staff/directories/organizations";
         var brokers = "/api/v1/internal-staff/directories/brokerages";
+        var access = "/api/v1/internal-staff/directories/access";
         var permission = new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false };
 
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(access)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(access)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(access)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(grant, permission)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canReadBanks = true })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false, canPay = true })).StatusCode);
@@ -177,6 +181,20 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(banks)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await off.GetAsync(banks)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/admin/banks")).StatusCode);
+        Assert.Equal(new EffectiveDirectoryAccess(true, false, false), await staff.GetFromJsonAsync<EffectiveDirectoryAccess>(access));
+        using var bankDisabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "NominationsEnabled", "DirectoryPermissionsEnabled", "DirectoryRuntimeEnabled" })
+                builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "false");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var filtered = bankDisabled.CreateClient();
+        filtered.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject);
+        filtered.DefaultRequestHeaders.Add("X-Test-Phone", "+10000000000");
+        filtered.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        Assert.Equal(HttpStatusCode.NotFound, (await filtered.GetAsync(access)).StatusCode);
         var increase = new { expectedRevision = 1L, canReadBanks = true, canReadOrganizations = true, canReadBrokerages = false };
         var reduce = new { expectedRevision = 2L, canReadBanks = false, canReadOrganizations = true, canReadBrokerages = false };
         var clear = new { expectedRevision = 1L, canReadBanks = false, canReadOrganizations = false, canReadBrokerages = false };
@@ -186,6 +204,8 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             admin.PostAsJsonAsync(grant + "/change", increase));
         Assert.All(concurrent, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
         Assert.Equal(2L, (await admin.GetFromJsonAsync<GrantRevision>(grant))!.Revision);
+        Assert.Equal(new EffectiveDirectoryAccess(true, true, false), await staff.GetFromJsonAsync<EffectiveDirectoryAccess>(access));
+        Assert.Equal(new EffectiveDirectoryAccess(false, true, false), await filtered.GetFromJsonAsync<EffectiveDirectoryAccess>(access));
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permission)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, new
         {
@@ -203,6 +223,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(orgs)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(grant + "/change", increase)).StatusCode);
         Assert.Equal(3L, (await admin.GetFromJsonAsync<GrantRevision>(grant))!.Revision);
+        Assert.Equal(new EffectiveDirectoryAccess(false, true, false), await staff.GetFromJsonAsync<EffectiveDirectoryAccess>(access));
         Assert.Equal(2, await db.Database.SqlQuery<int>(
             $"""SELECT count(*)::int AS "Value" FROM internal_staff_directory_permission_changes WHERE "NominationId" = {nominee}""").SingleAsync());
         Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_changed"));
@@ -215,6 +236,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             """).SingleAsync());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(orgs)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(access)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(grant + "/change", reduce)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
@@ -224,7 +246,9 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(second, new { userId = staffId })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(second + "/directory-permissions", permission)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(new EffectiveDirectoryAccess(true, false, false), await staff.GetFromJsonAsync<EffectiveDirectoryAccess>(access));
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(second + "/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(access)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_authorized"));
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_revoked"));
@@ -232,6 +256,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
 
     public sealed record Binding(Guid UserId);
     public sealed record GrantRevision(long Revision);
+    public sealed record EffectiveDirectoryAccess(bool CanReadBanks, bool CanReadOrganizations, bool CanReadBrokerages);
 
     private sealed class IdentityFixture(Guid subject) : HttpMessageHandler
     {
