@@ -1,0 +1,130 @@
+name: charkhoone-preserved-runtime-release
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/charkhoone-preserved-runtime-release.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: charkhoone-dedicated-server-release-bundle
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: 9e4e4226be5b66deaaa481bedd455176f2f5a41e
+jobs:
+  bundle:
+    if: github.repository == 'mahdimarzooghi4-debug/charkhoone' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/release-backup-and-bundle-9e4e422')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9e4e4226be5b66deaaa481bedd455176f2f5a41e
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact release and five successful push workflows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+          for record in "ci:49589600071" "container-images:49589600639" "mobile-export-build:49589600125" "repository-governance:49589602714" "supply-chain-evidence:49589600292"; do
+            name="${record%:*}"
+            id="${record#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$RELEASE_SHA" --arg name "$name" '.head_sha == $sha and .name == $name and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success"' >/dev/null
+          done
+      - name: Build exact API, Worker and Web images
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --build-arg VCS_REF="$RELEASE_SHA" -f src/Charkhoone.Api/Dockerfile -t "charkhoone-api:$RELEASE_SHA" .
+          docker build --build-arg VCS_REF="$RELEASE_SHA" -f src/Charkhoone.Worker/Dockerfile -t "charkhoone-worker:$RELEASE_SHA" .
+          docker build --build-arg VCS_REF="$RELEASE_SHA" -f apps/web/Dockerfile -t "charkhoone-web:$RELEASE_SHA" apps/web
+          for service in api worker web; do
+            image="charkhoone-$service:$RELEASE_SHA"
+            test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$RELEASE_SHA"
+            user="$(docker image inspect "$image" --format '{{.Config.User}}')"
+            test -n "$user" && test "$user" != root && test "$user" != 0
+          done
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Generate exact release idempotent migration SQL without contacting a database
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore Charkhoone.slnx
+          dotnet build Charkhoone.slnx --configuration Release --no-restore
+          dotnet tool install --global dotnet-ef --version 10.0.12
+          dotnet ef migrations script --idempotent --project src/Charkhoone.Infrastructure/Charkhoone.Infrastructure.csproj --startup-project src/Charkhoone.Api/Charkhoone.Api.csproj --no-build --configuration Release --output "$RUNNER_TEMP/migrations-idempotent.sql"
+          test -s "$RUNNER_TEMP/migrations-idempotent.sql"
+          grep -q '__EFMigrationsHistory' "$RUNNER_TEMP/migrations-idempotent.sql"
+      - name: Package images and verified CI evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/charkhoone-release"
+          mkdir -m 700 "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16903247499" | jq -e --arg sha "$RELEASE_SHA" '.id == 16903247499 and .workflow_run.id == 49589600071 and .workflow_run.head_sha == $sha and .expired == false and .digest == "sha256:02e355d4e6e47f0164006f8665df21310b173c02dec82b06a7006562f5b6d5ec"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16903247499/zip" > "$out/release-ci-evidence.zip"
+          printf '%s  %s\n' 02e355d4e6e47f0164006f8665df21310b173c02dec82b06a7006562f5b6d5ec "$out/release-ci-evidence.zip" | sha256sum -c -
+          docker save "charkhoone-api:$RELEASE_SHA" "charkhoone-worker:$RELEASE_SHA" "charkhoone-web:$RELEASE_SHA" | gzip -1 > "$out/charkhoone-images-$RELEASE_SHA.tar.gz"
+          gzip -t "$out/charkhoone-images-$RELEASE_SHA.tar.gz"
+          install -m 600 "$RUNNER_TEMP/migrations-idempotent.sql" "$out/migrations-idempotent.sql"
+          printf 'release_sha=%s\nci_run=49589600071\ncontainer_run=49589600639\nmobile_run=49589600125\ngovernance_run=49589602714\nsupply_chain_run=49589600292\ndeployment_action=none\n' "$RELEASE_SHA" > "$out/release-manifest.txt"
+          (cd "$out" && sha256sum "charkhoone-images-$RELEASE_SHA.tar.gz" release-ci-evidence.zip release-manifest.txt migrations-idempotent.sql > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: charkhoone-dedicated-release-9e4e4226be5b66deaaa481bedd455176f2f5a41e
+          path: ${{ runner.temp }}/charkhoone-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  validate-backup-script:
+    if: github.repository == 'mahdimarzooghi4-debug/charkhoone'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile guarded backup script and exercise pure parsing tests
+        run: |
+          python3 -m py_compile scripts/release/backup-preserved-runtime.py
+          python3 scripts/release/backup-preserved-runtime.py --self-test
+
+  server-backup:
+    if: github.repository == 'mahdimarzooghi4-debug/charkhoone' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [bundle, validate-backup-script]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Back up only the verified Charkhoone application database and runtime configuration
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.CHARKHOONE_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.CHARKHOONE_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.CHARKHOONE_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.CHARKHOONE_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test "$DEPLOY_HOST" = 89.45.89.228
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh -T -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$DEPLOY_USER@$DEPLOY_HOST" "python3 - '$GITHUB_RUN_ID' '$GITHUB_RUN_ATTEMPT'" < scripts/release/backup-preserved-runtime.py
