@@ -19,6 +19,8 @@ public static partial class PlatformUserEndpoints
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
 
         users.MapGet("", SearchAsync);
+        users.MapGet("/{userId:guid}/protection-evidence", ReadProtectionEvidenceAsync)
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPost("", CreateAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPatch("/{userId:guid}/enabled", SetEnabledAsync)
@@ -81,6 +83,23 @@ public static partial class PlatformUserEndpoints
             // Persist the result even if the browser disconnects; a missing result remains indeterminate.
             await permissions.RecordUserCreateOutcomeAsync(attempt.Value, actor, outcome, time.GetUtcNow(), CancellationToken.None);
         }
+    }
+
+    private static async Task<IResult> ReadProtectionEvidenceAsync(Guid userId, IConfiguration config,
+        KeycloakAdminUsersClient users, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("InternalStaffRegistry:AccountProtectionEvidenceEnabled"))
+            return Results.NotFound();
+        if (userId == Guid.Empty) return Results.BadRequest();
+        var evidence = await users.ReadAccountProtectionEvidenceAsync(userId.ToString("D"), ct);
+        return evidence switch
+        {
+            KeycloakAccountProtectionEvidence.Missing => Results.NotFound(),
+            KeycloakAccountProtectionEvidence.Unavailable => IdentityUnavailable(),
+            KeycloakAccountProtectionEvidence.ProtectedRoleObserved =>
+                Results.Ok(new { evidence = "protected_role_observed", delegatedMutationAuthorized = false }),
+            _ => Results.Ok(new { evidence = "unclassified", delegatedMutationAuthorized = false })
+        };
     }
 
     private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,

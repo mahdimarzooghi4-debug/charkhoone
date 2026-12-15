@@ -603,6 +603,106 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         }
     }
 
+    [Fact]
+    public async Task ProtectionEvidenceObservesBothRoleNamespacesButNeverAuthorizesMutation()
+    {
+        var target = Guid.NewGuid();
+        using var provider = new ProtectionEvidenceFixture(target);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("InternalStaffRegistry:AccountProtectionEvidenceEnabled", "true");
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = enabled.CreateClient();
+        using var staff = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", $"internal-staff-admin-{Guid.NewGuid():D}");
+        staff.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-protection-{Guid.NewGuid():D}");
+        var path = $"/api/v1/admin/users/{target:D}/protection-evidence";
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(path)).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        async Task AssertEvidence(string expected)
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(await admin.GetStringAsync(path));
+            Assert.Equal(expected, document.RootElement.GetProperty("evidence").GetString());
+            Assert.False(document.RootElement.GetProperty("delegatedMutationAuthorized").GetBoolean());
+        }
+        provider.RealmAdmin = true;
+        await AssertEvidence("protected_role_observed");
+        provider.RealmAdmin = false;
+        provider.ClientRole = "platform-admin";
+        await AssertEvidence("protected_role_observed");
+        provider.ClientRole = "brokerage-staff-manager";
+        await AssertEvidence("protected_role_observed");
+        provider.ClientRole = "customer";
+        await AssertEvidence("unclassified");
+        provider.ClientRole = null;
+        await AssertEvidence("unclassified");
+        provider.DenyClientLookup = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(path)).StatusCode);
+        provider.DenyClientLookup = false;
+        provider.MalformedRole = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(path)).StatusCode);
+        provider.MalformedRole = false;
+        provider.WrongSubject = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PatchAsJsonAsync($"/api/v1/admin/users/{target:D}/enabled", new { enabled = false })).StatusCode);
+    }
+
+    private sealed class ProtectionEvidenceFixture(Guid target) : HttpMessageHandler
+    {
+        private readonly Guid clientId = Guid.NewGuid();
+        public bool RealmAdmin { get; set; }
+        public string? ClientRole { get; set; }
+        public bool DenyClientLookup { get; set; }
+        public bool MalformedRole { get; set; }
+        public bool WrongSubject { get; set; }
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            var path = request.RequestUri.AbsolutePath;
+            if (path == "/realms/fixture/protocol/openid-connect/token")
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") });
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
+            var root = $"/admin/realms/fixture/users/{target:D}";
+            object payload;
+            if (path == root)
+                payload = new { id = WrongSubject ? Guid.NewGuid() : target, enabled = true };
+            else if (path == root + "/role-mappings/realm/composite")
+                payload = RealmAdmin ? new[] { new { name = "platform-admin", clientRole = false, containerId = "fixture-realm-id" } } : Array.Empty<object>();
+            else if (path == "/admin/realms/fixture/clients")
+            {
+                Assert.Equal("?clientId=charkhoone-api", request.RequestUri.Query);
+                if (DenyClientLookup) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                payload = new[] { new { id = clientId, clientId = "charkhoone-api" } };
+            }
+            else
+            {
+                Assert.Equal(root + $"/role-mappings/clients/{clientId:D}/composite", path);
+                payload = MalformedRole ? new[] { new { name = "customer", clientRole = true, containerId = Guid.NewGuid().ToString("D") } } :
+                    ClientRole is null ? Array.Empty<object>() : new[] { new { name = ClientRole, clientRole = true, containerId = clientId.ToString("D") } };
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(payload)) });
+        }
+    }
+
     private sealed class DirectorySearchFixture : HttpMessageHandler
     {
         private int calls;

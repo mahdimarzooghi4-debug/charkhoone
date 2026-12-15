@@ -22,6 +22,9 @@ public sealed record KeycloakUserSearchResult(
     bool HasMore);
 
 public enum KeycloakAccountState { Enabled, Disabled, Missing, Unavailable }
+
+// Evidence only. No value grants permission to mutate a target account.
+public enum KeycloakAccountProtectionEvidence { ProtectedRoleObserved, Unclassified, Missing, Unavailable }
 public enum KeycloakBrokerageManagerRoleState { Assigned, NotAssigned, Unavailable }
 
 public enum KeycloakUserMutationResult
@@ -194,6 +197,102 @@ public sealed class KeycloakAdminUsersClient(
         catch (InvalidOperationException) { return KeycloakBrokerageManagerRoleState.Unavailable; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         { return KeycloakBrokerageManagerRoleState.Unavailable; }
+    }
+
+    // The deployed admin gate uses a realm role; the stage application issuer uses client roles.
+    // Observe both without broadening either authorization policy. An empty role result is not
+    // proof that an account is ordinary or safe to disable.
+    public async Task<KeycloakAccountProtectionEvidence> ReadAccountProtectionEvidenceAsync(
+        string subject, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
+            return KeycloakAccountProtectionEvidence.Unavailable;
+        var settings = ReadSettings();
+        if (settings is null) return KeycloakAccountProtectionEvidence.Unavailable;
+        try
+        {
+            var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+            var token = await GetAccessTokenAsync(client, settings, ct);
+            if (string.IsNullOrWhiteSpace(token)) return KeycloakAccountProtectionEvidence.Unavailable;
+
+            async Task<(HttpStatusCode Status, JsonDocument? Body)> ReadAsync(string path)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, BuildAdminUri(settings, path));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                ApplyPublicHostHeaders(request, settings);
+                using var response = await client.SendAsync(request, ct);
+                if (!response.IsSuccessStatusCode) return (response.StatusCode, null);
+                await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                return (response.StatusCode, await JsonDocument.ParseAsync(stream, cancellationToken: ct));
+            }
+
+            var target = $"users/{Uri.EscapeDataString(subject)}";
+            var accountRead = await ReadAsync(target);
+            using var account = accountRead.Body;
+            if (accountRead.Status == HttpStatusCode.NotFound) return KeycloakAccountProtectionEvidence.Missing;
+            if (account is null || account.RootElement.ValueKind != JsonValueKind.Object ||
+                !account.RootElement.TryGetProperty("id", out var returnedId) || returnedId.ValueKind != JsonValueKind.String ||
+                !string.Equals(returnedId.GetString(), subject, StringComparison.Ordinal) ||
+                !account.RootElement.TryGetProperty("enabled", out var enabled) ||
+                enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return KeycloakAccountProtectionEvidence.Unavailable;
+
+            var realmRead = await ReadAsync($"{target}/role-mappings/realm/composite");
+            using var realm = realmRead.Body;
+            if (realm is null || !TryReadRoleNames(realm.RootElement, false, null, out var realmNames))
+                return KeycloakAccountProtectionEvidence.Unavailable;
+            if (realmNames.Contains("platform-admin", StringComparer.Ordinal))
+                return KeycloakAccountProtectionEvidence.ProtectedRoleObserved;
+
+            var clientsRead = await ReadAsync("clients?clientId=charkhoone-api");
+            using var clients = clientsRead.Body;
+            if (clients is null || clients.RootElement.ValueKind != JsonValueKind.Array ||
+                clients.RootElement.GetArrayLength() != 1) return KeycloakAccountProtectionEvidence.Unavailable;
+            var api = clients.RootElement[0];
+            if (api.ValueKind != JsonValueKind.Object ||
+                !api.TryGetProperty("clientId", out var name) || name.ValueKind != JsonValueKind.String ||
+                name.GetString() != "charkhoone-api" ||
+                !api.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(key.GetString(), "D", out var clientUuid) || clientUuid == Guid.Empty)
+                return KeycloakAccountProtectionEvidence.Unavailable;
+            var rolesRead = await ReadAsync($"{target}/role-mappings/clients/{clientUuid:D}/composite");
+            using var roles = rolesRead.Body;
+            if (roles is null || !TryReadRoleNames(roles.RootElement, true, clientUuid.ToString("D"), out var clientNames))
+                return KeycloakAccountProtectionEvidence.Unavailable;
+            if (clientNames.Contains("platform-admin", StringComparer.Ordinal) ||
+                clientNames.Contains("brokerage-staff-manager", StringComparer.Ordinal))
+                return KeycloakAccountProtectionEvidence.ProtectedRoleObserved;
+
+            // Other clients, groups, provider administrators, future roles and local memberships
+            // are not classified here. Never infer delegated mutation eligibility.
+            return KeycloakAccountProtectionEvidence.Unclassified;
+        }
+        catch (HttpRequestException) { return KeycloakAccountProtectionEvidence.Unavailable; }
+        catch (JsonException) { return KeycloakAccountProtectionEvidence.Unavailable; }
+        catch (InvalidOperationException) { return KeycloakAccountProtectionEvidence.Unavailable; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { return KeycloakAccountProtectionEvidence.Unavailable; }
+    }
+
+    private static bool TryReadRoleNames(JsonElement roles, bool clientRole, string? container, out List<string> names)
+    {
+        names = [];
+        if (roles.ValueKind != JsonValueKind.Array) return false;
+        foreach (var role in roles.EnumerateArray())
+        {
+            if (role.ValueKind != JsonValueKind.Object ||
+                !role.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(name.GetString()) ||
+                !role.TryGetProperty("clientRole", out var client) ||
+                client.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                client.GetBoolean() != clientRole ||
+                !role.TryGetProperty("containerId", out var owner) || owner.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(owner.GetString()) ||
+                (container is not null && !string.Equals(owner.GetString(), container, StringComparison.Ordinal)))
+                return false;
+            names.Add(name.GetString()!);
+        }
+        return true;
     }
 
     public async Task<KeycloakUserMutationResult> CreateAsync(
