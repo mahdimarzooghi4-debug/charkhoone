@@ -1,0 +1,6 @@
+# Charkhoone application site only; merge into existing HTTPS gateway.
+# Do not overwrite any other site.
+char-khoone.ir {
+    encode zstd gzip
+    reverse_proxy charkhoone-admin:80
+}
