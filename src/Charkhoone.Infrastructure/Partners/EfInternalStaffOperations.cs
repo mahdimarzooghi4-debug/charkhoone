@@ -10,7 +10,8 @@ public static class InternalStaffOperation
     public const string CaseQueueRead = "cases.queue.read";
     public const string PaymentQueueRead = "payments.queue.read";
     public const string UserDirectoryRead = "users.directory.read";
-    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead or UserDirectoryRead;
+    public const string UserCreate = "users.account.create";
+    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead or UserDirectoryRead or UserCreate;
 }
 
 public sealed record InternalStaffOperationAdmission(Guid NominationId, long Revision);
@@ -129,6 +130,43 @@ public sealed class EfInternalStaffOperations(CharkhooneDbContext db)
         if (nomination == Guid.Empty) return null;
         var latest = await LatestAsync(nomination, key, ct);
         return latest?.Allowed == true ? new(nomination, latest.Revision) : null;
+    }
+
+    // Admission of one explicit provider write is serialized with grant revocation.
+    // Once committed, this admission is not undone by a subsequent revocation.
+    public async Task<Guid?> AdmitUserCreateAsync(Guid actor, string subject, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!string.Equals(await LockUserAsync(actor, ct), subject, StringComparison.Ordinal)) return null;
+        var nomination = await db.Database.SqlQuery<Guid>(
+            $"""
+            SELECT "Id" AS "Value" FROM internal_staff_nominations
+            WHERE "UserId" = {actor} AND "Subject" = {subject} AND "CancelledAtUtc" IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (nomination == Guid.Empty) return null;
+        var latest = await LatestAsync(nomination, InternalStaffOperation.UserCreate, ct);
+        if (latest?.Allowed != true) return null;
+        var attempt = Guid.NewGuid();
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "InternalStaffAccountCreate", AggregateId = attempt,
+            ActorId = $"user:{actor:D}", Action = "internal_staff_account_create_admitted",
+            Reason = $"nomination:{nomination:D};revision:{latest.Revision}", OccurredAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return attempt;
+    }
+
+    public async Task RecordUserCreateOutcomeAsync(Guid attempt, Guid actor, string outcome, DateTimeOffset now, CancellationToken ct)
+    {
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "InternalStaffAccountCreate", AggregateId = attempt,
+            ActorId = $"user:{actor:D}", Action = "internal_staff_account_create_result",
+            Reason = outcome, OccurredAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
     }
 
     // Same user-row lock as nomination cancellation and permission mutations. The callback

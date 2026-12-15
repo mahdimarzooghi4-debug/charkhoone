@@ -49,9 +49,11 @@ function UserLoadError({ error }: { error: unknown }) {
 
 export default async function AdminUsersPage({ searchParams }: { searchParams: SearchParams }) {
   const access = await readAdminPanelAccess();
-  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadUserDirectory))
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadUserDirectory && !access.operations.canCreateUser))
     return <p role="alert">دسترسی تأیید نشد.</p>;
   const staffRead = access.mode === "staff";
+  const canRead = access.mode === "admin" || (access.mode === "staff" && access.operations.canReadUserDirectory);
+  const canCreate = access.mode === "admin" || (access.mode === "staff" && access.operations.canCreateUser);
   const query = await searchParams;
   const search = (firstValue(query.search) ?? "").trim().slice(0, 120);
   const page = positiveInt(firstValue(query.page), 1);
@@ -59,7 +61,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
   let error: unknown;
 
   try {
-    response = staffRead ? await pilotApiRequest<PlatformUserListResponse>(
+    if (canRead) response = staffRead ? await pilotApiRequest<PlatformUserListResponse>(
       `/api/v1/internal-staff/operations/users?${new URLSearchParams({search, page: String(page), pageSize: "25"})}`) :
       await getPlatformUsers(search, page, 25);
   } catch (caught) {
@@ -76,7 +78,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         {!staffRead && internalStaffWebEnabled() ? <Link href="/admin/users/internal-staff">مدیریت کارکنان داخلی</Link> : null}
       </header>
 
-      {!staffRead && firstValue(query.result) === "created" ? (
+      {canCreate && firstValue(query.result) === "created" ? (
         <p className="admin-users__notice" role="status">
           حساب ساخته شد. برای ورود، کاربر باید رمز خود را از مسیر امن تنظیم کند؛ ارسال پیامک هنوز متصل نیست.
         </p>
@@ -84,13 +86,13 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
       {!staffRead && firstValue(query.result) === "updated" ? (
         <p className="admin-users__notice" role="status">وضعیت حساب به‌روزرسانی شد.</p>
       ) : null}
-      {!staffRead && firstValue(query.result) === "error" ? (
+      {canCreate && firstValue(query.result) === "error" ? (
         <p className="admin-users__notice admin-users__notice--error" role="alert">
           عملیات انجام نشد. کد: {firstValue(query.code) ?? "admin_user_operation_failed"}
         </p>
       ) : null}
 
-      {!staffRead ? <section className="admin-users__create" aria-labelledby="create-user-heading">
+      {canCreate ? <section className="admin-users__create" aria-labelledby="create-user-heading">
         <div>
           <h2 id="create-user-heading">تعریف کاربر</h2>
           <p>این کار فقط حساب هویتی می‌سازد و نقش مدیریتی به آن نمی‌دهد.</p>
@@ -117,11 +119,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         <small>بعد از ساخت، رمز ورود باید از مسیر امن تنظیم شود. رمز یا کد یک‌بارمصرف در این صفحه جمع‌آوری نمی‌شود.</small>
       </section> : null}
 
-      <form className="admin-users__search-form" action="/admin/users" method="get">
+      {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">
         <label htmlFor="user-search">جست‌وجو در کاربران</label>
         <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="نام کاربری، نام یا ایمیل" />
         <button type="submit">جست‌وجو</button>
-      </form>
+      </form> : null}
 
       {error ? (
         <UserLoadError error={error} />

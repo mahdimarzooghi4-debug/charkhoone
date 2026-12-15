@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
@@ -25,7 +26,61 @@ public static partial class PlatformUserEndpoints
 
         api.MapGet("/internal-staff/operations/users", StaffSearchAsync)
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        api.MapPost("/internal-staff/operations/users/create", StaffCreateAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record StaffCreateRequest(string? Username, string? Email, string? FirstName, string? LastName);
+
+    private static async Task<IResult> StaffCreateAsync(HttpRequest request, ClaimsPrincipal principal,
+        IUserIdentityLookup identity, EfInternalStaffOperations permissions, IConfiguration config,
+        KeycloakAdminUsersClient users, ILoggerFactory loggerFactory, TimeProvider time, CancellationToken ct)
+    {
+        if (!InternalStaffOperationEndpoints.UserCreateRuntimeEnabled(config)) return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        if (!request.HasJsonContentType()) return Results.BadRequest();
+        StaffCreateRequest? input;
+        try { input = await request.ReadFromJsonAsync<StaffCreateRequest>(ct); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input is null) return Results.BadRequest();
+        var username = input.Username?.Trim();
+        var email = input.Email?.Trim();
+        var firstName = input.FirstName?.Trim();
+        var lastName = input.LastName?.Trim();
+        if (username is null || !ValidUsername().IsMatch(username)) return Results.BadRequest(new { code = "user_username_invalid" });
+        if (!string.IsNullOrEmpty(email) && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
+            return Results.BadRequest(new { code = "user_email_invalid" });
+        if (firstName?.Length > 100 || lastName?.Length > 100)
+            return Results.BadRequest(new { code = "user_name_too_long" });
+
+        var attempt = await permissions.AdmitUserCreateAsync(actor, subject, time.GetUtcNow(), ct);
+        if (attempt is null) return Results.NotFound();
+        // An admitted call may finish after revocation. Never retry or claim rollback on an uncertain provider result.
+        var outcome = "unknown";
+        try
+        {
+            var result = await CreateAsync(new CreatePlatformUserRequest(username, email, firstName, lastName),
+                principal, users, loggerFactory, ct);
+            outcome = result is IStatusCodeHttpResult status ? status.StatusCode switch
+            {
+                201 => "created",
+                409 => "conflict",
+                _ => "unknown"
+            } : "unknown";
+            return result;
+        }
+        finally
+        {
+            // Persist the result even if the browser disconnects; a missing result remains indeterminate.
+            await permissions.RecordUserCreateOutcomeAsync(attempt.Value, actor, outcome, time.GetUtcNow(), CancellationToken.None);
+        }
     }
 
     private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,

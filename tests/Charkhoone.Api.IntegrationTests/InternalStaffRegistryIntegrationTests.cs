@@ -436,6 +436,93 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(nomination + "/cancel", null)).StatusCode);
     }
 
+    [Fact]
+    public async Task UserCreateGrantDoesNotAllowSearchOrAccountStateChanges()
+    {
+        var adminId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var nominationId = Guid.NewGuid();
+        var adminSubject = $"internal-staff-admin-{adminId:D}";
+        var staffSubject = $"staff-user-create-{staffId:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = adminId, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = staffId, OidcSubject = staffSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        using var provider = new AccountCreateFixture();
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "NominationsEnabled", "OperationPermissionsEnabled", "UserCreateRuntimeEnabled" })
+                builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = enabled.CreateClient();
+        using var staff = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        staff.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject);
+        staff.DefaultRequestHeaders.Add("X-Test-Phone", "+10000000000");
+        staff.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        var nomination = $"/api/v1/admin/internal-staff/nomination/{nominationId:D}";
+        var grant = nomination + "/operation-permissions/users.account.create";
+        var create = "/api/v1/internal-staff/operations/users/create";
+        var body = new { username = "fixture-created-account", email = "fixture@example.invalid" };
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = staffId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, body)).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, new { expectedRevision = 0L, allowed = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostAsJsonAsync(create, new { username = "fixture-created-account", roles = new[] { "platform-admin" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync("/api/v1/internal-staff/operations/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PatchAsJsonAsync($"/api/v1/admin/users/{Guid.NewGuid():D}/enabled", new { enabled = false })).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        provider.BeforeCreateResponse = async () =>
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, new { expectedRevision = 1L, allowed = false })).StatusCode);
+        };
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostAsJsonAsync(create, body)).StatusCode);
+        Assert.Equal(2, provider.Calls);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, body)).StatusCode);
+        Assert.Equal(2, provider.Calls);
+        var audit = await db.AuditEvents.AsNoTracking().Where(x => x.AggregateType == "InternalStaffAccountCreate" && x.ActorId == $"user:{staffId:D}").ToListAsync();
+        Assert.Equal(2, audit.Count);
+        Assert.Single(audit.Select(x => x.AggregateId).Distinct());
+        Assert.Contains(audit, x => x.Action == "internal_staff_account_create_admitted");
+        Assert.Contains(audit, x => x.Action == "internal_staff_account_create_result" && x.Reason == "created");
+    }
+
+    private sealed class AccountCreateFixture : HttpMessageHandler
+    {
+        private int calls;
+        public int Calls => calls;
+        public Func<Task>? BeforeCreateResponse { get; set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref calls);
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            if (request.RequestUri.AbsolutePath == "/realms/fixture/protocol/openid-connect/token")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") };
+            Assert.Equal("/admin/realms/fixture/users", request.RequestUri.AbsolutePath);
+            using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal("fixture-created-account", payload.RootElement.GetProperty("username").GetString());
+            Assert.False(payload.RootElement.TryGetProperty("roles", out _));
+            Assert.False(payload.RootElement.TryGetProperty("credentials", out _));
+            Assert.Equal("UPDATE_PASSWORD", payload.RootElement.GetProperty("requiredActions")[0].GetString());
+            if (BeforeCreateResponse is not null) await BeforeCreateResponse();
+            return new HttpResponseMessage(HttpStatusCode.Created);
+        }
+    }
+
     private sealed class DirectorySearchFixture : HttpMessageHandler
     {
         private int calls;

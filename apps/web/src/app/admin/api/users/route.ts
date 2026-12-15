@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { isAdminPreviewMode, pilotApiRequest, PilotApiError } from "@/lib/pilotOperations";
 
 function redirectResult(request: NextRequest, result: "created" | "error", code?: string) {
@@ -16,7 +17,13 @@ export async function POST(request: NextRequest) {
     return redirectResult(request, "error", "preview_mode_is_read_only");
   }
 
+  const access = await readAdminPanelAccess();
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canCreateUser))
+    return new NextResponse(null, { status: 403 });
   const form = await request.formData();
+  const allowedFields = new Set(["username", "email", "firstName", "lastName"]);
+  if ([...form.keys()].some(key => !allowedFields.has(key) || form.getAll(key).length !== 1))
+    return new NextResponse(null, { status: 400 });
   const read = (key: string) => {
     const value = form.get(key);
     return typeof value === "string" ? value.trim() : "";
@@ -31,7 +38,7 @@ export async function POST(request: NextRequest) {
 
   try {
     await pilotApiRequest(
-      "/api/v1/admin/users",
+      access.mode === "staff" ? "/api/v1/internal-staff/operations/users/create" : "/api/v1/admin/users",
       {
         method: "POST",
         headers: { "content-type": "application/json" },

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
-const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false };
+const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false, canCreateUser: false };
 const staff = (p = {}, o = {}) => parseAdminPanelAccess({ mode: "staff", permissions: { ...directory, ...p }, operations: { ...queues, ...o } });
 
 test("no implicit staff access or malformed context", () => {
@@ -41,4 +41,13 @@ test("user directory read opens only the list, not account mutations or staff ma
   for (const path of ["/admin/users/123","/admin/users/internal-staff","/admin/api/users","/admin/api/users/123/enabled"])
     assert.equal(mayEnterAdminRoute(a,path,"GET"),false);
   assert.equal(mayEnterAdminRoute(a,"/admin/users","POST"),false);
+});
+
+test("account create grant opens only explicit create form and action, not other mutations", () => {
+  const a = staff({}, {canCreateUser:true});
+  assert.deepEqual(staffPanelPaths(a), ["/admin","/admin/users"]);
+  assert.equal(mayEnterAdminRoute(a,"/admin/api/users","POST"),true);
+  assert.equal(mayEnterAdminRoute(a,"/admin/api/users/123/enabled","POST"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/users/internal-staff","GET"),false);
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users","POST"),false);
 });

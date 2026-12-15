@@ -137,15 +137,17 @@ public static class InternalStaffPermissionEndpoints
         var directoryEnabled = RuntimeEnabled(config);
         var operationsEnabled = InternalStaffOperationEndpoints.RuntimeEnabled(config, pilot);
         var userDirectoryEnabled = InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config);
-        if (!directoryEnabled && !operationsEnabled && !userDirectoryEnabled) return Results.NotFound();
+        var userCreateEnabled = InternalStaffOperationEndpoints.UserCreateRuntimeEnabled(config);
+        if (!directoryEnabled && !operationsEnabled && !userDirectoryEnabled && !userCreateEnabled) return Results.NotFound();
         if (VerifiedSubject(principal) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var effective = directoryEnabled ? await ReadAvailableAsync(actor, subject, service, config, ct) : null;
-        IReadOnlyList<string> keys = operationsEnabled || userDirectoryEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
+        IReadOnlyList<string> keys = operationsEnabled || userDirectoryEnabled || userCreateEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
         var cases = operationsEnabled && keys.Contains(InternalStaffOperation.CaseQueueRead);
         var payments = operationsEnabled && keys.Contains(InternalStaffOperation.PaymentQueueRead);
         var userDirectory = userDirectoryEnabled && keys.Contains(InternalStaffOperation.UserDirectoryRead);
-        if (effective is null && !cases && !payments && !userDirectory) return Results.NotFound();
+        var userCreate = userCreateEnabled && keys.Contains(InternalStaffOperation.UserCreate);
+        if (effective is null && !cases && !payments && !userDirectory && !userCreate) return Results.NotFound();
         return Results.Ok(new
         {
             mode = "staff",
@@ -154,7 +156,8 @@ public static class InternalStaffPermissionEndpoints
             {
                 canReadCaseQueue = cases,
                 canReadPaymentQueue = payments,
-                canReadUserDirectory = userDirectory
+                canReadUserDirectory = userDirectory,
+                canCreateUser = userCreate
             }
         });
     }
