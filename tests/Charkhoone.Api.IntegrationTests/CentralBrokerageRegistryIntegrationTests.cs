@@ -174,6 +174,80 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         Assert.Single(audits, x => x.Action == "brokerage_staff_precleared");
     }
 
+    [Fact]
+    public async Task RevocationAndSuspensionDenyExistingManagerClaimsWithoutAffectingOtherBrokerages()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var peer = Guid.NewGuid();
+        var staff = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var subject = $"central-registry-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        foreach (var id in new[] { actor, manager, peer, staff })
+            db.Users.Add(new UserRow { Id = id, OidcSubject = id == actor ? subject : $"central-manager-fixture-{id:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        var now = DateTimeOffset.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_partners ("Id", "Name", "IsActive") VALUES
+                ({first}, 'First revocation fixture', true), ({second}, 'Second revocation fixture', true);
+            INSERT INTO brokerage_staff ("BrokerageId", "UserId", "Role", "IsActive", "UpdatedAtUtc") VALUES
+                ({first}, {manager}, 'manager', true, {now}),
+                ({first}, {peer}, 'manager', true, {now}),
+                ({first}, {staff}, 'viewer', true, {now}),
+                ({second}, {manager}, 'manager', true, {now})
+            """);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralBrokerageRegistry:Enabled", "true");
+            builder.UseSetting("BrokerageStaff:Enabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureAdminRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var managerClient = enabled.CreateClient();
+        using var peerClient = enabled.CreateClient();
+        using var anonymous = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        managerClient.DefaultRequestHeaders.Add("X-Test-Subject", $"central-manager-fixture-{manager:D}");
+        peerClient.DefaultRequestHeaders.Add("X-Test-Subject", $"central-manager-fixture-{peer:D}");
+        string Roster(Guid id) => $"/api/v1/brokerages/{id:D}/staff";
+        string Revoke(Guid id, Guid user) => $"/api/v1/admin/brokerages/{id:D}/managers/{user:D}/revoke";
+        string Suspend(Guid id) => $"/api/v1/admin/brokerages/{id:D}/suspend";
+
+        Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync(Roster(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync(Roster(second))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(Suspend(first), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await managerClient.PostAsync(Revoke(first, peer), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync(Revoke(first, staff), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync(Revoke(Guid.NewGuid(), manager), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Suspend(first), new { active = true })).StatusCode);
+
+        var revocations = await Task.WhenAll(admin.PostAsync(Revoke(first, manager), null), admin.PostAsync(Revoke(first, manager), null));
+        Assert.All(revocations, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
+        Assert.Equal(HttpStatusCode.NotFound, (await managerClient.GetAsync(Roster(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await managerClient.PutAsJsonAsync($"{Roster(first)}/{staff:D}", new { role = "operations", active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync(Roster(second))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await peerClient.GetAsync(Roster(first))).StatusCode);
+
+        var suspensions = await Task.WhenAll(admin.PostAsync(Suspend(first), null), admin.PostAsync(Suspend(first), null));
+        Assert.All(suspensions, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
+        Assert.Equal(HttpStatusCode.NotFound, (await peerClient.GetAsync(Roster(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await peerClient.PutAsJsonAsync($"{Roster(first)}/{staff:D}", new { role = "operations", active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await managerClient.GetAsync(Roster(second))).StatusCode);
+        Assert.False(await db.Database.SqlQuery<bool>(
+            $"""SELECT "IsActive" AS "Value" FROM brokerage_partners WHERE "Id" = {first}""").SingleAsync());
+        var memberships = await db.Database.SqlQuery<MembershipEntry>(
+            $"""SELECT "UserId", "Role", "IsActive" FROM brokerage_staff WHERE "BrokerageId" = {first}""").ToListAsync();
+        Assert.False(Assert.Single(memberships, x => x.UserId == manager).IsActive);
+        Assert.True(Assert.Single(memberships, x => x.UserId == peer).IsActive);
+        Assert.Equal("viewer", Assert.Single(memberships, x => x.UserId == staff).Role);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == first && x.Action == "brokerage_manager_revoked"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == first && x.Action == "brokerage_suspended"));
+    }
+
     public sealed record MembershipEntry(Guid UserId, string? Role, bool IsActive);
     public sealed record Entry(Guid Id, string Name, bool IsActive);
     public sealed record Page(List<Entry> Items);
@@ -186,6 +260,10 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
                 principal.FindFirstValue("sub")?.StartsWith("central-registry-admin-", StringComparison.Ordinal) == true &&
                 !principal.HasClaim(c => c.Type == "realm_access"))
                 identity.AddClaim(new Claim("realm_access", """{"roles":["platform-admin"]}"""));
+            if (principal.Identity is ClaimsIdentity managerIdentity &&
+                principal.FindFirstValue("sub")?.StartsWith("central-manager-fixture-", StringComparison.Ordinal) == true &&
+                !principal.HasClaim("role", "brokerage-staff-manager"))
+                managerIdentity.AddClaim(new Claim("role", "brokerage-staff-manager"));
             return Task.FromResult(principal);
         }
     }

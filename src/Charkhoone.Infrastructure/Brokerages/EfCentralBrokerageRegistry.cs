@@ -131,4 +131,66 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         await tx.CommitAsync(ct);
         return new(CentralBrokerageMembershipOutcome.Created, entry);
     }
+
+    public async Task<bool> RevokeManagerAsync(Guid brokerage, Guid target, Guid actor,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
+            $"""
+            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            WHERE "Id" = {brokerage} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        if (partner is null) return false;
+
+        var membership = await db.Database.SqlQuery<BrokerageStaffEntry>(
+            $"""
+            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
+            WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target} AND s."Role" = 'manager'
+            """).SingleOrDefaultAsync(ct);
+        if (membership is null) return false;
+        if (!membership.IsActive) return true;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE brokerage_staff SET "IsActive" = false, "UpdatedAtUtc" = {now}
+            WHERE "BrokerageId" = {brokerage} AND "UserId" = {target} AND "Role" = 'manager'
+            """, ct);
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "BrokerageStaff", AggregateId = brokerage,
+            ActorId = $"user:{actor:D}", Action = "brokerage_manager_revoked",
+            Reason = $"target:{target:D};inactive:true", OccurredAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> SuspendAsync(Guid brokerage, Guid actor, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
+            $"""
+            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            WHERE "Id" = {brokerage} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        if (partner is null) return false;
+        if (!partner.IsActive) return true;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE brokerage_partners SET "IsActive" = false WHERE "Id" = {brokerage}
+            """, ct);
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "BrokeragePartner", AggregateId = brokerage,
+            ActorId = $"user:{actor:D}", Action = "brokerage_suspended",
+            Reason = "delegated_access_disabled", OccurredAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
 }

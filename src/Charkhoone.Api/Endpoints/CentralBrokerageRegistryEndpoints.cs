@@ -19,6 +19,8 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapPut("/{brokerageId:guid}", RegisterAsync);
         route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
         route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
+        route.MapPost("/{brokerageId:guid}/managers/{userId:guid}/revoke", RevokeManagerAsync);
+        route.MapPost("/{brokerageId:guid}/suspend", SuspendAsync);
         return api;
     }
 
@@ -103,6 +105,36 @@ public static class CentralBrokerageRegistryEndpoints
             CentralBrokerageMembershipOutcome.NotFound => Results.NotFound(new { code = "brokerage_membership_target_not_found" }),
             _ => Results.Conflict(new { code = "brokerage_membership_conflict" })
         };
+    }
+
+    private static async Task<IResult> RevokeManagerAsync(Guid brokerageId, Guid userId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (brokerageId == Guid.Empty || userId == Guid.Empty || userId == actor ||
+            request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+
+        return await registry.RevokeManagerAsync(brokerageId, userId, actor, time.GetUtcNow(), ct)
+            ? Results.NoContent()
+            : Results.NotFound(new { code = "brokerage_membership_target_not_found" });
+    }
+
+    private static async Task<IResult> SuspendAsync(Guid brokerageId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (brokerageId == Guid.Empty ||
+            request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest(new { code = "brokerage_registration_invalid" });
+
+        return await registry.SuspendAsync(brokerageId, actor, time.GetUtcNow(), ct)
+            ? Results.NoContent()
+            : Results.NotFound(new { code = "brokerage_not_found" });
     }
 
     private static Task<Guid?> ResolveActorAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
