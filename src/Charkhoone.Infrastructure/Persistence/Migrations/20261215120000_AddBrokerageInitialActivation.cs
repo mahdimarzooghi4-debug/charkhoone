@@ -19,7 +19,7 @@ public sealed class AddBrokerageInitialActivation : Migration
             FOREIGN KEY ("BrokerageId", "UserId") REFERENCES brokerage_staff("BrokerageId", "UserId") ON DELETE RESTRICT,
             CHECK ("UserId" <> "AuthorizedBy"),
             CHECK (("State" = 'pending' AND "ResolvedAtUtc" IS NULL) OR
-                   ("State" IN ('consumed', 'cancelled') AND "ResolvedAtUtc" IS NOT NULL))
+                   (("State" = 'consumed' OR "State" = 'cancelled') AND "ResolvedAtUtc" IS NOT NULL))
         );
         """);
 
