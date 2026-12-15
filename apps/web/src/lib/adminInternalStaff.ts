@@ -45,3 +45,29 @@ export function mutateInternalStaff(id: string, action: InternalStaffAction, use
     default: throw new Error("Invalid action");
   }
 }
+
+export const operationKeys = ["cases.queue.read", "payments.queue.read"] as const;
+export type OperationKey = (typeof operationKeys)[number];
+export type OperationGrant = { capability: OperationKey; revision: number; allowed: boolean };
+export function isOperationKey(value: unknown): value is OperationKey {
+  return typeof value === "string" && operationKeys.some(key => key === value);
+}
+export function operationWebEnabled() {
+  return internalStaffWebEnabled() && process.env.CHARKHOONE_ADMIN_OPERATION_PERMISSIONS_ENABLED === "true";
+}
+export async function readOperationGrants(id: string): Promise<OperationGrant[]> {
+  if (!operationWebEnabled() || !isUuid(id)) throw new Error("Operation permissions unavailable");
+  const result = await pilotApiRequest<{ items: OperationGrant[] }>(base() + `/${id}/operation-permissions`);
+  if (!Array.isArray(result.items) || result.items.some(item => !isOperationKey(item.capability) ||
+      !Number.isSafeInteger(item.revision) || item.revision < 1 || typeof item.allowed !== "boolean") ||
+      new Set(result.items.map(item => item.capability)).size !== result.items.length) throw new Error("Invalid operation permissions");
+  return result.items;
+}
+export function setOperationGrant(id: string, key: OperationKey, expectedRevision: number, allowed: boolean) {
+  if (!operationWebEnabled() || !isUuid(id) || !isOperationKey(key) ||
+      !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof allowed !== "boolean")
+    throw new Error("Invalid operation permission");
+  return pilotApiRequest<void>(base() + `/${id}/operation-permissions/${key}`, {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedRevision, allowed })
+  });
+}

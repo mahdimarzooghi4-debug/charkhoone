@@ -2,7 +2,8 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { internalStaffWebEnabled, listInternalStaff, readDirectoryGrant, type InternalStaffPage, type InternalStaffAction, type DirectoryGrant } from "@/lib/adminInternalStaff";
+import { internalStaffWebEnabled, listInternalStaff, readDirectoryGrant, type InternalStaffPage, type InternalStaffAction, type DirectoryGrant, operationWebEnabled, operationKeys, readOperationGrants } from "@/lib/adminInternalStaff";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { AccountPicker, readAccountSelection } from "../../partners/AccountPicker";
 
 type Query = Record<string, string | string[] | undefined>;
@@ -10,6 +11,7 @@ function first(value: Query[string]) { return Array.isArray(value) ? value[0] : 
 const path = "/admin/users/internal-staff";
 
 export default async function InternalStaffPageView({ searchParams }: { searchParams: Promise<Query> }) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   if (!internalStaffWebEnabled()) return <section className="admin-users" dir="rtl"><h1>کارکنان داخلی چارخونه</h1><p role="alert">این قابلیت هنوز فعال نشده است.</p><Link href="/admin/users">بازگشت</Link></section>;
   const q = await searchParams;
   const parsed = Number(first(q.page) ?? "1");
@@ -21,6 +23,11 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
     try { return { id: row.id, grant: await readDirectoryGrant(row.id), unavailable: false }; }
     catch (error) { return { id: row.id, grant: undefined, unavailable: !(error instanceof PilotApiError && error.status === 404) }; }
   }));
+  const operationsEnabled = operationWebEnabled();
+  const operationRows = operationsEnabled ? await Promise.all((staff?.items ?? []).map(async row => {
+    try { return { id: row.id, items: await readOperationGrants(row.id) }; }
+    catch { return { id: row.id, items: undefined }; }
+  })) : [];
   const retry = first(q.nominationId);
   const nominationId = isUuid(retry) ? retry : randomUUID();
   const hidden = (action: InternalStaffAction, id: string) => <><input type="hidden" name="action" value={action}/><input type="hidden" name="id" value={id}/></>;
@@ -65,6 +72,22 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
             <button type="submit">ثبت صریح مجوز</button>
             <small>نبود رکورد یا غیرفعال بودن قابلیت ممکن است پاسخ یکسان داشته باشند. ثبت فقط با تأیید Backend انجام می‌شود.</small>
           </form>}
+          {operationsEnabled ? <section>
+            <h3>اختیارات عملیاتی</h3>
+            {operationRows.find(entry => entry.id === row.id)?.items === undefined ? <p role="alert">وضعیت اختیارات عملیاتی در دسترس نیست.</p> :
+              operationKeys.map(key => {
+                const current = operationRows.find(entry => entry.id === row.id)?.items?.find(item => item.capability === key);
+                const allowed = current?.allowed ?? false;
+                return <form key={key} action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">
+                  <input type="hidden" name="action" value="operation"/><input type="hidden" name="id" value={row.id}/>
+                  <input type="hidden" name="capability" value={key}/><input type="hidden" name="expectedRevision" value={current?.revision ?? 0}/>
+                  <input type="hidden" name="allowed" value={String(!allowed)}/>
+                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : "مشاهده صف پرداخت‌ها"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
+                  <button type="submit">{allowed ? "لغو اختیار" : "اعطای اختیار"}</button>
+                </form>;
+              })}
+            <small>مجوز مشاهده به معنای اختیار تغییر پرونده یا پرداخت نیست.</small>
+          </section> : null}
         </section>;
       })}
       <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>{page>1?<Link href={path+`?page=${page-1}`}>صفحه قبل</Link>:null}{staff.hasMore&&page<10000?<Link href={path+`?page=${page+1}`}>صفحه بعد</Link>:null}</footer></section>
