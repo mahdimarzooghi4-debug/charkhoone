@@ -95,6 +95,81 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(organizations)).StatusCode);
     }
 
+    [Fact]
+    public async Task NominationsAreIsolatedCancelableAndNeverGrantAccess()
+    {
+        var actor = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var replacement = Guid.NewGuid();
+        var partner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var nomination = Guid.NewGuid();
+        var next = Guid.NewGuid();
+        var subject = $"partner-directory-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        foreach (var id in new[] { actor, target, replacement })
+            db.Users.Add(new UserRow { Id = id, OidcSubject = id == actor ? subject : $"nominee-{id:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES
+                ({partner}, {$"fixture-{partner:D}"}, 'Fixture bank'), ({other}, {$"fixture-{other:D}"}, 'Other bank');
+            INSERT INTO central_organization_directory ("Id", "Name") VALUES ({partner}, 'Fixture organization');
+            """);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var disabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        using var off = disabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", $"nominee-{target:D}");
+        off.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        string Base(string type, Guid id) => $"/api/v1/admin/{type}/{id:D}/manager-nominations";
+        var bank = Base("banks", partner);
+        var org = Base("organizations", partner);
+        var path = $"{bank}/{nomination:D}";
+        var payload = new { userId = target };
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.PutAsJsonAsync(path, payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await off.PutAsJsonAsync(path, payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, new { userId = actor })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, new { userId = target, active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(path, new { userId = Guid.NewGuid() })).StatusCode);
+        var attempts = await Task.WhenAll(admin.PutAsJsonAsync(path, payload), admin.PutAsJsonAsync(path, payload));
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"{bank}/{next:D}", new { userId = replacement })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"{org}/{nomination:D}", payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"{Base("banks", other)}/{nomination:D}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync($"{bank}/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{bank}/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{path}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{path}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(path, payload)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"{bank}/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{org}/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"{bank}/{next:D}", new { userId = replacement })).StatusCode);
+        Assert.Equal(replacement, await db.Database.SqlQuery<Guid>(
+            $"""SELECT "UserId" AS "Value" FROM central_bank_manager_nominations WHERE "PartnerId" = {partner} AND "CancelledAtUtc" IS NULL""").SingleAsync());
+        Assert.Equal(target, await db.Database.SqlQuery<Guid>(
+            $"""SELECT "UserId" AS "Value" FROM central_organization_manager_nominations WHERE "PartnerId" = {partner} AND "CancelledAtUtc" IS NULL""").SingleAsync());
+        Assert.Equal(0, await db.Database.SqlQuery<int>(
+            $"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "UserId" = {target} OR "UserId" = {replacement}""").SingleAsync());
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankManagerNomination" && x.AggregateId == nomination && x.Action == "manager_nominated"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankManagerNomination" && x.AggregateId == nomination && x.Action == "manager_nomination_cancelled"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "OrganizationManagerNomination" && x.AggregateId == nomination && x.Action == "manager_nominated"));
+    }
+
     public sealed record BankEntry(Guid Id, string BankId, string Name);
     public sealed record BankPage(List<BankEntry> Items);
 

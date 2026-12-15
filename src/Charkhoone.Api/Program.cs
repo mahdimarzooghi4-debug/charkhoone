@@ -77,6 +77,7 @@ builder.Services.AddSingleton(pilotOperationsOptions);
 builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralPartnerDirectory>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -173,6 +174,7 @@ api.MapCreditApplicationEndpoints();
 api.MapBrokerageStaffEndpoints();
 api.MapCentralBrokerageRegistryEndpoints();
 api.MapCentralPartnerDirectoryEndpoints();
+api.MapPartnerManagerNominationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
