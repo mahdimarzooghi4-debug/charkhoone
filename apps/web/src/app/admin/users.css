@@ -733,3 +733,7 @@
 .admin-users__empty small {
   font-size: 11px;
 }
+
+.internal-staff-record { display:grid; gap:10px; padding:16px; border:1px solid var(--ch-color-border); border-radius:12px; overflow-wrap:anywhere; }
+.internal-staff-record h3 { margin:0; font-size:14px; }
+.internal-staff-record p { margin:0; }

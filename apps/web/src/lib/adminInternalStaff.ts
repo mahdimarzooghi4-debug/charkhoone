@@ -1,0 +1,40 @@
+import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
+import { isUuid } from "@/lib/adminPartnerPeople";
+
+export type InternalStaffEntry = { id: string; userId: string; nominatedAtUtc: string; cancelledAtUtc: string | null };
+export type InternalStaffPage = { items: InternalStaffEntry[]; page: number; pageSize: number; hasMore: boolean };
+export type DirectoryPermissions = { canReadBanks: boolean; canReadOrganizations: boolean; canReadBrokerages: boolean };
+export type DirectoryGrant = DirectoryPermissions & { nominationId: string; userId: string; authorizedAtUtc: string; revokedAtUtc: string | null };
+export type InternalStaffAction = "nominate" | "cancel" | "grant" | "revoke";
+
+export function internalStaffWebEnabled() {
+  return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_INTERNAL_STAFF_ENABLED === "true";
+}
+function base() {
+  if (!internalStaffWebEnabled()) throw new Error("Internal staff management unavailable");
+  return "/api/v1/admin/internal-staff/nomination";
+}
+export function listInternalStaff(page: number) {
+  if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new Error("Invalid page");
+  return pilotApiRequest<InternalStaffPage>(base() + `?page=${page}&pageSize=25`);
+}
+export function readDirectoryGrant(id: string) {
+  if (!isUuid(id)) throw new Error("Invalid nomination");
+  return pilotApiRequest<DirectoryGrant>(base() + `/${id}/directory-permissions`);
+}
+export function mutateInternalStaff(id: string, action: InternalStaffAction, userId?: string, permissions?: DirectoryPermissions) {
+  if (!isUuid(id)) throw new Error("Invalid nomination");
+  const path = base() + "/" + id;
+  const json = (body: object): RequestInit => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  switch (action) {
+    case "nominate":
+      if (!isUuid(userId)) throw new Error("Invalid user ID");
+      return pilotApiRequest<InternalStaffEntry>(path, json({ userId }));
+    case "cancel": return pilotApiRequest<InternalStaffEntry>(path + "/cancel", { method: "POST" });
+    case "grant":
+      if (!permissions || !Object.values(permissions).some(Boolean)) throw new Error("Invalid permissions");
+      return pilotApiRequest<void>(path + "/directory-permissions", json(permissions));
+    case "revoke": return pilotApiRequest<void>(path + "/directory-permissions/revoke", { method: "POST" });
+    default: throw new Error("Invalid action");
+  }
+}

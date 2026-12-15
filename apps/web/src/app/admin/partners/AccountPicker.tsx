@@ -11,8 +11,8 @@ export async function readAccountSelection(rawSearch:string|undefined,rawSubject
   if(selected){try{const result=await pilotApiRequest<{userId:string}>(`/api/v1/admin/users/${selected.id}/internal-identity`);if(isUuid(result.userId))userId=result.userId;}catch{}}
   return {search,page,accounts,selected,userId};
 }
-export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people";kind:string;partner:string}) {
-  const path=target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";
+export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people"|"internal";kind:string;partner:string}) {
+  const path=target==="internal"?"/admin/users/internal-staff":target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";
   const href=(page:number,subject?:string)=>path+"?"+new URLSearchParams({kind,partner,search:selection.search,accountPage:String(page),...(subject?{subject}:{})});
   return <section className="admin-users__create"><h2>انتخاب کاربر از حساب‌های واقعی</h2>
     <form action={path} method="get" className="admin-users__search-form"><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><label>جست‌وجوی حساب<input name="search" defaultValue={selection.search} maxLength={120}/></label><button type="submit">جست‌وجو</button></form>

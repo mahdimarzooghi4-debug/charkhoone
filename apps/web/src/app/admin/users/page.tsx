@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { internalStaffWebEnabled } from "@/lib/adminInternalStaff";
 import { getPlatformUsers, PilotApiError, type PlatformUserListResponse } from "@/lib/pilotOperations";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -65,6 +66,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
           <h1>مدیریت کاربران</h1>
           <p>حساب‌های واقعی قلمرو مستقل چارخونه</p>
         </div>
+        {internalStaffWebEnabled() ? <Link href="/admin/users/internal-staff">مدیریت کارکنان داخلی</Link> : null}
       </header>
 
       {firstValue(query.result) === "created" ? (
