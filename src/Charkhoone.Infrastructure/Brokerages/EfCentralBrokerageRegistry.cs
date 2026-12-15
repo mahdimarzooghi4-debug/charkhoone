@@ -191,7 +191,8 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         var partner = await LockPartnerAsync(brokerage, ct);
         if (partner is null) return InitialActivationOutcome.NotFound;
         var prior = await ReadInitialActivationAsync(brokerage, ct);
-        if (partner.IsActive) return InitialActivationOutcome.Conflict;
+        if (partner.IsActive || (prior is not null && prior.State != "pending"))
+            return InitialActivationOutcome.Conflict;
         var subject = await FindPreparedManagerSubjectAsync(brokerage, target, ct);
         if (subject is null) return InitialActivationOutcome.NotFound;
         if (target == actor || !Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty ||
