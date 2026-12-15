@@ -361,6 +361,113 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         Assert.Equal(0, await db.AuditEvents.CountAsync(x => x.AggregateId == brokerage));
     }
 
+    [Fact]
+    public async Task InitialActivationRequiresExplicitCentralAuthorizationAndVerifiedTargetAndCannotReactivate()
+    {
+        var actor = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var brokerage = Guid.NewGuid();
+        var cancelled = Guid.NewGuid();
+        var subject = Guid.NewGuid().ToString("D");
+        var actorSubject = $"central-registry-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = target, OidcSubject = subject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+
+        using var provider = new AccountStateFixture(subject)
+        {
+            Body = System.Text.Json.JsonSerializer.Serialize(new { id = subject, enabled = true })
+        };
+        provider.ClientBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { id = provider.ClientId, clientId = "charkhoone-api" } });
+        provider.RoleBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = "brokerage-staff-manager", clientRole = true, containerId = provider.ClientId } });
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralBrokerageRegistry:Enabled", "true");
+            builder.UseSetting("CentralBrokerageRegistry:InitialActivationEnabled", "true");
+            builder.UseSetting("BrokerageStaff:Enabled", "true");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IClaimsTransformation>(new ActivationFixtureRole(subject));
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = enabled.CreateClient();
+        using var manager = enabled.CreateClient();
+        using var anonymous = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        manager.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        string Register(Guid id) => $"/api/v1/admin/brokerages/{id:D}";
+        string Prepare(Guid id) => $"{Register(id)}/initial-manager/{target:D}";
+        string Authorize(Guid id) => $"{Prepare(id)}/authorize-activation";
+        string Confirm(Guid id) => $"/api/v1/brokerages/{id:D}/initial-activation/confirm";
+        string Roster(Guid id) => $"/api/v1/brokerages/{id:D}/staff";
+
+        foreach (var id in new[] { brokerage, cancelled })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(Register(id), new { name = "Initial activation fixture" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await admin.PutAsync(Prepare(id), null)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsync(Authorize(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Authorize(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Authorize(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync(Roster(brokerage))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsync(Confirm(brokerage), null)).StatusCode);
+
+        provider.Body = System.Text.Json.JsonSerializer.Serialize(new { id = subject, enabled = false });
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        provider.Body = System.Text.Json.JsonSerializer.Serialize(new { id = subject, enabled = true });
+        provider.RoleBody = "[]";
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        provider.RoleBody = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = "brokerage-staff-manager", clientRole = true, containerId = provider.ClientId } });
+        provider.Status = HttpStatusCode.ServiceUnavailable;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        provider.Status = HttpStatusCode.OK;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(Roster(brokerage))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Register(brokerage)}/suspend", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync(Roster(brokerage))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Authorize(brokerage), null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Authorize(cancelled), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Register(cancelled)}/managers/{target:D}/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsync(Confirm(cancelled), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Authorize(cancelled), null)).StatusCode);
+        Assert.Equal("consumed", await db.Database.SqlQuery<string>(
+            $"""SELECT "State" AS "Value" FROM brokerage_initial_activations WHERE "BrokerageId" = {brokerage}""").SingleAsync());
+        Assert.Equal("cancelled", await db.Database.SqlQuery<string>(
+            $"""SELECT "State" AS "Value" FROM brokerage_initial_activations WHERE "BrokerageId" = {cancelled}""").SingleAsync());
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == brokerage && x.Action == "brokerage_initial_activation_authorized"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == brokerage && x.Action == "brokerage_initial_activation_confirmed"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == cancelled && x.Action == "brokerage_initial_activation_cancelled"));
+    }
+
+    private sealed class ActivationFixtureRole(string subject) : IClaimsTransformation
+    {
+        public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            principal = await new FixtureAdminRole().TransformAsync(principal);
+            if (principal.Identity is ClaimsIdentity identity && principal.FindFirstValue("sub") == subject)
+            {
+                identity.AddClaim(new Claim("charkhoone_roles", "brokerage-staff-manager"));
+                identity.AddClaim(new Claim("phone_number_verified", "true"));
+                identity.AddClaim(new Claim("phone_number", "+10000000000"));
+            }
+            return principal;
+        }
+    }
+
     public sealed record AccountStateResponse(string AccountState);
     public sealed record RoleStateResponse(string RoleState);
 

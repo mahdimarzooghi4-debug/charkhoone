@@ -24,6 +24,9 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapGet("/{brokerageId:guid}/initial-manager/{userId:guid}/role-state", ReadManagerRoleStateAsync);
         route.MapPost("/{brokerageId:guid}/managers/{userId:guid}/revoke", RevokeManagerAsync);
         route.MapPost("/{brokerageId:guid}/suspend", SuspendAsync);
+        route.MapPost("/{brokerageId:guid}/initial-manager/{userId:guid}/authorize-activation", AuthorizeInitialActivationAsync);
+        api.MapPost("/brokerages/{brokerageId:guid}/initial-activation/confirm", ConfirmInitialActivationAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
     }
 
@@ -183,6 +186,61 @@ public static class CentralBrokerageRegistryEndpoints
             ? Results.NoContent()
             : Results.NotFound(new { code = "brokerage_not_found" });
     }
+
+    private static bool InitialActivationEnabled(IConfiguration config) =>
+        config.GetValue<bool>("CentralBrokerageRegistry:Enabled") &&
+        config.GetValue<bool>("CentralBrokerageRegistry:InitialActivationEnabled");
+
+    private static async Task<IResult> AuthorizeInitialActivationAsync(Guid brokerageId, Guid userId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!InitialActivationEnabled(config)) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (brokerageId == Guid.Empty || userId == Guid.Empty || userId == actor ||
+            request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+        var result = await registry.AuthorizeInitialActivationAsync(brokerageId, userId, actor, time.GetUtcNow(), ct);
+        return ActivationResult(result);
+    }
+
+    private static async Task<IResult> ConfirmInitialActivationAsync(Guid brokerageId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        KeycloakAdminUsersClient keycloak, IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!InitialActivationEnabled(config)) return Results.NotFound();
+        if (brokerageId == Guid.Empty ||
+            request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+        if (principal.Identity?.IsAuthenticated != true ||
+            !principal.Claims.Any(c => c.Type == BrokerageStaffEndpoints.ApplicationRolesClaim &&
+                c.Value == BrokerageStaffEndpoints.ManagerClaim) ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } target)
+            return Results.Forbid();
+
+        if (!await registry.HasPendingInitialActivationAsync(brokerageId, target, subject, ct))
+            return Results.NotFound(new { code = "brokerage_initial_activation_not_found" });
+        var account = await keycloak.ReadAccountStateAsync(subject, ct);
+        if (account == KeycloakAccountState.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (account != KeycloakAccountState.Enabled) return Results.Forbid();
+        var role = await keycloak.ReadBrokerageManagerRoleStateAsync(subject, ct);
+        if (role == KeycloakBrokerageManagerRoleState.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (role != KeycloakBrokerageManagerRoleState.Assigned) return Results.Forbid();
+
+        return ActivationResult(await registry.ConfirmInitialActivationAsync(brokerageId, target, subject, time.GetUtcNow(), ct));
+    }
+
+    private static IResult ActivationResult(InitialActivationOutcome result) => result switch
+    {
+        InitialActivationOutcome.Applied or InitialActivationOutcome.Existing => Results.NoContent(),
+        InitialActivationOutcome.NotFound => Results.NotFound(new { code = "brokerage_initial_activation_not_found" }),
+        _ => Results.Conflict(new { code = "brokerage_initial_activation_conflict" })
+    };
 
     private static Task<Guid?> ResolveActorAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject

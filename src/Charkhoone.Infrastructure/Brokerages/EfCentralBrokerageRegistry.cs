@@ -17,6 +17,15 @@ public sealed record CentralBrokerageRegistrationResult(CentralBrokerageRegistra
 public enum CentralBrokerageMembershipOutcome { Created, Existing, NotFound, Conflict }
 public sealed record CentralBrokerageMembershipResult(CentralBrokerageMembershipOutcome Outcome, BrokerageStaffEntry? Entry = null);
 
+public enum InitialActivationOutcome { Applied, Existing, NotFound, Conflict }
+
+public sealed class InitialActivationRecord
+{
+    public Guid UserId { get; set; }
+    public string Subject { get; set; } = string.Empty;
+    public string State { get; set; } = string.Empty;
+}
+
 public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
 {
     public async Task<IReadOnlyList<CentralBrokerageEntry>> ListAsync(int offset, int limit, CancellationToken ct) =>
@@ -143,6 +152,121 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
                 AND s."Role" = 'manager' AND NOT s."IsActive" AND NOT p."IsActive"
             """).SingleOrDefaultAsync(ct);
 
+    private Task<CentralBrokerageEntry?> LockPartnerAsync(Guid brokerage, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralBrokerageEntry>(
+            $"""
+            SELECT "Id", "Name", "IsActive" FROM brokerage_partners WHERE "Id" = {brokerage} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+
+    private Task<InitialActivationRecord?> ReadInitialActivationAsync(Guid brokerage, CancellationToken ct) =>
+        db.Database.SqlQuery<InitialActivationRecord>(
+            $"""
+            SELECT "UserId", "Subject", "State" FROM brokerage_initial_activations WHERE "BrokerageId" = {brokerage}
+            """).SingleOrDefaultAsync(ct);
+
+    private Task<bool> IsInitialActivationEligibleAsync(Guid brokerage, Guid target, string subject, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>(
+            $"""
+            SELECT (
+                EXISTS (SELECT 1 FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
+                    WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target}
+                      AND s."Role" = 'manager' AND NOT s."IsActive" AND u."OidcSubject" = {subject})
+                AND NOT EXISTS (SELECT 1 FROM brokerage_staff WHERE "BrokerageId" = {brokerage}
+                    AND ("IsActive" OR ("Role" = 'manager' AND "UserId" <> {target})))
+                AND EXISTS (SELECT 1 FROM audit_events WHERE "AggregateType" = 'BrokeragePartner'
+                    AND "AggregateId" = {brokerage} AND "Action" = 'brokerage_registered')
+                AND EXISTS (SELECT 1 FROM audit_events WHERE "AggregateType" = 'BrokerageStaff'
+                    AND "AggregateId" = {brokerage} AND "Action" = 'brokerage_initial_manager_prepared'
+                    AND "Reason" = {($"target:{target:D};inactive:true")})
+                AND NOT EXISTS (SELECT 1 FROM audit_events WHERE "AggregateId" = {brokerage}
+                    AND (("AggregateType" = 'BrokeragePartner' AND "Action" = 'brokerage_suspended')
+                      OR ("AggregateType" = 'BrokerageStaff' AND "Action" = 'brokerage_manager_revoked')))
+            ) AS "Value"
+            """).SingleAsync(ct);
+
+    public async Task<InitialActivationOutcome> AuthorizeInitialActivationAsync(Guid brokerage, Guid target, Guid actor,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var partner = await LockPartnerAsync(brokerage, ct);
+        if (partner is null) return InitialActivationOutcome.NotFound;
+        var prior = await ReadInitialActivationAsync(brokerage, ct);
+        if (partner.IsActive) return InitialActivationOutcome.Conflict;
+        var subject = await FindPreparedManagerSubjectAsync(brokerage, target, ct);
+        if (subject is null) return InitialActivationOutcome.NotFound;
+        if (target == actor || !Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty ||
+            !await IsInitialActivationEligibleAsync(brokerage, target, subject, ct))
+            return InitialActivationOutcome.Conflict;
+        if (prior is not null)
+            return prior.State == "pending" && prior.UserId == target && prior.Subject == subject
+                ? InitialActivationOutcome.Existing : InitialActivationOutcome.Conflict;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_initial_activations ("BrokerageId", "UserId", "Subject", "AuthorizedBy", "AuthorizedAtUtc", "State")
+            VALUES ({brokerage}, {target}, {subject}, {actor}, {now}, 'pending')
+            """, ct);
+        AddInitialActivationAudit(brokerage, actor, target, "brokerage_initial_activation_authorized", now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return InitialActivationOutcome.Applied;
+    }
+
+    public async Task<bool> HasPendingInitialActivationAsync(Guid brokerage, Guid target, string subject, CancellationToken ct) =>
+        await db.Database.SqlQuery<bool>(
+            $"""
+            SELECT EXISTS (SELECT 1 FROM brokerage_initial_activations
+                WHERE "BrokerageId" = {brokerage} AND "UserId" = {target}
+                AND "Subject" = {subject} AND "State" = 'pending') AS "Value"
+            """).SingleAsync(ct);
+
+    // Only the endpoint's verified target and fresh read-only provider checks can reach this command.
+    public async Task<InitialActivationOutcome> ConfirmInitialActivationAsync(Guid brokerage, Guid target, string subject,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var partner = await LockPartnerAsync(brokerage, ct);
+        var pending = await ReadInitialActivationAsync(brokerage, ct);
+        if (partner is null || pending is null || pending.UserId != target || pending.Subject != subject)
+            return InitialActivationOutcome.NotFound;
+        if (partner.IsActive || pending.State != "pending" ||
+            !await IsInitialActivationEligibleAsync(brokerage, target, subject, ct))
+            return InitialActivationOutcome.Conflict;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE brokerage_staff SET "IsActive" = true, "UpdatedAtUtc" = {now}
+              WHERE "BrokerageId" = {brokerage} AND "UserId" = {target} AND "Role" = 'manager';
+            UPDATE brokerage_partners SET "IsActive" = true WHERE "Id" = {brokerage};
+            UPDATE brokerage_initial_activations SET "State" = 'consumed', "ResolvedAtUtc" = {now}
+              WHERE "BrokerageId" = {brokerage} AND "State" = 'pending';
+            """, ct);
+        AddInitialActivationAudit(brokerage, target, target, "brokerage_initial_activation_confirmed", now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return InitialActivationOutcome.Applied;
+    }
+
+    private void AddInitialActivationAudit(Guid brokerage, Guid actor, Guid target, string action, DateTimeOffset now) =>
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "BrokeragePartner", AggregateId = brokerage,
+            ActorId = $"user:{actor:D}", Action = action, Reason = $"target:{target:D}", OccurredAtUtc = now
+        });
+
+    private async Task CancelPendingActivationAsync(Guid brokerage, Guid? target, Guid actor, DateTimeOffset now, CancellationToken ct)
+    {
+        var pending = await ReadInitialActivationAsync(brokerage, ct);
+        if (pending is null || pending.State != "pending" || (target.HasValue && pending.UserId != target.Value))
+            return;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE brokerage_initial_activations SET "State" = 'cancelled', "ResolvedAtUtc" = {now}
+            WHERE "BrokerageId" = {brokerage} AND "State" = 'pending'
+            """, ct);
+        AddInitialActivationAudit(brokerage, actor, pending.UserId, "brokerage_initial_activation_cancelled", now);
+    }
+
     public async Task<bool> RevokeManagerAsync(Guid brokerage, Guid target, Guid actor,
         DateTimeOffset now, CancellationToken ct)
     {
@@ -161,7 +285,13 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
             WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target} AND s."Role" = 'manager'
             """).SingleOrDefaultAsync(ct);
         if (membership is null) return false;
-        if (!membership.IsActive) return true;
+        await CancelPendingActivationAsync(brokerage, target, actor, now, ct);
+        if (!membership.IsActive)
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return true;
+        }
 
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -188,7 +318,13 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
             WHERE "Id" = {brokerage} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (partner is null) return false;
-        if (!partner.IsActive) return true;
+        await CancelPendingActivationAsync(brokerage, null, actor, now, ct);
+        if (!partner.IsActive)
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return true;
+        }
 
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
