@@ -144,7 +144,15 @@
   color: var(--ch-color-accent);
 }
 
+.admin-sidebar__logout-form {
+  margin-top: auto;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
 .admin-sidebar__logout {
+  font: inherit;
+  cursor: pointer;
   position: relative;
   width: 100%;
   min-height: 46px;
