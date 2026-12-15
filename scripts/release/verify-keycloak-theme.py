@@ -92,6 +92,16 @@ def self_test(expected: dict[str, str]) -> None:
         raise AssertionError("invalid fixture was accepted")
 
     verify(SOURCE, source_manifest(expected))
+    # The existing Persian-branded theme deliberately supplies Persian labels
+    # even when Keycloak falls back to its English or default message bundle.
+    labels = {
+        "restartLoginTooltip": "شروع دوباره ورود",
+        "reauthenticate": "برای ادامه، لطفاً دوباره وارد شوید.",
+    }
+    for bundle in ("messages.properties", "messages_en.properties", "messages_fa.properties"):
+        lines = (SOURCE / "login/messages" / bundle).read_text(encoding="utf-8").splitlines()
+        for key, value in labels.items():
+            assert [line for line in lines if line.startswith(key + "=")] == [key + "=" + value]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         copy = root / "source"
