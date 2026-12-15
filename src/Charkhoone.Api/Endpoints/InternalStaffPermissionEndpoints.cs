@@ -136,20 +136,25 @@ public static class InternalStaffPermissionEndpoints
             return Results.Ok(new { mode = "admin" });
         var directoryEnabled = RuntimeEnabled(config);
         var operationsEnabled = InternalStaffOperationEndpoints.RuntimeEnabled(config, pilot);
-        if (!directoryEnabled && !operationsEnabled) return Results.NotFound();
+        var userDirectoryEnabled = InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config);
+        if (!directoryEnabled && !operationsEnabled && !userDirectoryEnabled) return Results.NotFound();
         if (VerifiedSubject(principal) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var effective = directoryEnabled ? await ReadAvailableAsync(actor, subject, service, config, ct) : null;
-        IReadOnlyList<string> keys = operationsEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
-        if (effective is null && keys.Count == 0) return Results.NotFound();
+        IReadOnlyList<string> keys = operationsEnabled || userDirectoryEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
+        var cases = operationsEnabled && keys.Contains(InternalStaffOperation.CaseQueueRead);
+        var payments = operationsEnabled && keys.Contains(InternalStaffOperation.PaymentQueueRead);
+        var userDirectory = userDirectoryEnabled && keys.Contains(InternalStaffOperation.UserDirectoryRead);
+        if (effective is null && !cases && !payments && !userDirectory) return Results.NotFound();
         return Results.Ok(new
         {
             mode = "staff",
             permissions = effective ?? new InternalDirectoryPermissionSet(false, false, false),
             operations = new
             {
-                canReadCaseQueue = keys.Contains(InternalStaffOperation.CaseQueueRead),
-                canReadPaymentQueue = keys.Contains(InternalStaffOperation.PaymentQueueRead)
+                canReadCaseQueue = cases,
+                canReadPaymentQueue = payments,
+                canReadUserDirectory = userDirectory
             }
         });
     }

@@ -9,8 +9,11 @@ public static class InternalStaffOperation
 {
     public const string CaseQueueRead = "cases.queue.read";
     public const string PaymentQueueRead = "payments.queue.read";
-    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead;
+    public const string UserDirectoryRead = "users.directory.read";
+    public static bool IsKnown(string key) => key is CaseQueueRead or PaymentQueueRead or UserDirectoryRead;
 }
+
+public sealed record InternalStaffOperationAdmission(Guid NominationId, long Revision);
 
 public sealed class InternalStaffOperationRevision
 {
@@ -110,6 +113,22 @@ public sealed class EfInternalStaffOperations(CharkhooneDbContext db)
         var rows = await ReadAsync(nomination, ct);
         return (rows ?? []).Where(row => row.Allowed && InternalStaffOperation.IsKnown(row.Capability))
             .Select(row => row.Capability).ToArray();
+    }
+
+    // Snapshot admission for external read calls; never hold a DB lock over provider I/O.
+    public async Task<InternalStaffOperationAdmission?> ReadAdmissionAsync(Guid actor, string subject, string key, CancellationToken ct)
+    {
+        if (!InternalStaffOperation.IsKnown(key)) return null;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!string.Equals(await LockUserAsync(actor, ct), subject, StringComparison.Ordinal)) return null;
+        var nomination = await db.Database.SqlQuery<Guid>(
+            $"""
+            SELECT "Id" AS "Value" FROM internal_staff_nominations
+            WHERE "UserId" = {actor} AND "Subject" = {subject} AND "CancelledAtUtc" IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (nomination == Guid.Empty) return null;
+        var latest = await LatestAsync(nomination, key, ct);
+        return latest?.Allowed == true ? new(nomination, latest.Revision) : null;
     }
 
     // Same user-row lock as nomination cancellation and permission mutations. The callback

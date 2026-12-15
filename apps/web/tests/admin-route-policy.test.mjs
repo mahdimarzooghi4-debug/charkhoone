@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
-const queues = { canReadCaseQueue: false, canReadPaymentQueue: false };
+const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false };
 const staff = (p = {}, o = {}) => parseAdminPanelAccess({ mode: "staff", permissions: { ...directory, ...p }, operations: { ...queues, ...o } });
 
 test("no implicit staff access or malformed context", () => {
@@ -32,4 +32,13 @@ test("independent queue and directory grants, revocation and admin compatibility
   assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),true);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login","GET"),true);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login/anything","GET"),false);
+});
+
+test("user directory read opens only the list, not account mutations or staff management", () => {
+  const a = staff({}, {canReadUserDirectory:true});
+  assert.deepEqual(staffPanelPaths(a), ["/admin","/admin/users"]);
+  assert.equal(mayEnterAdminRoute(a,"/admin/users","GET"),true);
+  for (const path of ["/admin/users/123","/admin/users/internal-staff","/admin/api/users","/admin/api/users/123/enabled"])
+    assert.equal(mayEnterAdminRoute(a,path,"GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/users","POST"),false);
 });

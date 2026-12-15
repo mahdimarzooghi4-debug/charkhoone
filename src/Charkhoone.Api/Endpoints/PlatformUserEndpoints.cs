@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -21,7 +23,28 @@ public static partial class PlatformUserEndpoints
         users.MapPatch("/{userId:guid}/enabled", SetEnabledAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
 
+        api.MapGet("/internal-staff/operations/users", StaffSearchAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
+    }
+
+    private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfInternalStaffOperations permissions,
+        IConfiguration config, KeycloakAdminUsersClient users, CancellationToken ct)
+    {
+        if (!InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config)) return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
+        var admission = await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct);
+        if (admission is null) return Results.NotFound();
+        var result = await SearchAsync(search, page, pageSize, users, ct);
+        // Revoke/regrant or cancellation during provider I/O invalidates the response.
+        if (admission != await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct))
+            return Results.NotFound();
+        return result;
     }
 
     private static async Task<IResult> SearchAsync(

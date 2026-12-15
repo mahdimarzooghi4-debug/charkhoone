@@ -1,5 +1,5 @@
 export type StaffDirectoryPermissions = { canReadBanks: boolean; canReadOrganizations: boolean; canReadBrokerages: boolean };
-export type StaffQueuePermissions = { canReadCaseQueue: boolean; canReadPaymentQueue: boolean };
+export type StaffQueuePermissions = { canReadCaseQueue: boolean; canReadPaymentQueue: boolean; canReadUserDirectory: boolean };
 export type AdminPanelAccess = { mode: "admin" } | { mode: "staff"; permissions: StaffDirectoryPermissions; operations: StaffQueuePermissions } | { mode: "denied" };
 
 export function parseAdminPanelAccess(value: unknown): AdminPanelAccess {
@@ -10,16 +10,16 @@ export function parseAdminPanelAccess(value: unknown): AdminPanelAccess {
   const o = v.operations;
   if (v.mode === "staff" && p && o && typeof p.canReadBanks === "boolean" &&
       typeof p.canReadOrganizations === "boolean" && typeof p.canReadBrokerages === "boolean" &&
-      typeof o.canReadCaseQueue === "boolean" && typeof o.canReadPaymentQueue === "boolean" &&
-      (p.canReadBanks || p.canReadOrganizations || p.canReadBrokerages || o.canReadCaseQueue || o.canReadPaymentQueue))
+      typeof o.canReadCaseQueue === "boolean" && typeof o.canReadPaymentQueue === "boolean" && typeof o.canReadUserDirectory === "boolean" &&
+      (p.canReadBanks || p.canReadOrganizations || p.canReadBrokerages || o.canReadCaseQueue || o.canReadPaymentQueue || o.canReadUserDirectory))
     return { mode: "staff", permissions: { canReadBanks: p.canReadBanks, canReadOrganizations: p.canReadOrganizations, canReadBrokerages: p.canReadBrokerages },
-      operations: { canReadCaseQueue: o.canReadCaseQueue, canReadPaymentQueue: o.canReadPaymentQueue } };
+      operations: { canReadCaseQueue: o.canReadCaseQueue, canReadPaymentQueue: o.canReadPaymentQueue, canReadUserDirectory: o.canReadUserDirectory } };
   return { mode: "denied" };
 }
 
 export function staffPanelPaths(access: AdminPanelAccess): string[] {
   if (access.mode !== "staff") return [];
-  return ["/admin", ...(Object.values(access.permissions).some(Boolean) ? ["/admin/partners"] : []),
+  return ["/admin", ...(access.operations.canReadUserDirectory ? ["/admin/users"] : []), ...(Object.values(access.permissions).some(Boolean) ? ["/admin/partners"] : []),
     ...(access.operations.canReadCaseQueue ? ["/admin/cases"] : []),
     ...(access.operations.canReadPaymentQueue ? ["/admin/payments"] : [])];
 }

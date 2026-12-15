@@ -29,6 +29,9 @@ public static class InternalStaffOperationEndpoints
     internal static bool RuntimeEnabled(IConfiguration config, PilotOperationsOptions pilot) =>
         Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:OperationRuntimeEnabled") && pilot.Enabled;
 
+    internal static bool UserDirectoryRuntimeEnabled(IConfiguration config) =>
+        Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserDirectoryRuntimeEnabled");
+
     private static async Task<Guid?> Actor(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? await users.FindInternalUserIdAsync(subject, ct) : null;
