@@ -21,7 +21,7 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
     public async Task StaffManagerCanOnlyManagePreauthorizedStaffOfOwnActiveBrokerage()
     {
         Guid first = Guid.NewGuid(), second = Guid.NewGuid(), actor = Guid.NewGuid(),
-            own = Guid.NewGuid(), foreign = Guid.NewGuid(), otherManager = Guid.NewGuid();
+            own = Guid.NewGuid(), foreign = Guid.NewGuid(), otherManager = Guid.NewGuid(), unlisted = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         var actorSubject = $"staff-test-manager-{actor}";
         var ordinarySubject = $"staff-test-user-{own}";
@@ -30,7 +30,8 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
             new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = now },
             new UserRow { Id = own, OidcSubject = ordinarySubject, PreferredName = "Local eligible staff", CreatedAtUtc = now },
             new UserRow { Id = foreign, OidcSubject = $"staff-test-user-{foreign}", PreferredName = "Other brokerage staff", CreatedAtUtc = now },
-            new UserRow { Id = otherManager, OidcSubject = $"staff-test-manager-{otherManager}", CreatedAtUtc = now });
+            new UserRow { Id = otherManager, OidcSubject = $"staff-test-manager-{otherManager}", CreatedAtUtc = now },
+            new UserRow { Id = unlisted, OidcSubject = $"staff-test-user-{unlisted}", CreatedAtUtc = now });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -53,6 +54,8 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         using var ordinary = enabled.CreateClient();
         ordinary.DefaultRequestHeaders.Add("X-Test-Subject", ordinarySubject);
         using var disabled = factory.CreateAuthenticatedClient(actorSubject);
+        using var unmapped = enabled.CreateClient();
+        unmapped.DefaultRequestHeaders.Add("X-Test-Subject", $"staff-test-manager-{Guid.NewGuid()}");
         string Own(Guid user) => $"/api/v1/brokerages/{first:D}/staff/{user:D}";
         string List(Guid broker) => $"/api/v1/brokerages/{broker:D}/staff";
         var grant = new { Role = "operations", Active = true };
@@ -60,6 +63,9 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(List(first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(List(first))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.PutAsJsonAsync(Own(own), grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(unlisted), grant)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await actorClient.GetAsync(List(second))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(foreign), grant)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(otherManager), grant)).StatusCode);
@@ -72,6 +78,8 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         var before = await listed.Content.ReadAsStringAsync();
         Assert.Contains("Local eligible staff", before);
         Assert.DoesNotContain("Other brokerage staff", before);
+        Assert.DoesNotContain(unlisted.ToString("D"), before);
+        Assert.Equal(0, await db.AuditEvents.CountAsync(x => x.AggregateType == "BrokerageStaff" && x.AggregateId == first));
 
         Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
@@ -83,6 +91,15 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         var entry = Assert.Single(after!, x => x.UserId == own);
         Assert.False(entry.IsActive);
         Assert.Equal("viewer", entry.Role);
+
+        // A disabled partner invalidates even a mapped manager with a signed role.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE brokerage_partners SET \"IsActive\" = false WHERE \"Id\" = {first}");
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.GetAsync(List(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);
+        Assert.Equal(3, await db.AuditEvents.CountAsync(x => x.AggregateType == "BrokerageStaff" && x.AggregateId == first));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE brokerage_partners SET \"IsActive\" = true WHERE \"Id\" = {first}");
 
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE brokerage_staff SET \"IsActive\" = false WHERE \"BrokerageId\" = {first} AND \"UserId\" = {actor}");

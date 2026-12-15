@@ -1,0 +1,26 @@
+# Central and delegated access — planning and existing-contract review
+
+Status: draft planning; no new roles, grants, or production activation authorized. Product direction: central Charkhoone management defines banks, organizations, brokerages and internal staff; each authorized partner manager manages only its own staff and may delegate only approved permissions. The specific role/permission matrix and provisioning contracts are not yet established by this document.
+
+Reviewed main 75946e2fd862594fe4189d769ed183d2a3ff8693 and PR #229 head 9a348a91d3a6b670939556a809d16396b81a8840 (2 commits ahead, 21 behind main, merge base d41b4866e4c2fa8f828bc1835a4b62f8a1cd8b80). Five exact-head workflows passed before this change. Branch integration with current main and the independent admin-session PR #248 must be reviewed before promoting any combined candidate.
+
+## Existing contracts and limits
+
+| Surface | Existing evidence | Not established |
+| --- | --- | --- |
+| Central identities | main docs/implementation/keycloak-user-management-v1.md: platform-admin lists, creates and enables/disables Keycloak accounts; no roles granted by creation | Central partner registration, account-to-domain user binding, manager assignment, credential delivery, granular internal staff permissions |
+| Brokerage staff | PR #229 docs/implementation/brokerage-staff-directory.md; own active manager, mapped subject and signed role claim; only pre-cleared identities; viewer/operations; no manager/self mutation | Live issuer role emission, real ingress session, central provisioning/manager revocation contract, authorization of downstream business actions |
+| Organization | main docs/implementation/organization-panel-integration-boundary.md: fixture-only, scope every operation to tenant; no general beneficiary roster | Approved partner contract, organization management roles, real sandbox and consent/authority |
+| Bank | Existing financial domain is not a permission catalog | Bank entity lifecycle, bank manager/staff permissions, legal scope and real integrations |
+
+The platform-admin realm claim and the draft brokerage manager top-level role claim are distinct existing checks. Do not equate them or accept an unsigned client header. PR #229's synthetic fixture injects the manager role in tests; it does not demonstrate production Keycloak token mapping. Current production Web uses an internal HTTP API origin while the draft brokerage server-side client permits HTTPS (or development loopback HTTP) only. Resolve ingress and authenticated transport explicitly before enabling; do not weaken the HTTPS check or use a demo bearer.
+
+## Work sequence
+
+1. Reconcile existing code/branches and strengthen negative tests for the existing brokerage contract (unmapped subject with role, unlisted mapped identity, inactive partner, audit unchanged on rejected mutations).
+2. Specify central partner registry, authoritative identity binding, first manager provisioning/revocation and permissions matrix from approved business contracts. Separate Keycloak account lifecycle, tenant membership and business authorization; no implicit grant on account creation.
+3. Implement approved registry and membership contracts with scoped transactions, explicit permissions, audit and repeat-safe operations; separate each partner type unless an approved shared contract exists. Do not invent manager assignment or copy brokerage roles to banks or organizations.
+4. Integrate the server-side partner session/ingress and real UI only after corresponding backend contracts, with deny-by-default flags and no fixture promotion. Require cross-tenant, self/escalation, revocation, unauthorized and concurrency tests. Real credential delivery and provider sandbox remain external gates.
+5. Code Review, Stage, QA, release approval and monitoring remain distinct. No merge, enabling flags, live migrations, deployments or real financial permissions in this planning/test slice.
+
+Next implementation prerequisite: inspect and reconcile current main with the draft brokerage branch (including migrations, Program registration and actual claim shape), then select the smallest central provisioning contract supported by approved source material. Unspecified policy remains open rather than hardcoded.
