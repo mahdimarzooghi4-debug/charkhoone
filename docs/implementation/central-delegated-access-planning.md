@@ -4,6 +4,21 @@ Status: draft planning; no new roles, grants, or production activation authorize
 
 Reviewed main 75946e2fd862594fe4189d769ed183d2a3ff8693 and PR #229 head 9a348a91d3a6b670939556a809d16396b81a8840 (2 commits ahead, 21 behind main, merge base d41b4866e4c2fa8f828bc1835a4b62f8a1cd8b80). Five exact-head workflows passed before this change. Branch integration with current main and the independent admin-session PR #248 must be reviewed before promoting any combined candidate.
 
+## Product owner decision — 2026-12-15: existing panels, delegated access, admin first
+
+Approved product direction (not a release or activation authorization):
+
+- Do not create a new panel for managers or staff. Keep the existing central admin, bank, organization, brokerage and tenant panels. Managers and staff work in the existing panel for their authorized context; functionality varies according to effective permissions.
+- Central Charkhoone administration appoints the managers of banks, organizations and brokerages and manages its own internal staff and their permissions.
+- Each bank, organization and brokerage manager manages only their own entity's subordinate staff, including assigning, increasing, reducing and revoking permitted access. The central admin panel manages its own subordinate staff in the same manner.
+- The tenant panel has no subordinate-staff management or permission-delegation capability. Existing owner/tenant resource relationships remain unchanged.
+- Enforce effective authorization in the backend for each protected operation and reflect it in the existing frontend; hiding a menu alone is not authorization. Prevent cross-entity access and delegation beyond the actor's authorized scope. Record changes for audit.
+- Complete and obtain acceptance of the entire existing central admin panel before resuming feature development for the other panels. Reconcile approved Business/Technical contracts, Figma, existing routes and backend, integration, permissions, credential lifecycle and browser/security tests; derive a gap backlog before implementing missing capabilities.
+
+This supersedes any proposal to build dedicated staff panels or to advance other panel feature work before central admin completion. The precise permission catalog, delegation mechanics, role/claim mapping, and safe grant-change lifecycle still require contract reconciliation; do not infer new financial or operational authority or silently change existing terminal grant semantics. Existing draft partner-staff work is not automatically accepted or activated. No merge, Stage, QA acceptance, deployment or provider activation is authorized.
+
+Baseline verified on PR #249 head 758a107031e596f859ccab153f34b7ee853c3d80: repository-governance 49546081022, container-images 49546081032, mobile-export-build 49546081058, ci 49546081511, supply-chain-evidence 49546081007 all successful (last workflow passed on retry after HTTP 403). This is CI evidence only, not central admin acceptance.
+
 ## Existing contracts and limits
 
 | Surface | Existing evidence | Not established |
