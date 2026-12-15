@@ -200,7 +200,7 @@ function ReconcileForm({
   );
 }
 
-function FailureState({ error }: { error: unknown }) {
+function FailureState({ error, backPath }: { error: unknown; backPath: "/admin" | "/admin/cases" }) {
   const pilotError = error instanceof PilotApiError ? error : null;
   return (
     <section className="admin-case-detail__panel admin-case-detail__failure" role="alert">
@@ -305,7 +305,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
             <p>{toFaDigits(id)}</p>
           </div>
         </header>
-        <FailureState error={error} />
+        <FailureState error={error} backPath={backPath} />
       </section>
     );
   }
