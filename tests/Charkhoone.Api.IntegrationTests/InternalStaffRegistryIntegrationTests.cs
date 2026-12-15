@@ -186,6 +186,16 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             admin.PostAsJsonAsync(grant + "/change", increase));
         Assert.All(concurrent, x => Assert.Equal(HttpStatusCode.NoContent, x.StatusCode));
         Assert.Equal(2L, (await admin.GetFromJsonAsync<GrantRevision>(grant))!.Revision);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permission)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, new
+        {
+            canReadBanks = true, canReadOrganizations = true, canReadBrokerages = false
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(grant + "/change", new
+        {
+            expectedRevision = 2L, canReadBanks = true, canReadOrganizations = true, canReadBrokerages = false
+        })).StatusCode);
+        Assert.Equal(2L, (await admin.GetFromJsonAsync<GrantRevision>(grant))!.Revision);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(orgs)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(grant + "/change", reduce)).StatusCode);
@@ -196,6 +206,13 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(2, await db.Database.SqlQuery<int>(
             $"""SELECT count(*)::int AS "Value" FROM internal_staff_directory_permission_changes WHERE "NominationId" = {nominee}""").SingleAsync());
         Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.AggregateId == nominee && x.Action == "internal_directory_permission_changed"));
+        Assert.Equal(1, await db.Database.SqlQuery<int>(
+            $"""
+            SELECT count(*)::int AS "Value" FROM internal_staff_directory_permission_changes
+            WHERE "NominationId" = {nominee} AND "Revision" = 2 AND "ChangedBy" = {adminId}
+              AND "OldCanReadBanks" AND NOT "OldCanReadOrganizations" AND NOT "OldCanReadBrokerages"
+              AND "NewCanReadBanks" AND "NewCanReadOrganizations" AND NOT "NewCanReadBrokerages"
+            """).SingleAsync());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(orgs)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(grant + "/change", reduce)).StatusCode);

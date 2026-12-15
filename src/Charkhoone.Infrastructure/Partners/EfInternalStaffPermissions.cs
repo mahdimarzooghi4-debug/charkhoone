@@ -64,7 +64,8 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         if (target.UserId == actor) return NominationOutcome.Conflict;
         var existing = await ReadAsync(nomination, ct);
         if (existing is not null)
-            return existing.RevokedAtUtc is null && existing.CanReadBanks == permissions.CanReadBanks &&
+            return existing.RevokedAtUtc is null && existing.Revision == 1 &&
+                existing.CanReadBanks == permissions.CanReadBanks &&
                 existing.CanReadOrganizations == permissions.CanReadOrganizations &&
                 existing.CanReadBrokerages == permissions.CanReadBrokerages
                 ? NominationOutcome.Existing : NominationOutcome.Conflict;
