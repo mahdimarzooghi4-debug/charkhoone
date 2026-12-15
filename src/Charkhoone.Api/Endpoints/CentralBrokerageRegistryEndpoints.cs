@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Brokerages;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -16,6 +17,8 @@ public static class CentralBrokerageRegistryEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("", ListAsync);
         route.MapPut("/{brokerageId:guid}", RegisterAsync);
+        route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
+        route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
         return api;
     }
 
@@ -68,6 +71,37 @@ public static class CentralBrokerageRegistryEndpoints
             CentralBrokerageRegistrationOutcome.Created => Results.Json(result.Entry, statusCode: StatusCodes.Status201Created),
             CentralBrokerageRegistrationOutcome.Existing => Results.Ok(result.Entry),
             _ => Results.Conflict(new { code = "brokerage_registration_conflict" })
+        };
+    }
+
+    private static Task<IResult> PrepareInitialManagerAsync(Guid brokerageId, Guid userId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, CancellationToken ct) =>
+        PrepareMembershipAsync(brokerageId, userId, request, principal, users, registry, config, time, true, ct);
+
+    private static Task<IResult> PreclearStaffAsync(Guid brokerageId, Guid userId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, CancellationToken ct) =>
+        PrepareMembershipAsync(brokerageId, userId, request, principal, users, registry, config, time, false, ct);
+
+    private static async Task<IResult> PrepareMembershipAsync(Guid brokerageId, Guid userId, HttpRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        IConfiguration config, TimeProvider time, bool initialManager, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (brokerageId == Guid.Empty || userId == Guid.Empty || userId == actor ||
+            request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+
+        var result = await registry.PrepareMembershipAsync(brokerageId, userId, actor, initialManager,
+            time.GetUtcNow(), ct);
+        return result.Outcome switch
+        {
+            CentralBrokerageMembershipOutcome.Created => Results.Json(result.Entry, statusCode: StatusCodes.Status201Created),
+            CentralBrokerageMembershipOutcome.Existing => Results.Ok(result.Entry),
+            CentralBrokerageMembershipOutcome.NotFound => Results.NotFound(new { code = "brokerage_membership_target_not_found" }),
+            _ => Results.Conflict(new { code = "brokerage_membership_conflict" })
         };
     }
 

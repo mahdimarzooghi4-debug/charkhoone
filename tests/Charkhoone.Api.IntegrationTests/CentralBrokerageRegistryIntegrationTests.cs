@@ -103,6 +103,78 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         Assert.Single(page.Items);
     }
 
+    [Fact]
+    public async Task CentralPreparationIsInactiveScopedAndCannotReplaceOrActivateMemberships()
+    {
+        var actor = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var staff = Guid.NewGuid();
+        var brokerage = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var subject = $"central-registry-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        foreach (var id in new[] { actor, first, second, staff })
+            db.Users.Add(new UserRow { Id = id, OidcSubject = id == actor ? subject : $"membership-fixture-{id:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_partners ("Id", "Name", "IsActive") VALUES
+                ({brokerage}, 'Preparation fixture', false), ({other}, 'Other fixture', true)
+            """);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralBrokerageRegistry:Enabled", "true");
+            builder.UseSetting("BrokerageStaff:Enabled", "true");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureAdminRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var anonymous = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", $"membership-fixture-{staff:D}");
+        string Manager(Guid partner, Guid target) => $"/api/v1/admin/brokerages/{partner:D}/initial-manager/{target:D}";
+        string Staff(Guid partner, Guid target) => $"/api/v1/admin/brokerages/{partner:D}/eligible-staff/{target:D}";
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsync(Manager(brokerage, first), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.PutAsync(Staff(brokerage, staff), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync(Manager(brokerage, actor), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(Manager(brokerage, first), new { active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsync(Staff(brokerage, Guid.NewGuid()), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(Manager(other, first), null)).StatusCode);
+
+        var requests = await Task.WhenAll(admin.PutAsync(Manager(brokerage, first), null), admin.PutAsync(Manager(brokerage, second), null));
+        Assert.Single(requests, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(requests, x => x.StatusCode == HttpStatusCode.Conflict);
+        var winner = requests[0].StatusCode == HttpStatusCode.Created ? first : second;
+        var loser = winner == first ? second : first;
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync(Manager(brokerage, winner), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(Manager(brokerage, loser), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(Staff(brokerage, winner), null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsync(Staff(brokerage, staff), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync(Staff(brokerage, staff), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(Manager(brokerage, staff), null)).StatusCode);
+
+        var entries = await db.Database.SqlQuery<MembershipEntry>(
+            $"""SELECT "UserId", "Role", "IsActive" FROM brokerage_staff WHERE "BrokerageId" = {brokerage}""").ToListAsync();
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, x => Assert.False(x.IsActive));
+        Assert.Equal("manager", Assert.Single(entries, x => x.UserId == winner).Role);
+        Assert.Null(Assert.Single(entries, x => x.UserId == staff).Role);
+        Assert.Equal(0, await db.Database.SqlQuery<int>(
+            $"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId" = {other}""").SingleAsync());
+        Assert.False(await db.Database.SqlQuery<bool>(
+            $"""SELECT "IsActive" AS "Value" FROM brokerage_partners WHERE "Id" = {brokerage}""").SingleAsync());
+        var audits = await db.AuditEvents.Where(x => x.AggregateType == "BrokerageStaff" && x.AggregateId == brokerage).ToListAsync();
+        Assert.Equal(2, audits.Count);
+        Assert.All(audits, x => Assert.Equal($"user:{actor:D}", x.ActorId));
+        Assert.Single(audits, x => x.Action == "brokerage_initial_manager_prepared");
+        Assert.Single(audits, x => x.Action == "brokerage_staff_precleared");
+    }
+
+    public sealed record MembershipEntry(Guid UserId, string? Role, bool IsActive);
     public sealed record Entry(Guid Id, string Name, bool IsActive);
     public sealed record Page(List<Entry> Items);
 

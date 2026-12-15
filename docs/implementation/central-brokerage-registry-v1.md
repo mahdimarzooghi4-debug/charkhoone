@@ -11,3 +11,12 @@ Draft technical contract, based on the owner's approved central management direc
 - Existing bank financial records use string BankId and provider-owned references. Their mapping to a central bank identity must be explicitly specified before building a new registry. Organization scope/partner contract remains distinct. The disabled admin partners preview also contains fund fixtures; these are not an approved fund access contract. Do not infer settlement/financial model/IBAN/contract periods or enable the preview.
 
 Next: define authoritative central manager provisioning and revocation without guessing permissions; reconcile bank and organization identity contracts. No OTP/password flow implementation in this slice.
+
+## Draft initial-manager preparation and staff preclearance
+
+The next slice moves the existing offline preparation contract into a disabled-by-default central API, not into production activation. Both PUT routes use empty bodies and the same mapped platform-admin guard and flag:
+
+- /api/v1/admin/brokerages/{brokerageId}/initial-manager/{userId}: explicitly prepare the first manager membership (existing role manager, inactive) for an inactive brokerage. Reject a different initial manager if any manager row already exists. This is a conservative boundary for first preparation, not a business rule limiting the eventual number of managers. No existing membership is promoted or replaced.
+- /api/v1/admin/brokerages/{brokerageId}/eligible-staff/{userId}: preclear a mapped existing user, with null role and inactive state. Does not grant delegated access. Existing membership is never overwritten.
+- Reject self-preparation in this slice, empty identifiers, nonempty bodies, missing user/partner and mismatched or evolved membership. Exact inactive replay does not add an audit event. Local user mapping is not proof of current Keycloak account status or verified phone; those checks and actual claim issuance remain activation prerequisites.
+- Both operations share the existing brokerage-row lock, commit audit and insert atomically, and leave the partner unchanged. No new migration, role claim, password, SMS or financial authorization. No manager/partner activation, replacement, revocation or user registration is implemented by these preparation endpoints. Tests exercise concurrent initial manager preparation, preclearance, inactive persistence, conflict, actor authorization and audit isolation.

@@ -14,6 +14,9 @@ public sealed class CentralBrokerageEntry
 public enum CentralBrokerageRegistrationOutcome { Created, Existing, Conflict }
 public sealed record CentralBrokerageRegistrationResult(CentralBrokerageRegistrationOutcome Outcome, CentralBrokerageEntry? Entry = null);
 
+public enum CentralBrokerageMembershipOutcome { Created, Existing, NotFound, Conflict }
+public sealed record CentralBrokerageMembershipResult(CentralBrokerageMembershipOutcome Outcome, BrokerageStaffEntry? Entry = null);
+
 public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
 {
     public async Task<IReadOnlyList<CentralBrokerageEntry>> ListAsync(int offset, int limit, CancellationToken ct) =>
@@ -56,5 +59,76 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
 
         await tx.CommitAsync(ct);
         return new(inserted == 1 ? CentralBrokerageRegistrationOutcome.Created : CentralBrokerageRegistrationOutcome.Existing, entry);
+    }
+
+    public async Task<CentralBrokerageMembershipResult> PrepareMembershipAsync(Guid brokerage, Guid target,
+        Guid actor, bool initialManager, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Share the lock order with the existing delegated staff service.
+        var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
+            $"""
+            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            WHERE "Id" = {brokerage} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        if (partner is null)
+            return new(CentralBrokerageMembershipOutcome.NotFound);
+
+        // Only a pre-existing, mapped internal identity may be referenced.
+        var exists = await db.Database.SqlQuery<bool>(
+            $"""
+            SELECT EXISTS (SELECT 1 FROM users WHERE "Id" = {target}
+                AND length(trim("OidcSubject")) > 0) AS "Value"
+            """).SingleAsync(ct);
+        if (!exists) return new(CentralBrokerageMembershipOutcome.NotFound);
+
+        var existing = await db.Database.SqlQuery<BrokerageStaffEntry>(
+            $"""
+            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
+            WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target}
+            """).SingleOrDefaultAsync(ct);
+        if (existing is not null)
+        {
+            // A replay cannot restore or overwrite an evolved membership.
+            if (!existing.IsActive && existing.Role == (initialManager ? "manager" : null))
+                return new(CentralBrokerageMembershipOutcome.Existing, existing);
+            return new(CentralBrokerageMembershipOutcome.Conflict);
+        }
+
+        if (initialManager)
+        {
+            // Initial preparation is not replacement or activation of an existing manager.
+            if (partner.IsActive || await db.Database.SqlQuery<bool>(
+                $"""
+                SELECT EXISTS (SELECT 1 FROM brokerage_staff
+                    WHERE "BrokerageId" = {brokerage} AND "Role" = 'manager') AS "Value"
+                """).SingleAsync(ct))
+                return new(CentralBrokerageMembershipOutcome.Conflict);
+        }
+
+        string? role = initialManager ? "manager" : null;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_staff ("BrokerageId", "UserId", "Role", "IsActive", "UpdatedAtUtc")
+            VALUES ({brokerage}, {target}, {role}, false, {now})
+            """, ct);
+
+        db.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "BrokerageStaff", AggregateId = brokerage,
+            ActorId = $"user:{actor:D}",
+            Action = initialManager ? "brokerage_initial_manager_prepared" : "brokerage_staff_precleared",
+            Reason = $"target:{target:D};inactive:true", OccurredAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
+        var entry = await db.Database.SqlQuery<BrokerageStaffEntry>(
+            $"""
+            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
+            WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target}
+            """).SingleAsync(ct);
+        await tx.CommitAsync(ct);
+        return new(CentralBrokerageMembershipOutcome.Created, entry);
     }
 }
