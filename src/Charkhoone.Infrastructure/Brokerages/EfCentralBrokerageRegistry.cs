@@ -132,6 +132,17 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         return new(CentralBrokerageMembershipOutcome.Created, entry);
     }
 
+    // Observational read only. The result is not an activation authorization.
+    public Task<string?> FindPreparedManagerSubjectAsync(Guid brokerage, Guid target, CancellationToken ct) =>
+        db.Database.SqlQuery<string>(
+            $"""
+            SELECT u."OidcSubject" AS "Value" FROM brokerage_staff s
+            INNER JOIN brokerage_partners p ON p."Id" = s."BrokerageId"
+            INNER JOIN users u ON u."Id" = s."UserId"
+            WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target}
+                AND s."Role" = 'manager' AND NOT s."IsActive" AND NOT p."IsActive"
+            """).SingleOrDefaultAsync(ct);
+
     public async Task<bool> RevokeManagerAsync(Guid brokerage, Guid target, Guid actor,
         DateTimeOffset now, CancellationToken ct)
     {

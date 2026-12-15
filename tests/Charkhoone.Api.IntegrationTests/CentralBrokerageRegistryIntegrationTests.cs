@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using Charkhoone.Api.Identity;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
@@ -246,6 +247,115 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         Assert.Equal("viewer", Assert.Single(memberships, x => x.UserId == staff).Role);
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == first && x.Action == "brokerage_manager_revoked"));
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == first && x.Action == "brokerage_suspended"));
+    }
+
+    [Fact]
+    public async Task PreparedManagerAccountStateReadsExactProviderIdentityWithoutGrantingAccess()
+    {
+        var actor = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var brokerage = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var subject = Guid.NewGuid().ToString("D");
+        var actorSubject = $"central-registry-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = target, OidcSubject = subject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        var now = DateTimeOffset.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO brokerage_partners ("Id", "Name", "IsActive") VALUES
+                ({brokerage}, 'Account check fixture', false), ({other}, 'Unrelated fixture', false);
+            INSERT INTO brokerage_staff ("BrokerageId", "UserId", "Role", "IsActive", "UpdatedAtUtc") VALUES
+                ({brokerage}, {target}, 'manager', false, {now})
+            """);
+
+        using var provider = new AccountStateFixture(subject);
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralBrokerageRegistry:Enabled", "true");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureAdminRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient))
+                    .ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+        string Path(Guid id, Guid user) => $"/api/v1/admin/brokerages/{id:D}/initial-manager/{user:D}/account-state";
+        var path = Path(brokerage, target);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Path(other, target))).StatusCode);
+        Assert.Equal(0, provider.Calls);
+
+        foreach (var (status, body, expected) in new[]
+        {
+            (HttpStatusCode.OK, $"{{\"id\":\"{subject}\",\"enabled\":true}}", "enabled"),
+            (HttpStatusCode.OK, $"{{\"id\":\"{subject}\",\"enabled\":false}}", "disabled"),
+            (HttpStatusCode.NotFound, "{}", "missing")
+        })
+        {
+            provider.Status = status;
+            provider.Body = body;
+            using var response = await admin.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var state = await response.Content.ReadFromJsonAsync<AccountStateResponse>();
+            Assert.NotNull(state);
+            Assert.Equal(expected, state.AccountState);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+        }
+        foreach (var (status, body) in new[]
+        {
+            (HttpStatusCode.OK, $"{{\"id\":\"{Guid.NewGuid():D}\",\"enabled\":true}}"),
+            (HttpStatusCode.OK, $"{{\"id\":\"{subject}\"}}"),
+            (HttpStatusCode.OK, "{"),
+            (HttpStatusCode.ServiceUnavailable, "{}")
+        })
+        {
+            provider.Status = status;
+            provider.Body = body;
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(path)).StatusCode);
+        }
+        Assert.Equal(14, provider.Calls);
+        Assert.False(await db.Database.SqlQuery<bool>(
+            $"""SELECT "IsActive" AS "Value" FROM brokerage_partners WHERE "Id" = {brokerage}""").SingleAsync());
+        Assert.False(await db.Database.SqlQuery<bool>(
+            $"""SELECT "IsActive" AS "Value" FROM brokerage_staff WHERE "BrokerageId" = {brokerage} AND "UserId" = {target}""").SingleAsync());
+        Assert.Equal(0, await db.AuditEvents.CountAsync(x => x.AggregateId == brokerage));
+    }
+
+    public sealed record AccountStateResponse(string AccountState);
+
+    private sealed class AccountStateFixture(string subject) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        public HttpStatusCode Status { get; set; }
+        public string Body { get; set; } = "{}";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            if (request.Method == HttpMethod.Post && request.RequestUri.AbsolutePath == "/realms/fixture/protocol/openid-connect/token")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""")
+                });
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"/admin/realms/fixture/users/{subject}", request.RequestUri.AbsolutePath);
+            Assert.Equal("synthetic-fixture-token", request.Headers.Authorization?.Parameter);
+            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Body) });
+        }
     }
 
     public sealed record MembershipEntry(Guid UserId, string? Role, bool IsActive);

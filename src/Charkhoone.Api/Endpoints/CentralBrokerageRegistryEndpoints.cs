@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
+using Charkhoone.Api.Identity;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Brokerages;
 using Microsoft.AspNetCore.Http.Features;
@@ -19,6 +20,7 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapPut("/{brokerageId:guid}", RegisterAsync);
         route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
         route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
+        route.MapGet("/{brokerageId:guid}/initial-manager/{userId:guid}/account-state", ReadManagerAccountStateAsync);
         route.MapPost("/{brokerageId:guid}/managers/{userId:guid}/revoke", RevokeManagerAsync);
         route.MapPost("/{brokerageId:guid}/suspend", SuspendAsync);
         return api;
@@ -104,6 +106,29 @@ public static class CentralBrokerageRegistryEndpoints
             CentralBrokerageMembershipOutcome.Existing => Results.Ok(result.Entry),
             CentralBrokerageMembershipOutcome.NotFound => Results.NotFound(new { code = "brokerage_membership_target_not_found" }),
             _ => Results.Conflict(new { code = "brokerage_membership_conflict" })
+        };
+    }
+
+    private static async Task<IResult> ReadManagerAccountStateAsync(Guid brokerageId, Guid userId,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfCentralBrokerageRegistry registry,
+        KeycloakAdminUsersClient keycloak, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralBrokerageRegistry:Enabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is null) return Results.Forbid();
+        if (brokerageId == Guid.Empty || userId == Guid.Empty)
+            return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
+
+        var subject = await registry.FindPreparedManagerSubjectAsync(brokerageId, userId, ct);
+        if (subject is null)
+            return Results.NotFound(new { code = "brokerage_membership_target_not_found" });
+        var state = await keycloak.ReadAccountStateAsync(subject, ct);
+        return state switch
+        {
+            KeycloakAccountState.Enabled => Results.Ok(new { accountState = "enabled" }),
+            KeycloakAccountState.Disabled => Results.Ok(new { accountState = "disabled" }),
+            KeycloakAccountState.Missing => Results.Ok(new { accountState = "missing" }),
+            _ => Results.Json(new { code = "identity_account_state_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable)
         };
     }
 

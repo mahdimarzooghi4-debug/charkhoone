@@ -22,6 +22,8 @@ public sealed record KeycloakUserSearchResult(
     int PageSize,
     bool HasMore);
 
+public enum KeycloakAccountState { Enabled, Disabled, Missing, Unavailable }
+
 public enum KeycloakUserMutationResult
 {
     Succeeded,
@@ -90,6 +92,46 @@ public sealed class KeycloakAdminUsersClient(
         }
 
         return new KeycloakUserSearchResult(users, page, pageSize, hasMore);
+    }
+
+    // Read only: exact realm subject, never a username/email search or credential mutation.
+    public async Task<KeycloakAccountState> ReadAccountStateAsync(string subject, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
+            return KeycloakAccountState.Unavailable;
+
+        var settings = ReadSettings();
+        if (settings is null) return KeycloakAccountState.Unavailable;
+        try
+        {
+            var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+            var token = await GetAccessTokenAsync(client, settings, cancellationToken);
+            if (string.IsNullOrWhiteSpace(token)) return KeycloakAccountState.Unavailable;
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                BuildAdminUri(settings, $"users/{Uri.EscapeDataString(subject)}"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            ApplyPublicHostHeaders(request, settings);
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound) return KeycloakAccountState.Missing;
+            if (!response.IsSuccessStatusCode) return KeycloakAccountState.Unavailable;
+
+            await using var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(content, cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("id", out var returnedId) || returnedId.ValueKind != JsonValueKind.String ||
+                !string.Equals(returnedId.GetString(), subject, StringComparison.Ordinal) ||
+                !root.TryGetProperty("enabled", out var enabled) ||
+                enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return KeycloakAccountState.Unavailable;
+
+            return enabled.GetBoolean() ? KeycloakAccountState.Enabled : KeycloakAccountState.Disabled;
+        }
+        catch (HttpRequestException) { return KeycloakAccountState.Unavailable; }
+        catch (JsonException) { return KeycloakAccountState.Unavailable; }
+        catch (InvalidOperationException) { return KeycloakAccountState.Unavailable; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        { return KeycloakAccountState.Unavailable; }
     }
 
     public async Task<KeycloakUserMutationResult> CreateAsync(
