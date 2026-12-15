@@ -333,7 +333,8 @@ export async function pilotApiRequest<T>(
   const target = new URL(path, baseUrl);
   const allowedAdminPath =
     target.pathname === "/api/v1/admin/users" ||
-    target.pathname.startsWith("/api/v1/admin/users/");
+    target.pathname.startsWith("/api/v1/admin/users/") ||
+    /^\/api\/v1\/admin\/(banks|organizations|brokerages)(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i.test(target.pathname);
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
   if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath)) {
     throw new PilotApiError(
