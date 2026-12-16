@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { selfIdentityActivationEnabled } from "@/lib/adminSelfIdentity";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
@@ -12,8 +13,9 @@ const path = "/admin/users/internal-staff";
 
 export default async function InternalStaffPageView({ searchParams }: { searchParams: Promise<Query> }) {
   if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
-  if (!internalStaffWebEnabled()) return <section className="admin-users admin-users--staff-management" dir="rtl"><header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و مدیریت اختیارات</p></div></header><nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav><section className="admin-users__state" role="status"><strong>این قابلیت هنوز در محیط اجرا فعال نشده است.</strong><p>تعریف کارمند، تغییر یا لغو مجوزها فقط پس از فعال‌سازی کنترل‌شده و تأیید سرویس مجاز است.</p></section></section>;
   const q = await searchParams;
+  const bootstrap = selfIdentityActivationEnabled(process.env) ? <section className="admin-users__create"><h2>اتصال هویت حساب مدیر فعلی</h2><p>فقط هویت حسابی که اکنون با آن وارد شده‌اید ثبت می‌شود. هیچ نقش یا اختیار جدیدی اعطا نمی‌شود.</p>{first(q.identityResult)==="saved" ? <p role="status">ثبت هویت تأیید شد.</p> : first(q.identityResult)==="error" ? <p role="alert">ثبت هویت تأیید نشد؛ وضعیت سرویس را بررسی کنید.</p> : null}<form action="/admin/api/users/self-identity" method="post"><button type="submit" name="confirm" value="self" className="admin-users__toggle">ثبت هویت همین حساب</button></form></section> : null;
+  if (!internalStaffWebEnabled()) return <section className="admin-users admin-users--staff-management" dir="rtl"><header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و مدیریت اختیارات</p></div></header><nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav><section className="admin-users__state" role="status"><strong>این قابلیت هنوز در محیط اجرا فعال نشده است.</strong><p>تعریف کارمند، تغییر یا لغو مجوزها فقط پس از فعال‌سازی کنترل‌شده و تأیید سرویس مجاز است.</p></section>{bootstrap}</section>;
   const parsed = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10000 ? parsed : 1;
   let staff: InternalStaffPage | undefined;
@@ -55,6 +57,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
     {first(q.result)==="saved"?<p className="admin-users__notice" role="status">درخواست توسط Backend تأیید شد.</p>:null}
     {first(q.result)==="error"?<p className="admin-users__notice admin-users__notice--error" role="alert">درخواست تأیید نشد. وضعیت ثبت را بررسی کنید.</p>:null}
     <p>معرفی کارمند به معنی فعال‌سازی حساب، نقش ادمین یا اختیار مالی نیست.</p>
+    {loadStatus === 403 ? bootstrap : null}
     {staff && account ? <>
       <AccountPicker selection={account} target="internal" kind="internal" partner=""/>
       {account.userId?<section className="admin-users__create"><h2>معرفی کارمند داخلی</h2><form action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">
