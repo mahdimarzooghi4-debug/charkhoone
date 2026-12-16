@@ -690,3 +690,77 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Admin / Dashboard 675:43 — content only; existing shared shell stays unchanged. */
+.admin-dashboard--figma .admin-dashboard__quick-actions {
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 5px;
+}
+.admin-dashboard--figma .admin-dashboard__quick-buttons {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+}
+.admin-dashboard--figma .admin-dashboard__button {
+  text-align: center;
+  font-family: inherit;
+}
+.admin-dashboard--figma .admin-dashboard__button:disabled {
+  cursor: not-allowed;
+  opacity: .68;
+  filter: none;
+}
+.admin-dashboard__action-note,
+.admin-dashboard__data-note {
+  margin: 0;
+  color: var(--ch-color-text-subtle);
+  direction: rtl;
+  text-align: right;
+  font-size: 11px;
+}
+.admin-dashboard__action-note {
+  width: 100%;
+}
+.admin-dashboard--figma a.admin-dashboard__metric:hover {
+  border-color: var(--ch-color-primary);
+}
+.admin-dashboard--figma .admin-dashboard__list-row:not(a):hover {
+  background: transparent;
+}
+.admin-dashboard--figma .admin-dashboard__list--partner {
+  gap: 12px;
+}
+.admin-dashboard--figma .admin-dashboard__activity-panel {
+  min-height: 238px;
+}
+.admin-dashboard__activity-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+  direction: rtl;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+}
+.admin-dashboard__activity-table th {
+  padding: 6px 12px;
+  color: var(--ch-color-text-subtle);
+  background: var(--ch-color-page);
+}
+.admin-dashboard__activity-table th:first-child { border-radius: 0 8px 8px 0; width: 30%; }
+.admin-dashboard__activity-table th:last-child { border-radius: 8px 0 0 8px; }
+.admin-dashboard__activity-table td {
+  border-top: 1px solid var(--ch-color-border);
+  padding: 16px 12px;
+}
+.admin-dashboard__activity-table .admin-dashboard__empty-activity {
+  height: 88px;
+  color: var(--ch-color-text-subtle);
+  text-align: center;
+  font-weight: 500;
+}
+@media (max-width: 760px) {
+  .admin-dashboard--figma .admin-dashboard__quick-actions { width: 100%; }
+}

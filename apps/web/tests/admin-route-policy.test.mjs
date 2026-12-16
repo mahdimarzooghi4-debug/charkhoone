@@ -63,3 +63,19 @@ test("case detail grant is separate from case queue and never opens reconciliati
   assert.equal(mayEnterAdminRoute(a,"/admin/api/pilot/cases/"+id+"/reconcile","POST"),false);
   assert.equal(mayEnterAdminRoute(staff({}, {canReadCaseQueue:true}),path,"GET"),false);
 });
+
+test("Figma dashboard keeps unavailable data explicit and does not restore sample financial claims", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/page.tsx", import.meta.url), "utf8");
+  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
+    assert.ok(source.includes(title), title);
+  }
+  assert.ok(source.includes('const unavailable = "—"'));
+  for (const fixture of ["۱۲٬۸۴۰", "۴۲۳ پرونده", "۱۸۶ تراکنش", "۱.۸ میلیارد", "API-BANK-02", "STL-1405-431"]) {
+    assert.ok(!source.includes(fixture), fixture);
+  }
+  assert.ok(source.includes('disabled title="ثبت پرداخت دستی هنوز فعال نیست"'));
+  assert.ok(source.includes('partnerRegistrationEnabled()'));
+  assert.ok(source.indexOf('if (access.mode === "denied")') < source.indexOf('data-node-id="675:43"'));
+  assert.ok(source.indexOf('if (access.mode === "staff")') < source.indexOf('data-node-id="675:43"'));
+});
