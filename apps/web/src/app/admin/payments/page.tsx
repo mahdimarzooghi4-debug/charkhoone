@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { paymentStatusFilters as statusFilters, formatPaymentStatus, formatPaymentKind, paymentStatusTone as statusTone } from "@/lib/adminPaymentLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
@@ -10,41 +11,7 @@ import {
 
 const PAGE_SIZE = 50;
 
-const statusFilters = [
-  { value: "", label: "همه" },
-  { value: "Created", label: "ایجادشده" },
-  { value: "Pending", label: "در انتظار" },
-  { value: "Unknown", label: "نامشخص" },
-  { value: "ReconciliationRequired", label: "نیازمند reconcile" },
-  { value: "Succeeded", label: "موفق" },
-  { value: "Failed", label: "ناموفق" },
-  { value: "ArrearsBlocked", label: "مسدود بدهی" },
-  { value: "Reversed", label: "برگشت‌خورده" },
-] as const;
-
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-
-const paymentStatusLabels: Record<string, string> = {
-  Created: "ایجادشده",
-  Pending: "در انتظار",
-  Unknown: "نامشخص",
-  ReconciliationRequired: "نیازمند تطبیق",
-  Succeeded: "موفق",
-  Failed: "ناموفق",
-  ArrearsBlocked: "مسدود به‌دلیل بدهی",
-  Reversed: "برگشت‌خورده",
-};
-
-const paymentKindLabels: Record<string, string> = {
-  OwnerSettlement: "تسویه مالک",
-  TenantPayment: "پرداخت مستأجر",
-  BankFunding: "تأمین مالی بانکی",
-};
-
-const providerLabels: Record<string, string> = {
-  "بانک نمونه": "بانک نمونه",
-  "کارگزاری نمونه": "کارگزاری نمونه",
-};
 
 function toFaDigits(value: string) {
   return value
@@ -53,22 +20,8 @@ function toFaDigits(value: string) {
     .replaceAll(".", "٫");
 }
 
-function formatPaymentStatus(value: string | null) {
-  if (!value) return "—";
-  return paymentStatusLabels[value] ?? value;
-}
-
-function formatPaymentKind(value: string) {
-  return paymentKindLabels[value] ?? value;
-}
-
-function formatProvider(value: string | null) {
-  if (!value) return "ارائه‌دهنده";
-  return providerLabels[value] ?? value;
-}
-
 function formatPaymentId(value: string) {
-  return toFaDigits(value.replace(/^PAY-/, "پرداخت "));
+  return value;
 }
 
 function firstValue(value: string | string[] | undefined) {
@@ -85,34 +38,6 @@ function parseStatus(value: string | undefined) {
   return normalized && /^[A-Za-z]+$/.test(normalized) && normalized.length <= 80
     ? normalized
     : undefined;
-}
-
-function statusTone(value: string | null): "success" | "warning" | "danger" | "neutral" {
-  const normalized = value?.toLowerCase() ?? "";
-  if (
-    normalized.includes("failed") ||
-    normalized.includes("arrearsblocked")
-  ) {
-    return "danger";
-  }
-
-  if (
-    normalized.includes("pending") ||
-    normalized.includes("unknown") ||
-    normalized.includes("reconciliationrequired") ||
-    normalized.includes("created")
-  ) {
-    return "warning";
-  }
-
-  if (
-    normalized.includes("succeeded") ||
-    normalized.includes("reversed")
-  ) {
-    return "success";
-  }
-
-  return "neutral";
 }
 
 function formatRial(value: string) {
@@ -155,18 +80,18 @@ function FailureState({ error }: { error: unknown }) {
 
   return (
     <section className="admin-payments__table-card admin-payments__state-card" role="alert">
-      <h2>صف پرداخت واقعی در دسترس نیست</h2>
+      <h2>فهرست پرداخت‌ها در دسترس نیست</h2>
       <p>
         {needsAuthentication
-          ? "این صفحه فقط bearer واقعی OIDC را به Pilot API پاس می‌دهد؛ login محلی یا payment fallback وجود ندارد."
-          : "اتصال سروری پنل به Pilot payment API برقرار نیست یا backend پاسخ معتبر نداده است."}
+          ? "برای مشاهده پرداخت‌ها، ورود معتبر و مجوز دسترسی لازم است."
+          : "ارتباط با سرویس پرداخت‌ها برقرار نیست. دوباره تلاش کنید."}
       </p>
       <small>
         {pilotError
           ? `کد: ${pilotError.code} • HTTP ${pilotError.status}`
           : "کد: pilot_payment_web_unexpected_error"}
       </small>
-      {needsAuthentication ? <Link href="/admin/login">ورود از مسیر OIDC</Link> : null}
+      {needsAuthentication ? <Link href="/admin/login">ورود به پنل مدیریت</Link> : null}
     </section>
   );
 }
@@ -190,10 +115,10 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
     return (
       <section className="admin-payments" data-name="Admin / Pilot Payments">
         <header className="admin-payments__header">
-          <span className="admin-payments__live">{previewMode ? "پیش‌نمایش آزمایشی • کنترل کیفیت" : "Pilot API • PostgreSQL"}</span>
+          {previewMode ? <span className="admin-payments__live">پیش‌نمایش آزمایشی</span> : null}
           <div className="admin-payments__heading">
-            <h1>پرداخت‌ها</h1>
-            <p>{previewMode ? "پیش‌نمایش Stage با داده کنترل‌شده برای QA رابط کاربری." : "صف read-only پرداخت‌های persist‌شده؛ بدون داده نمونه و بدون تغییر مستقیم مالی."}</p>
+            <h1>مدیریت پرداخت‌ها</h1>
+            <p>{previewMode ? "پیش‌نمایش آزمایشی پرداخت‌ها" : "مشاهده وضعیت پرداخت‌ها و سوابق بررسی تراکنش‌ها"}</p>
           </div>
         </header>
         <FailureState error={error} />
@@ -212,18 +137,18 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
   return (
     <section className="admin-payments" data-name="Admin / Pilot Payments">
       <header className="admin-payments__header">
-        <span className="admin-payments__live">{previewMode ? "پیش‌نمایش آزمایشی • کنترل کیفیت" : "Pilot API • PostgreSQL"}</span>
+        {previewMode ? <span className="admin-payments__live">پیش‌نمایش آزمایشی</span> : null}
         <div className="admin-payments__heading">
-          <h1>پرداخت‌ها</h1>
-          <p>{previewMode ? "پرداخت‌های نمایشی کنترل‌شده برای تکمیل و بررسی تجربه ادمین." : "Payment instruction و آخرین evidence بیرونی مستقیماً از PostgreSQL خوانده می‌شوند."}</p>
+          <h1>مدیریت پرداخت‌ها</h1>
+          <p>{previewMode ? "اطلاعات نمونه برای بررسی رابط کاربری" : "مشاهده و پیگیری دستورهای پرداخت و آخرین نتیجه ثبت‌شده تراکنش‌ها"}</p>
         </div>
       </header>
 
       <section className="admin-payments__metrics" aria-label="آمار صفحه جاری">
         <article className="admin-payments__metric">
-          <span>پرداخت در این صفحه</span>
+          <span>پرداخت‌های این صفحه</span>
           <strong>{items.length.toLocaleString("fa-IR")}</strong>
-          <small>فقط صفحه جاری؛ بدون total ساختگی</small>
+          <small>تعداد نتایج صفحه جاری</small>
         </article>
         <article className="admin-payments__metric">
           <span>نیازمند توجه</span>
@@ -231,12 +156,12 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
           <small>در انتظار / نامشخص / نیازمند تطبیق</small>
         </article>
         <article className="admin-payments__metric">
-          <span>موفق</span>
+          <span>پرداخت‌های موفق</span>
           <strong>{succeededCount.toLocaleString("fa-IR")}</strong>
           <small>پرداخت‌های ثبت‌شده با وضعیت موفق</small>
         </article>
         <article className="admin-payments__metric">
-          <span>ناموفق یا مسدود</span>
+          <span>پرداخت‌های ناموفق یا مسدود</span>
           <strong>{blockedOrFailedCount.toLocaleString("fa-IR")}</strong>
           <small>ناموفق یا مسدود در همین صفحه</small>
         </article>
@@ -259,20 +184,20 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
           })}
         </nav>
         <p className="admin-payments__source-note">
-          {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatPaymentStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `فیلتر سرویس: ${formatPaymentStatus(status)}` : "بدون فیلتر وضعیت")}
+          {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatPaymentStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `وضعیت انتخاب‌شده: ${formatPaymentStatus(status)}` : "بدون فیلتر وضعیت")}
         </p>
       </section>
 
       <section className="admin-payments__table-card">
         <div className="admin-payments__table-wrap">
-          <div className="admin-payments__table" role="table" aria-label="فهرست پرداخت‌های پایلوت">
+          <div className="admin-payments__table" role="table" aria-label="فهرست پرداخت‌ها">
             <div className="admin-payments__row admin-payments__row--head" role="row">
               <span role="columnheader">پرونده</span>
-              <span role="columnheader">به‌روزرسانی</span>
-              <span role="columnheader">شواهد درگاه</span>
+              <span role="columnheader">آخرین به‌روزرسانی</span>
+              <span role="columnheader">نتیجه بررسی تراکنش</span>
               <span role="columnheader">وضعیت</span>
-              <span role="columnheader">مبلغ</span>
-              <span role="columnheader">نوع / ماه</span>
+              <span role="columnheader">مبلغ (ریال)</span>
+              <span role="columnheader">نوع پرداخت / ماه قرارداد</span>
               <span role="columnheader">شناسه پرداخت</span>
             </div>
 
@@ -300,7 +225,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                     )}`}
                   >
                     {item.externalTransactionStatus
-                      ? `${formatProvider(item.provider)} • ${formatPaymentStatus(item.externalTransactionStatus)}`
+                      ? `${item.provider || "ارائه‌دهنده نامشخص"} • ${formatPaymentStatus(item.externalTransactionStatus)}`
                       : "—"}
                   </span>
                 </span>
@@ -318,7 +243,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                   {formatPaymentKind(item.kind)} • ماه {item.contractMonthNumber.toLocaleString("fa-IR")}
                 </span>
                 <strong role="cell" title={item.paymentInstructionId}>
-                  {formatPaymentId(item.paymentInstructionId)}
+                  <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>
                 </strong>
               </div>
             ))}
@@ -326,9 +251,10 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
         </div>
 
         {items.length === 0 ? (
-          <div className="admin-payments__empty-state admin-payments__empty-state--compact">
-            <h2>پرداختی برای این فیلتر وجود ندارد</h2>
-            <p>{previewMode ? "برای این فیلتر، پرداخت نمایشی وجود ندارد." : "صف مستقیماً از PostgreSQL خوانده شده و داده fallback تولید نشده است."}</p>
+          <div className="admin-payments__empty-state admin-payments__empty-state--compact" role="status">
+            <h2>پرداختی برای نمایش وجود ندارد</h2>
+            <p>{previewMode ? "در این بخش پرداخت نمایشی وجود ندارد." : "در صفحه و وضعیت انتخاب‌شده، پرداختی یافت نشد."}</p>
+            {status || page > 1 ? <Link className="admin-payments__action admin-payments__action--secondary" href={pageHref(1)}>مشاهده همه پرداخت‌ها</Link> : null}
           </div>
         ) : null}
 

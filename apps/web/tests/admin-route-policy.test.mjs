@@ -93,3 +93,23 @@ test("case queue filters cover the actual domain workflow and preserve enum keys
   assert.equal(formatCaseStatus("unrecognized"), "وضعیت ثبت‌شده: unrecognized");
   assert.equal(formatCaseOperation("BankFunding"), "تأمین مالی بانکی");
 });
+
+test("payment filters preserve all authoritative status keys and do not mark reversals successful", async () => {
+  const { paymentStatusFilters, formatPaymentStatus, formatPaymentKind, paymentStatusTone } = await import("../src/lib/adminPaymentLabels.ts");
+  assert.deepEqual(paymentStatusFilters.map(item => item.value), ["","Created","Pending","Unknown","ReconciliationRequired","Succeeded","Failed","ArrearsBlocked","Reversed"]);
+  assert.equal(formatPaymentStatus("ReconciliationRequired"), "نیازمند تطبیق");
+  assert.equal(formatPaymentKind("OwnerPayment"), "پرداخت به مالک");
+  assert.equal(formatPaymentKind("BankInterest"), "سود بانکی");
+  assert.equal(paymentStatusTone("Succeeded"), "success");
+  assert.equal(paymentStatusTone("Reversed"), "neutral");
+  assert.equal(paymentStatusTone("ArrearsBlocked"), "danger");
+  assert.equal(paymentStatusTone("NotSucceeded"), "neutral");
+});
+test("payment detail fixture is never rendered in the live admin panel", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/payments/[id]/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.indexOf("if (!isAdminPreviewMode())") < source.indexOf("const item = payments[id]"));
+  assert.ok(source.includes('mode !== "admin"'));
+  const css = await readFile(new URL("../src/app/admin/payments/payments.css", import.meta.url), "utf8");
+  assert.match(css, /\.admin-payments__filters\s*\{\s*direction: rtl;\s*justify-content: flex-start;\s*flex-wrap: wrap;/);
+});

@@ -583,3 +583,46 @@
   color: var(--ch-color-text-subtle);
   background: #f3f4f6;
 }
+
+/* Align the operational payment queue with the central case queue. */
+.admin-payments { min-height: 100vh; }
+.admin-payments__metrics { direction: rtl; gap: 12px; }
+.admin-payments__controls {
+  direction: rtl;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--ch-color-surface);
+  border: 1px solid var(--ch-color-border);
+  border-radius: 14px;
+}
+.admin-payments__filters {
+  direction: rtl;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.admin-payments__filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+}
+.admin-payments__filter--active { color: #fff; background: var(--ch-color-primary); }
+.admin-payments__table-card:not(.admin-payments__state-card) { min-height: 0; gap: 12px; }
+.admin-payments__table { min-width: 1137px; }
+.admin-payments__row {
+  grid-template-columns: 90px 138px 185px 144px 155px 200px minmax(225px, 1fr);
+  min-height: 62px;
+}
+.admin-payments__row--head { min-height: 48px; }
+.admin-payments__row > span, .admin-payments__row > strong { white-space: normal; padding-block: 8px; }
+.admin-payments__row > strong { color: var(--ch-color-text); overflow-wrap: anywhere; }
+.admin-payments__badge { white-space: normal; text-align: center; padding-block: 5px; }
+.admin-payments__identifier { direction: ltr; font-size: 11px; overflow-wrap: anywhere; }
+.admin-payments__empty-state--compact { min-height: 0; padding: 42px 16px; gap: 8px; }
+.admin-payments__empty-state--compact h2 { font-size: 16px; }
+.admin-payments__empty-state--compact p { line-height: 1.6; }
