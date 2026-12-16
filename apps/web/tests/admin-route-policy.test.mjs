@@ -143,3 +143,28 @@ test("general settings do not report fixture service status or support contacts 
     assert.ok(page.includes("مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند"));
   }
 });
+
+test("self identity activation is explicit, default-off, and cannot select another account", async () => {
+  const { selfIdentityActivationEnabled, selfIdentityOrigin, validSelfIdentityConfirmation } = await import("../src/lib/adminSelfIdentity.ts");
+  const env = { CHARKHOONE_ADMIN_SELF_IDENTITY_ACTIVATION_ENABLED: "true" };
+  assert.equal(selfIdentityActivationEnabled({}), false);
+  assert.equal(selfIdentityActivationEnabled(env), true);
+  assert.equal(selfIdentityActivationEnabled({...env, CHARKHOONE_ADMIN_PREVIEW_MODE:"true"}), false);
+  assert.equal(selfIdentityActivationEnabled({...env, CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true"}), false);
+  assert.ok(selfIdentityOrigin("https://char-khoone.ir", "https://char-khoone.ir"));
+  for (const bad of [null, "https://other.invalid", "http://char-khoone.ir"]) assert.equal(selfIdentityOrigin("https://char-khoone.ir", bad), null);
+  const form = new FormData();
+  assert.equal(validSelfIdentityConfirmation(form), false);
+  form.append("confirm", "self");
+  assert.equal(validSelfIdentityConfirmation(form), true);
+  form.append("subject","another-account");
+  assert.equal(validSelfIdentityConfirmation(form), false);
+  const duplicate = new FormData();
+  duplicate.append("confirm","self");
+  duplicate.append("confirm","self");
+  assert.equal(validSelfIdentityConfirmation(duplicate), false);
+  const { readFile } = await import("node:fs/promises");
+  const route = await readFile(new URL("../src/app/admin/api/users/self-identity/route.ts", import.meta.url), "utf8");
+  assert.ok(route.includes('pilotApiRequest<void>("/api/v1/mobile/account/activate", {method:"POST"})'));
+  assert.ok(!route.includes("form.get("));
+});

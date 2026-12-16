@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { selfIdentityActivationEnabled } from "@/lib/adminSelfIdentity";
 
 export const PILOT_RECONCILE_OPERATIONS = [
   "Identity",
@@ -344,8 +345,9 @@ export async function pilotApiRequest<T>(
     /^\/api\/v1\/internal-staff\/operations\/cases\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target.pathname));
   const allowedStaffCreate = (init.method ?? "GET").toUpperCase() === "POST" &&
     target.pathname === "/api/v1/internal-staff/operations/users/create";
+  const allowedSelfActivation = selfIdentityActivationEnabled(process.env) && (init.method ?? "GET").toUpperCase() === "POST" && target.pathname === "/api/v1/mobile/account/activate" && !target.search && !target.hash && init.body == null;
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
-  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !allowedStaffRead && !allowedStaffCreate)) {
+  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !allowedStaffRead && !allowedStaffCreate && !allowedSelfActivation)) {
     throw new PilotApiError(
       500,
       "pilot_api_path_invalid",
