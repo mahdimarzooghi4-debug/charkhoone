@@ -52,6 +52,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
   if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadUserDirectory && !access.operations.canCreateUser))
     return <p role="alert">دسترسی تأیید نشد.</p>;
   const staffRead = access.mode === "staff";
+  const staffManagementEnabled = internalStaffWebEnabled();
   const canRead = access.mode === "admin" || (access.mode === "staff" && access.operations.canReadUserDirectory);
   const canCreate = access.mode === "admin" || (access.mode === "staff" && access.operations.canCreateUser);
   const query = await searchParams;
@@ -69,14 +70,18 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
   }
 
   return (
-    <section className="admin-users" data-name="Admin / Users">
+    <section className="admin-users admin-users--central-directory" data-name="Admin / Users">
       <header className="admin-users__header">
         <div className="admin-users__heading">
           <h1>مدیریت کاربران</h1>
           <p>حساب‌های واقعی قلمرو مستقل چارخونه</p>
         </div>
-        {!staffRead && internalStaffWebEnabled() ? <Link href="/admin/users/internal-staff">مدیریت کارکنان داخلی</Link> : null}
       </header>
+      {!staffRead ? <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان">
+        <Link href="/admin/users" aria-current="page">حساب‌های کاربران</Link>
+        <Link href="/admin/users/internal-staff">کارکنان داخلی و اختیارات</Link>
+        {!staffManagementEnabled ? <small>مدیریت کارکنان هنوز در محیط اجرا فعال نشده است.</small> : null}
+      </nav> : null}
 
       {canCreate && firstValue(query.result) === "created" ? (
         <p className="admin-users__notice" role="status">
@@ -175,6 +180,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
           </div>
           <footer className="admin-users__live-footer">
             <span>صفحهٔ {response.page.toLocaleString("fa-IR")}</span>
+            {page > 1 ? <Link href={`/admin/users?${new URLSearchParams({ page: String(page - 1), ...(search ? { search } : {}) }).toString()}`}>صفحهٔ قبل</Link> : null}
             {response.hasMore ? (
               <Link href={`/admin/users?${new URLSearchParams({ page: String(page + 1), ...(search ? { search } : {}) }).toString()}`}>
                 صفحهٔ بعد

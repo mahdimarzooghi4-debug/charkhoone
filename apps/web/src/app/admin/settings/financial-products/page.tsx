@@ -1,6 +1,6 @@
 import Link from "next/link";
+import SettingsTabs from "../SettingsTabs";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 const metrics = [
   { label: "طرح‌های فعال", value: "۵ طرح", note: "قابل انتخاب در تجربه کاربر" },
   { label: "پیش‌نویس", value: "۲ طرح", note: "هنوز منتشر نشده‌اند" },
@@ -18,7 +18,8 @@ const products = [
 export default function AdminFinancialProductsPage() {
   return <section className="admin-settings admin-financial-products" data-node-id="755:12" data-name="Admin / Settings / Financial Products">
     <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت طرح‌ها و محصولات مالی، شرایط هر طرح، شریک ارائه‌دهنده و وضعیت انتشار</p></header>
-    <nav className="admin-settings__tabs" aria-label="بخش‌های تنظیمات">{tabs.map(([label,href]) => <Link className={`admin-settings__tab${href === "/admin/settings/financial-products" ? " admin-settings__tab--active" : ""}`} href={href} key={href}>{label}</Link>)}</nav>
+    <SettingsTabs activePath="/admin/settings/financial-products" />
+    <p className="admin-settings__availability" role="note">پیش‌نمایش طراحی؛ مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند و تنظیمات واقعی سامانه را نشان نمی‌دهند.</p>
     <section className="admin-settings__metrics">{metrics.map((item) => <article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}</section>
     <div className="admin-financial-products__title-row"><div><h2>طرح‌ها و محصولات مالی</h2><p>شرایط هر طرح، شریک ارائه‌دهنده، محدودیت‌ها و اتصال به ماشین‌حساب را مدیریت کنید.</p></div><Link className="admin-settings__primary admin-financial-products__add" href="/admin/settings/financial-products/new">افزودن طرح مالی</Link></div>
     <section className="admin-settings__panel admin-financial-products__table-card"><div className="admin-financial-products__table" role="table"><div className="admin-financial-products__row admin-financial-products__row--head"><span>اقدام</span><span>وضعیت</span><span>ماشین‌حساب</span><span>کارمزد</span><span>سقف تأمین</span><span>شریک ارائه‌دهنده</span><span>نام طرح</span></div>{products.map((item) => <div className="admin-financial-products__row" key={item.id}><span><Link className="admin-settings__secondary admin-financial-products__manage" href={`/admin/settings/financial-products/${item.id}`}>مدیریت</Link></span><span><b className={`admin-settings__badge admin-settings__badge--${item.tone}`}>{item.status}</b></span><strong className="admin-financial-products__rule">{item.calculator}</strong><span>{item.fee}</span><span>{item.ceiling}</span><span>{item.partner}</span><strong>{item.name}</strong></div>)}</div><p className="admin-financial-products__count">۵ طرح از ۷ طرح ثبت‌شده</p></section>

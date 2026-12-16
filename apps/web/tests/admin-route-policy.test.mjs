@@ -63,3 +63,83 @@ test("case detail grant is separate from case queue and never opens reconciliati
   assert.equal(mayEnterAdminRoute(a,"/admin/api/pilot/cases/"+id+"/reconcile","POST"),false);
   assert.equal(mayEnterAdminRoute(staff({}, {canReadCaseQueue:true}),path,"GET"),false);
 });
+
+test("Figma dashboard keeps unavailable data explicit and does not restore sample financial claims", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/page.tsx", import.meta.url), "utf8");
+  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
+    assert.ok(source.includes(title), title);
+  }
+  assert.ok(source.includes('const unavailable = "—"'));
+  for (const fixture of ["۱۲٬۸۴۰", "۴۲۳ پرونده", "۱۸۶ تراکنش", "۱.۸ میلیارد", "API-BANK-02", "STL-1405-431"]) {
+    assert.ok(!source.includes(fixture), fixture);
+  }
+  assert.ok(source.includes('disabled title="ثبت پرداخت دستی هنوز فعال نیست"'));
+  assert.ok(source.includes('partnerRegistrationEnabled()'));
+  assert.ok(source.indexOf('if (access.mode === "denied")') < source.indexOf('data-node-id="675:43"'));
+  assert.ok(source.indexOf('if (access.mode === "staff")') < source.indexOf('data-node-id="675:43"'));
+});
+
+test("case queue filters cover the actual domain workflow and preserve enum keys", async () => {
+  const { caseStatusFilters, caseStatusLabels, formatCaseStatus, caseStatusTone, formatCaseOperation } = await import("../src/lib/adminCaseLabels.ts");
+  const expected = ["Draft","IdentityPending","OrganizationCheckPending","PlanSelectionPending","PropertyContractPending","ExternalChecksPending","ExternalCheckIndeterminate","NeedsDocuments","DecisionReady","BankApprovalPending","FundingPending","ApprovedFunded","Rejected","Withdrawn","Expired"];
+  assert.deepEqual(caseStatusFilters.map(item => item.value), ["", ...expected]);
+  assert.deepEqual(Object.keys(caseStatusLabels), expected);
+  for (const key of expected) assert.ok(/[\u0600-\u06ff]/.test(formatCaseStatus(key)));
+  assert.equal(caseStatusTone("ApprovedFunded"), "success");
+  assert.equal(caseStatusTone("Rejected"), "danger");
+  assert.equal(caseStatusTone("ExternalCheckIndeterminate"), "warning");
+  assert.equal(caseStatusTone("Inactive"), "neutral");
+  assert.equal(formatCaseStatus("unrecognized"), "وضعیت ثبت‌شده: unrecognized");
+  assert.equal(formatCaseOperation("BankFunding"), "تأمین مالی بانکی");
+});
+
+test("payment filters preserve all authoritative status keys and do not mark reversals successful", async () => {
+  const { paymentStatusFilters, formatPaymentStatus, formatPaymentKind, paymentStatusTone } = await import("../src/lib/adminPaymentLabels.ts");
+  assert.deepEqual(paymentStatusFilters.map(item => item.value), ["","Created","Pending","Unknown","ReconciliationRequired","Succeeded","Failed","ArrearsBlocked","Reversed"]);
+  assert.equal(formatPaymentStatus("ReconciliationRequired"), "نیازمند تطبیق");
+  assert.equal(formatPaymentKind("OwnerPayment"), "پرداخت به مالک");
+  assert.equal(formatPaymentKind("BankInterest"), "سود بانکی");
+  assert.equal(paymentStatusTone("Succeeded"), "success");
+  assert.equal(paymentStatusTone("Reversed"), "neutral");
+  assert.equal(paymentStatusTone("ArrearsBlocked"), "danger");
+  assert.equal(paymentStatusTone("NotSucceeded"), "neutral");
+});
+test("payment detail fixture is never rendered in the live admin panel", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/payments/[id]/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.indexOf("if (!isAdminPreviewMode())") < source.indexOf("const item = payments[id]"));
+  assert.ok(source.includes('mode !== "admin"'));
+  const css = await readFile(new URL("../src/app/admin/payments/payments.css", import.meta.url), "utf8");
+  assert.match(css, /\.admin-payments__filters\s*\{\s*direction: rtl;\s*justify-content: flex-start;\s*flex-wrap: wrap;/);
+});
+
+test("real partner management routes do not show historical preview fixtures", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/partners/[id]/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.indexOf("if (!isAdminPreviewMode())") < source.indexOf("const partner = partners[id]"));
+  const newPage = await readFile(new URL("../src/app/admin/partners/new/page.tsx", import.meta.url), "utf8");
+  assert.ok(newPage.includes('redirect("/admin/partners#register-partner")'));
+  const overlay = await readFile(new URL("../../../deploy/compose.central-partner-management.yaml", import.meta.url), "utf8");
+  assert.ok(overlay.includes("CentralPartnerDirectory__BanksEnabled"));
+  assert.ok(overlay.includes("CentralBrokerageRegistry__Enabled"));
+  for (const key of ["InitialActivationEnabled","DelegatedStaffRuntimeEnabled","CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED"]) assert.ok(!overlay.includes(key));
+  for (const line of overlay.split("\n").filter(l => l.includes("Enabled:") || l.includes("_ENABLED:"))) assert.ok(line.includes(":-false}"), line);
+});
+
+test("general settings do not report fixture service status or support contacts as live", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/settings/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes('previewMode ? item.value : unavailable'));
+  assert.ok(source.includes('previewMode ? item.status : "نامشخص"'));
+  assert.ok(source.includes('previewMode ? "support@charkhooneh.ir" : ""'));
+  assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
+  const tabs = await readFile(new URL("../src/app/admin/settings/SettingsTabs.tsx", import.meta.url), "utf8");
+  assert.ok(tabs.includes('dir="rtl"'));
+  assert.ok(tabs.includes('aria-current={href === activePath'));
+  for (const part of ["calculator","website","sms","integrations","financial-products","membership-plans"]) {
+    const page = await readFile(new URL("../src/app/admin/settings/" + part + "/page.tsx", import.meta.url), "utf8");
+    assert.ok(page.includes('SettingsTabs activePath="/admin/settings/' + part + '"'));
+    assert.ok(page.includes("مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند"));
+  }
+});

@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 
 type PaymentTone = "success" | "warning" | "neutral" | "danger";
 
@@ -51,6 +53,19 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
 }
 
 export default async function AdminPaymentDetailPage({ params }: PageProps) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  if (!isAdminPreviewMode()) return (
+    <section className="admin-payment-detail" data-name="Admin / Payment Detail">
+      <header className="admin-payment-detail__header">
+        <Link className="admin-payment-detail__back" href="/admin/payments">بازگشت به پرداخت‌ها</Link>
+        <div className="admin-payment-detail__heading"><h1>جزئیات پرداخت</h1><p>مشاهده اطلاعات ثبت‌شده تراکنش</p></div>
+      </header>
+      <section className="admin-payment-detail__panel" role="status">
+        <h2>جزئیات جداگانه پرداخت هنوز در دسترس نیست</h2>
+        <p>اطلاعات واقعی و وضعیت ثبت‌شده پرداخت از فهرست پرداخت‌ها قابل مشاهده است.</p>
+      </section>
+    </section>
+  );
   const { id } = await params;
   if (!Object.hasOwn(payments, id)) notFound();
   const item = payments[id];
@@ -62,8 +77,8 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
       <header className="admin-payment-detail__header">
         <Link className="admin-payment-detail__back" href="/admin/payments">بازگشت به پرداخت‌ها</Link>
         <div className="admin-payment-detail__heading">
-          <h1>جزئیات پرداخت</h1>
-          <p>{displayPaymentId} — {item.user}</p>
+          <h1>جزئیات پرداخت — پیش‌نمایش آزمایشی</h1>
+          <p>اطلاعات نمونه؛ بدون تراکنش واقعی. {displayPaymentId} — {item.user}</p>
         </div>
       </header>
 

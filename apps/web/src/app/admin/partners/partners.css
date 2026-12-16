@@ -438,3 +438,30 @@
 .admin-directory-tabs { display:flex; flex-wrap:wrap; gap:8px; }
 .admin-directory-tabs a { padding:8px 16px; border:1px solid var(--ch-color-border); border-radius:8px; color:var(--ch-color-text); }
 .admin-directory-tabs a[aria-current="page"] { color:var(--ch-color-primary); background:#e2f4e5; }
+
+/* Existing real directory, not the historical Figma fixture table. */
+.admin-partner-directory { min-height: 100vh; }
+.admin-partner-directory .admin-users__header { direction: rtl; justify-content: space-between; }
+.admin-partner-directory .admin-users__heading { flex: 1 1 auto; width: auto; }
+.admin-partner-directory .admin-directory-tabs {
+  direction: rtl; justify-content: flex-start; padding: 8px; gap: 8px;
+  background: var(--ch-color-surface); border: 1px solid var(--ch-color-border); border-radius: 12px;
+}
+.admin-partner-directory .admin-directory-tabs a { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; font-weight: 700; }
+.admin-partner-directory .admin-directory-tabs a[aria-current="page"] { color: #fff; background: var(--ch-color-primary); }
+.admin-partner-directory__primary, .admin-partner-directory__manage {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
+  padding: 8px 16px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 700;
+  color: #fff; background: var(--ch-color-primary); border: 1px solid var(--ch-color-primary);
+}
+.admin-partner-directory__primary:disabled { opacity: .6; cursor: not-allowed; }
+.admin-partner-directory__manage { min-height: 34px; color: var(--ch-color-primary); background: var(--ch-color-surface); border-color: var(--ch-color-border); }
+.admin-partner-directory .admin-users__table-wrap { min-height: 0; }
+.admin-partner-directory .admin-users__live-table { min-width: 680px; }
+.admin-partner-directory .admin-users__create h2, .admin-partner-directory__list-heading h2 { margin: 0; font-size: 17px; }
+.admin-partner-directory .admin-users__create-form input[name="name"] { direction: rtl; text-align: right; }
+.admin-partner-directory__list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-partner-directory__list-heading small, .admin-partner-directory__note { font-size: 12px; color: var(--ch-color-text-subtle); }
+.admin-partner-directory__note { margin: 0; }
+.admin-partner-directory__id { direction: ltr; overflow-wrap: anywhere; font-size: 11px; }
+@media (max-width: 760px) { .admin-partner-directory .admin-users__header { flex-direction: column; } }

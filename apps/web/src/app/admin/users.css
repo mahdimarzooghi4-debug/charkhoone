@@ -737,3 +737,66 @@
 .internal-staff-record { display:grid; gap:10px; padding:16px; border:1px solid var(--ch-color-border); border-radius:12px; overflow-wrap:anywhere; }
 .internal-staff-record h3 { margin:0; font-size:14px; }
 .internal-staff-record p { margin:0; }
+
+/* User management entry points; do not change other central admin pages. */
+.admin-users--central-directory .admin-users__header,
+.admin-users--staff-management .admin-users__header {
+  direction: rtl;
+  justify-content: flex-start;
+}
+.admin-users__management-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  background: var(--ch-color-surface);
+  border: 1px solid var(--ch-color-border);
+  border-radius: 12px;
+}
+.admin-users__management-nav a {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 8px;
+  color: var(--ch-color-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+.admin-users__management-nav a[aria-current="page"] {
+  background: var(--ch-color-primary);
+  color: #fff;
+}
+.admin-users__management-nav small {
+  color: var(--ch-color-text-subtle);
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.admin-users--central-directory .admin-users__table-wrap,
+.admin-users--staff-management .admin-users__table-wrap {
+  min-height: 0;
+}
+.admin-users--central-directory .admin-users__create-form input[name="firstName"],
+.admin-users--central-directory .admin-users__create-form input[name="lastName"],
+.admin-users--central-directory .admin-users__search-form input {
+  direction: rtl;
+  text-align: right;
+}
+.admin-users--staff-management .internal-staff-record {
+  border: 1px solid var(--ch-color-border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-block: 12px;
+}
+.admin-users--staff-management .admin-users__create-form label:has(input[type="checkbox"]) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.admin-users--staff-management .admin-users__create-form input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+  accent-color: var(--ch-color-primary);
+}

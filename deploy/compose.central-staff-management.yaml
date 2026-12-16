@@ -1,0 +1,15 @@
+# Explicit opt-in for the EXISTING central administrator's assignment UI only.
+# Apply on top of the actual VPS compose file; never replace the local compose.
+# This is not authorization to enable staff ingress or delegated runtime.
+services:
+  api:
+    environment:
+      InternalStaffRegistry__IdentityBindingEnabled: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+      InternalStaffRegistry__NominationsEnabled: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+      InternalStaffRegistry__DirectoryPermissionsEnabled: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+      InternalStaffRegistry__OperationPermissionsEnabled: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_INTERNAL_STAFF_ENABLED: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+      CHARKHOONE_ADMIN_OPERATION_PERMISSIONS_ENABLED: "${CHARKHOONE_CENTRAL_STAFF_MANAGEMENT_ENABLED:-false}"
+      CHARKHOONE_ADMIN_PARTNER_ORIGIN: "${CHARKHOONE_ADMIN_PARTNER_ORIGIN:-}"
