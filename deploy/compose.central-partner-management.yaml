@@ -1,0 +1,17 @@
+# Explicit opt-in; use with the existing VPS compose and staff-management override.
+# No partner runtime, final activation, external provider or financial capability enabled.
+services:
+  api:
+    environment:
+      CentralPartnerDirectory__BanksEnabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
+      CentralPartnerDirectory__OrganizationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
+      CentralBrokerageRegistry__Enabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
+      CentralPartnerDirectory__ManagerNominationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_PEOPLE_ENABLED:-false}"
+      CentralPartnerDirectory__StaffNominationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_PEOPLE_ENABLED:-false}"
+      CentralPartnerDirectory__StaffDelegationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_PEOPLE_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_PARTNER_REGISTRATION_ENABLED: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
+      CHARKHOONE_ADMIN_PARTNER_PEOPLE_ENABLED: "${CHARKHOONE_CENTRAL_PARTNER_PEOPLE_ENABLED:-false}"
+      CHARKHOONE_ADMIN_BROKERAGE_PEOPLE_ENABLED: "${CHARKHOONE_CENTRAL_BROKERAGE_PEOPLE_ENABLED:-false}"
+      CHARKHOONE_ADMIN_PARTNER_ORIGIN: "${CHARKHOONE_ADMIN_PARTNER_ORIGIN:-}"

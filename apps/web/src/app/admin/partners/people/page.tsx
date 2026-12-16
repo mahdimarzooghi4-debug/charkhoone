@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
@@ -10,10 +11,11 @@ function missing(error: unknown) { return error instanceof PilotApiError && erro
 function Unavailable() { return <p role="alert">اطلاعات در دسترس نیست یا این قابلیت هنوز فعال نشده است.</p>; }
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Query> }) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   const q = await searchParams;
   const kind = first(q.kind), partner = first(q.partner);
   if (!peopleWebEnabled() || !isPeopleKind(kind) || !isUuid(partner))
-    return <section className="admin-users" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
+    return <section className="admin-users admin-users--staff-management" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
   const parsedPage = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1;
   let manager: Nomination | undefined, staff: NominationPage | undefined, grant: Delegation | undefined;
@@ -41,7 +43,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
     <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
 
-  return <section className="admin-users" dir="rtl">
+  return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
       <p>شناسه مجموعه: <bdi>{partner}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
     <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
@@ -63,7 +65,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
           <label><input type="checkbox" name="canNominate" value="true" /> معرفی کارکنان</label>
           <label><input type="checkbox" name="canCancel" value="true" /> لغو معرفی کارکنان</label>
           <button type="submit">ثبت صریح اختیار</button>
-          <small>نبود رکورد مجوز و غیرفعال بودن API ممکن است پاسخ یکسان داشته باشند؛ ثبت فقط با تأیید Backend انجام می‌شود.</small>
+          <small>نبود رکورد مجوز و غیرفعال بودن API ممکن است پاسخ یکسان داشته باشند؛ ثبت فقط با تأیید سرویس انجام می‌شود.</small>
         </form>}
       </> : <><p>مدیر معرفی‌شده قابل مشاهده نیست؛ ممکن است رکوردی وجود نداشته باشد یا قابلیت غیرفعال باشد.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>

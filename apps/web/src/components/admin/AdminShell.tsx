@@ -14,7 +14,7 @@ export function AdminShell({ children, accessMode = "admin", staffPaths = [], st
 
   const allowed = accessMode === "admin" || (accessMode === "staff" && (staffPaths.includes(pathname) || (staffCaseDetail && isCaseDetailPath(pathname))));
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" ||
-    (!previewMode && pathname === "/admin/users") ||
+    (!previewMode && ["/admin/users", "/admin/users/internal-staff", "/admin/partners", "/admin/partners/new", "/admin/partners/people", "/admin/partners/brokerage-people"].includes(pathname)) ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");
 
   return (

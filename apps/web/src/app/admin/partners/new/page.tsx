@@ -1,6 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 
-export default function AdminAddPartnerPage() {
+export default async function AdminAddPartnerPage() {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  if (!isAdminPreviewMode()) redirect("/admin/partners#register-partner");
   return (
     <section
       className="admin-partner-form"

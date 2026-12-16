@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 
 type Partner = {
   id: string;
@@ -34,6 +36,8 @@ function Field({ label, children, ltr = false }: Readonly<{ label: string; child
 }
 
 export default async function AdminManagePartnerPage({ params }: PageProps) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  if (!isAdminPreviewMode()) return <section className="admin-users"><h1>مدیریت همکار</h1><section className="admin-users__state" role="status"><strong>جزئیات قرارداد و حساب مالی همکار هنوز در دسترس نیست.</strong><p>برای مشاهده اطلاعات واقعی و مدیریت مدیران و کارکنان، به فهرست همکاران مراجعه کنید.</p><Link href="/admin/partners">بازگشت به همکاران</Link></section></section>;
   const { id } = await params;
   if (!Object.hasOwn(partners, id)) notFound();
   const partner = partners[id];

@@ -1,12 +1,14 @@
 import Link from "next/link";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { brokeragePeopleEnabled, readBrokeragePeople, readManagerPreflight, type BrokerageAction, type BrokeragePeople } from "@/lib/adminBrokeragePeople";
 import { isUuid } from "@/lib/adminPartnerPeople";
 import { AccountPicker, readAccountSelection } from "../AccountPicker";
 type Query=Record<string,string|string[]|undefined>;
 function first(v:Query[string]) {return Array.isArray(v)?v[0]:v;}
 export default async function BrokeragePeoplePage({searchParams}:{searchParams:Promise<Query>}) {
+  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   const q=await searchParams; const partner=first(q.partner);
-  if (!brokeragePeopleEnabled() || !isUuid(partner)) return <section className="admin-users" dir="rtl"><h1>مدیریت کارگزاری</h1><p role="alert">این بخش در دسترس نیست.</p></section>;
+  if (!brokeragePeopleEnabled() || !isUuid(partner)) return <section className="admin-users admin-users--staff-management" dir="rtl"><h1>مدیریت کارگزاری</h1><p role="alert">این بخش در دسترس نیست.</p></section>;
   const parsed=Number(first(q.page)??"1"); const page=Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
   let data:BrokeragePeople|undefined; try{data=await readBrokeragePeople(partner,page);}catch{}
   const account=data?await readAccountSelection(first(q.search),first(q.subject),first(q.accountPage)):undefined;
@@ -19,9 +21,9 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
     const [account,role]=await Promise.all([readManagerPreflight(partner,row.userId,"account-state").catch(()=>null),readManagerPreflight(partner,row.userId,"role-state").catch(()=>null)]);
     return {userId:row.userId,account:account?.accountState,role:role?.roleState};
   }));
-  return <section className="admin-users" dir="rtl">
+  return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"}</p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
-    {first(q.result)==="saved"?<p role="status">درخواست توسط Backend تأیید شد؛ مجوز اولیه به معنی فعال‌سازی نیست.</p>:null}
+    {first(q.result)==="saved"?<p role="status">درخواست توسط سرویس تأیید شد؛ مجوز اولیه به معنی فعال‌سازی نیست.</p>:null}
     {first(q.result)==="error"?<p role="alert">درخواست تأیید نشد.</p>:null}
     {data?<><section className="admin-users__create"><h2>وضعیت مجموعه</h2><p>{data.partner.isActive?"فعال":"غیرفعال"}</p>
       <p>فعال‌سازی اولیه: {data.activationState==="pending"?"در انتظار تأیید مدیر":data.activationState==="consumed"?"انجام‌شده":data.activationState==="cancelled"?"لغوشده":"ثبت نشده"}</p>

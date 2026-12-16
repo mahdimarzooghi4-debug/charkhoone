@@ -113,3 +113,16 @@ test("payment detail fixture is never rendered in the live admin panel", async (
   const css = await readFile(new URL("../src/app/admin/payments/payments.css", import.meta.url), "utf8");
   assert.match(css, /\.admin-payments__filters\s*\{\s*direction: rtl;\s*justify-content: flex-start;\s*flex-wrap: wrap;/);
 });
+
+test("real partner management routes do not show historical preview fixtures", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/partners/[id]/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.indexOf("if (!isAdminPreviewMode())") < source.indexOf("const partner = partners[id]"));
+  const newPage = await readFile(new URL("../src/app/admin/partners/new/page.tsx", import.meta.url), "utf8");
+  assert.ok(newPage.includes('redirect("/admin/partners#register-partner")'));
+  const overlay = await readFile(new URL("../../../deploy/compose.central-partner-management.yaml", import.meta.url), "utf8");
+  assert.ok(overlay.includes("CentralPartnerDirectory__BanksEnabled"));
+  assert.ok(overlay.includes("CentralBrokerageRegistry__Enabled"));
+  for (const key of ["InitialActivationEnabled","DelegatedStaffRuntimeEnabled","CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED"]) assert.ok(!overlay.includes(key));
+  for (const line of overlay.split("\n").filter(l => l.includes("Enabled:") || l.includes("_ENABLED:"))) assert.ok(line.includes(":-false}"), line);
+});
