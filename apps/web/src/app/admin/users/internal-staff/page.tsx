@@ -12,12 +12,13 @@ const path = "/admin/users/internal-staff";
 
 export default async function InternalStaffPageView({ searchParams }: { searchParams: Promise<Query> }) {
   if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
-  if (!internalStaffWebEnabled()) return <section className="admin-users" dir="rtl"><h1>کارکنان داخلی چارخونه</h1><p role="alert">این قابلیت هنوز فعال نشده است.</p><Link href="/admin/users">بازگشت</Link></section>;
+  if (!internalStaffWebEnabled()) return <section className="admin-users admin-users--staff-management" dir="rtl"><header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و مدیریت اختیارات</p></div></header><nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav><section className="admin-users__state" role="status"><strong>این قابلیت هنوز در محیط اجرا فعال نشده است.</strong><p>تعریف کارمند، تغییر یا لغو مجوزها فقط پس از فعال‌سازی کنترل‌شده و تأیید سرویس مجاز است.</p></section></section>;
   const q = await searchParams;
   const parsed = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10000 ? parsed : 1;
   let staff: InternalStaffPage | undefined;
-  try { staff = await listInternalStaff(page); } catch { /* No fixture fallback. */ }
+  let loadStatus: number | undefined;
+  try { staff = await listInternalStaff(page); } catch (error) { loadStatus = error instanceof PilotApiError ? error.status : undefined; }
   const account = staff ? await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage)) : undefined;
   const grants = await Promise.all((staff?.items ?? []).map(async row => {
     try { return { id: row.id, grant: await readDirectoryGrant(row.id), unavailable: false }; }
@@ -48,8 +49,9 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
       {actionForm("revoke",id,"لغو مجوزها")}
     </>}
   </>;
-  return <section className="admin-users" dir="rtl">
-    <header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و تعیین مجوزهای مستقل مشاهده مجموعه‌ها</p></div><Link href="/admin/users">بازگشت به کاربران</Link></header>
+  return <section className="admin-users admin-users--staff-management" dir="rtl">
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و تعیین مجوزهای مستقل مشاهده مجموعه‌ها</p></div></header>
+    <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav>
     {first(q.result)==="saved"?<p className="admin-users__notice" role="status">درخواست توسط Backend تأیید شد.</p>:null}
     {first(q.result)==="error"?<p className="admin-users__notice admin-users__notice--error" role="alert">درخواست تأیید نشد. وضعیت ثبت را بررسی کنید.</p>:null}
     <p>معرفی کارمند به معنی فعال‌سازی حساب، نقش ادمین یا اختیار مالی نیست.</p>
@@ -91,6 +93,6 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
         </section>;
       })}
       <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>{page>1?<Link href={path+`?page=${page-1}`}>صفحه قبل</Link>:null}{staff.hasMore&&page<10000?<Link href={path+`?page=${page+1}`}>صفحه بعد</Link>:null}</footer></section>
-    </>:<p role="alert">فهرست واقعی کارکنان در دسترس نیست؛ داده نمونه نمایش داده نمی‌شود.</p>}
+    </>:<section className="admin-users__state" role="alert"><strong>{loadStatus === 403 ? "دسترسی مدیریت کارکنان تأیید نشد" : loadStatus === 404 ? "سرویس مدیریت کارکنان فعال نیست" : "فهرست واقعی کارکنان در دسترس نیست"}</strong><p>{loadStatus === 403 ? "حساب مدیر باید اتصال هویت داخلی معتبر داشته باشد. هیچ مجوزی خودکار ایجاد نمی‌شود." : "داده نمونه جایگزین فهرست واقعی نمی‌شود."}</p></section>}
   </section>;
 }
