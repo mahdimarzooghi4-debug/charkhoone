@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatCaseStatus as formatStatus, formatCaseOperation as formatOperation, caseStatusTone as tone } from "@/lib/adminCaseLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
@@ -18,44 +19,6 @@ function firstValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-const statusLabels: Record<string, string> = {
-  IdentityPending: "در انتظار احراز هویت",
-  PlanSelectionPending: "در انتظار انتخاب طرح",
-  PropertyContractPending: "در انتظار قرارداد ملک",
-  ExternalChecksPending: "در انتظار بررسی بیرونی",
-  ExternalCheckIndeterminate: "بررسی بیرونی نامعین",
-  DecisionReady: "آماده تصمیم",
-  BankApprovalPending: "در انتظار بانک",
-  FundingPending: "در انتظار تأمین مالی",
-  ApprovedFunded: "تأمین مالی تکمیل",
-  Active: "فعال",
-  Draft: "پیش‌نویس",
-  Pending: "در انتظار",
-  Verified: "تأییدشده",
-  Approved: "تأییدشده",
-  Confirmed: "تأییدشده",
-  Succeeded: "موفق",
-  Unknown: "نامشخص",
-  Indeterminate: "نامعین",
-  NeedsDocuments: "نیازمند مدارک",
-};
-
-const operationLabels: Record<string, string> = {
-  Identity: "احراز هویت",
-  PropertyContract: "قرارداد ملک",
-  CreditEligibility: "اعتبارسنجی",
-  BankFunding: "تأمین مالی بانکی",
-  TenantContributionFunding: "تأمین سهم مستأجر",
-};
-
-const verificationTypeLabels: Record<string, string> = {
-  Identity: "احراز هویت",
-  PropertyContract: "قرارداد ملک",
-  CreditEligibility: "اعتبارسنجی",
-  BankFunding: "تأمین مالی بانکی",
-  TenantContributionFunding: "تأمین سهم مستأجر",
-};
-
 const auditActionLabels: Record<string, string> = {
   CaseViewed: "مشاهده پرونده",
   StateUpdated: "به‌روزرسانی وضعیت",
@@ -66,16 +29,6 @@ function toFaDigits(value: string) {
     .replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])
     .replaceAll(",", "٬")
     .replaceAll(".", "٫");
-}
-
-function formatStatus(value: string | null | undefined) {
-  if (!value) return "—";
-  return statusLabels[value] ?? value;
-}
-
-function formatOperation(value: string | null | undefined) {
-  if (!value) return "—";
-  return operationLabels[value] ?? value;
 }
 
 function formatIdentifier(value: string | null | undefined) {
@@ -110,39 +63,6 @@ function formatRial(value: string | number | null | undefined) {
     ? numeric.toLocaleString("fa-IR", { maximumFractionDigits: 20 })
     : toFaDigits(String(value));
   return `${rendered} ریال`;
-}
-
-function tone(value: string | null | undefined): "success" | "warning" | "neutral" | "danger" {
-  const normalized = value?.toLowerCase() ?? "";
-  if (
-    normalized.includes("failed") ||
-    normalized.includes("declined") ||
-    normalized.includes("rejected")
-  ) {
-    return "danger";
-  }
-
-  if (
-    normalized.includes("pending") ||
-    normalized.includes("unknown") ||
-    normalized.includes("indeterminate") ||
-    normalized.includes("needsdocuments")
-  ) {
-    return "warning";
-  }
-
-  if (
-    normalized.includes("verified") ||
-    normalized.includes("approved") ||
-    normalized.includes("confirmed") ||
-    normalized.includes("succeeded") ||
-    normalized.includes("active") ||
-    normalized.includes("funded")
-  ) {
-    return "success";
-  }
-
-  return "neutral";
 }
 
 function Badge({
@@ -190,7 +110,7 @@ function ReconcileForm({
           required
           maxLength={1000}
           rows={3}
-          placeholder="مثال: پیگیری پس از timeout سرویس بیرونی و بررسی evidence موجود."
+          placeholder="مثال: پیگیری پس از دریافت‌نشدن پاسخ استعلام و بررسی مستندات موجود."
         />
       </label>
       <button className="admin-case-detail__action admin-case-detail__action--primary" type="submit">
@@ -207,10 +127,10 @@ function FailureState({ error, backPath }: { error: unknown; backPath: "/admin" 
       <h2>جزئیات واقعی پرونده در دسترس نیست</h2>
       <p>
         {pilotError?.status === 401 || pilotError?.status === 403
-          ? "bearer معتبر OIDC یا allowlist اپراتور برای Pilot API لازم است. پنل هیچ login محلی یا داده fallback ندارد."
+          ? "برای مشاهده جزئیات، ورود معتبر و مجوز دسترسی لازم است."
           : pilotError?.status === 404
-            ? "این applicationId در PostgreSQL پیدا نشد."
-            : "اتصال پنل به Pilot API برقرار نیست یا backend پاسخ معتبر نداده است."}
+            ? "پرونده با این شناسه یافت نشد."
+            : "ارتباط با سرویس پرونده‌ها برقرار نیست. دوباره تلاش کنید."}
       </p>
       <small>
         {pilotError ? `کد: ${pilotError.code} • HTTP ${pilotError.status}` : "کد: pilot_web_unexpected_error"}
@@ -227,7 +147,7 @@ function FinancialEvidence({ item }: { item: PilotCaseDetail }) {
     <section className="admin-case-detail__panel admin-case-detail__detail-panel">
       <div className="admin-case-detail__section-heading">
         <h2>شواهد مالی</h2>
-        <p>فقط داده persist‌شده backend؛ وب هیچ مبلغ یا نتیجه‌ای را محاسبه یا تولید نمی‌کند.</p>
+        <p>اطلاعات مالی ثبت‌شده برای این پرونده</p>
       </div>
       <div className="admin-case-detail__detail-list">
         <div className="admin-case-detail__detail-row">
@@ -269,7 +189,7 @@ function FinancialEvidence({ item }: { item: PilotCaseDetail }) {
             <span>سهم مستأجر</span>
             <strong>
               {item.tenantContributionFunding
-                ? `${formatRial(item.tenantContributionFunding.amountRial)} • ریال`
+                ? formatRial(item.tenantContributionFunding.amountRial)
                 : "—"}
             </strong>
           </div>
@@ -301,7 +221,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
             بازگشت
           </Link>
           <div className="admin-case-detail__heading">
-            <h1>جزئیات پرونده پایلوت</h1>
+            <h1>جزئیات پرونده</h1>
             <p>{toFaDigits(id)}</p>
           </div>
         </header>
@@ -321,7 +241,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           بازگشت
         </Link>
         <div className="admin-case-detail__heading">
-          <h1>جزئیات پرونده پایلوت</h1>
+          <h1>جزئیات پرونده</h1>
           <p>{toFaDigits(item.creditApplicationId)}</p>
         </div>
       </header>
@@ -342,7 +262,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
       <section className="admin-case-detail__panel admin-case-detail__summary">
         <div className="admin-case-detail__section-heading">
           <h2>{previewMode ? "خلاصه پرونده نمونه" : "خلاصه پرونده"}</h2>
-          <p>{previewMode ? "اطلاعات آزمایشی است و به حساب یا پرداخت واقعی مربوط نیست." : "شناسه و وضعیت‌ها از سرویس محافظت‌شدهٔ پایلوت خوانده شده‌اند."}</p>
+          <p>{previewMode ? "اطلاعات آزمایشی است و به حساب یا پرداخت واقعی مربوط نیست." : "وضعیت ثبت‌شده پرونده و اطلاعات مرتبط"}</p>
         </div>
         <div className="admin-case-detail__summary-grid">
           <article>
@@ -358,12 +278,12 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           <article>
             <span>متقاضی</span>
             <strong title={item.applicantUserId}>{item.applicantUserId}</strong>
-            <small>OIDC subject کاربر عمداً expose نمی‌شود</small>
+            <small>شناسه داخلی متقاضی</small>
           </article>
           <article>
             <span>عملیات پیشنهادی</span>
             <strong>{formatOperation(item.suggestedOperation)}</strong>
-            <small>پیشنهاد backend؛ نه تغییر مستقیم state</small>
+            <small>پیشنهاد ثبت‌شده سامانه</small>
           </article>
         </div>
       </section>
@@ -374,7 +294,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         <section className="admin-case-detail__panel admin-case-detail__detail-panel">
           <div className="admin-case-detail__section-heading">
             <h2>شناسه‌های مرتبط پرونده</h2>
-            <p>شناسه‌های trusted persisted برای application، plan، contract، owner و property.</p>
+            <p>شناسه‌های ثبت‌شده طرح، قرارداد، مالک و ملک</p>
           </div>
           <dl className="admin-case-detail__facts">
             <div>
@@ -405,7 +325,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         <section className="admin-case-detail__panel">
           <div className="admin-case-detail__section-heading">
             <h2>تخصیص تأمین مالی</h2>
-            <p>نمایش read-only از allocation persisted؛ واحد همه مبالغ ریال است.</p>
+            <p>اطلاعات تخصیص ثبت‌شده؛ واحد مبالغ ریال است.</p>
           </div>
           <dl className="admin-case-detail__facts admin-case-detail__facts--grid">
             <div>
@@ -431,8 +351,8 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
       <div className="admin-case-detail__columns admin-case-detail__columns--lower">
         <section className="admin-case-detail__panel">
           <div className="admin-case-detail__section-heading">
-            <h2>بررسی‌های بیرونی</h2>
-            <p>provider evidence واقعی به ترتیب backend.</p>
+            <h2>استعلام‌ها و بررسی‌ها</h2>
+            <p>نتایج ثبت‌شده استعلام‌ها و بررسی‌ها</p>
           </div>
           {item.verificationRequests.length ? (
             <div className="admin-case-detail__timeline">
@@ -441,7 +361,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
                   <time>{formatDateTime(verification.updatedAtUtc)}</time>
                   <p>
                     <strong>
-                      {verificationTypeLabels[verification.type] ?? verification.type} • {formatStatus(verification.status)}
+                      {formatOperation(verification.type)} • {formatStatus(verification.status)}
                     </strong>
                     <span>
                       {verification.provider}
@@ -456,7 +376,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
             </div>
           ) : (
             <div className="admin-case-detail__timeline admin-case-detail__timeline--empty">
-              <p>verification persisted برای این پرونده وجود ندارد.</p>
+              <p>استعلامی برای این پرونده ثبت نشده است.</p>
             </div>
           )}
         </section>
@@ -464,7 +384,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         {!staffRead ? <section className="admin-case-detail__panel">
           <div className="admin-case-detail__section-heading">
             <h2>آخرین رویدادهای سیستمی</h2>
-            <p>رویدادهای persist‌شده CreditApplication؛ جدیدترین‌ها در این نما.</p>
+            <p>جدیدترین رویدادهای ثبت‌شده پرونده</p>
           </div>
           {item.recentAuditEvents.length ? (
             <div className="admin-case-detail__timeline">
@@ -482,17 +402,17 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
             </div>
           ) : (
             <div className="admin-case-detail__timeline admin-case-detail__timeline--empty">
-              <p>audit event قابل نمایش وجود ندارد.</p>
+              <p>رویدادی برای نمایش وجود ندارد.</p>
             </div>
           )}
         </section> : <p>متن رویدادهای حسابرسی در اختیار مشاهده جزئیات کارکنان قرار ندارد.</p>}
       </div>
 
-      {!staffRead ? <section className="admin-case-detail__management" aria-label="reconcile پرونده">
+      {!staffRead ? <section className="admin-case-detail__management" aria-label="پیگیری پرونده">
         <div className="admin-case-detail__management-copy">
-          <h2>کنترل محدود اپراتور</h2>
+          <h2>پیگیری پرونده</h2>
           <p>
-            پنل فقط named reconcile را به service authoritative می‌فرستد. هیچ control برای set کردن status، مبلغ، grade یا ledger وجود ندارد.
+            درخواست پیگیری به سرویس مسئول ارسال می‌شود. تغییر مستقیم وضعیت، مبلغ یا نتیجه بررسی مجاز نیست.
           </p>
         </div>
         {item.suggestedOperation ? (

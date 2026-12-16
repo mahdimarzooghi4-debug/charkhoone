@@ -79,3 +79,17 @@ test("Figma dashboard keeps unavailable data explicit and does not restore sampl
   assert.ok(source.indexOf('if (access.mode === "denied")') < source.indexOf('data-node-id="675:43"'));
   assert.ok(source.indexOf('if (access.mode === "staff")') < source.indexOf('data-node-id="675:43"'));
 });
+
+test("case queue filters cover the actual domain workflow and preserve enum keys", async () => {
+  const { caseStatusFilters, caseStatusLabels, formatCaseStatus, caseStatusTone, formatCaseOperation } = await import("../src/lib/adminCaseLabels.ts");
+  const expected = ["Draft","IdentityPending","OrganizationCheckPending","PlanSelectionPending","PropertyContractPending","ExternalChecksPending","ExternalCheckIndeterminate","NeedsDocuments","DecisionReady","BankApprovalPending","FundingPending","ApprovedFunded","Rejected","Withdrawn","Expired"];
+  assert.deepEqual(caseStatusFilters.map(item => item.value), ["", ...expected]);
+  assert.deepEqual(Object.keys(caseStatusLabels), expected);
+  for (const key of expected) assert.ok(/[\u0600-\u06ff]/.test(formatCaseStatus(key)));
+  assert.equal(caseStatusTone("ApprovedFunded"), "success");
+  assert.equal(caseStatusTone("Rejected"), "danger");
+  assert.equal(caseStatusTone("ExternalCheckIndeterminate"), "warning");
+  assert.equal(caseStatusTone("Inactive"), "neutral");
+  assert.equal(formatCaseStatus("unrecognized"), "وضعیت ثبت‌شده: unrecognized");
+  assert.equal(formatCaseOperation("BankFunding"), "تأمین مالی بانکی");
+});

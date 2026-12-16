@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { caseStatusFilters as statusFilters, formatCaseStatus as formatStatus, formatCaseOperation, caseStatusTone as statusTone } from "@/lib/adminCaseLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import {
@@ -9,49 +10,6 @@ import {
 } from "@/lib/pilotOperations";
 
 const PAGE_SIZE = 50;
-
-const statusFilters = [
-  { value: "", label: "همه" },
-  { value: "IdentityPending", label: "احراز هویت" },
-  { value: "PlanSelectionPending", label: "انتخاب طرح" },
-  { value: "PropertyContractPending", label: "قرارداد ملک" },
-  { value: "ExternalChecksPending", label: "بررسی بیرونی" },
-  { value: "ExternalCheckIndeterminate", label: "نامعین" },
-  { value: "DecisionReady", label: "آماده تصمیم" },
-  { value: "BankApprovalPending", label: "بانک" },
-  { value: "FundingPending", label: "تأمین مالی" },
-  { value: "ApprovedFunded", label: "تأمین‌شده" },
-] as const;
-
-const statusLabels: Record<string, string> = {
-  IdentityPending: "در انتظار احراز هویت",
-  PlanSelectionPending: "در انتظار انتخاب طرح",
-  PropertyContractPending: "در انتظار قرارداد ملک",
-  ExternalChecksPending: "در انتظار بررسی بیرونی",
-  ExternalCheckIndeterminate: "بررسی بیرونی نامعین",
-  DecisionReady: "آماده تصمیم",
-  BankApprovalPending: "در انتظار بانک",
-  FundingPending: "در انتظار تأمین مالی",
-  ApprovedFunded: "تأمین مالی تکمیل",
-  Active: "فعال",
-  Draft: "پیش‌نویس",
-  Pending: "در انتظار",
-  Verified: "تأییدشده",
-  Approved: "تأییدشده",
-  Confirmed: "تأییدشده",
-  Succeeded: "موفق",
-  Unknown: "نامشخص",
-  Indeterminate: "نامعین",
-  NeedsDocuments: "نیازمند مدارک",
-};
-
-const operationLabels: Record<string, string> = {
-  Identity: "احراز هویت",
-  PropertyContract: "قرارداد ملک",
-  CreditEligibility: "اعتبارسنجی",
-  BankFunding: "تأمین مالی بانکی",
-  TenantContributionFunding: "تأمین سهم مستأجر",
-};
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -71,44 +29,6 @@ function parseStatus(value: string | undefined) {
     : undefined;
 }
 
-function formatStatus(value: string | null) {
-  if (!value) return "—";
-  return statusLabels[value] ?? value;
-}
-
-function statusTone(value: string | null): "success" | "warning" | "neutral" | "danger" {
-  const normalized = value?.toLowerCase() ?? "";
-  if (
-    normalized.includes("failed") ||
-    normalized.includes("declined") ||
-    normalized.includes("rejected")
-  ) {
-    return "danger";
-  }
-
-  if (
-    normalized.includes("pending") ||
-    normalized.includes("unknown") ||
-    normalized.includes("indeterminate") ||
-    normalized.includes("needsdocuments")
-  ) {
-    return "warning";
-  }
-
-  if (
-    normalized.includes("verified") ||
-    normalized.includes("approved") ||
-    normalized.includes("confirmed") ||
-    normalized.includes("succeeded") ||
-    normalized.includes("active") ||
-    normalized.includes("funded")
-  ) {
-    return "success";
-  }
-
-  return "neutral";
-}
-
 function formatUpdatedAt(value: string) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
@@ -126,15 +46,15 @@ function fundingState(item: PilotCaseQueueItem) {
   }
 
   if (item.fundFreezeStatus) {
-    return `فریز اصل: ${formatStatus(item.fundFreezeStatus)}`;
+    return `تثبیت اصل سرمایه: ${formatStatus(item.fundFreezeStatus)}`;
   }
 
   if (item.bankApprovalStatus) {
-    return `بانک: ${formatStatus(item.bankApprovalStatus)}`;
+    return `تأیید بانک: ${formatStatus(item.bankApprovalStatus)}`;
   }
 
   if (item.creditEligibilityStatus) {
-    return `اعتبار: ${formatStatus(item.creditEligibilityStatus)}`;
+    return `اعتبارسنجی: ${formatStatus(item.creditEligibilityStatus)}`;
   }
 
   return "—";
@@ -155,13 +75,13 @@ function FailureState({ error }: { error: unknown }) {
       <h2>داده عملیاتی در دسترس نیست</h2>
       <p>
         {needsAuthentication
-          ? "این صفحه فقط bearer واقعی OIDC را به API پایلوت پاس می‌دهد. ورود محلی یا داده نمونه وجود ندارد."
-          : "اتصال سروری پنل به Pilot API برقرار نیست یا API پاسخ معتبر نداده است."}
+          ? "برای مشاهده پرونده‌ها، ورود معتبر و مجوز دسترسی لازم است."
+          : "ارتباط با سرویس پرونده‌ها برقرار نیست. دوباره تلاش کنید."}
       </p>
       <small>
         {pilotError ? `کد: ${pilotError.code} • HTTP ${pilotError.status}` : "کد: pilot_web_unexpected_error"}
       </small>
-      {needsAuthentication ? <Link href="/admin/login">ورود از مسیر OIDC</Link> : null}
+      {needsAuthentication ? <Link href="/admin/login">ورود به پنل مدیریت</Link> : null}
     </section>
   );
 }
@@ -187,8 +107,8 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
         <header className="admin-cases__header">
           <div />
           <div className="admin-cases__heading">
-            <h1>پرونده‌های پایلوت</h1>
-            <p>{previewMode ? "پیش‌نمایش Stage با داده کنترل‌شده برای QA رابط کاربری." : "صف عملیاتی واقعی از PostgreSQL؛ بدون داده نمونه و بدون امکان تغییر مستقیم state."}</p>
+            <h1>مدیریت پرونده‌ها</h1>
+            <p>{previewMode ? "پیش‌نمایش آزمایشی پرونده‌ها" : "مشاهده وضعیت درخواست‌ها، قراردادها و روند تأمین مالی"}</p>
           </div>
         </header>
         <FailureState error={error} />
@@ -211,33 +131,33 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
   return (
     <section className="admin-cases" data-name="Admin / Pilot Cases">
       <header className="admin-cases__header">
-        <span className="admin-cases__live">{previewMode ? "پیش‌نمایش آزمایشی • کنترل کیفیت" : "Pilot API • PostgreSQL"}</span>
+        {previewMode ? <span className="admin-cases__live">پیش‌نمایش آزمایشی</span> : null}
         <div className="admin-cases__heading">
-          <h1>پرونده‌های پایلوت</h1>
-          <p>{previewMode ? "داده‌های نمایشی کنترل‌شده برای تکمیل و بررسی تجربه ادمین." : "صف واقعی عملیات؛ شناسه‌ها و وضعیت‌ها مستقیماً از backend محافظت‌شده خوانده می‌شوند."}</p>
+          <h1>مدیریت پرونده‌ها</h1>
+          <p>{previewMode ? "اطلاعات نمونه برای بررسی رابط کاربری" : "مشاهده و پیگیری درخواست‌ها، قراردادها و روند تأمین مالی"}</p>
         </div>
       </header>
 
       <section className="admin-cases__metrics" aria-label="آمار صفحه جاری">
         <article className="admin-cases__metric">
-          <span>پرونده در این صفحه</span>
+          <span>پرونده‌های این صفحه</span>
           <strong>{items.length.toLocaleString("fa-IR")}</strong>
-          <small>فقط صفحه جاری، نه آمار ساختگی کل سامانه</small>
+          <small>تعداد نتایج صفحه جاری</small>
         </article>
         <article className="admin-cases__metric">
-          <span>پیشنهاد پیگیری</span>
+          <span>دارای اقدام پیشنهادی</span>
           <strong>{reconcileCount.toLocaleString("fa-IR")}</strong>
-          <small>عملیات پیشنهادی سامانه برای وضعیت فعلی</small>
+          <small>دارای پیشنهاد پیگیری از سامانه</small>
         </article>
         <article className="admin-cases__metric">
-          <span>دارای قرارداد</span>
+          <span>پرونده‌های دارای قرارداد</span>
           <strong>{contractCount.toLocaleString("fa-IR")}</strong>
-          <small>پرونده‌های این صفحه با contract واقعی</small>
+          <small>دارای شناسه قرارداد ثبت‌شده</small>
         </article>
         <article className="admin-cases__metric">
-          <span>دارای evidence مالی</span>
+          <span>دارای سوابق بررسی مالی</span>
           <strong>{fundingEvidenceCount.toLocaleString("fa-IR")}</strong>
-          <small>اعتبار، بانک، فریز اصل یا سهم مستأجر</small>
+          <small>اعتبارسنجی، تأیید بانک، سرمایه یا سهم مستأجر</small>
         </article>
       </section>
 
@@ -258,21 +178,21 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
           })}
         </nav>
         <p className="admin-cases__source-note">
-          {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `فیلتر سرویس: ${formatStatus(status)}` : "بدون فیلتر وضعیت")}
+          {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `وضعیت انتخاب‌شده: ${formatStatus(status)}` : "بدون فیلتر وضعیت")}
         </p>
       </section>
 
       <section className="admin-cases__table-card">
         <div className="admin-cases__table-wrap">
-          <div className="admin-cases__table" role="table" aria-label="فهرست پرونده‌های پایلوت">
+          <div className="admin-cases__table" role="table" aria-label="فهرست پرونده‌ها">
             <div className="admin-cases__row admin-cases__row--head" role="row">
-              <span role="columnheader">اقدام</span>
-              <span role="columnheader">به‌روزرسانی</span>
-              <span role="columnheader">پیگیری</span>
-              <span role="columnheader">شواهد مالی</span>
-              <span role="columnheader">قرارداد</span>
+              <span role="columnheader">عملیات</span>
+              <span role="columnheader">آخرین به‌روزرسانی</span>
+              <span role="columnheader">اقدام پیشنهادی</span>
+              <span role="columnheader">وضعیت مالی</span>
+              <span role="columnheader">وضعیت قرارداد</span>
               <span role="columnheader">وضعیت پرونده</span>
-              <span role="columnheader">متقاضی</span>
+              <span role="columnheader">شناسه متقاضی و پرونده</span>
             </div>
 
             {items.map((item) => (
@@ -282,7 +202,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
                     className="admin-cases__manage"
                     href={`/admin/cases/${item.creditApplicationId}`}
                   >
-                    {staffRead ? "مشاهده جزئیات" : "مدیریت"}
+                    مشاهده جزئیات
                   </Link>}
                 </span>
                 <span className="admin-cases__muted" role="cell">
@@ -292,7 +212,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
                   <span
                     className={`admin-cases__badge admin-cases__badge--${item.suggestedOperation ? "warning" : "neutral"}`}
                   >
-                    {item.suggestedOperation ? operationLabels[item.suggestedOperation] ?? item.suggestedOperation : "—"}
+                    {formatCaseOperation(item.suggestedOperation)}
                   </span>
                 </span>
                 <span role="cell">
@@ -314,19 +234,22 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
                     {formatStatus(item.contractStatus)}
                   </span>
                 </span>
-                <strong role="cell" title={item.creditApplicationId}>
-                  {formatStatus(item.applicationStatus)}
-                </strong>
-                <strong role="cell" title={item.applicantUserId}>
-                  {item.applicantUserId}
-                </strong>
+                <span role="cell"><span title={item.applicationStatus} className={`admin-cases__badge admin-cases__badge--${statusTone(item.applicationStatus)}`}>{formatStatus(item.applicationStatus)}</span></span>
+                <span role="cell" className="admin-cases__identifiers">
+                  <bdi title={item.applicantUserId}>{item.applicantUserId}</bdi>
+                  <small>پرونده: <bdi title={item.creditApplicationId}>{item.creditApplicationId}</bdi></small>
+                </span>
               </div>
             ))}
           </div>
         </div>
 
         {items.length === 0 ? (
-          <div className="admin-cases__empty">{previewMode ? "برای این فیلتر، پرونده نمایشی وجود ندارد." : "برای این page و فیلتر، پرونده‌ای در PostgreSQL ثبت نشده است."}</div>
+          <div className="admin-cases__empty" role="status">
+            <strong>پرونده‌ای برای نمایش وجود ندارد</strong>
+            <p>{previewMode ? "در این بخش پرونده نمایشی وجود ندارد." : "در صفحه و وضعیت انتخاب‌شده پرونده‌ای یافت نشد."}</p>
+            {status || page > 1 ? <Link href={pageHref(1)}>مشاهده همه پرونده‌ها</Link> : null}
+          </div>
         ) : null}
 
         <footer className="admin-cases__footer">
