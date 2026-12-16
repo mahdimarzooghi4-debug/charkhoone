@@ -126,3 +126,20 @@ test("real partner management routes do not show historical preview fixtures", a
   for (const key of ["InitialActivationEnabled","DelegatedStaffRuntimeEnabled","CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED"]) assert.ok(!overlay.includes(key));
   for (const line of overlay.split("\n").filter(l => l.includes("Enabled:") || l.includes("_ENABLED:"))) assert.ok(line.includes(":-false}"), line);
 });
+
+test("general settings do not report fixture service status or support contacts as live", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/settings/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes('previewMode ? item.value : unavailable'));
+  assert.ok(source.includes('previewMode ? item.status : "نامشخص"'));
+  assert.ok(source.includes('previewMode ? "support@charkhooneh.ir" : ""'));
+  assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
+  const tabs = await readFile(new URL("../src/app/admin/settings/SettingsTabs.tsx", import.meta.url), "utf8");
+  assert.ok(tabs.includes('dir="rtl"'));
+  assert.ok(tabs.includes('aria-current={href === activePath'));
+  for (const part of ["calculator","website","sms","integrations","financial-products","membership-plans"]) {
+    const page = await readFile(new URL("../src/app/admin/settings/" + part + "/page.tsx", import.meta.url), "utf8");
+    assert.ok(page.includes('SettingsTabs activePath="/admin/settings/' + part + '"'));
+    assert.ok(page.includes("مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند"));
+  }
+});
