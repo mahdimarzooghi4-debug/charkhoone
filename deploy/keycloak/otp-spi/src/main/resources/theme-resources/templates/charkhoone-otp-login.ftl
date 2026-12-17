@@ -9,12 +9,20 @@
           <label for="otp-mobile">شماره موبایل</label>
           <input id="otp-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
           <button type="submit" name="operation" value="identify">ادامه</button>
+          <#if recoveryEnabled?? && recoveryEnabled>
+            <button type="submit" name="operation" value="recover">رمز عبورم را فراموش کرده‌ام</button>
+          </#if>
           <#if registrationEnabled?? && registrationEnabled>
             <button type="submit" name="operation" value="register" formnovalidate>ثبت‌نام مالک یا مستأجر</button>
           </#if>
         <#elseif otpPhase == "start">
-          <p>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</p>
-          <button type="submit" name="operation" value="send">ارسال کد ورود</button>
+          <#if recoveryMode?? && recoveryMode>
+            <p>در صورت امکان، کد بازیابی به شماره ثبت‌شده ارسال می‌شود.</p>
+            <button type="submit" name="operation" value="send">ارسال کد بازیابی</button>
+          <#else>
+            <p>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</p>
+            <button type="submit" name="operation" value="send">ارسال کد ورود</button>
+          </#if>
         <#elseif otpPhase == "code">
           <label for="otp-code">رمز یک‌بارمصرف</label>
           <input id="otp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />

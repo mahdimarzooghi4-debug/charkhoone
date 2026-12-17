@@ -102,7 +102,7 @@ public sealed class OtpCrossProcessRehearsalTests
                 // the new accounts can immediately exercise subsequent login.
                 await using var ageCommand = new NpgsqlCommand("""
                     UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
-                    WHERE purpose = 'Registration'
+                    WHERE purpose IN ('Registration', 'Login')
                     """, setup);
                 await ageCommand.ExecuteNonQueryAsync(timeout.Token);
                 await File.WriteAllTextAsync(age + ".done", "done", timeout.Token);
@@ -111,7 +111,16 @@ public sealed class OtpCrossProcessRehearsalTests
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
-        Assert.Equal(6, sms.Calls);
+        Assert.Equal(7, sms.Calls);
+        await using var recovery = new NpgsqlCommand("""
+            SELECT count(*) FROM identity_otp.challenges
+            WHERE purpose = 'PasswordRecovery' AND state = 'Consumed' AND attempts = 2 AND revision = 3
+              AND mobile = '09120000000' AND subject IS NOT NULL
+            """, setup);
+        Assert.Equal(1L, await recovery.ExecuteScalarAsync());
+        await using var recoveryTotal = new NpgsqlCommand(
+            "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'PasswordRecovery'", setup);
+        Assert.Equal(1L, await recoveryTotal.ExecuteScalarAsync());
         await using var check = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3

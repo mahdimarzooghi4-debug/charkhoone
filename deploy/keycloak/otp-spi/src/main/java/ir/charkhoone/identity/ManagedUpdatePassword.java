@@ -12,7 +12,7 @@ import org.keycloak.models.RealmModel;
  * outside the inherited action, and preserve the original behavior elsewhere.
  */
 public final class ManagedUpdatePassword extends UpdatePassword {
-    private static boolean enforced(RealmModel realm) {
+    static boolean enforced(RealmModel realm) {
         return realm != null &&
                 "true".equals(System.getenv("CHARKHOONE_PASSWORD_REVOKE_OTHER_SESSIONS")) &&
                 realm.getName().equals(System.getenv("CHARKHOONE_PASSWORD_POLICY_REALM"));
@@ -32,6 +32,25 @@ public final class ManagedUpdatePassword extends UpdatePassword {
     }
 
     @Override public void processAction(RequiredActionContext context) {
+        var auth = context.getAuthenticationSession();
+        var subject = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_SUBJECT);
+        var mobile = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_MOBILE);
+        if (subject != null || mobile != null) {
+            var user = context.getUser();
+            if (!OtpLoginAuthenticator.recoveryEnabled(context.getRealm()) ||
+                    subject == null || mobile == null || user == null || !subject.equals(user.getId()) ||
+                    !OtpLoginAuthenticator.permittedUser(context.getRealm(), user, true) ||
+                    !"true".equals(auth.getAuthNote(org.keycloak.services.managers.AuthenticationManager.END_AFTER_REQUIRED_ACTIONS))) {
+                context.failure(); return;
+            }
+            try {
+                var bridge = OtpBridgeClient.configured(context.getRealm().getName());
+                if (bridge == null || !subject.equals(bridge.identify(context.getRealm().getName(),
+                        auth.getClient().getClientId(), mobile))) { context.failure(); return; }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt(); context.failure(); return;
+            } catch (java.io.IOException | RuntimeException ex) { context.failure(); return; }
+        }
         if (enforced(context.getRealm())) {
             // The browser may omit or uncheck this option. Policy is issuer-owned.
             context.getHttpRequest().getDecodedFormParameters().putSingle("logout-sessions", "on");

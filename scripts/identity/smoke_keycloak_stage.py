@@ -564,6 +564,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_PASSWORD_POLICY_REALM=REALM,
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
+                                CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
@@ -732,6 +733,61 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
                 assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                # Recovery on a different client uses the verified mobile and
+                # native password action, never an OAuth login on completion.
+                prior = {}
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
+                             token_capture=prior) == (plain_id, {'customer'})
+                def recovery_page(mobile):
+                    browser = opener()
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    recovery_params = dict(params, state=secrets.token_urlsafe(18), code_challenge=pkce)
+                    with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(recovery_params)}', browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'رمز عبورم را فراموش کرده‌ام' in page
+                    with call(form_action(page), form=dict(operation='recover', mobile=mobile), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'ارسال کد بازیابی' in page and not code_file.exists()
+                    with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'otp-code' in page
+                    return browser, page
+
+                unknown_browser, unknown_page = recovery_page('09120000009')
+                assert not code_file.exists()
+                with call(form_action(unknown_page), form=dict(operation='verify', code='123456'),
+                          browser=unknown_browser) as r:
+                    assert 'کد واردشده معتبر نیست.' in r.read().decode()
+                browser, page = recovery_page('09120000000')
+                assert code_file.exists()
+                code = code_file.read_text()
+                code_file.unlink()
+                wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                with call(form_action(page), form=dict(operation='verify', code=wrong), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'otp-code' in page and 'password-new' not in page
+                try:
+                    page = call(form_action(page), form=dict(operation='verify', code=code), browser=browser).read().decode()
+                except HTTPError as err:
+                    target = err.headers.get('Location', '')
+                    assert err.code == 302 and target.startswith(issuer + '/login-actions/required-action?')
+                    page = call(target, browser=browser).read().decode()
+                assert 'password-new' in page and 'password-confirm' in page
+                recovered = secrets.token_urlsafe(28)
+                # No redirect carrying an OAuth code is acceptable after recovery.
+                with call(form_action(page), form={'password-new': recovered, 'password-confirm': recovered}, browser=browser) as r:
+                    assert r.status == 200 and 'password-new' not in r.read().decode()
+                try:
+                    with call(f'{issuer}/protocol/openid-connect/token', form=dict(client_id=web_client,
+                              client_secret=web_secret, grant_type='refresh_token', refresh_token=prior['refresh_token'])):
+                        raise AssertionError('Prior refresh survived recovery')
+                except HTTPError as err:
+                    assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
+                             expect_password_rejection=True) is None
+                assert login('ordinary', recovered, web_client, web_callback, web_secret) == (plain_id, {'customer'})
+                print('PASS: purpose-bound password recovery, no automatic OAuth login, previous refresh revoked')
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')
