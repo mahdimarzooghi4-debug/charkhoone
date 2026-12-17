@@ -84,7 +84,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         return json.load(response)
 
     def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None,
-              wrong_token=None, otp_code_file=None, mobile=None):
+              wrong_token=None, otp_code_file=None, mobile=None, change_password=None,
+              expect_password_rejection=False):
         location = None
         browser = opener()
         verifier = secrets.token_urlsafe(55)
@@ -92,6 +93,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         state = secrets.token_urlsafe(18)
         params = dict(client_id=client, response_type='code', scope='openid', state=state,
                       redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
+        if change_password is not None:
+            # Native Keycloak application-initiated action, requiring fresh authentication.
+            params.update(kc_action='UPDATE_PASSWORD', prompt='login')
         url = f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}'
         with call(url, browser=browser) as response:
             html = response.read().decode()
@@ -105,6 +109,19 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert 'otp-mobile' in html
                 credentials = dict(operation='identify', mobile=mobile)
             with call(form_url, form=credentials, browser=browser) as response:
+                if expect_password_rejection:
+                    rejected = response.read().decode()
+                    assert 'password-new' not in rejected and 'name="password"' in rejected
+                    return None
+                if change_password is not None:
+                    page = response.read().decode()
+                    assert 'password-new' in page and 'password-confirm' in page
+                    action = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+                    assert action and unescape(action[1]).startswith(issuer + '/login-actions/')
+                    # No administrator API or application password storage. Disposable fixture only.
+                    with call(unescape(action[1]), form={'password-new': change_password,
+                              'password-confirm': change_password}, browser=browser):
+                        raise AssertionError('Expected OAuth redirect after Keycloak password update')
                 if otp_code_file is not None:
                     def otp_action(page):
                         match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
@@ -164,6 +181,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 with call(probe['action'], form={'continue': '1'}, browser=browser):
                     raise AssertionError('Expected OAuth redirect after probe')
         except HTTPError as e:
+            assert not expect_password_rejection, 'Rejected password unexpectedly redirected'
             assert e.code == 302, f'Unexpected sign-in response {e.code}'
             location = e.headers['Location']
         assert location.startswith(callback + '?')
@@ -625,6 +643,13 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert call(f"{admin}/clients/{config['id']}", method='PUT',
                             token=fresh_admin_token, body=config).status == 204
                 assert login('09120000003', web_password, web_client, web_callback, web_secret) == (new_web, set())
+                new_password = secrets.token_urlsafe(28)
+                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                             change_password=new_password) == (new_web, set())
+                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                             expect_password_rejection=True) is None
+                assert login('09120000003', new_password, web_client, web_callback, web_secret) == (new_web, set())
+                print('PASS: native Keycloak user-owned password update, fresh authentication and unchanged subject')
                 print('PASS: mobile and web self-registration, verified unique binding and optional private password')
 
                 # An unknown number sees the same start/code/wrong-code form.
