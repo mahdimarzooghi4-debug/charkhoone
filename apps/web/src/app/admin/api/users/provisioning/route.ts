@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { isProvisioningCategory, provisioningEnabled } from "@/lib/adminAccountProvisioning";
+import { canonicalStaffMobile, isProvisioningCategory, provisioningEnabled } from "@/lib/adminAccountProvisioning";
 
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   if ((await readAdminPanelAccess()).mode !== "admin") return new NextResponse(null,{status:403});
   let form: FormData;
   try { form = await request.formData(); } catch { return new NextResponse(null,{status:400}); }
-  const allowed = new Set(["id","category","partnerId","username","email","firstName","lastName"]);
+  const allowed = new Set(["id","category","partnerId","username","email","firstName","lastName","mobile"]);
   if ([...form.keys()].some(key => !allowed.has(key) || form.getAll(key).length !== 1 || typeof form.get(key) !== "string"))
     return new NextResponse(null,{status:400});
   const id = form.get("id"), category = form.get("category"), partner = form.get("partnerId");
@@ -25,14 +25,15 @@ export async function POST(request: NextRequest) {
     const value = form.get(key);
     return typeof value === "string" ? value.trim() : "";
   };
-  if (!/^[A-Za-z0-9._@+\-]{3,120}$/.test(read("username")) || read("email").length > 254 ||
+  const mobile = canonicalStaffMobile(form.get("mobile"));
+  if (!mobile || !/^[A-Za-z0-9._@+\-]{3,120}$/.test(read("username")) || read("email").length > 254 ||
       read("firstName").length > 100 || read("lastName").length > 100) return new NextResponse(null,{status:400});
   const target = new URL("/admin/users",origin);
   target.searchParams.set("provisioningId",id);
   try {
     await pilotApiRequest(`/api/v1/admin/users/provisioning/${id}`, {
       method:"PUT", headers:{"content-type":"application/json"},
-      body: JSON.stringify({category,partnerId:partner,username:read("username"),email:read("email")||null,
+      body: JSON.stringify({category,partnerId:partner,username:read("username"),mobile,email:read("email")||null,
         firstName:read("firstName")||null,lastName:read("lastName")||null})
     });
   } catch { /* The GET of the durable request is authoritative, not the POST response or a URL flag. */ }

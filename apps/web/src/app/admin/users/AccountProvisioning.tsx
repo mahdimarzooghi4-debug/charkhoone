@@ -20,6 +20,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       <h3>نتیجه درخواست تعریف حساب</h3><p role="status">{label}</p>
       <p>شناسه درخواست: <bdi>{requested}</bdi></p>
       {record?.subject ? <p>شناسه حساب: <bdi>{record.subject}</bdi></p>:null}
+      {record?.state === "created" && record.mobileRegistered === true && record.mobileVerified === false ? <p>شماره موبایل ثبت شده ولی هنوز توسط صاحب حساب تأیید نشده است.</p>:null}
       {record?.state === "created" ? <p>این حساب هنوز مجوز ورود یا نقش مدیریتی ندارد. فرایند احراز هویت و انتصاب جداگانه است.</p>:null}
       <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
       {record?.state === "created" && kind && record.partnerId ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}`}>مشاهده مجموعه مربوطه</Link>:null}
@@ -46,6 +47,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
         {kind ? <label>مجموعه ثبت‌شده<select name="partnerId" required defaultValue=""><option value="" disabled>انتخاب مجموعه</option>
           {partners?.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
         <label>نام کاربری<input name="username" required minLength={3} maxLength={120} autoComplete="off"/></label>
+        <label>شماره موبایل شخص<input name="mobile" type="tel" inputMode="tel" dir="ltr" required maxLength={11} placeholder="09xxxxxxxxx" autoComplete="off"/></label>
         <label>ایمیل (اختیاری)<input name="email" type="email" maxLength={254}/></label>
         <label>نام<input name="firstName" maxLength={100}/></label>
         <label>نام خانوادگی<input name="lastName" maxLength={100}/></label>
@@ -55,6 +57,6 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       {page>1?<Link href={url+"&partnerPage="+(page-1)}>مجموعه‌های قبلی</Link>:null}
       {partners.hasMore&&page<10000?<Link href={url+"&partnerPage="+(page+1)}>مجموعه‌های بعدی</Link>:null}
     </nav>:null}
-    <small>رمز عبور و کد پیامک توسط ادمین تعیین یا دریافت نمی‌شوند. ایجاد حساب به معنای انتصاب یا فعال‌سازی نیست.</small>
+    <small>رمز عبور و کد پیامک توسط ادمین تعیین یا دریافت نمی‌شوند. شماره ثبت‌شده فقط برای احراز هویت بعدی شخص است؛ ایجاد حساب به معنای تأیید شماره، انتصاب یا فعال‌سازی نیست.</small>
   </section>;
 }

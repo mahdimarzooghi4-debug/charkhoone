@@ -16,6 +16,7 @@ public sealed class CentralAccountProvisioningEntry
     public Guid ActorId { get; set; }
     public string PayloadHash { get; set; } = "";
     public string UsernameHash { get; set; } = "";
+    public string ExpectedMobile { get; set; } = "";
     public string State { get; set; } = "";
     public Guid? Subject { get; set; }
 }
@@ -24,11 +25,11 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 {
     public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>(
-            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","State","Subject" FROM central_account_provisioning WHERE "Id" = {id}""")
+            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject" FROM central_account_provisioning WHERE "Id" = {id}""")
             .SingleOrDefaultAsync(ct);
 
     public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
-        Guid id, string category, Guid? partner, Guid actor, string hash, string username, DateTimeOffset now, CancellationToken ct)
+        Guid id, string category, Guid? partner, Guid actor, string hash, string username, string expectedMobile, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Guid? bank = category == "bank-manager" ? partner : null;
@@ -47,13 +48,13 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
         var usernameHash = HashUsername(username);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","State","RequestedAtUtc")
-            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},'pending',{now})
+            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","RequestedAtUtc")
+            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},{expectedMobile},'pending',{now})
             ON CONFLICT DO NOTHING
             """, ct);
         var row = await ReadAsync(id, ct);
         if (row is null || row.ActorId != actor || row.Category != category || row.BankId != bank ||
-            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash)
+            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash || row.ExpectedMobile != expectedMobile)
             return ("conflict", null);
         if (inserted == 1)
         {
@@ -80,6 +81,20 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 
     public Task<bool> IsProvisionedSubjectAsync(Guid subject, CancellationToken ct) =>
         db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning WHERE "Subject" = {subject}) AS "Value" """).SingleAsync(ct);
+
+    // Internal lookup only: a match identifies the intended account, never
+    // verified phone ownership, an application identity, or login authority.
+    public Task<Guid?> FindInitialPasswordRequestAsync(Guid subject, string mobile, CancellationToken ct) =>
+        subject == Guid.Empty || string.IsNullOrEmpty(mobile) || mobile.Length != 11 ||
+        !mobile.StartsWith("09", StringComparison.Ordinal) || !mobile.All(char.IsAsciiDigit)
+            ? Task.FromResult<Guid?>(null)
+            : db.Database.SqlQuery<Guid?>(
+                $"""
+                SELECT p."Id" AS "Value" FROM central_account_provisioning p
+                WHERE p."State" = 'created' AND p."Subject" = {subject} AND p."ExpectedMobile" = {mobile}
+                  AND NOT EXISTS (SELECT 1 FROM central_account_provisioning uncertain
+                    WHERE uncertain."Subject" = p."Subject" AND uncertain."State" = 'unknown')
+                """).SingleOrDefaultAsync(ct);
 
     private static string HashUsername(string username) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant())));

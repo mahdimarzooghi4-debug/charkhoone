@@ -19,11 +19,17 @@ export function provisioningPartnerKind(category: ProvisioningCategory): Partner
     default: return null;
   }
 }
+export function canonicalStaffMobile(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 64) return null;
+  const normalized = value.trim().replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0)-0x06f0))
+    .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0)-0x0660));
+  return /^09[0-9]{9}$/.test(normalized) ? normalized : null;
+}
 export function provisioningEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED === "true";
 }
 export type ProvisioningResult = { id: string; category: ProvisioningCategory; partnerId: string|null;
-  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; activationAuthorized: false };
+  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: false; activationAuthorized: false };
 export function readProvisioning(id: string) {
   if (!provisioningEnabled() || !isUuid(id)) throw new Error("Provisioning unavailable");
   return pilotApiRequest<ProvisioningResult>(`/api/v1/admin/users/provisioning/${id}`);

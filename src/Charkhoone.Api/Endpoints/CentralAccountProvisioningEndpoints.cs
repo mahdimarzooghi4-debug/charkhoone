@@ -23,7 +23,7 @@ public static partial class CentralAccountProvisioningEndpoints
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record Request(string? Category, Guid? PartnerId, string? Username, string? Email, string? FirstName, string? LastName);
+    public sealed record Request(string? Category, Guid? PartnerId, string? Username, string? Email, string? FirstName, string? LastName, string? Mobile);
 
     private static bool Enabled(IConfiguration config) => config.GetValue<bool>("CentralAccountProvisioning:Enabled");
 
@@ -34,7 +34,8 @@ public static partial class CentralAccountProvisioningEndpoints
     private static object Projection(CentralAccountProvisioningEntry row) => new
     {
         row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
-        row.State, subject = row.State == "created" ? row.Subject : null, activationAuthorized = false
+        row.State, subject = row.State == "created" ? row.Subject : null,
+        mobileRegistered = true, mobileVerified = false, activationAuthorized = false
     };
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
@@ -71,17 +72,18 @@ public static partial class CentralAccountProvisioningEndpoints
         };
         if (!config.GetValue<bool>(requiredFlag)) return Results.NotFound();
         var username = input.Username?.Trim();
+        var mobile = CanonicalMobile(input.Mobile);
         var email = Clean(input.Email);
         var first = Clean(input.FirstName);
         var last = Clean(input.LastName);
-        if (username is null || !ValidUsername().IsMatch(username) ||
+        if (mobile is null || username is null || !ValidUsername().IsMatch(username) ||
             (email is not null && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))) ||
             first?.Length > 100 || last?.Length > 100 || first?.Any(char.IsControl) == true || last?.Any(char.IsControl) == true)
             return Results.BadRequest();
 
         var payload = new CreateKeycloakUserRequest(username, email, first, last);
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
-        var admission = await registry.AdmitAsync(id, category, input.PartnerId, actor, hash, username, time.GetUtcNow(), ct);
+        var admission = await registry.AdmitAsync(id, category, input.PartnerId, actor, hash, username, mobile, time.GetUtcNow(), ct);
         if (admission.Outcome == "missing") return Results.NotFound();
         if (admission.Entry is null) return Results.Conflict();
         if (admission.Outcome == "existing")
@@ -102,6 +104,19 @@ public static partial class CentralAccountProvisioningEndpoints
             ?? throw new InvalidOperationException("Provisioning record missing.");
         return state == "created" ? Results.Json(Projection(completed), statusCode: 201) :
             state == "conflict" ? Results.Conflict(Projection(completed)) : Results.Json(Projection(completed), statusCode: 503);
+    }
+
+    private static string? CanonicalMobile(string? value)
+    {
+        if (value is null || value.Length > 64) return null;
+        var normalized = new string(value.Trim().Select(ch => ch switch
+        {
+            >= '\u06f0' and <= '\u06f9' => (char)('0' + ch - '\u06f0'),
+            >= '\u0660' and <= '\u0669' => (char)('0' + ch - '\u0660'),
+            _ => ch
+        }).ToArray());
+        return normalized.Length == 11 && normalized.StartsWith("09", StringComparison.Ordinal) &&
+            normalized.All(char.IsAsciiDigit) ? normalized : null;
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
