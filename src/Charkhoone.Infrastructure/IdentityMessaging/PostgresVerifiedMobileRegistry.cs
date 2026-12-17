@@ -144,6 +144,23 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         return true;
     }
 
+    // Advisory admission check before any SMS; the later reservation INSERT is
+    // authoritative and protects against a concurrent customer or staff claim.
+    public async Task<bool> IsInitialPasswordIdentityAvailableAsync(string realm, string mobile, string subject,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(realm) || !ValidMobile(mobile) || string.IsNullOrWhiteSpace(subject)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT NOT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings
+                WHERE realm = @realm AND (mobile = @mobile OR COALESCE(subject, reserved_subject) = @subject))
+            """, connection);
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("mobile", mobile);
+        command.Parameters.AddWithValue("subject", subject);
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
+
     // Internal lookup only. No account existence or phone details may be exposed
     // to an unauthenticated user. The issuer must independently check account status,
     // privilege restrictions and current authentication session before use.

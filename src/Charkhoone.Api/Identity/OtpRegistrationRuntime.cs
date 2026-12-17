@@ -56,8 +56,21 @@ public static class OtpRegistrationRuntime
         services.AddSingleton<IOtpIssuerOperations, OtpIssuerOperations>();
         services.AddSingleton(sp => new KeycloakOtpLoginFlowResolver(settings, evidenceClient, evidenceSecret,
             customerRole, allowedRoles, sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+        if (config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+        {
+            if (!config.GetValue<bool>("CentralAccountProvisioning:Enabled"))
+                throw new InvalidOperationException("Staff initial password requires central provisioning.");
+            // Explicit empty role list means no effective roles are permitted.
+            var roleSetting = config["IdentityOtp:StaffInitialPasswordAllowedRoleIds"];
+            if (roleSetting is null) throw new InvalidOperationException("Missing staff initial-password role policy.");
+            var admission = new StaffInitialPasswordAdmission(settings, List("IdentityOtp:StaffInitialPasswordClients"),
+                roleSetting.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), customerRole);
+            services.AddSingleton<IStaffInitialPasswordFlowResolver>(sp => new KeycloakStaffInitialPasswordFlowResolver(
+                settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+        }
         services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(settings, evidenceClient, evidenceSecret,
-            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>()));
+            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>(), sp.GetService<IStaffInitialPasswordFlowResolver>()));
         services.AddSingleton<IOtpIssuerFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         services.AddSingleton<IOtpRegistrationFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         return true;
@@ -68,6 +81,8 @@ public static class OtpRegistrationRuntime
         endpoints.MapOtpIssuerBridgeCandidate();
         endpoints.MapOtpMobileLookupCandidate();
         endpoints.MapOtpRegistrationCandidate();
+        if (endpoints.ServiceProvider.GetService<IStaffInitialPasswordFlowResolver>() is not null)
+            endpoints.MapStaffInitialPasswordCandidate();
     }
 
     private sealed class OtpDatabase(NpgsqlDataSource source) : IDisposable, IAsyncDisposable

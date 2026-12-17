@@ -26,8 +26,10 @@ public sealed class OtpRegistrationRuntimeTests
         Assert.Throws<InvalidOperationException>(() => services.AddOtpRegistrationRuntime(config));
     }
 
-    [Fact]
-    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes(bool staffEnabled)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -51,6 +53,16 @@ public sealed class OtpRegistrationRuntimeTests
             ["IdentityMessaging:SmsIr:ApiKey"] = "fixture",
             ["IdentityMessaging:SmsIr:TemplateId"] = "1",
         });
+        if (staffEnabled)
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CentralAccountProvisioning:Enabled"] = "true",
+                ["IdentityOtp:StaffInitialPasswordEnabled"] = "true",
+                ["IdentityOtp:StaffInitialPasswordClients"] = "web",
+                ["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] = "",
+            });
+        }
         builder.Services.AddSingleton<IOtpSmsTransport>(_ => SmsIrOtpTransport.FromConfiguration(builder.Configuration));
         Assert.True(builder.Services.AddOtpRegistrationRuntime(builder.Configuration));
         await using var app = builder.Build();
@@ -61,7 +73,9 @@ public sealed class OtpRegistrationRuntimeTests
         Assert.IsType<OtpIssuerOperations>(app.Services.GetRequiredService<IOtpIssuerOperations>());
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
             .OfType<RouteEndpoint>().ToArray();
-        Assert.Equal(6, routes.Length);
+        Assert.Equal(staffEnabled ? 7 : 6, routes.Length);
+        Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-initial-password/reserve"));
+        Assert.Equal(staffEnabled, app.Services.GetService<IStaffInitialPasswordFlowResolver>() is not null);
         Assert.All(routes, route =>
         {
             Assert.StartsWith("/internal/identity/otp/", route.RoutePattern.RawText);

@@ -1,0 +1,83 @@
+using System.Text.Json.Serialization;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Charkhoone.Infrastructure.Partners;
+
+namespace Charkhoone.Api.Identity;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record StaffInitialPasswordEvidence(string Realm, string ClientId, string SessionId,
+    string Purpose, string Subject, string Mobile, bool Disabled, string[] RoleIds);
+
+public interface IStaffInitialPasswordFlowResolver : IOtpIssuerFlowResolver { }
+
+// This admission logic has no credential or activation side effects.
+public sealed class StaffInitialPasswordAdmission
+{
+    private readonly OtpIssuerBridgeOptions settings;
+    private readonly HashSet<string> clients;
+    private readonly HashSet<string> roles;
+
+    public StaffInitialPasswordAdmission(OtpIssuerBridgeOptions settings, IEnumerable<string> clients,
+        IEnumerable<string> allowedRoleIds, string customerRoleId)
+    {
+        this.settings = settings;
+        this.clients = new(clients, StringComparer.Ordinal);
+        roles = new(allowedRoleIds, StringComparer.Ordinal);
+        if (this.clients.Count == 0 || this.clients.Any(c => string.IsNullOrWhiteSpace(c) || !settings.IsAllowedClient(c)) ||
+            roles.Any(string.IsNullOrWhiteSpace) || roles.Contains(customerRoleId))
+            throw new ArgumentException("Explicit staff initial-password client and role policy required.");
+    }
+
+    public bool Accepts(OtpIssuerFlow flow) => flow.Realm == settings.Realm &&
+        flow.Purpose == nameof(OtpPurpose.InitialPassword) && clients.Contains(flow.ClientId) &&
+        !string.IsNullOrWhiteSpace(flow.SessionId) && flow.SessionId.Length <= 2048;
+
+    public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, StaffInitialPasswordEvidence? evidence,
+        EfCentralAccountProvisioning provisioning, PostgresVerifiedMobileRegistry registry, CancellationToken ct)
+    {
+        if (!Accepts(flow) || evidence is null || evidence.Realm != flow.Realm ||
+            evidence.ClientId != flow.ClientId || evidence.SessionId != flow.SessionId || evidence.Purpose != flow.Purpose ||
+            !evidence.Disabled || evidence.RoleIds is null || evidence.RoleIds.Any(role => !roles.Contains(role)) ||
+            !Guid.TryParseExact(evidence.Subject, "D", out var subject) || subject == Guid.Empty ||
+            evidence.Subject != subject.ToString("D") ||
+            evidence.Mobile is null || evidence.Mobile.Length != 11 ||
+            !evidence.Mobile.StartsWith("09", StringComparison.Ordinal) || !evidence.Mobile.All(char.IsAsciiDigit))
+            return null;
+        if (await provisioning.FindInitialPasswordRequestAsync(subject, evidence.Mobile, ct) is null ||
+            !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
+            return null;
+        return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,
+            evidence.Subject, evidence.Mobile);
+    }
+}
+
+public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPasswordFlowResolver, IDisposable
+{
+    private readonly KeycloakOtpEvidenceClient evidence;
+    private readonly StaffInitialPasswordAdmission admission;
+    private readonly IServiceScopeFactory scopes;
+    private readonly PostgresVerifiedMobileRegistry registry;
+
+    public KeycloakStaffInitialPasswordFlowResolver(OtpIssuerBridgeOptions settings, string evidenceClientId,
+        string evidenceClientSecret, StaffInitialPasswordAdmission admission, IServiceScopeFactory scopes,
+        PostgresVerifiedMobileRegistry registry)
+    {
+        evidence = new(settings, evidenceClientId, evidenceClientSecret);
+        this.admission = admission;
+        this.scopes = scopes;
+        this.registry = registry;
+    }
+
+    public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct)
+    {
+        if (!admission.Accepts(flow)) return null;
+        var proof = await evidence.ReadAsync<StaffInitialPasswordEvidence>(flow, "staff-initial-password", ct);
+        if (proof is null) return null;
+        await using var scope = scopes.CreateAsyncScope();
+        return await admission.ResolveAsync(flow, proof,
+            scope.ServiceProvider.GetRequiredService<EfCentralAccountProvisioning>(), registry, ct);
+    }
+
+    public void Dispose() => evidence.Dispose();
+}
