@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Charkhoone.Api.Identity;
@@ -75,14 +79,15 @@ public sealed class OtpCrossProcessRehearsalTests
             Required("OTP_FIXTURE_ROLES").Split(','), registry);
         var staffSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_SUBJECT");
         var staffEnabled = !string.IsNullOrWhiteSpace(staffSubject);
+        var actor = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        var actorSubject = $"staff-fixture-admin-{actor:D}";
         if (staffEnabled)
         {
             // Real disposable Keycloak account, synthetic central admission.
-            var actor = Guid.NewGuid();
-            var requestId = Guid.NewGuid();
             await using var db = new CharkhooneDbContext(
                 new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
-            db.Users.Add(new UserRow { Id = actor, OidcSubject = $"staff-fixture-admin-{actor:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+            db.Users.Add(new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
             var provisioning = new EfCentralAccountProvisioning(db);
             var admitted = await provisioning.AdmitAsync(requestId, "internal-staff", null, actor,
@@ -127,8 +132,58 @@ public sealed class OtpCrossProcessRehearsalTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var age = Required("OTP_FIXTURE_AGE");
         var aged = false;
+        var activated = false;
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
         {
+            if (staffEnabled && !activated && File.Exists(Required("OTP_FIXTURE_ACTIVATE")))
+            {
+                // Real API endpoints, real PostgreSQL and real disposable issuer.
+                // Authentication of the central operator is a test-only fixture.
+                using var host = isolated.Factory.WithWebHostBuilder(web =>
+                {
+                    foreach (var flag in new[] { "CentralAccountProvisioning:Enabled", "CentralAccountProvisioning:ActivationEnabled",
+                        "IdentityOtp:StaffInitialPasswordEnabled", "InternalStaffRegistry:IdentityBindingEnabled",
+                        "InternalStaffRegistry:NominationsEnabled" }) web.UseSetting(flag, "true");
+                    web.UseSetting("Authentication:Authority", authority);
+                    web.UseSetting("Authentication:Audience", "charkhoone-api");
+                    web.UseSetting("KeycloakAdmin:BaseUrl", new Uri(authority).GetLeftPart(UriPartial.Authority) + "/");
+                    web.UseSetting("KeycloakAdmin:Realm", realm);
+                    web.UseSetting("KeycloakAdmin:ClientId", Required("OTP_FIXTURE_ACTIVATION_CLIENT"));
+                    web.UseSetting("KeycloakAdmin:ClientSecret", Required("OTP_FIXTURE_ACTIVATION_SECRET"));
+                    web.ConfigureServices(services =>
+                    {
+                        services.AddTransient<IClaimsTransformation, CentralFixtureRole>();
+                        services.AddSingleton(registry);
+                        services.AddSingleton(options);
+                        services.AddSingleton(app.Services.GetRequiredService<IStaffInitialPasswordFlowResolver>());
+                    });
+                });
+                using var admin = host.CreateClient();
+                admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+                var path = $"/api/v1/admin/users/provisioning/{requestId:D}";
+                Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(path + "/activate", null)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(path + "/activate", null)).StatusCode);
+                var enabled = await admin.GetFromJsonAsync<ActivationProjection>(path);
+                Assert.NotNull(enabled);
+                Assert.Equal("activated", enabled.ActivationState);
+                Assert.Equal("enabled", enabled.AccountState);
+                Assert.True(enabled.BindingAvailable);
+                Assert.Null(enabled.InternalUserId);
+                Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/admin/users/{staffSubject}/internal-identity", null)).StatusCode);
+                var bound = await admin.GetFromJsonAsync<ActivationProjection>(path);
+                Assert.NotNull(bound);
+                Assert.NotNull(bound.InternalUserId);
+                Assert.False(bound.BindingAvailable);
+                await using var verify = new CharkhooneDbContext(
+                    new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+                Assert.Equal(staffSubject, (await verify.Users.SingleAsync(u => u.Id == bound.InternalUserId)).OidcSubject);
+                Assert.Equal(4, await verify.AuditEvents.CountAsync(a => a.AggregateType == "CentralAccountProvisioning" && a.AggregateId == requestId));
+                Assert.False(await verify.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS (SELECT 1 FROM internal_staff_nominations WHERE "UserId" = {bound.InternalUserId}) AS "Value"
+                    """).SingleAsync());
+                await File.WriteAllTextAsync(Required("OTP_FIXTURE_ACTIVATE") + ".done", "done", timeout.Token);
+                activated = true;
+            }
             if (!aged && File.Exists(age))
             {
                 // Disposable fixture only. Advance the shared send window so
@@ -145,6 +200,7 @@ public sealed class OtpCrossProcessRehearsalTests
         }
         await app.StopAsync();
         Assert.Equal(staffEnabled ? 8 : 7, sms.Calls);
+        Assert.Equal(staffEnabled, activated);
         if (staffEnabled)
         {
             await using var staff = new NpgsqlCommand("""
@@ -189,6 +245,20 @@ public sealed class OtpCrossProcessRehearsalTests
               AND c.state = 'Consumed' AND c.attempts = 2 AND c.revision = 3
             """, setup);
         Assert.Equal(2L, await registrations.ExecuteScalarAsync());
+    }
+
+    private sealed record ActivationProjection(string ActivationState, string? AccountState, bool BindingAvailable, Guid? InternalUserId);
+
+    private sealed class CentralFixtureRole : IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            if (principal.Identity is ClaimsIdentity identity &&
+                principal.FindFirstValue("sub")?.StartsWith("staff-fixture-admin-", StringComparison.Ordinal) == true &&
+                !principal.HasClaim(c => c.Type == "realm_access"))
+                identity.AddClaim(new Claim("realm_access", """{"roles":["platform-admin"]}"""));
+            return Task.FromResult(principal);
+        }
     }
 
     private sealed class FixtureSms(string path, string[] allowedMobiles) : IOtpSmsTransport

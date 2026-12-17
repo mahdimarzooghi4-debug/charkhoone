@@ -546,6 +546,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                         attribute.pop('required', None)
                 assert call(f'{admin}/users/profile', method='PUT', token=token, body=profile).status == 200
 
+                # Dedicated management client, ONLY in the disposable realm.
+                # Never reuse the narrowly scoped OTP or evidence service token.
+                activation_client = 'fixture-central-account-admin'
+                activation_secret = secrets.token_urlsafe(32)
+                assert call(f'{admin}/clients', token=token, body=dict(clientId=activation_client,
+                    protocol='openid-connect', enabled=True, publicClient=False,
+                    secret=activation_secret, serviceAccountsEnabled=True, standardFlowEnabled=False,
+                    directAccessGrantsEnabled=False, implicitFlowEnabled=False, fullScopeAllowed=True)).status == 201
+                activation_id = decode(call(f'{admin}/clients?clientId={activation_client}', token=token))[0]['id']
+                activation_user = decode(call(f'{admin}/clients/{activation_id}/service-account-user', token=token))['id']
+                management_id = decode(call(f'{admin}/clients?clientId=realm-management', token=token))[0]['id']
+                management_role = decode(call(f'{admin}/clients/{management_id}/roles/manage-users', token=token))
+                assert call(f'{admin}/users/{activation_user}/role-mappings/clients/{management_id}',
+                            token=token, body=[management_role]).status == 204
+
                 # Disabled, credential-free account for the staff proof flow.
                 staff_response = call(f'{admin}/users', token=token,
                     body=dict(username='staff-initial-fixture', enabled=False))
@@ -615,7 +630,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client,
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_STAFF_CLIENT=web_client,
-                    OTP_FIXTURE_STAFF_ROLES=staff_role_ids)
+                    OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
+                    OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
+                    OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'))
                 bridge_log = (work / 'bridge.log').open('w+')
                 bridge_proc = subprocess.Popen(['dotnet', 'test',
                     str(ROOT / 'tests/Charkhoone.Api.IntegrationTests/Charkhoone.Api.IntegrationTests.csproj'),
@@ -752,6 +769,18 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert set(activation_proof['roleIds']) <= set(staff_role_ids.split(','))
                 assert decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))['enabled'] is False
                 print('PASS: staff phone proof and private Keycloak credential, no login session or account enablement')
+                (work / 'fixture-activate').touch()
+                deadline = time.monotonic() + 40
+                while not (work / 'fixture-activate.done').exists() and time.monotonic() < deadline:
+                    assert bridge_proc.poll() is None, 'Central activation rehearsal failed'
+                    time.sleep(0.2)
+                assert (work / 'fixture-activate.done').exists()
+                activated_account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
+                assert activated_account['enabled'] is True and activated_account['username'] == 'staff-initial-fixture'
+                assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token))[0]['id'] == credentials[0]['id']
+                assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
+                assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
+                print('PASS: real central activation and separate scoped identity binding')
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
@@ -783,6 +812,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 config['authenticationFlowBindingOverrides'] = {'browser': browser_flow['id']}
                 assert call(f"{admin}/clients/{config['id']}", method='PUT',
                             token=fresh_admin_token, body=config).status == 204
+                assert login('staff-initial-fixture', staff_password, web_client, web_callback, web_secret) == (staff_id, set())
                 previous_session = {}
                 assert login('09120000003', web_password, web_client, web_callback, web_secret,
                              token_capture=previous_session) == (new_web, set())
