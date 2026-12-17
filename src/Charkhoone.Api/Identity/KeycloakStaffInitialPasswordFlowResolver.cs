@@ -9,7 +9,10 @@ namespace Charkhoone.Api.Identity;
 public sealed record StaffInitialPasswordEvidence(string Realm, string ClientId, string SessionId,
     string Purpose, string Subject, string Mobile, bool Disabled, string[] RoleIds);
 
-public interface IStaffInitialPasswordFlowResolver : IOtpIssuerFlowResolver { }
+public interface IStaffInitialPasswordFlowResolver : IOtpIssuerFlowResolver
+{
+    Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct);
+}
 
 // This admission logic has no credential or activation side effects.
 public sealed class StaffInitialPasswordAdmission
@@ -34,7 +37,8 @@ public sealed class StaffInitialPasswordAdmission
         !string.IsNullOrWhiteSpace(flow.SessionId) && flow.SessionId.Length <= 2048;
 
     public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, StaffInitialPasswordEvidence? evidence,
-        EfCentralAccountProvisioning provisioning, PostgresVerifiedMobileRegistry registry, CancellationToken ct)
+        EfCentralAccountProvisioning provisioning, PostgresVerifiedMobileRegistry registry, CancellationToken ct,
+        bool reservedWrite = false)
     {
         if (!Accepts(flow) || evidence is null || evidence.Realm != flow.Realm ||
             evidence.ClientId != flow.ClientId || evidence.SessionId != flow.SessionId || evidence.Purpose != flow.Purpose ||
@@ -45,7 +49,7 @@ public sealed class StaffInitialPasswordAdmission
             !evidence.Mobile.StartsWith("09", StringComparison.Ordinal) || !evidence.Mobile.All(char.IsAsciiDigit))
             return null;
         if (await provisioning.FindInitialPasswordRequestAsync(subject, evidence.Mobile, ct) is null ||
-            !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
+            (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct)))
             return null;
         return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,
             evidence.Subject, evidence.Mobile);
@@ -69,14 +73,20 @@ public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPass
         this.registry = registry;
     }
 
-    public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct)
+    public Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct) => ResolveAsync(flow, false, ct);
+
+    public Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct) =>
+        ResolveAsync(flow, true, ct);
+
+    private async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, bool reservedWrite, CancellationToken ct)
     {
         if (!admission.Accepts(flow)) return null;
-        var proof = await evidence.ReadAsync<StaffInitialPasswordEvidence>(flow, "staff-initial-password", ct);
+        var proof = await evidence.ReadAsync<StaffInitialPasswordEvidence>(flow,
+            reservedWrite ? "staff-initial-password-write" : "staff-initial-password", ct);
         if (proof is null) return null;
         await using var scope = scopes.CreateAsyncScope();
         return await admission.ResolveAsync(flow, proof,
-            scope.ServiceProvider.GetRequiredService<EfCentralAccountProvisioning>(), registry, ct);
+            scope.ServiceProvider.GetRequiredService<EfCentralAccountProvisioning>(), registry, ct, reservedWrite);
     }
 
     public void Dispose() => evidence.Dispose();

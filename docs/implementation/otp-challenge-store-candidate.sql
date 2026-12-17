@@ -47,6 +47,7 @@ CREATE TABLE identity_otp.mobile_bindings (
     mobile text NOT NULL CHECK (mobile ~ '^09[0-9]{9}$'),
     registration_challenge_id uuid NOT NULL UNIQUE REFERENCES identity_otp.challenges(id),
     binding_purpose text NOT NULL DEFAULT 'Registration' CHECK (binding_purpose IN ('Registration','InitialPassword')),
+    password_write_claimed boolean NOT NULL DEFAULT false CHECK (NOT password_write_claimed OR binding_purpose = 'InitialPassword'),
     client_id text NOT NULL CHECK (length(btrim(client_id)) > 0),
     auth_session_id text NOT NULL CHECK (length(btrim(auth_session_id)) > 0),
     state text NOT NULL CHECK (state IN ('Reserved','Bound')),

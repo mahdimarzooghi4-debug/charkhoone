@@ -171,6 +171,15 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
 
     @POST @Path("staff-initial-password") @Consumes("application/json") @Produces("application/json")
     public Response staffInitialPassword(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, false);
+    }
+
+    @POST @Path("staff-initial-password-write") @Consumes("application/json") @Produces("application/json")
+    public Response staffInitialPasswordWrite(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, true);
+    }
+
+    private Response staffInitialPasswordEvidence(Map<String, Object> input, boolean write) {
         int authorization = authorize();
         if (authorization != 0) return deny(authorization);
         var realm = session.getContext().getRealm();
@@ -188,7 +197,8 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         var auth = RegistrationSession.resolve(session, realm, clientId, handle);
         if (auth == null || auth.getAuthenticatedUser() != null ||
                 !"InitialPassword".equals(auth.getAuthNote(PURPOSE_NOTE)) ||
-                !Set.of("start", "code", "resend").contains(java.util.Objects.toString(auth.getAuthNote(STAFF_PHASE), "")))
+                !(write ? Set.of("verified") : Set.of("start", "code", "resend"))
+                    .contains(java.util.Objects.toString(auth.getAuthNote(STAFF_PHASE), "")))
             return deny(403);
         var subject = auth.getAuthNote(STAFF_SUBJECT);
         var mobile = auth.getAuthNote(STAFF_MOBILE);

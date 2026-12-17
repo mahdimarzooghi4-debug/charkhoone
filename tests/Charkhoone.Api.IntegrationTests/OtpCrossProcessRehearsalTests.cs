@@ -151,7 +151,7 @@ public sealed class OtpCrossProcessRehearsalTests
                 SELECT count(*) FROM identity_otp.mobile_bindings b
                 JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
                 WHERE b.realm = @realm AND b.mobile = '09120000004' AND b.state = 'Reserved'
-                  AND b.binding_purpose = 'InitialPassword' AND b.subject IS NULL
+                  AND b.binding_purpose = 'InitialPassword' AND b.subject IS NULL AND b.password_write_claimed
                   AND b.reserved_subject = @subject AND c.subject = @subject
                   AND c.purpose = 'InitialPassword' AND c.state = 'Consumed'
                   AND c.attempts = 2 AND c.revision = 3

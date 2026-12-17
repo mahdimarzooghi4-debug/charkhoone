@@ -8,11 +8,13 @@ import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.UserCredentialModel;
+import org.keycloak.policy.PasswordPolicyManagerProvider;
 import org.keycloak.models.utils.RoleUtils;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
-/** Staff phone proof only. Never binds an authenticated user, succeeds the
- * browser login execution, sets a password, or enables the account. */
+/** Staff phone proof and private initial credential setup. Never binds an
+ * authenticated user, succeeds the login execution, or enables the account. */
 final class StaffInitialPasswordFlow {
     private static final String PHASE = OtpSessionEvidenceResource.STAFF_PHASE;
     private static final String SUBJECT = OtpSessionEvidenceResource.STAFF_SUBJECT;
@@ -123,6 +125,57 @@ final class StaffInitialPasswordFlow {
             show(c, "start", "");
             return;
         }
+        if ("verified".equals(phase)) {
+            if (!"set-password".equals(op) || fields.get("password-new") == null ||
+                    fields.get("password-new").size() != 1 || fields.get("password-confirm") == null ||
+                    fields.get("password-confirm").size() != 1) { deny(c); return; }
+            var password = fields.getFirst("password-new");
+            if (password == null || password.isBlank() || !password.equals(fields.getFirst("password-confirm"))) {
+                show(c, "verified", "رمز عبور و تکرار آن باید یکسان باشند."); return;
+            }
+            try {
+                var subject = s.getAuthNote(SUBJECT);
+                var user = subject == null ? null : c.getSession().users().getUserById(c.getRealm(), subject);
+                var handle = RegistrationSession.capture(s, c.getRealm());
+                var client = OtpBridgeClient.configured(c.getRealm().getName());
+                if (handle == null || client == null || !eligible(c.getRealm(), user)) { deny(c); return; }
+                // Validate the configured realm policy before spending the proof.
+                // No credential, password or password-derived data leaves Keycloak.
+                var policy = c.getSession().getProvider(PasswordPolicyManagerProvider.class);
+                if (policy == null) { deny(c); return; }
+                if (policy.validate(c.getRealm(), user, password) != null) {
+                    show(c, "verified", "رمز عبور با سیاست امنیتی سامانه سازگار نیست."); return;
+                }
+                var challenge = UUID.fromString(s.getAuthNote(ID));
+                if (!client.claimStaffPasswordWrite(handle, challenge) || !eligible(c.getRealm(), user)) {
+                    deny(c); return;
+                }
+                // Keycloak's own credential manager applies its password policy and hashing.
+                // Do not temporarily enable the user or create any authentication session.
+                if (!user.credentialManager().updateCredential(UserCredentialModel.password(password, false))) {
+                    deny(c); return;
+                }
+                s.setAuthNote(PHASE, "password-written");
+                show(c, "password-written", "");
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt(); deny(c);
+            } catch (IOException | RuntimeException ex) { deny(c); }
+            return;
+        }
+        if ("password-written".equals(phase)) {
+            if (!"finish-password".equals(op)) { deny(c); return; }
+            var subject = s.getAuthNote(SUBJECT);
+            var user = subject == null ? null : c.getSession().users().getUserById(c.getRealm(), subject);
+            // Separate HTTP transaction re-reads the credential, never authenticates.
+            if (user == null || user.isEnabled() || user.getServiceAccountClientLink() != null ||
+                    !user.credentialManager().getStoredCredentialsStream().anyMatch(x -> "password".equals(x.getType()))) {
+                deny(c); return;
+            }
+            clear(c);
+            s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "InitialPassword");
+            show(c, "password-confirmed", "");
+            return;
+        }
         boolean sending = ("start".equals(phase) && "send".equals(op)) ||
                 ("code".equals(phase) && "resend".equals(op));
         boolean verifying = "code".equals(phase) && "verify".equals(op);
@@ -158,10 +211,8 @@ final class StaffInitialPasswordFlow {
                     if (!eligible(c.getRealm(), user) || !client.reserveStaffInitialPassword(handle, id)) {
                         block(c, message); return;
                     }
-                    clear(c);
-                    // Intentionally no authenticated user, success, or OAuth
-                    // redirect. A separate native credential step is required.
-                    s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "InitialPassword");
+                    // Keep exact server-owned subject, mobile and challenge
+                    // for the one-time password-write claim in the next request.
                     show(c, "verified", "");
                     return;
                 }

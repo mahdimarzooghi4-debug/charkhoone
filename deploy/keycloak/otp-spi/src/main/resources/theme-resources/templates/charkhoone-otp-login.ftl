@@ -33,6 +33,16 @@
           <button type="submit" name="operation" value="resend">ارسال مجدد</button>
         <#elseif otpPhase == "staff-verified">
           <p id="staff-proof-verified" role="status">شماره موبایل تأیید شد. حساب هنوز فعال نیست.</p>
+          <label for="staff-password-new">رمز عبور شخصی</label>
+          <input id="staff-password-new" name="password-new" type="password" autocomplete="new-password" required />
+          <label for="staff-password-confirm">تکرار رمز عبور</label>
+          <input id="staff-password-confirm" name="password-confirm" type="password" autocomplete="new-password" required />
+          <button type="submit" name="operation" value="set-password">ثبت رمز عبور</button>
+        <#elseif otpPhase == "staff-password-written">
+          <p>درخواست تعیین رمز ثبت شد. برای بررسی نتیجه ادامه دهید.</p>
+          <button type="submit" name="operation" value="finish-password">بررسی نتیجه</button>
+        <#elseif otpPhase == "staff-password-confirmed">
+          <p id="staff-password-confirmed" role="status">رمز عبور ثبت شد. حساب هنوز فعال نیست.</p>
         <#elseif otpPhase == "start">
           <#if recoveryMode?? && recoveryMode>
             <p>در صورت امکان، کد بازیابی به شماره ثبت‌شده ارسال می‌شود.</p>

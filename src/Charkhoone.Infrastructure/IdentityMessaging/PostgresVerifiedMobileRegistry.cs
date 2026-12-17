@@ -144,6 +144,42 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         return true;
     }
 
+    // Only one credential-write attempt may be admitted for this exact consumed
+    // proof. The claim is not evidence that Keycloak committed a credential.
+    public async Task<bool> ClaimStaffPasswordWriteAsync(Guid challengeId, OtpBinding binding,
+        CancellationToken ct = default)
+    {
+        if (challengeId == Guid.Empty || binding.Purpose != OtpPurpose.InitialPassword ||
+            !Guid.TryParseExact(binding.Subject, "D", out var subject) || subject == Guid.Empty ||
+            binding.Subject != subject.ToString("D") || !ValidMobile(binding.Mobile) ||
+            string.IsNullOrWhiteSpace(binding.Realm) || string.IsNullOrWhiteSpace(binding.ClientId) ||
+            string.IsNullOrWhiteSpace(binding.AuthenticationSessionId)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        var now = await ClockAsync(connection, tx, ct);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE identity_otp.mobile_bindings b SET password_write_claimed = true
+            FROM identity_otp.challenges c
+            WHERE b.registration_challenge_id = @id AND c.id = b.registration_challenge_id
+              AND b.realm = @realm AND b.client_id = @client AND b.auth_session_id = @session
+              AND b.mobile = @mobile AND b.reserved_subject = @subject AND b.subject IS NULL
+              AND b.state = 'Reserved' AND b.binding_purpose = 'InitialPassword' AND NOT b.password_write_claimed
+              AND c.realm = b.realm AND c.client_id = b.client_id AND c.auth_session_id = b.auth_session_id
+              AND c.mobile = b.mobile AND c.subject = b.reserved_subject
+              AND c.purpose = 'InitialPassword' AND c.state = 'Consumed' AND c.expires_utc_ticks > @now
+            """, connection, tx);
+        cmd.Parameters.AddWithValue("id", challengeId);
+        cmd.Parameters.AddWithValue("realm", binding.Realm);
+        cmd.Parameters.AddWithValue("client", binding.ClientId);
+        cmd.Parameters.AddWithValue("session", binding.AuthenticationSessionId);
+        cmd.Parameters.AddWithValue("mobile", binding.Mobile);
+        cmd.Parameters.AddWithValue("subject", subject.ToString("D"));
+        cmd.Parameters.AddWithValue("now", now.UtcTicks);
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return false;
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
     // Advisory admission check before any SMS; the later reservation INSERT is
     // authoritative and protects against a concurrent customer or staff claim.
     public async Task<bool> IsInitialPasswordIdentityAvailableAsync(string realm, string mobile, string subject,

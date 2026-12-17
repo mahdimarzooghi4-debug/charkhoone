@@ -703,13 +703,30 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert 'staff-code' in page and 'staff-proof-verified' not in page
                 with call(staff_form(page), form=dict(operation='verify', code=code), browser=browser) as r:
                     page = r.read().decode()
-                assert 'staff-proof-verified' in page and 'password-new' not in page
+                assert 'staff-proof-verified' in page and 'password-new' in page
                 account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
                 assert account['enabled'] is False
                 assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token)) == []
+                staff_password = secrets.token_urlsafe(28) + 'Aa1!'
+                with call(staff_form(page), form={'operation': 'set-password', 'password-new': staff_password,
+                          'password-confirm': staff_password + 'x'}, browser=browser) as r:
+                    page = r.read().decode()
+                assert 'staff-proof-verified' in page
+                assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token)) == []
+                with call(staff_form(page), form={'operation': 'set-password', 'password-new': staff_password,
+                          'password-confirm': staff_password}, browser=browser) as r:
+                    page = r.read().decode()
+                assert 'value="finish-password"' in page and 'staff-password-confirmed' not in page
+                with call(staff_form(page), form=dict(operation='finish-password'), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'staff-password-confirmed' in page and 'name="password-new"' not in page
+                account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
+                assert account['enabled'] is False
+                credentials = decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token))
+                assert len(credentials) == 1 and credentials[0]['type'] == 'password'
                 assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
-                print('PASS: staff phone proof, no login session, account enablement or credential')
+                print('PASS: staff phone proof and private Keycloak credential, no login session or account enablement')
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
