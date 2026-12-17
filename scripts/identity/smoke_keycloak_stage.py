@@ -178,7 +178,13 @@ def rehearsal(home: Path, work: Path) -> None:
             assert len(otp_clients) == 1
             otp_id = otp_clients[0]['id']
             service_user = decode(call(f'{admin}/clients/{otp_id}/service-account-user', token=token))
-            assert service_user['enabled'] is True and service_user['serviceAccountClientId'] == OTP_SERVICE
+            # The client-scoped service-account-user endpoint supplies the authoritative
+            # account ID. UserRepresentation need not serialize serviceAccountClientId.
+            # Bind the actual token sub to this ID and azp to this exact client below.
+            assert service_user['enabled'] is True
+            assert isinstance(service_user['id'], str) and service_user['id'].strip()
+            if 'serviceAccountClientId' in service_user:
+                assert service_user['serviceAccountClientId'] == OTP_SERVICE
             endpoint = f'{issuer}/protocol/openid-connect/token'
             service_grant = dict(client_id=OTP_SERVICE, client_secret=otp_secret, grant_type='client_credentials')
             issued = decode(call(endpoint, form=service_grant))
