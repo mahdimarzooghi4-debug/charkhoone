@@ -10,6 +10,29 @@ public sealed record StaffPhoneClaimRequest(string Realm, string ClientId, strin
 
 public static class OtpStaffPhoneClaimBridge
 {
+    public static void MapStaffLoginLookupCandidate(this IEndpointRouteBuilder endpoints, IEnumerable<string> clients)
+    {
+        var allowed = new HashSet<string>(clients, StringComparer.Ordinal);
+        endpoints.MapPost("/internal/identity/otp/staff-identify",
+            async (OtpMobileLookupRequest request, [FromServices] OtpIssuerBridgeOptions settings,
+                [FromServices] EfCentralAccountProvisioning provisioning,
+                [FromServices] PostgresVerifiedMobileRegistry registry, HttpContext http, CancellationToken ct) =>
+            {
+                http.Response.Headers["Cache-Control"] = "no-store";
+                if (request.Realm != settings.Realm || request.ClientId is null ||
+                    !allowed.Contains(request.ClientId) || !settings.IsAllowedClient(request.ClientId) ||
+                    request.Mobile is null || request.Mobile.Length != 11 ||
+                    !request.Mobile.StartsWith("09", StringComparison.Ordinal) || !request.Mobile.All(char.IsAsciiDigit))
+                    return Results.StatusCode(403);
+                var id = await provisioning.FindActivatedInternalStaffSubjectAsync(request.Mobile, ct);
+                string? subject = id?.ToString("D");
+                if (subject is not null &&
+                    !await registry.HasConfirmedStaffPasswordAsync(settings.Realm, request.Mobile, subject, ct))
+                    subject = null;
+                return Results.Ok(new { subject });
+            }).RequireAuthorization(OtpIssuerBridge.Policy);
+    }
+
     // Only the trusted issuer service may ask for its authenticated session's
     // subject. This is phone evidence, never proof of MFA or a permission.
     public static void MapStaffPhoneClaimCandidate(this IEndpointRouteBuilder endpoints, IEnumerable<string> clients)

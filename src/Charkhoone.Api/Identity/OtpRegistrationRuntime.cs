@@ -69,8 +69,19 @@ public static class OtpRegistrationRuntime
                 settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
         }
+        if (config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
+        {
+            if (!config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+                throw new InvalidOperationException("Staff OTP login requires verified onboarding.");
+            services.AddSingleton(sp => new KeycloakStaffLoginFlowResolver(settings, evidenceClient, evidenceSecret,
+                List("IdentityOtp:StaffInitialPasswordClients"),
+                (config["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] ?? "").Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), customerRole,
+                sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+        }
         services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(settings, evidenceClient, evidenceSecret,
-            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>(), sp.GetService<IStaffInitialPasswordFlowResolver>()));
+            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>(), sp.GetService<IStaffInitialPasswordFlowResolver>(),
+            sp.GetService<KeycloakStaffLoginFlowResolver>()));
         services.AddSingleton<IOtpIssuerFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         services.AddSingleton<IOtpRegistrationFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         return true;
@@ -85,8 +96,11 @@ public static class OtpRegistrationRuntime
         {
             endpoints.MapStaffInitialPasswordCandidate();
             var config = endpoints.ServiceProvider.GetRequiredService<IConfiguration>();
-            endpoints.MapStaffPhoneClaimCandidate((config["IdentityOtp:StaffInitialPasswordClients"] ?? "")
-                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+            var staffClients = (config["IdentityOtp:StaffInitialPasswordClients"] ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            endpoints.MapStaffPhoneClaimCandidate(staffClients);
+            if (endpoints.ServiceProvider.GetService<KeycloakStaffLoginFlowResolver>() is not null)
+                endpoints.MapStaffLoginLookupCandidate(staffClients);
         }
     }
 

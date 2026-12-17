@@ -114,9 +114,14 @@ public sealed class OtpCrossProcessRehearsalTests
             builder.Services.AddSingleton<IStaffInitialPasswordFlowResolver>(sp => new KeycloakStaffInitialPasswordFlowResolver(
                 options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"), Required("OTP_FIXTURE_EVIDENCE_SECRET"),
                 admission, sp.GetRequiredService<IServiceScopeFactory>(), registry));
+            builder.Services.AddSingleton(sp => new KeycloakStaffLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
+                Required("OTP_FIXTURE_EVIDENCE_SECRET"), [Required("OTP_FIXTURE_STAFF_CLIENT")],
+                (Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_ROLES") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
+                Required("OTP_FIXTURE_CUSTOMER_ROLE"), sp.GetRequiredService<IServiceScopeFactory>(), registry));
         }
         builder.Services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
-            Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver, sp.GetService<IStaffInitialPasswordFlowResolver>()));
+            Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver, sp.GetService<IStaffInitialPasswordFlowResolver>(),
+            sp.GetService<KeycloakStaffLoginFlowResolver>()));
         builder.Services.AddSingleton<IOtpIssuerFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         builder.Services.AddSingleton<IOtpRegistrationFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
@@ -130,6 +135,7 @@ public sealed class OtpCrossProcessRehearsalTests
         {
             app.MapStaffInitialPasswordCandidate();
             app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+            app.MapStaffLoginLookupCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
         }
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
@@ -194,7 +200,7 @@ public sealed class OtpCrossProcessRehearsalTests
                 // the new accounts can immediately exercise subsequent login.
                 await using var ageCommand = new NpgsqlCommand("""
                     UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
-                    WHERE purpose IN ('Registration', 'Login')
+                    WHERE purpose IN ('Registration', 'Login', 'InitialPassword')
                     """, setup);
                 await ageCommand.ExecuteNonQueryAsync(timeout.Token);
                 await File.WriteAllTextAsync(age + ".done", "done", timeout.Token);
@@ -203,7 +209,7 @@ public sealed class OtpCrossProcessRehearsalTests
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
-        Assert.Equal(staffEnabled ? 8 : 7, sms.Calls);
+        Assert.Equal(staffEnabled ? 9 : 7, sms.Calls);
         Assert.Equal(staffEnabled, activated);
         if (staffEnabled)
         {
@@ -223,6 +229,14 @@ public sealed class OtpCrossProcessRehearsalTests
                 "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'InitialPassword'", setup);
             Assert.Equal(1L, await staffTotal.ExecuteScalarAsync());
             Assert.Null(await registry.FindBoundSubjectAsync(realm, "09120000004"));
+            await using var staffLogin = new NpgsqlCommand("""
+                SELECT count(*) FROM identity_otp.challenges WHERE realm = @realm AND subject = @subject
+                    AND mobile = '09120000004' AND purpose = 'Login' AND state = 'Consumed'
+                    AND attempts = 2 AND revision = 3
+                """, setup);
+            staffLogin.Parameters.AddWithValue("realm", realm);
+            staffLogin.Parameters.AddWithValue("subject", staffSubject!);
+            Assert.Equal(1L, await staffLogin.ExecuteScalarAsync());
         }
         await using var recovery = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
@@ -237,10 +251,10 @@ public sealed class OtpCrossProcessRehearsalTests
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
             """, setup);
-        Assert.Equal(4L, await check.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 5L : 4L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(4L, await total.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 5L : 4L, await total.ExecuteScalarAsync());
         await using var registrations = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.mobile_bindings b
             JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id

@@ -98,9 +98,17 @@ final class OtpBridgeClient {
     }
 
     String identify(String realm, String clientId, String mobile) throws IOException, InterruptedException {
+        return identify("identify", realm, clientId, mobile);
+    }
+
+    String identifyStaff(String realm, String clientId, String mobile) throws IOException, InterruptedException {
+        return identify("staff-identify", realm, clientId, mobile);
+    }
+
+    private String identify(String operation, String realm, String clientId, String mobile) throws IOException, InterruptedException {
         var accessToken = token();
         if (accessToken == null) return null;
-        var body = read(HttpRequest.newBuilder(bridge.resolve("identify")).timeout(Duration.ofSeconds(15))
+        var body = read(HttpRequest.newBuilder(bridge.resolve(operation)).timeout(Duration.ofSeconds(15))
                 .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
                         Map.of("realm", realm, "clientId", clientId, "mobile", mobile)))).build());

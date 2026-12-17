@@ -593,6 +593,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
@@ -788,6 +789,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                             raise AssertionError('Foreign phone claim read')
                     except HTTPError as err:
                         assert err.code == 403
+                staff_lookup = bridge_origin + '/internal/identity/otp/staff-identify'
+                staff_lookup_body = dict(realm=REALM, clientId=web_client, mobile='09120000004')
+                assert decode(call(staff_lookup, body=staff_lookup_body, token=lookup_token)) == {'subject': None}
                 (work / 'fixture-activate').touch()
                 deadline = time.monotonic() + 40
                 while not (work / 'fixture-activate.done').exists() and time.monotonic() < deadline:
@@ -796,6 +800,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert (work / 'fixture-activate.done').exists()
                 activated_account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
                 assert activated_account['enabled'] is True and activated_account['username'] == 'staff-initial-fixture'
+                assert decode(call(staff_lookup, body=staff_lookup_body, token=lookup_token)) == {'subject': staff_id}
+                try:
+                    with call(staff_lookup, body=dict(staff_lookup_body, clientId=MOBILE), token=lookup_token):
+                        raise AssertionError('Staff lookup accepted mobile client')
+                except HTTPError as err:
+                    assert err.code == 403
                 assert decode(call(phone_claim_url, body=claim_request, token=lookup_token)) == dict(subject=staff_id, mobile='09120000004')
                 assert decode(call(phone_claim_url, body=dict(claim_request, subject=plain_id), token=lookup_token)) == dict(subject=plain_id, mobile=None)
                 assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token))[0]['id'] == credentials[0]['id']
@@ -825,6 +835,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login(None, None, otp_code_file=code_file, mobile='09120000002') == (new_mobile, set())
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='09120000003') == (new_web, set())
+                staff_otp_session = {}
+                assert login(None, None, web_client, web_callback, web_secret,
+                             otp_code_file=code_file, mobile='09120000004', token_capture=staff_otp_session) == (staff_id, set())
+                staff_payload = staff_otp_session['access_token'].split('.')[1]
+                staff_otp_claims = json.loads(base64.urlsafe_b64decode(staff_payload + '=' * (-len(staff_payload) % 4)))
+                assert staff_otp_claims['phone_number'] == '09120000004' and staff_otp_claims['phone_number_verified'] is True
+                assert not staff_otp_claims.get('charkhoone_roles')
+                print('PASS: internal staff OTP login with verified phone and no automatic role')
                 # The standard Keycloak password form can use the verified
                 # mobile as username after the user chose a private password.
                 config = decode(call(f'{admin}/clients?clientId={web_client}', token=fresh_admin_token))[0]
