@@ -1,6 +1,8 @@
 package ir.charkhoone.identity;
 
 import java.util.List;
+import java.util.Map;
+import jakarta.ws.rs.core.Response;
 import org.keycloak.Config;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
@@ -43,13 +45,22 @@ public final class OtpSessionRehearsalAuthenticator implements Authenticator, Au
             context.failure(AuthenticationFlowError.INTERNAL_ERROR);
             return;
         }
-        System.out.println("CHARKHOONE_OTP_SESSION_REHEARSAL_PASS");
-        // This fixture executes only AFTER the mandatory password form.
-        // Success means the session-evidence probe passed, not OTP authentication.
-        context.success();
+        // CI-only: keep this authentication session active across a real separate
+        // HTTPS request. Never expose the session handle through a production form.
+        context.getAuthenticationSession().setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "Login");
+        context.challenge(Response.ok(Map.of("handle", e.handle(),
+                "action", context.getActionUrl(context.generateAccessCode()).toString()))
+                .type("application/json").header("Cache-Control", "no-store").build());
     }
     @Override public void action(AuthenticationFlowContext context) {
-        context.failure(AuthenticationFlowError.INTERNAL_ERROR);
+        if (ActiveOtpSession.capture(context) == null ||
+                !"Login".equals(context.getAuthenticationSession().getAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE))) {
+            context.failure(AuthenticationFlowError.INTERNAL_ERROR);
+            return;
+        }
+        context.getAuthenticationSession().removeAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE);
+        System.out.println("CHARKHOONE_OTP_SESSION_REHEARSAL_PASS");
+        context.success(); // CI-only after mandatory password verification.
     }
     @Override public boolean requiresUser() { return true; }
     @Override public boolean configuredFor(KeycloakSession s, RealmModel r, UserModel u) { return true; }

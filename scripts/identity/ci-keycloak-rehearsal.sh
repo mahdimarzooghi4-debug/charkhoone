@@ -22,9 +22,13 @@ classpath="$(find "$work/keycloak-$version/lib" -type f -name '*.jar' -print | s
 test -n "$classpath"
 javac --release 21 -classpath "$classpath" -d "$work/spi-classes" \
   "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/ActiveOtpSession.java" \
+  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/OtpSessionEvidenceResource.java" \
   "$root/scripts/identity/fixtures/OtpSessionRehearsalAuthenticator.java"
 printf '%s\n' 'ir.charkhoone.identity.OtpSessionRehearsalAuthenticator' \
   > "$work/spi-classes/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
+printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' \
+  > "$work/spi-classes/META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory"
+touch "$work/spi-classes/META-INF/beans.xml"
 jar --create --file "$work/otp-session-rehearsal.jar" -C "$work/spi-classes" .
 cp "$work/otp-session-rehearsal.jar" "$work/keycloak-$version/providers/"
 python3 "$root/scripts/identity/smoke_keycloak_stage.py" "$work/keycloak-$version" --otp-session-rehearsal
