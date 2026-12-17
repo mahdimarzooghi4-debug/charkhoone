@@ -8,6 +8,7 @@ using Charkhoone.Api.Identity;
 using Charkhoone.Application.IdentityMessaging;
 using Charkhoone.Infrastructure.IdentityMessaging;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -37,6 +38,22 @@ public sealed class OtpIssuerBridgeTests
         var operations = new Operations();
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+        // Match the existing application scheme's ordinary audience validation.
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.MapInboundClaims = false;
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidIssuer = Issuer,
+                    ValidAudience = "application-api",
+                    IssuerSigningKey = key,
+                    ValidateIssuerSigningKey = true,
+                    ValidateIssuer = true,
+                    ValidateAudience = true,
+                    ValidateLifetime = true,
+                };
+            });
         builder.Services.AddOtpIssuerBridgeCandidate(settings);
         builder.Services.AddSingleton<IOtpIssuerFlowResolver>(resolver);
         builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
@@ -51,6 +68,7 @@ public sealed class OtpIssuerBridgeTests
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapOtpIssuerBridgeCandidate();
+        app.MapGet("/fixture-ordinary-api", () => Results.Ok()).RequireAuthorization();
         await app.StartAsync();
         using var client = app.GetTestClient();
         var flow = new OtpIssuerFlow("test-realm", "mobile", "session-a", "Login");
@@ -92,6 +110,22 @@ public sealed class OtpIssuerBridgeTests
         Assert.Equal(0, operations.Calls);
 
         var valid = Token();
+        async Task<HttpStatusCode> OrdinaryApi(string bearer)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/fixture-ordinary-api");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            using var response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, await OrdinaryApi(Token(subject: "ordinary-user", azp: "mobile",
+            audience: "application-api")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(valid));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(Token(extraAudience: true)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(Token(audience: "application-api")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(Token(subject: "other", audience: "application-api")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(Token(azp: "other", audience: "application-api")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await OrdinaryApi(Token(subject: "ordinary-user", azp: "mobile",
+            extraAudience: true)));
         Assert.Equal(HttpStatusCode.Forbidden, await Issue(valid, flow with { ClientId = "foreign" }));
         Assert.Equal(HttpStatusCode.Forbidden, await Issue(valid, flow with { Purpose = "1" }));
         Assert.Equal(0, resolver.Calls);
