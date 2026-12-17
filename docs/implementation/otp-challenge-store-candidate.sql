@@ -20,7 +20,7 @@ CREATE TABLE identity_otp.challenges (
     max_attempts integer NOT NULL CHECK (max_attempts > 0),
     key_id text NOT NULL CHECK (length(btrim(key_id)) > 0),
     digest bytea NOT NULL CHECK (octet_length(digest) = 32),
-    state text NOT NULL CHECK (state IN ('PendingSend','AwaitingCode','SendUnconfirmed','Consumed','Exhausted','Expired')),
+    state text NOT NULL CHECK (state IN ('PendingSend','AwaitingCode','SendUnconfirmed','Consumed','Exhausted','Expired','Superseded')),
     attempts integer NOT NULL CHECK (attempts BETWEEN 0 AND max_attempts),
     revision bigint NOT NULL CHECK (revision >= 0),
     CHECK ((purpose = 'Registration' AND subject IS NULL) OR
@@ -31,7 +31,11 @@ CREATE TABLE identity_otp.challenges (
     CHECK (state <> 'Exhausted' OR attempts = max_attempts),
     CHECK (state <> 'Consumed' OR attempts > 0),
     CHECK (expires_utc_ticks > issued_utc_ticks),
-    UNIQUE (realm, client_id, auth_session_id, purpose)
+    supersedes_id uuid NULL UNIQUE REFERENCES identity_otp.challenges(id),
+    CHECK (supersedes_id IS NULL OR supersedes_id <> id)
 );
+CREATE UNIQUE INDEX otp_challenges_current_flow
+    ON identity_otp.challenges (realm, client_id, auth_session_id, purpose)
+    WHERE state <> 'Superseded';
 CREATE INDEX otp_challenges_issue_time ON identity_otp.challenges (issued_utc_ticks);
 CREATE INDEX otp_challenges_mobile_issue_time ON identity_otp.challenges (mobile, issued_utc_ticks);
