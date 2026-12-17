@@ -8,6 +8,8 @@ using Charkhoone.Application.Payments;
 using Charkhoone.Application.PilotOperations;
 using Charkhoone.Application.TenantContributionFunding;
 using Charkhoone.Infrastructure.BankFunding;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Charkhoone.Application.IdentityMessaging;
 using Charkhoone.Infrastructure.Contracts;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.CreditEligibility;
@@ -51,6 +53,7 @@ public static class DependencyInjection
         string databasePoolName = "Charkhoone.Postgres")
     {
         ValidateExternalAdapterModes(configuration, allowDevelopmentMocks);
+        services.AddSingleton<IOtpSmsTransport>(_ => SmsIrOtpTransport.FromConfiguration(configuration));
 
         var configuredConnectionString = configuration.GetConnectionString("Postgres");
         var connectionString = string.IsNullOrWhiteSpace(configuredConnectionString)
