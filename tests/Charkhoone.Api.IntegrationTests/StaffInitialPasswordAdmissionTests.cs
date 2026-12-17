@@ -69,6 +69,7 @@ public sealed class StaffInitialPasswordAdmissionTests
         var challenge = (await store.IssueAsync(binding, new(6, TimeSpan.FromMinutes(2), 5)))!;
         Assert.False(await registry.ReserveStaffInitialPasswordAsync(challenge.Challenge.Id, binding));
         Assert.False(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding));
+        Assert.False(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding));
         Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(challenge.Challenge.Id, binding, 0,
             new(OtpSmsStatus.Accepted, 1)));
         Assert.Equal(OtpStoreResult.ConsumptionCommitted, await store.VerifyAsync(challenge.Challenge.Id, binding, 1, challenge.Code));
@@ -83,9 +84,18 @@ public sealed class StaffInitialPasswordAdmissionTests
         Assert.False(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding with { Subject = Guid.NewGuid().ToString("D") }));
         Assert.False(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding with { Mobile = "09120000001" }));
         Assert.False(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding with { Purpose = OtpPurpose.Login }));
+        Assert.False(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding));
         Assert.Single((await Task.WhenAll(registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding),
             new PostgresVerifiedMobileRegistry(source).ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding))).Where(x => x));
         Assert.False(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding));
+        Assert.False(await registry.HasConfirmedStaffPasswordAsync(flow.Realm, proof.Mobile, binding.Subject!));
+        Assert.False(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding with { AuthenticationSessionId = "other" }));
+        Assert.False(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding with { Subject = Guid.NewGuid().ToString("D") }));
+        Assert.True(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding));
+        Assert.True(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding)); // Same proof, read-equivalent replay.
+        Assert.True(await registry.HasConfirmedStaffPasswordAsync(flow.Realm, proof.Mobile, binding.Subject!));
+        Assert.False(await registry.HasConfirmedStaffPasswordAsync("other", proof.Mobile, binding.Subject!));
+        Assert.False(await registry.HasConfirmedStaffPasswordAsync(flow.Realm, "09120000001", binding.Subject!));
         Assert.Null(await registry.FindBoundSubjectAsync(flow.Realm, proof.Mobile));
         Assert.False(await db.Users.AnyAsync(x => x.OidcSubject == subject.ToString("D")));
         Assert.Equal("created", (await provisioning.ReadAsync(requestId, default))!.State);

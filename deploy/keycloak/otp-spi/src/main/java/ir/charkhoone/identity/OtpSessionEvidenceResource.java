@@ -171,15 +171,20 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
 
     @POST @Path("staff-initial-password") @Consumes("application/json") @Produces("application/json")
     public Response staffInitialPassword(Map<String, Object> input) {
-        return staffInitialPasswordEvidence(input, false);
+        return staffInitialPasswordEvidence(input, 0);
     }
 
     @POST @Path("staff-initial-password-write") @Consumes("application/json") @Produces("application/json")
     public Response staffInitialPasswordWrite(Map<String, Object> input) {
-        return staffInitialPasswordEvidence(input, true);
+        return staffInitialPasswordEvidence(input, 1);
     }
 
-    private Response staffInitialPasswordEvidence(Map<String, Object> input, boolean write) {
+    @POST @Path("staff-initial-password-confirm") @Consumes("application/json") @Produces("application/json")
+    public Response staffInitialPasswordConfirm(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, 2);
+    }
+
+    private Response staffInitialPasswordEvidence(Map<String, Object> input, int phase) {
         int authorization = authorize();
         if (authorization != 0) return deny(authorization);
         var realm = session.getContext().getRealm();
@@ -197,7 +202,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         var auth = RegistrationSession.resolve(session, realm, clientId, handle);
         if (auth == null || auth.getAuthenticatedUser() != null ||
                 !"InitialPassword".equals(auth.getAuthNote(PURPOSE_NOTE)) ||
-                !(write ? Set.of("verified") : Set.of("start", "code", "resend"))
+                !(phase == 2 ? Set.of("password-written") : phase == 1 ? Set.of("verified") : Set.of("start", "code", "resend"))
                     .contains(java.util.Objects.toString(auth.getAuthNote(STAFF_PHASE), "")))
             return deny(403);
         var subject = auth.getAuthNote(STAFF_SUBJECT);
@@ -207,7 +212,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
         } catch (IllegalArgumentException ex) { return deny(403); }
         var user = session.users().getUserById(realm, subject);
-        if (!StaffInitialPasswordFlow.eligible(realm, user)) return deny(403);
+        if (!StaffInitialPasswordFlow.eligible(realm, user, phase == 2)) return deny(403);
         var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
         return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
                 "purpose", "InitialPassword", "subject", subject, "mobile", mobile, "disabled", true,

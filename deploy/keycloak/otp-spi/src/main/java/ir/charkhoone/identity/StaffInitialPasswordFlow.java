@@ -37,11 +37,17 @@ final class StaffInitialPasswordFlow {
     }
 
     static boolean eligible(RealmModel realm, UserModel user) {
+        return eligible(realm, user, false);
+    }
+
+    static boolean eligible(RealmModel realm, UserModel user, boolean passwordWritten) {
         var policy = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS");
         var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
         if (policy == null || appId == null || user == null || user.isEnabled() ||
-                user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent() ||
-                user.credentialManager().getStoredCredentialsStream().findAny().isPresent()) return false;
+                user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent()) return false;
+        var credentials = user.credentialManager().getStoredCredentialsStream().toList();
+        if (passwordWritten ? credentials.size() != 1 || !"password".equals(credentials.getFirst().getType())
+                            : !credentials.isEmpty()) return false;
         var app = realm.getClientByClientId(appId);
         if (app == null || app.getRole("customer") == null || user.hasRole(app.getRole("customer"))) return false;
         var roles = Arrays.asList(policy.split(","));
@@ -166,11 +172,17 @@ final class StaffInitialPasswordFlow {
             if (!"finish-password".equals(op)) { deny(c); return; }
             var subject = s.getAuthNote(SUBJECT);
             var user = subject == null ? null : c.getSession().users().getUserById(c.getRealm(), subject);
-            // Separate HTTP transaction re-reads the credential, never authenticates.
-            if (user == null || user.isEnabled() || user.getServiceAccountClientLink() != null ||
-                    !user.credentialManager().getStoredCredentialsStream().anyMatch(x -> "password".equals(x.getType()))) {
-                deny(c); return;
-            }
+            // Separate HTTP transaction and independent reverse read of the issuer.
+            try {
+                var handle = RegistrationSession.capture(s, c.getRealm());
+                var client = OtpBridgeClient.configured(c.getRealm().getName());
+                if (handle == null || client == null || !eligible(c.getRealm(), user, true) ||
+                        !client.confirmStaffPassword(handle, UUID.fromString(s.getAuthNote(ID)))) {
+                    deny(c); return;
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt(); deny(c); return;
+            } catch (IOException | RuntimeException ex) { deny(c); return; }
             clear(c);
             s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "InitialPassword");
             show(c, "password-confirmed", "");

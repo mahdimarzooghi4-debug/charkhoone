@@ -12,7 +12,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
   if (isUuid(requested)) {
     let record: ProvisioningResult|undefined;
     try { record = await readProvisioning(requested); } catch { /* no success from URL or failed request */ }
-    const label = record?.state === "created" ? "حساب غیرفعال ایجاد شد؛ در انتظار احراز هویت شخص"
+    const label = record?.state === "created" ? (record.passwordConfirmed === true ? "رمز شخصی تأیید شد؛ در انتظار فعال‌سازی حساب" : "حساب غیرفعال ایجاد شد؛ در انتظار احراز هویت شخص")
       : record?.state === "conflict" ? "ایجاد حساب با تعارض مواجه شد"
       : "نتیجه قطعی در دسترس نیست؛ ارسال خودکار مجدد انجام نمی‌شود.";
     const kind = record && provisioningPartnerKind(record.category);
@@ -21,6 +21,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       <p>شناسه درخواست: <bdi>{requested}</bdi></p>
       {record?.subject ? <p>شناسه حساب: <bdi>{record.subject}</bdi></p>:null}
       {record?.state === "created" && record.mobileRegistered === true && record.mobileVerified === false ? <p>شماره موبایل ثبت شده ولی هنوز توسط صاحب حساب تأیید نشده است.</p>:null}
+      {record?.state === "created" && record.passwordConfirmed === true ? <p>تأیید ثبت رمز و شماره موبایل از سامانه هویت دریافت شده است.</p>:null}
       {record?.state === "created" ? <p>این حساب هنوز مجوز ورود یا نقش مدیریتی ندارد. فرایند احراز هویت و انتصاب جداگانه است.</p>:null}
       <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
       {record?.state === "created" && kind && record.partnerId ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}`}>مشاهده مجموعه مربوطه</Link>:null}

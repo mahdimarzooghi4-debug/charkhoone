@@ -8,6 +8,7 @@ using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.IdentityMessaging;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -31,20 +32,30 @@ public static partial class CentralAccountProvisioningEndpoints
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
 
-    private static object Projection(CentralAccountProvisioningEntry row) => new
+    private static object Projection(CentralAccountProvisioningEntry row, bool confirmed = false) => new
     {
         row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
         row.State, subject = row.State == "created" ? row.Subject : null,
-        mobileRegistered = true, mobileVerified = false, activationAuthorized = false
+        mobileRegistered = true, mobileVerified = confirmed, passwordConfirmed = confirmed, activationAuthorized = false
     };
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
-        EfCentralAccountProvisioning registry, IConfiguration config, CancellationToken ct)
+        EfCentralAccountProvisioning registry, IConfiguration config, HttpContext http, CancellationToken ct)
     {
         if (!Enabled(config)) return Results.NotFound();
         if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
         var row = await registry.ReadAsync(id, ct);
-        return row is null || row.ActorId != actor ? Results.NotFound() : Results.Ok(Projection(row));
+        if (row is null || row.ActorId != actor) return Results.NotFound();
+        var confirmed = false;
+        if (row.State == "created" && row.Subject is { } subject &&
+            config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled") &&
+            http.RequestServices.GetService<PostgresVerifiedMobileRegistry>() is { } mobileRegistry &&
+            http.RequestServices.GetService<OtpIssuerBridgeOptions>() is { } issuer)
+        {
+            confirmed = await mobileRegistry.HasConfirmedStaffPasswordAsync(issuer.Realm, row.ExpectedMobile, subject.ToString("D"), ct);
+        }
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return Results.Ok(Projection(row, confirmed));
     }
 
     private static async Task<IResult> CreateAsync(Guid id, HttpRequest http, ClaimsPrincipal principal,

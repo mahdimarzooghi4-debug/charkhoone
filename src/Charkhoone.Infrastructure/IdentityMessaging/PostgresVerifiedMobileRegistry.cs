@@ -180,6 +180,62 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         return true;
     }
 
+    // Only the independently re-read issuer credential in the original tab can
+    // complete this proof. No credential identifier, secret or hash is stored.
+    public async Task<bool> ConfirmStaffPasswordAsync(Guid challengeId, OtpBinding binding,
+        CancellationToken ct = default)
+    {
+        if (challengeId == Guid.Empty || binding.Purpose != OtpPurpose.InitialPassword ||
+            !Guid.TryParseExact(binding.Subject, "D", out var subject) || subject == Guid.Empty ||
+            binding.Subject != subject.ToString("D") || !ValidMobile(binding.Mobile) ||
+            string.IsNullOrWhiteSpace(binding.Realm) || string.IsNullOrWhiteSpace(binding.ClientId) ||
+            string.IsNullOrWhiteSpace(binding.AuthenticationSessionId)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE identity_otp.mobile_bindings b SET password_confirmed = true
+            FROM identity_otp.challenges c
+            WHERE b.registration_challenge_id = @id AND c.id = b.registration_challenge_id
+              AND b.realm = @realm AND b.client_id = @client AND b.auth_session_id = @session
+              AND b.mobile = @mobile AND b.reserved_subject = @subject AND b.subject IS NULL
+              AND b.state = 'Reserved' AND b.binding_purpose = 'InitialPassword' AND b.password_write_claimed
+              AND c.realm = b.realm AND c.client_id = b.client_id AND c.auth_session_id = b.auth_session_id
+              AND c.mobile = b.mobile AND c.subject = b.reserved_subject
+              AND c.purpose = 'InitialPassword' AND c.state = 'Consumed'
+            """, connection, tx);
+        cmd.Parameters.AddWithValue("id", challengeId);
+        cmd.Parameters.AddWithValue("realm", binding.Realm);
+        cmd.Parameters.AddWithValue("client", binding.ClientId);
+        cmd.Parameters.AddWithValue("session", binding.AuthenticationSessionId);
+        cmd.Parameters.AddWithValue("mobile", binding.Mobile);
+        cmd.Parameters.AddWithValue("subject", subject.ToString("D"));
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return false;
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    // Historical completion evidence only, not current issuer state or a login grant.
+    public async Task<bool> HasConfirmedStaffPasswordAsync(string realm, string mobile, string subject,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(realm) || !ValidMobile(mobile) || string.IsNullOrWhiteSpace(subject)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings b
+                JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
+                WHERE b.realm = @realm AND b.mobile = @mobile AND b.reserved_subject = @subject
+                  AND b.state = 'Reserved' AND b.binding_purpose = 'InitialPassword'
+                  AND b.password_write_claimed AND b.password_confirmed
+                  AND c.realm = b.realm AND c.mobile = b.mobile AND c.subject = b.reserved_subject
+                  AND c.client_id = b.client_id AND c.auth_session_id = b.auth_session_id
+                  AND c.purpose = 'InitialPassword' AND c.state = 'Consumed')
+            """, connection);
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("mobile", mobile);
+        command.Parameters.AddWithValue("subject", subject);
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
+
     // Advisory admission check before any SMS; the later reservation INSERT is
     // authoritative and protects against a concurrent customer or staff claim.
     public async Task<bool> IsInitialPasswordIdentityAvailableAsync(string realm, string mobile, string subject,

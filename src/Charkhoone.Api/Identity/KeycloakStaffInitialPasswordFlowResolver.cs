@@ -12,6 +12,7 @@ public sealed record StaffInitialPasswordEvidence(string Realm, string ClientId,
 public interface IStaffInitialPasswordFlowResolver : IOtpIssuerFlowResolver
 {
     Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct);
+    Task<OtpBinding?> ResolvePasswordConfirmationAsync(OtpIssuerFlow flow, CancellationToken ct);
 }
 
 // This admission logic has no credential or activation side effects.
@@ -73,16 +74,18 @@ public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPass
         this.registry = registry;
     }
 
-    public Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct) => ResolveAsync(flow, false, ct);
+    public Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct) => ResolveAsync(flow, "staff-initial-password", false, ct);
 
     public Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct) =>
-        ResolveAsync(flow, true, ct);
+        ResolveAsync(flow, "staff-initial-password-write", true, ct);
 
-    private async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, bool reservedWrite, CancellationToken ct)
+    public Task<OtpBinding?> ResolvePasswordConfirmationAsync(OtpIssuerFlow flow, CancellationToken ct) =>
+        ResolveAsync(flow, "staff-initial-password-confirm", true, ct);
+
+    private async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, string operation, bool reservedWrite, CancellationToken ct)
     {
         if (!admission.Accepts(flow)) return null;
-        var proof = await evidence.ReadAsync<StaffInitialPasswordEvidence>(flow,
-            reservedWrite ? "staff-initial-password-write" : "staff-initial-password", ct);
+        var proof = await evidence.ReadAsync<StaffInitialPasswordEvidence>(flow, operation, ct);
         if (proof is null) return null;
         await using var scope = scopes.CreateAsyncScope();
         return await admission.ResolveAsync(flow, proof,

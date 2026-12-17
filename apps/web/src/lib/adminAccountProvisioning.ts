@@ -29,7 +29,7 @@ export function provisioningEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED === "true";
 }
 export type ProvisioningResult = { id: string; category: ProvisioningCategory; partnerId: string|null;
-  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: false; activationAuthorized: false };
+  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: boolean; passwordConfirmed?: boolean; activationAuthorized: false };
 export function readProvisioning(id: string) {
   if (!provisioningEnabled() || !isUuid(id)) throw new Error("Provisioning unavailable");
   return pilotApiRequest<ProvisioningResult>(`/api/v1/admin/users/provisioning/${id}`);
