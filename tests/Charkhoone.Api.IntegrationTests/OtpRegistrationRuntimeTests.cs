@@ -73,7 +73,8 @@ public sealed class OtpRegistrationRuntimeTests
         Assert.IsType<OtpIssuerOperations>(app.Services.GetRequiredService<IOtpIssuerOperations>());
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
             .OfType<RouteEndpoint>().ToArray();
-        Assert.Equal(staffEnabled ? 9 : 6, routes.Length);
+        Assert.Equal(staffEnabled ? 10 : 6, routes.Length);
+        Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-phone-claim"));
         Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-initial-password/confirm-password"));
         Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-initial-password/claim-write"));
         Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-initial-password/reserve"));

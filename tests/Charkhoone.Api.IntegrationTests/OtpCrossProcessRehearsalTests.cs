@@ -126,7 +126,11 @@ public sealed class OtpCrossProcessRehearsalTests
         app.MapOtpIssuerBridgeCandidate();
         app.MapOtpMobileLookupCandidate();
         app.MapOtpRegistrationCandidate();
-        if (staffEnabled) app.MapStaffInitialPasswordCandidate();
+        if (staffEnabled)
+        {
+            app.MapStaffInitialPasswordCandidate();
+            app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+        }
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));

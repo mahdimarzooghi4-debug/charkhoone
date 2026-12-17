@@ -139,6 +139,18 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                     WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')) AS "Value"
             """).SingleAsync(ct);
 
+    // Read-only claim source for the issuer's existing authenticated user session.
+    // The account must have completed explicit activation and internal mapping.
+    public Task<string?> FindActivatedInternalStaffMobileAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p
+            JOIN users u ON u."OidcSubject" = p."Subject"::text
+            WHERE p."Subject" = {subject} AND p."Category" = 'internal-staff'
+              AND p."State" = 'created' AND p."ActivationState" = 'activated'
+              AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x
+                WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
+            """).SingleOrDefaultAsync(ct);
+
     public static string HashUsername(string username) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant())));
 

@@ -345,7 +345,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             web_callback = base + '/fixture-web-callback'
             web_secret = secrets.token_urlsafe(32)
             web = dict(mobile_template, clientId=web_client, publicClient=False,
-                       secret=web_secret, redirectUris=[web_callback], webOrigins=[])
+                       secret=web_secret, redirectUris=[web_callback], webOrigins=[],
+                       protocolMappers=[*mobile_template['protocolMappers'], dict(name='Verified internal staff phone',
+                           protocol='openid-connect', protocolMapper='charkhoone-staff-verified-phone',
+                           config={'access.token.claim': 'true', 'id.token.claim': 'false'})])
             assert call(f'{admin}/clients', token=token, body=web).status == 201
             # Disposable dedicated OTP service identity: no browser or password grants,
             # no full scope, no application or admin roles, one explicit audience.
@@ -589,6 +592,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
+                                CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
@@ -769,6 +773,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert set(activation_proof['roleIds']) <= set(staff_role_ids.split(','))
                 assert decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))['enabled'] is False
                 print('PASS: staff phone proof and private Keycloak credential, no login session or account enablement')
+                phone_claim_url = bridge_origin + '/internal/identity/otp/staff-phone-claim'
+                claim_request = dict(realm=REALM, clientId=web_client, subject=staff_id)
+                assert decode(call(phone_claim_url, body=claim_request, token=lookup_token)) == dict(subject=staff_id, mobile=None)
+                for bad_token in (None, evidence_token_now, fresh_admin_token):
+                    try:
+                        with call(phone_claim_url, body=claim_request, token=bad_token):
+                            raise AssertionError('Unauthorized phone claim read')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                for bad in (dict(claim_request, clientId=MOBILE), dict(claim_request, realm='foreign')):
+                    try:
+                        with call(phone_claim_url, body=bad, token=lookup_token):
+                            raise AssertionError('Foreign phone claim read')
+                    except HTTPError as err:
+                        assert err.code == 403
                 (work / 'fixture-activate').touch()
                 deadline = time.monotonic() + 40
                 while not (work / 'fixture-activate.done').exists() and time.monotonic() < deadline:
@@ -777,6 +796,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert (work / 'fixture-activate.done').exists()
                 activated_account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
                 assert activated_account['enabled'] is True and activated_account['username'] == 'staff-initial-fixture'
+                assert decode(call(phone_claim_url, body=claim_request, token=lookup_token)) == dict(subject=staff_id, mobile='09120000004')
+                assert decode(call(phone_claim_url, body=dict(claim_request, subject=plain_id), token=lookup_token)) == dict(subject=plain_id, mobile=None)
                 assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token))[0]['id'] == credentials[0]['id']
                 assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
@@ -812,10 +833,22 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 config['authenticationFlowBindingOverrides'] = {'browser': browser_flow['id']}
                 assert call(f"{admin}/clients/{config['id']}", method='PUT',
                             token=fresh_admin_token, body=config).status == 204
-                assert login('staff-initial-fixture', staff_password, web_client, web_callback, web_secret) == (staff_id, set())
+                staff_session = {}
+                assert login('staff-initial-fixture', staff_password, web_client, web_callback, web_secret,
+                             token_capture=staff_session) == (staff_id, set())
+                def jwt_payload(token):
+                    payload = token.split('.')[1]
+                    return json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+                staff_claims = jwt_payload(staff_session['access_token'])
+                assert staff_claims['sub'] == staff_id and staff_claims['phone_number'] == '09120000004'
+                assert staff_claims['phone_number_verified'] is True
+                assert not staff_claims.get('charkhoone_roles')
+                assert 'phone_number_verified' not in jwt_payload(staff_session['id_token'])
+                print('PASS: registry-backed signed staff phone claims in access token only')
                 previous_session = {}
                 assert login('09120000003', web_password, web_client, web_callback, web_secret,
                              token_capture=previous_session) == (new_web, set())
+                assert 'phone_number_verified' not in jwt_payload(previous_session['access_token'])
                 refresh_form = dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
                                     refresh_token=previous_session['refresh_token'])
                 refreshed = decode(call(f'{issuer}/protocol/openid-connect/token', form=refresh_form))

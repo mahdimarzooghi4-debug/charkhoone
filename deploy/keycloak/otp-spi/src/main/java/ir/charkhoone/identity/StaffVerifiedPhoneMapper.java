@@ -1,0 +1,58 @@
+package ir.charkhoone.identity;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+import org.keycloak.models.ClientSessionContext;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.ProtocolMapperModel;
+import org.keycloak.models.UserSessionModel;
+import org.keycloak.models.utils.RoleUtils;
+import org.keycloak.protocol.oidc.mappers.AbstractOIDCProtocolMapper;
+import org.keycloak.protocol.oidc.mappers.OIDCAccessTokenMapper;
+import org.keycloak.provider.ProviderConfigProperty;
+import org.keycloak.representations.IDToken;
+
+/** Access-token-only phone evidence from the authoritative registry. Never
+ * reads user profile attributes or sets authentication strength or roles. */
+public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper implements OIDCAccessTokenMapper {
+    @Override public String getId() { return "charkhoone-staff-verified-phone"; }
+    @Override public String getDisplayType() { return "Charkhoone verified staff phone"; }
+    @Override public String getDisplayCategory() { return "Token mapper"; }
+    @Override public String getHelpText() { return "Registry-backed internal staff phone evidence, not authentication strength."; }
+    @Override public List<ProviderConfigProperty> getConfigProperties() { return List.of(); }
+
+    @Override protected void setClaim(IDToken token, ProtocolMapperModel model, UserSessionModel userSession,
+            KeycloakSession session, ClientSessionContext clientSession) {
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED")) ||
+                userSession == null || clientSession == null) return;
+        var realm = session.getContext().getRealm();
+        var user = userSession.getUser();
+        var client = clientSession.getClientSession().getClient();
+        var allowedClients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
+        var allowedRoles = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS");
+        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
+        if (realm == null || user == null || !user.isEnabled() || user.getServiceAccountClientLink() != null ||
+                user.getRequiredActionsStream().findAny().isPresent() ||
+                client == null || !client.isEnabled() || allowedClients == null || allowedRoles == null || appId == null ||
+                !Arrays.asList(allowedClients.split(",")).contains(client.getClientId())) return;
+        var app = realm.getClientByClientId(appId);
+        if (app == null) return;
+        var roles = Arrays.asList(allowedRoles.split(","));
+        if (RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(r ->
+                !roles.contains(r.getId()) || app.getId().equals(r.getContainerId()) ||
+                "platform-admin".equals(r.getName()))) return;
+        try {
+            var bridge = OtpBridgeClient.configured(realm.getName());
+            var mobile = bridge == null ? null : bridge.staffPhoneClaim(realm.getName(), client.getClientId(), user.getId());
+            if (mobile != null) {
+                token.getOtherClaims().put("phone_number", mobile);
+                token.getOtherClaims().put("phone_number_verified", true);
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException ex) {
+            // No evidence, no claims. Do not retry or fall back to user attributes.
+        }
+    }
+}

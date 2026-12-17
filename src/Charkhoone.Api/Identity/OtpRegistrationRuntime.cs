@@ -82,7 +82,12 @@ public static class OtpRegistrationRuntime
         endpoints.MapOtpMobileLookupCandidate();
         endpoints.MapOtpRegistrationCandidate();
         if (endpoints.ServiceProvider.GetService<IStaffInitialPasswordFlowResolver>() is not null)
+        {
             endpoints.MapStaffInitialPasswordCandidate();
+            var config = endpoints.ServiceProvider.GetRequiredService<IConfiguration>();
+            endpoints.MapStaffPhoneClaimCandidate((config["IdentityOtp:StaffInitialPasswordClients"] ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        }
     }
 
     private sealed class OtpDatabase(NpgsqlDataSource source) : IDisposable, IAsyncDisposable
