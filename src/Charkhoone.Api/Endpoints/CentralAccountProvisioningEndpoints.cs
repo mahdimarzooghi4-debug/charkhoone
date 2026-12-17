@@ -20,6 +20,7 @@ public static partial class CentralAccountProvisioningEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapPut("/{id:guid}", CreateAsync);
         route.MapGet("/{id:guid}", ReadAsync);
+        route.MapPost("/{id:guid}/activate", ActivateAsync);
         return api;
     }
 
@@ -32,11 +33,13 @@ public static partial class CentralAccountProvisioningEndpoints
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
 
-    private static object Projection(CentralAccountProvisioningEntry row, bool confirmed = false) => new
+    private static object Projection(CentralAccountProvisioningEntry row, bool confirmed = false, bool activationAvailable = false) => new
     {
         row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
         row.State, subject = row.State == "created" ? row.Subject : null,
-        mobileRegistered = true, mobileVerified = confirmed, passwordConfirmed = confirmed, activationAuthorized = false
+        mobileRegistered = true, mobileVerified = confirmed, passwordConfirmed = confirmed,
+        activationState = row.ActivationState, activationAvailable = activationAvailable,
+        activationAuthorized = false
     };
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
@@ -55,7 +58,66 @@ public static partial class CentralAccountProvisioningEndpoints
             confirmed = await mobileRegistry.HasConfirmedStaffPasswordAsync(issuer.Realm, row.ExpectedMobile, subject.ToString("D"), ct);
         }
         http.Response.Headers["Cache-Control"] = "no-store";
-        return Results.Ok(Projection(row, confirmed));
+        return Results.Ok(Projection(row, confirmed, confirmed && row.ActivationState == "not_started" && ActivationEnabled(config)));
+    }
+
+    private static bool ActivationEnabled(IConfiguration config) =>
+        Enabled(config) && config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled") &&
+        config.GetValue<bool>("CentralAccountProvisioning:ActivationEnabled");
+
+    private static async Task<IResult> ActivateAsync(Guid id, HttpContext http, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfCentralAccountProvisioning registry, KeycloakAdminUsersClient provider,
+        IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!ActivationEnabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty || http.Request.ContentLength is > 0 ||
+            http.Request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
+        http.Response.Headers["Cache-Control"] = "no-store";
+        var row = await registry.ReadAsync(id, ct);
+        if (row is null || row.ActorId != actor) return Results.NotFound();
+        if (row.State != "created" || row.Subject is not { } subject ||
+            string.Equals(principal.FindFirstValue("sub"), subject.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            return Results.Conflict();
+        if (row.ActivationState == "activated") return Results.Ok(Projection(row, true));
+        if (row.ActivationState != "not_started") return Results.Conflict(Projection(row));
+        var mobile = http.RequestServices.GetService<PostgresVerifiedMobileRegistry>();
+        var issuer = http.RequestServices.GetService<OtpIssuerBridgeOptions>();
+        var evidence = http.RequestServices.GetService<IStaffInitialPasswordFlowResolver>();
+        if (mobile is null || issuer is null || evidence is null ||
+            !Uri.TryCreate(config["KeycloakAdmin:BaseUrl"], UriKind.Absolute, out var adminBase) ||
+            !Uri.TryCreate(issuer.Authority, UriKind.Absolute, out var authority) ||
+            (adminBase.Scheme == Uri.UriSchemeHttps && adminBase.GetLeftPart(UriPartial.Authority) != authority.GetLeftPart(UriPartial.Authority)) ||
+            !string.Equals(config["KeycloakAdmin:Realm"]?.Trim(), issuer.Realm, StringComparison.Ordinal) ||
+            !string.Equals(config["Authentication:Authority"]?.Trim().TrimEnd('/'), issuer.Authority, StringComparison.Ordinal))
+            return Results.StatusCode(503);
+        if (!await mobile.HasConfirmedStaffPasswordAsync(issuer.Realm, row.ExpectedMobile, subject.ToString("D"), ct))
+            return Results.Conflict(Projection(row));
+        if (!await evidence.CheckActivationAsync(row, ct)) return Results.Conflict(Projection(row, true));
+        if (!await registry.AdmitActivationAsync(id, subject, actor, time.GetUtcNow(), ct))
+            return Results.Conflict();
+        var confirmed = false;
+        try
+        {
+            // Re-check the issuer after durable admission; only this scoped action
+            // may bypass the generic reservation denial for the exact username.
+            if (await evidence.CheckActivationAsync(row, ct))
+            {
+                var result = await provider.SetEnabledAsync(subject.ToString("D"), true, ct,
+                    (name, _) => Task.FromResult(EfCentralAccountProvisioning.HashUsername(name) != row.UsernameHash), requireDisabled: true);
+                confirmed = result == KeycloakUserMutationResult.Succeeded &&
+                    await provider.ReadAccountStateAsync(subject.ToString("D"), ct) == KeycloakAccountState.Enabled;
+            }
+        }
+        catch (HttpRequestException) { }
+        catch (JsonException) { }
+        catch (InvalidOperationException) { }
+        catch (OperationCanceledException) { }
+        await registry.CompleteActivationAsync(id, actor, confirmed, time.GetUtcNow(), CancellationToken.None);
+        var completed = await registry.ReadAsync(id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Activation record missing.");
+        return confirmed ? Results.Ok(Projection(completed, true)) :
+            Results.Json(Projection(completed, true), statusCode: 503);
     }
 
     private static async Task<IResult> CreateAsync(Guid id, HttpRequest http, ClaimsPrincipal principal,

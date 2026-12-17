@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import uuid
 import shutil
 import socket
 import ssl
@@ -573,6 +574,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
+                                CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
@@ -726,6 +728,29 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert len(credentials) == 1 and credentials[0]['type'] == 'password'
                 assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
+                # Read-only independent preflight for the admin activation path.
+                activation_evidence = issuer + '/charkhoone-otp-evidence/staff-activation'
+                activation_request = dict(realm=REALM, subject=staff_id)
+                evidence_token_now = decode(call(endpoint, form=dict(client_id=EVIDENCE_CLIENT,
+                    client_secret=evidence_secret, grant_type='client_credentials')))['access_token']
+                for bad_token in (None, lookup_token):
+                    try:
+                        with call(activation_evidence, body=activation_request, token=bad_token):
+                            raise AssertionError('Unauthorized staff activation evidence')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                for invalid in (dict(activation_request, realm='foreign'), dict(activation_request, subject=plain_id),
+                                dict(activation_request, subject=str(uuid.uuid4()))):
+                    try:
+                        with call(activation_evidence, body=invalid, token=evidence_token_now):
+                            raise AssertionError('Invalid staff activation evidence')
+                    except HTTPError as err:
+                        assert err.code == 403
+                activation_proof = decode(call(activation_evidence, body=activation_request, token=evidence_token_now))
+                assert activation_proof['realm'] == REALM and activation_proof['subject'] == staff_id
+                assert activation_proof['username'] == 'staff-initial-fixture' and activation_proof['disabled'] is True
+                assert set(activation_proof['roleIds']) <= set(staff_role_ids.split(','))
+                assert decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))['enabled'] is False
                 print('PASS: staff phone proof and private Keycloak credential, no login session or account enablement')
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,

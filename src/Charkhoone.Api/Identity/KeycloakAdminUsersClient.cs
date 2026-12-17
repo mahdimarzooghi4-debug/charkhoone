@@ -401,7 +401,8 @@ public sealed class KeycloakAdminUsersClient(
         string userId,
         bool enabled,
         CancellationToken cancellationToken,
-        Func<string, CancellationToken, Task<bool>>? isReservedUsername = null)
+        Func<string, CancellationToken, Task<bool>>? isReservedUsername = null,
+        bool requireDisabled = false)
     {
         var settings = ReadSettings();
         if (settings is null)
@@ -446,6 +447,7 @@ public sealed class KeycloakAdminUsersClient(
         }
         if (enabled && isReservedUsername is not null && await isReservedUsername(username.GetString()!, cancellationToken))
             return KeycloakUserMutationResult.Conflict;
+        if (requireDisabled && state.GetBoolean()) return KeycloakUserMutationResult.Conflict;
         if (state.GetBoolean() == enabled) return KeycloakUserMutationResult.Succeeded;
 
         // Only the requested account state may change. Never round-trip roles, attributes,

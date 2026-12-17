@@ -22,6 +22,14 @@ public sealed class AddCentralAccountProvisioning : Migration
             "Subject" uuid,
             "RequestedAtUtc" timestamp with time zone NOT NULL,
             "CompletedAtUtc" timestamp with time zone,
+            "ActivationState" text NOT NULL DEFAULT 'not_started' CHECK ("ActivationState" IN ('not_started','pending','activated','unknown')),
+            "ActivationActorId" uuid REFERENCES users("Id") ON DELETE RESTRICT,
+            "ActivationRequestedAtUtc" timestamp with time zone,
+            "ActivationCompletedAtUtc" timestamp with time zone,
+            CHECK ("ActivationState" = 'not_started' OR "State" = 'created'),
+            CHECK (("ActivationState" = 'not_started') = ("ActivationActorId" IS NULL)),
+            CHECK (("ActivationState" = 'not_started') = ("ActivationRequestedAtUtc" IS NULL)),
+            CHECK (("ActivationState" IN ('activated','unknown')) = ("ActivationCompletedAtUtc" IS NOT NULL)),
             CHECK (
                 ("Category" = 'internal-staff' AND num_nonnulls("BankId","OrganizationId","BrokerageId") = 0)
                 OR ("Category" = 'bank-manager' AND "BankId" IS NOT NULL AND num_nonnulls("BankId","OrganizationId","BrokerageId") = 1)

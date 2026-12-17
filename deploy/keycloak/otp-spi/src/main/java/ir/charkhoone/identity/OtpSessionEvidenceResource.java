@@ -219,6 +219,36 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                 "roleIds", roles)).header("Cache-Control", "no-store").build();
     }
 
+    // Fresh read-only preflight for an explicitly admitted central activation.
+    // No browser session, credential data or account mutation is exposed.
+    @POST @Path("staff-activation") @Consumes("application/json") @Produces("application/json")
+    public Response staffActivation(Map<String, Object> input) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED")) ||
+                !"true".equals(System.getenv("CHARKHOONE_STAFF_ACTIVATION_ENABLED"))) return deny(404);
+        if (input == null || !input.keySet().equals(Set.of("realm", "subject")) ||
+                !realm.getName().equals(input.get("realm")) ||
+                !(input.get("subject") instanceof String subject)) return deny(403);
+        try {
+            if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
+        } catch (IllegalArgumentException ex) { return deny(403); }
+        var user = session.users().getUserById(realm, subject);
+        if (!StaffInitialPasswordFlow.eligible(realm, user, true)) return deny(403);
+        var app = realm.getClientByClientId(System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT"));
+        var effective = RoleUtils.getDeepUserRoleMappings(user);
+        // Initial account activation is not a role grant. Never admit an
+        // account already carrying application roles or realm platform-admin.
+        if (app == null || effective.stream().anyMatch(r ->
+                app.getId().equals(r.getContainerId()) || "platform-admin".equals(r.getName())))
+            return deny(403);
+        return Response.ok(Map.of("realm", realm.getName(), "subject", subject,
+                "username", user.getUsername(), "disabled", true,
+                "roleIds", effective.stream().map(r -> r.getId()).distinct().sorted().toList()))
+                .header("Cache-Control", "no-store").build();
+    }
+
     public static final class Factory implements RealmResourceProviderFactory {
         @Override public RealmResourceProvider create(KeycloakSession session) {
             return new OtpSessionEvidenceResource(session);

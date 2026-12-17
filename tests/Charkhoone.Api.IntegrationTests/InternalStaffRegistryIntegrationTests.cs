@@ -2,6 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Charkhoone.Api.Identity;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Charkhoone.Infrastructure.Partners;
+using Npgsql;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
@@ -575,6 +579,12 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             var manager = new Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations(db);
             var staff = new Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations(db);
             var broker = new Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry(db);
+            Assert.Equal(NominationOutcome.Conflict, (await internalStaff.NominateAsync(Guid.NewGuid(), target, actor, now, default)).Outcome);
+            // Simulate the separately tested activation completion for these
+            // appointment-scope fixtures; no real provider mutation in this test.
+            Assert.True(await provisioning.AdmitActivationAsync(id, entry.Subject.Value, actor, now, default));
+            Assert.True(!await provisioning.AdmitActivationAsync(id, entry.Subject.Value, actor, now, default));
+            await provisioning.CompleteActivationAsync(id, actor, true, now, default);
             var internalResult = await internalStaff.NominateAsync(Guid.NewGuid(), target, actor, now, default);
             Assert.Equal(category == "internal-staff" ? Charkhoone.Infrastructure.Partners.NominationOutcome.Created :
                 Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, internalResult.Outcome);
@@ -625,6 +635,130 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(19, provider.Calls);
     }
 
+    [Fact]
+    public async Task ScopedActivationRequiresConfirmedOtpAndFreshIssuerAndNeverReplaysMutation()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        await isolated.Factory.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using var setup = await source.OpenConnectionAsync();
+        var sql = await File.ReadAllTextAsync(System.IO.Path.Combine(AppContext.BaseDirectory, "otp-challenge-store-candidate.sql"));
+        await using (var command = new NpgsqlCommand(sql, setup)) await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand("INSERT INTO identity_otp.admission_policy VALUES (true, 100)", setup))
+            await command.ExecuteNonQueryAsync();
+        var registry = new PostgresVerifiedMobileRegistry(source);
+        using var kernel = new OtpChallengeKernel("test-key", new byte[32]);
+        var store = new PostgresOtpChallengeStore(source, kernel);
+        var actor = Guid.NewGuid();
+        var otherActor = Guid.NewGuid();
+        var actorSubject = $"internal-staff-admin-{actor:D}";
+        var otherSubject = $"internal-staff-admin-{otherActor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = otherActor, OidcSubject = otherSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        using var provider = new ScopedProvisioningFixture();
+        var proof = new ActivationFixture();
+        using var host = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "CentralAccountProvisioning:Enabled", "CentralAccountProvisioning:ActivationEnabled",
+                "IdentityOtp:StaffInitialPasswordEnabled", "InternalStaffRegistry:NominationsEnabled", "InternalStaffRegistry:IdentityBindingEnabled" })
+                builder.UseSetting(flag, "true");
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddSingleton(registry);
+                services.AddSingleton(new OtpIssuerBridgeOptions("https://identity.invalid/realms/fixture", "bridge",
+                    "charkhoone-api", "issuer", "service", "fixture", new[] { "staff-web" }));
+                services.AddSingleton<IStaffInitialPasswordFlowResolver>(proof);
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = host.CreateClient();
+        using var other = host.CreateClient();
+        using var ordinary = host.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        other.DefaultRequestHeaders.Add("X-Test-Subject", otherSubject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", Guid.NewGuid().ToString("D"));
+        string Path(Guid id) => $"/api/v1/admin/users/provisioning/{id:D}";
+        async Task<ProvisioningProjection> Create(Guid id, string mobile)
+        {
+            var response = await admin.PutAsJsonAsync(Path(id), new { category = "internal-staff", username = $"staff-{id:N}", mobile });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<ProvisioningProjection>())!;
+        }
+        async Task Confirm(ProvisioningProjection entry, string mobile)
+        {
+            var binding = new OtpBinding("fixture", "staff-web", $"session-{entry.Id:D}",
+                OtpPurpose.InitialPassword, entry.Subject!.Value.ToString("D"), mobile);
+            var challenge = (await store.IssueAsync(binding, new(6, TimeSpan.FromMinutes(2), 5)))!;
+            Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(challenge.Challenge.Id, binding, 0,
+                new(OtpSmsStatus.Accepted, 1)));
+            Assert.Equal(OtpStoreResult.ConsumptionCommitted, await store.VerifyAsync(challenge.Challenge.Id, binding, 1, challenge.Code));
+            Assert.True(await registry.ReserveStaffInitialPasswordAsync(challenge.Challenge.Id, binding));
+            Assert.True(await registry.ClaimStaffPasswordWriteAsync(challenge.Challenge.Id, binding));
+            Assert.True(await registry.ConfirmStaffPasswordAsync(challenge.Challenge.Id, binding));
+        }
+        var entry = await Create(Guid.NewGuid(), "09120000000");
+        var activate = Path(entry.Id) + "/activate";
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.PostAsync(activate, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(activate, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(activate, null)).StatusCode);
+        Assert.Equal(0, proof.Calls);
+        Assert.Equal(0, provider.EnabledWrites);
+        await Confirm(entry, "09120000000");
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(activate, null)).StatusCode);
+        Assert.Equal(0, provider.EnabledWrites);
+        proof.Allowed = true;
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(activate, null)).StatusCode);
+        var service = new EfCentralAccountProvisioning(db);
+        Assert.True(await service.IsActivatedSubjectAsync(entry.Subject!.Value, default));
+        Assert.Equal("activated", (await service.ReadAsync(entry.Id, default))!.ActivationState);
+        Assert.Equal(1, provider.EnabledWrites);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(activate, null)).StatusCode);
+        Assert.Equal(1, provider.EnabledWrites);
+        Assert.False(await db.Users.AnyAsync(x => x.OidcSubject == entry.Subject.ToString()));
+        Assert.Equal(4, await db.AuditEvents.CountAsync(x => x.AggregateType == "CentralAccountProvisioning" && x.AggregateId == entry.Id));
+        // Identity binding is a separate explicit action, not an activation side effect.
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/admin/users/{entry.Subject:D}/internal-identity", null)).StatusCode);
+        var target = await db.Users.SingleAsync(x => x.OidcSubject == entry.Subject.ToString());
+        Assert.False(await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM internal_staff_nominations WHERE "UserId" = {target.Id}) AS "Value" """).SingleAsync());
+
+        var uncertain = await Create(Guid.NewGuid(), "09120000001");
+        await Confirm(uncertain, "09120000001");
+        provider.FailEnableReadback = true;
+        var unknown = Path(uncertain.Id) + "/activate";
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsync(unknown, null)).StatusCode);
+        Assert.Equal("unknown", (await service.ReadAsync(uncertain.Id, default))!.ActivationState);
+        Assert.False(await service.IsActivatedSubjectAsync(uncertain.Subject!.Value, default));
+        Assert.Equal(2, provider.EnabledWrites);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(unknown, null)).StatusCode);
+        Assert.Equal(2, provider.EnabledWrites);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync($"/api/v1/admin/users/{uncertain.Subject:D}/internal-identity", null)).StatusCode);
+    }
+
+    private sealed class ActivationFixture : IStaffInitialPasswordFlowResolver
+    {
+        public bool Allowed { get; set; }
+        public int Calls { get; private set; }
+        public Task<bool> CheckActivationAsync(CentralAccountProvisioningEntry entry, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(Allowed);
+        }
+        public Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct) => Task.FromResult<OtpBinding?>(null);
+        public Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct) => Task.FromResult<OtpBinding?>(null);
+        public Task<OtpBinding?> ResolvePasswordConfirmationAsync(OtpIssuerFlow flow, CancellationToken ct) => Task.FromResult<OtpBinding?>(null);
+    }
+
     private sealed record ProvisioningProjection(Guid Id, string Category, Guid? PartnerId, string State, Guid? Subject, bool ActivationAuthorized, bool MobileRegistered, bool MobileVerified);
 
     private sealed class ScopedProvisioningFixture : HttpMessageHandler
@@ -633,6 +767,10 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         public int Calls => calls;
         public bool FailConfirmation { get; set; }
         public bool OmitLocation { get; set; }
+        public bool FailEnableReadback { get; set; }
+        private int enabledWrites;
+        public int EnabledWrites => enabledWrites;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,bool> enabledStates = new();
         public Guid LastSubject { get; private set; }
         private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,string> users = new();
 
@@ -659,11 +797,21 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                 if (!OmitLocation) result.Headers.Location = new Uri($"https://identity.invalid/admin/realms/fixture/users/{subject:D}");
                 return result;
             }
-            Assert.Equal(HttpMethod.Get, request.Method);
             Assert.True(Guid.TryParse(path.Split('/').Last(), out var id));
             Assert.True(users.TryGetValue(id, out var username));
-            if (FailConfirmation) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id, username, enabled = false }) };
+            if (request.Method == HttpMethod.Put)
+            {
+                using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                Assert.Equal(1, payload.RootElement.EnumerateObject().Count());
+                Assert.True(payload.RootElement.GetProperty("enabled").GetBoolean());
+                Interlocked.Increment(ref enabledWrites);
+                enabledStates[id] = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
+            var enabled = enabledStates.GetValueOrDefault(id);
+            if (FailConfirmation || (enabled && FailEnableReadback)) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id, username, enabled }) };
         }
     }
 

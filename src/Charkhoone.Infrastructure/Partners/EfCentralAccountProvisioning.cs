@@ -19,13 +19,14 @@ public sealed class CentralAccountProvisioningEntry
     public string ExpectedMobile { get; set; } = "";
     public string State { get; set; } = "";
     public Guid? Subject { get; set; }
+    public string ActivationState { get; set; } = "not_started";
 }
 
 public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 {
     public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>(
-            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject" FROM central_account_provisioning WHERE "Id" = {id}""")
+            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState" FROM central_account_provisioning WHERE "Id" = {id}""")
             .SingleOrDefaultAsync(ct);
 
     public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
@@ -96,7 +97,49 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                     WHERE uncertain."Subject" = p."Subject" AND uncertain."State" = 'unknown')
                 """).SingleOrDefaultAsync(ct);
 
-    private static string HashUsername(string username) =>
+    public async Task<bool> AdmitActivationAsync(Guid id, Guid subject, Guid actor, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE central_account_provisioning p
+            SET "ActivationState" = 'pending', "ActivationActorId" = {actor}, "ActivationRequestedAtUtc" = {now}
+            WHERE p."Id" = {id} AND p."ActorId" = {actor} AND p."Subject" = {subject}
+              AND p."State" = 'created' AND p."ActivationState" = 'not_started'
+              AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
+                WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')
+            """, ct);
+        if (changed != 1) return false;
+        Audit(id, actor, "central_account_activation_admitted", "explicit_scoped_activation", now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task CompleteActivationAsync(Guid id, Guid actor, bool confirmed, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var state = confirmed ? "activated" : "unknown";
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE central_account_provisioning SET "ActivationState" = {state}, "ActivationCompletedAtUtc" = {now}
+            WHERE "Id" = {id} AND "ActivationActorId" = {actor} AND "ActivationState" = 'pending'
+            """, ct);
+        if (changed != 1) throw new InvalidOperationException("Activation completion not recorded.");
+        Audit(id, actor, "central_account_activation_completed", state, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public Task<bool> IsActivatedSubjectAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM central_account_provisioning p
+              WHERE p."Subject" = {subject} AND p."State" = 'created' AND p."ActivationState" = 'activated'
+                AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
+                    WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')) AS "Value"
+            """).SingleAsync(ct);
+
+    public static string HashUsername(string username) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant())));
 
     // Check the independently read provider username, not browser input. Even a
@@ -118,7 +161,7 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
             SELECT NOT EXISTS (
                 SELECT 1 FROM central_account_provisioning p JOIN users u ON p."Subject"::text = u."OidcSubject"
                 WHERE u."Id" = {target} AND (
-                    p."State" <> 'created' OR p."Category" <> {category}
+                    p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> {category}
                     OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner}
                 )
             ) AS "Value"

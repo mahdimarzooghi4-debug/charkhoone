@@ -13,6 +13,7 @@ public interface IStaffInitialPasswordFlowResolver : IOtpIssuerFlowResolver
 {
     Task<OtpBinding?> ResolvePasswordWriteAsync(OtpIssuerFlow flow, CancellationToken ct);
     Task<OtpBinding?> ResolvePasswordConfirmationAsync(OtpIssuerFlow flow, CancellationToken ct);
+    Task<bool> CheckActivationAsync(CentralAccountProvisioningEntry entry, CancellationToken ct);
 }
 
 // This admission logic has no credential or activation side effects.
@@ -33,6 +34,7 @@ public sealed class StaffInitialPasswordAdmission
             throw new ArgumentException("Explicit staff initial-password client and role policy required.");
     }
 
+    public bool AcceptsActivationRoles(string[]? roleIds) => roleIds is not null && roleIds.All(roles.Contains);
     public bool Accepts(OtpIssuerFlow flow) => flow.Realm == settings.Realm &&
         flow.Purpose == nameof(OtpPurpose.InitialPassword) && clients.Contains(flow.ClientId) &&
         !string.IsNullOrWhiteSpace(flow.SessionId) && flow.SessionId.Length <= 2048;
@@ -60,6 +62,7 @@ public sealed class StaffInitialPasswordAdmission
 public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPasswordFlowResolver, IDisposable
 {
     private readonly KeycloakOtpEvidenceClient evidence;
+    private readonly OtpIssuerBridgeOptions settings;
     private readonly StaffInitialPasswordAdmission admission;
     private readonly IServiceScopeFactory scopes;
     private readonly PostgresVerifiedMobileRegistry registry;
@@ -68,6 +71,7 @@ public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPass
         string evidenceClientSecret, StaffInitialPasswordAdmission admission, IServiceScopeFactory scopes,
         PostgresVerifiedMobileRegistry registry)
     {
+        this.settings = settings;
         evidence = new(settings, evidenceClientId, evidenceClientSecret);
         this.admission = admission;
         this.scopes = scopes;
@@ -91,6 +95,20 @@ public sealed class KeycloakStaffInitialPasswordFlowResolver : IStaffInitialPass
         return await admission.ResolveAsync(flow, proof,
             scope.ServiceProvider.GetRequiredService<EfCentralAccountProvisioning>(), registry, ct, reservedWrite);
     }
+
+    public async Task<bool> CheckActivationAsync(CentralAccountProvisioningEntry entry, CancellationToken ct)
+    {
+        if (entry.State != "created" || entry.Subject is not { } subject) return false;
+        var proof = await evidence.ReadAsync<ActivationEvidence>(new { realm = settings.Realm, subject = subject.ToString("D") },
+            "staff-activation", ct);
+        return proof is not null && proof.Realm == settings.Realm && proof.Subject == subject.ToString("D") &&
+            proof.Disabled && !string.IsNullOrWhiteSpace(proof.Username) &&
+            EfCentralAccountProvisioning.HashUsername(proof.Username) == entry.UsernameHash &&
+            admission.AcceptsActivationRoles(proof.RoleIds);
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record ActivationEvidence(string Realm, string Subject, string Username, bool Disabled, string[] RoleIds);
 
     public void Dispose() => evidence.Dispose();
 }

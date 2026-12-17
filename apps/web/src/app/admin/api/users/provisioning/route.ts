@@ -14,6 +14,16 @@ export async function POST(request: NextRequest) {
   if ((await readAdminPanelAccess()).mode !== "admin") return new NextResponse(null,{status:403});
   let form: FormData;
   try { form = await request.formData(); } catch { return new NextResponse(null,{status:400}); }
+  if (form.get("action") === "activate") {
+    const id = form.get("id");
+    if (!isUuid(id) || [...form.keys()].some(key => !["id","action"].includes(key) || form.getAll(key).length !== 1))
+      return new NextResponse(null,{status:400});
+    const target = new URL("/admin/users",origin);
+    target.searchParams.set("provisioningId",id);
+    try { await pilotApiRequest(`/api/v1/admin/users/provisioning/${id}/activate`, {method:"POST"}); }
+    catch { /* Read the durable state; never resend an uncertain activation. */ }
+    return NextResponse.redirect(target,303);
+  }
   const allowed = new Set(["id","category","partnerId","username","email","firstName","lastName","mobile"]);
   if ([...form.keys()].some(key => !allowed.has(key) || form.getAll(key).length !== 1 || typeof form.get(key) !== "string"))
     return new NextResponse(null,{status:400});
