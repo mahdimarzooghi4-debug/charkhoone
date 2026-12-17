@@ -13,10 +13,19 @@ Date: 2026-12-15. The product owner agreed to the proposed mobile/web login dire
 
 | Surface | User group | Method | Session direction |
 | --- | --- | --- | --- |
-| Mobile app | Owners and tenants | Mobile number + real one-time code (OTP); no password required | Persistent while valid, until explicit sign-out or security invalidation; automatic refresh |
+| Mobile app | Owners and tenants | Mobile number + real OTP for self-registration and login; optional self-selected password as an alternative login method after verified setup | Persistent while valid, until explicit sign-out or security invalidation; automatic refresh |
 | Web panel | Owners, tenants, bank/organization/brokerage staff, internal Charkhoone staff and administrators | User choice of mobile OTP or self-selected password | Up to 24 hours from authentication; short access token and transparent refresh |
 
 Keep the approved five-minute access token and web session direction from the admin session contract. Actual absolute 24-hour enforcement is not yet demonstrated. Existing mobile local logout and token refresh code do not demonstrate provider-side logout, persistent production sessions or a working SMS flow.
+
+## Owner clarification — 2026-12-17: account administration versus credential ownership
+
+- Owners and tenants self-register through their own verified mobile number and real OTP; administrators do not provision their ordinary customer accounts. Password creation is optional, private and controlled by the account holder. The person may subsequently choose OTP or their own password; no separate owner/tenant account is required.
+- Central Charkhoone administration defines its own staff and appoints managers of banks, organizations and brokerages. The central create-account form is limited to these four intended user categories; an entity manager is associated with the selected registered entity through the existing approved appointment workflow. Account creation, identity binding, nomination, permissions and actual access remain distinct; selection in a form alone grants nothing.
+- Each bank, organization and brokerage administrator creates and manages only its own entity's subordinate staff within approved delegated authority. No central form for ordinary partner staff creation; no new roles, cross-entity authority, implicit grant or change to the separately governed platform-admin role.
+- Authorized administrators manage accounts (creation within scope, approved status changes, assignments and access permissions). The account holder alone controls password creation, change and recovery through trusted identity-provider flows. No application administrator may choose, view, retrieve, transmit or directly replace another person's password, receive their OTP or recovery token, or set a temporary password on their behalf. Account disablement and authorized session invalidation remain separate from credential management. No administrator impersonation or bypass is introduced.
+- Staff and managers also set their own passwords privately through verified onboarding. The provider's existing administrative capabilities are not permission to expose credential operations in the application. Review and minimize service-account privileges and independently verify the separation at the provider/API boundary before release. Do not promise that unrestricted infrastructure operators are technically incapable of privileged changes without evidence.
+- This clarification supersedes the earlier mobile OTP-only direction and any earlier suggestion that central administration creates ordinary partner staff or owners/tenants. Preserve existing stronger authentication requirements for privileged users. Real SMS, verified onboarding, credential delivery, recovery and password login remain implementation and verification work, not live capabilities asserted by this decision.
 
 ## Credential lifecycle
 
