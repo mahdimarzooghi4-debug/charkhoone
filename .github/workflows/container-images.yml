@@ -196,6 +196,45 @@ jobs:
             sleep 1
           done
           test "$ready" = true
+          curl -fsS http://127.0.0.1:13000/admin/users/internal-staff > /tmp/admin-default.html
+          grep -Fq 'این قابلیت هنوز در محیط اجرا فعال نشده است' /tmp/admin-default.html
+          if grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-default.html; then exit 1; fi
+          if grep -Fq 'action="/admin/logout"' /tmp/admin-default.html; then exit 1; fi
+
+      - name: Verify admin flags after build in the same standalone image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="charkhoone-web:${GITHUB_SHA}"
+          name=charkhoone-admin-runtime-smoke
+          trap 'docker logs "$name" || true; docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+
+          start() {
+            docker run -d --name "$name" -p 127.0.0.1:13000:3000 \
+              -e CHARKHOONE_ADMIN_NATIVE_LOGOUT_ENABLED=true \
+              -e CHARKHOONE_ADMIN_PARTNER_ORIGIN=https://char-khoone.ir \
+              "$@" "$image"
+            local ready=false
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:13000/ >/dev/null; then ready=true; break; fi
+              sleep 1
+            done
+            test "$ready" = true
+            curl -fsS http://127.0.0.1:13000/admin/users/internal-staff > /tmp/admin-runtime.html
+            grep -Fq 'action="/admin/logout"' /tmp/admin-runtime.html
+          }
+
+          # Same image, flags supplied only at container start. No identity/API/DB
+          # or production services are contacted by this smoke test.
+          start -e CHARKHOONE_ADMIN_SELF_IDENTITY_ACTIVATION_ENABLED=true
+          grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-runtime.html
+          grep -Fq 'این قابلیت هنوز در محیط اجرا فعال نشده است' /tmp/admin-runtime.html
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://other.invalid' http://127.0.0.1:13000/admin/api/users/self-identity)" = 403
+          docker rm -f "$name"
+
+          start -e CHARKHOONE_ADMIN_INTERNAL_STAFF_ENABLED=true
+          if grep -Fq 'این قابلیت هنوز در محیط اجرا فعال نشده است' /tmp/admin-runtime.html; then exit 1; fi
+          if grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-runtime.html; then exit 1; fi
 
   container-release-evidence:
     name: container-release-gate
