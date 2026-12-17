@@ -755,10 +755,13 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
             builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
         });
-        using var permissionAdmin = accessHost.CreateAuthenticatedClient(actorSubject);
-        using var staff = accessHost.CreateAuthenticatedClient(entry.Subject!.Value.ToString("D"));
-        using var wrong = accessHost.CreateAuthenticatedClient(entry.Subject.Value.ToString("D"));
-        using var unverified = accessHost.CreateAuthenticatedClient(entry.Subject.Value.ToString("D"));
+        using var permissionAdmin = accessHost.CreateClient();
+        permissionAdmin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        using var staff = accessHost.CreateClient();
+        using var wrong = accessHost.CreateClient();
+        using var unverified = accessHost.CreateClient();
+        foreach (var client in new[] { staff, wrong, unverified })
+            client.DefaultRequestHeaders.Add("X-Test-Subject", entry.Subject!.Value.ToString("D"));
         staff.DefaultRequestHeaders.Add("X-Test-Phone", "09120000000");
         staff.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
         wrong.DefaultRequestHeaders.Add("X-Test-Phone", "09120000001");
