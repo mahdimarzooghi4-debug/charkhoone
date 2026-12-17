@@ -119,6 +119,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     with call(otp_action(start_page), form={'operation': 'send'}, browser=browser) as r:
                         code_page = r.read().decode()
                     assert 'otp-code' in code_page and otp_code_file.exists()
+                    if mobile is not None:
+                        assert 'در صورت امکان، کد ورود ارسال می‌شود.' in code_page
                     code = otp_code_file.read_text()
                     otp_code_file.unlink()
                     assert re.fullmatch(r'[0-9]{6}', code)
@@ -126,6 +128,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     with call(otp_action(code_page), form={'operation': 'resend'}, browser=browser) as r:
                         code_page = r.read().decode()
                     assert 'otp-code' in code_page and not otp_code_file.exists()
+                    if mobile is not None:
+                        assert 'در صورت امکان، کد ورود ارسال می‌شود.' in code_page
                     wrong = ('1' if code[0] == '0' else '0') + code[1:]
                     with call(otp_action(code_page), form={'operation': 'verify', 'code': wrong}, browser=browser) as r:
                         code_page = r.read().decode()
@@ -532,9 +536,19 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
-                with call(form_action(page), form=dict(operation='verify', code='123456'), browser=browser) as r:
+                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                with call(form_action(page), form=dict(operation='resend'), browser=browser) as r:
                     page = r.read().decode()
-                assert 'کد واردشده معتبر نیست.' in page and not code_file.exists()
+                assert 'otp-code' in page and not code_file.exists()
+                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                for _ in range(6):
+                    with call(form_action(page), form=dict(operation='verify', code='123456'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'otp-code' in page and 'کد واردشده معتبر نیست.' in page and not code_file.exists()
+                with call(form_action(page), form=dict(operation='resend'), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'otp-code' in page and not code_file.exists()
+                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')

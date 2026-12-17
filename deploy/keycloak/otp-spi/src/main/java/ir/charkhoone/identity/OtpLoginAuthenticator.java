@@ -32,7 +32,11 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     static final String PHONE_MODE = "charkhoone.otp.phone-mode";
     static final String IDENTIFIED_MOBILE = "charkhoone.otp.identified-mobile";
     private static final String UNRESOLVED = "charkhoone.otp.unresolved";
-    private static final String ATTEMPTS = "charkhoone.otp.unresolved-attempts";
+    private static final String PHONE_BLOCKED = "charkhoone.otp.phone-blocked";
+    private static final String PHONE_VERIFY_CLOSED = "charkhoone.otp.phone-verify-closed";
+    private static final String SEND_MESSAGE = "در صورت امکان، کد ورود ارسال می‌شود.";
+    private static final String INVALID_MESSAGE = "کد واردشده معتبر نیست.";
+
 
     private boolean phoneEnabled(AuthenticationFlowContext c) {
         var auth = c.getAuthenticationSession();
@@ -69,7 +73,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     private void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, ATTEMPTS,
+        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, PHONE_BLOCKED, PHONE_VERIFY_CLOSED,
                 OtpSessionEvidenceResource.PURPOSE_NOTE))
             s.removeAuthNote(note);
     }
@@ -109,7 +113,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if ("true".equals(s.getAuthNote(PHONE_MODE))) {
             if (!phoneEnabled(c)) { deny(c); return; }
             if ("phone".equals(s.getAuthNote(PHASE))) { identify(c); return; }
-            if ("true".equals(s.getAuthNote(UNRESOLVED))) { unresolved(c); return; }
+            phoneAction(c);
+            return;
         }
         var e = eligible(c);
         if (e == null || !e.subject().equals(s.getAuthNote(OWNER)) || !e.handle().equals(s.getAuthNote(HANDLE)) ||
@@ -146,13 +151,6 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 // A new local check is required; no retry on uncertain acknowledgement.
                 var current = eligible(c);
                 if (!e.equals(current)) { deny(c); return; }
-                if ("true".equals(s.getAuthNote(PHONE_MODE))) {
-                    var originalMobile = s.getAuthNote(IDENTIFIED_MOBILE);
-                    if (originalMobile == null || !originalMobile.matches("09[0-9]{9}") ||
-                            !e.subject().equals(bridge.identify(e.realm(), e.clientId(), originalMobile))) {
-                        deny(c); return;
-                    }
-                }
                 clear(c);
                 c.success();
                 return;
@@ -219,7 +217,12 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             s.setAuthNote(IDENTIFIED_MOBILE, mobile);
             c.setUser(user);
             var e = eligible(c);
-            if (e == null) { deny(c); return; }
+            if (e == null) {
+                s.setAuthNote(PHONE_BLOCKED, "true");
+                s.removeAuthNote(IDENTIFIED_MOBILE);
+                show(c, "start", "");
+                return;
+            }
             s.setAuthNote(OWNER, e.subject());
             s.setAuthNote(HANDLE, e.handle());
             s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "Login");
@@ -227,28 +230,92 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             // No fake account, challenge, or SMS. A generic form is displayed
             // without a subject; this path can never authenticate.
             s.setAuthNote(UNRESOLVED, "true");
-            s.setAuthNote(ATTEMPTS, "0");
         }
         show(c, "start", "");
     }
 
-    private void unresolved(AuthenticationFlowContext c) {
+    // Phone-only public state is deliberately independent of lookup and delivery
+    // outcomes. The real store remains the sole admission/attempt authority.
+    // Unknown numbers never acquire a user, real challenge, or SMS.
+    private void phoneAction(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        if (c.getUser() != null || s.getAuthenticatedUser() != null) { deny(c); return; }
         var fields = c.getHttpRequest().getDecodedFormParameters();
         var phase = s.getAuthNote(PHASE);
         var op = fields.getFirst("operation");
         if (fields.get("operation") == null || fields.get("operation").size() != 1) { deny(c); return; }
-        if ("start".equals(phase) && "send".equals(op)) {
-            show(c, "code", "");
-        } else if (("code".equals(phase) || "resend".equals(phase)) && "resend".equals(op)) {
-            show(c, phase, "درخواست ارسال در حال حاضر پذیرفته نشد.");
-        } else if ("code".equals(phase) && "verify".equals(op)) {
-            int attempts = Integer.parseInt(s.getAuthNote(ATTEMPTS)) + 1;
-            s.setAuthNote(ATTEMPTS, Integer.toString(attempts));
-            if (attempts >= 5) show(c, "resend", "کد قبلی قابل استفاده نیست. ارسال مجدد را انتخاب کنید.");
-            else show(c, "code", "کد واردشده معتبر نیست.");
-        } else deny(c);
+        boolean sending = ("start".equals(phase) && "send".equals(op)) ||
+                ("code".equals(phase) && "resend".equals(op));
+        boolean verifying = "code".equals(phase) && "verify".equals(op);
+        if (!sending && !verifying || (verifying && fields.get("code") != null &&
+                fields.get("code").size() != 1)) { deny(c); return; }
+        String message = sending ? SEND_MESSAGE : INVALID_MESSAGE;
+        if ("true".equals(s.getAuthNote(UNRESOLVED)) || "true".equals(s.getAuthNote(PHONE_BLOCKED))) {
+            show(c, "code", message);
+            return;
+        }
+        try {
+            var e = eligible(c);
+            if (e == null || !e.subject().equals(s.getAuthNote(OWNER)) || !e.handle().equals(s.getAuthNote(HANDLE)) ||
+                    !"Login".equals(s.getAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE))) {
+                blockPhone(c, message); return;
+            }
+            var bridge = OtpBridgeClient.configured(e.realm());
+            if (bridge == null) { blockPhone(c, message); return; }
+            var idNote = s.getAuthNote(ID);
+            var id = idNote == null ? null : UUID.fromString(idNote);
+            long revision = id == null ? 0 : Long.parseLong(s.getAuthNote(REV));
+            if (id != null && revision < 1) { blockPhone(c, message); return; }
+            if (sending) {
+                if ("send".equals(op) && id != null) { blockPhone(c, message); return; }
+                var receipt = bridge.send(e, id, revision);
+                // No replay or new issue following ambiguous acknowledgement.
+                if (receipt == null) { blockPhone(c, message); return; }
+                if (!"NotAdmitted".equals(receipt.status())) {
+                    s.setAuthNote(ID, receipt.challengeId().toString());
+                    s.setAuthNote(REV, Long.toString(receipt.revision()));
+                    if ("AwaitingCode".equals(receipt.status())) s.removeAuthNote(PHONE_VERIFY_CLOSED);
+                    else s.setAuthNote(PHONE_VERIFY_CLOSED, "true");
+                }
+            } else if (id != null && !"true".equals(s.getAuthNote(PHONE_VERIFY_CLOSED))) {
+                var code = fields.getFirst("code");
+                if (code != null && code.length() > 64) code = null;
+                var result = bridge.verify(e, id, revision, code);
+                if ("ConsumptionCommitted".equals(result)) {
+                    var current = eligible(c);
+                    var originalMobile = s.getAuthNote(IDENTIFIED_MOBILE);
+                    if (!e.equals(current) || originalMobile == null ||
+                            !originalMobile.matches("09[0-9]{9}") ||
+                            !e.subject().equals(bridge.identify(e.realm(), e.clientId(), originalMobile))) {
+                        blockPhone(c, message); return;
+                    }
+                    clear(c);
+                    c.success();
+                    return;
+                }
+                if ("Incorrect".equals(result) || "Expired".equals(result) || "Exhausted".equals(result)) {
+                    s.setAuthNote(REV, Long.toString(Math.addExact(revision, 1)));
+                    if (!"Incorrect".equals(result)) s.setAuthNote(PHONE_VERIFY_CLOSED, "true");
+                } else {
+                    blockPhone(c, message); return;
+                }
+            }
+            show(c, "code", message);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            blockPhone(c, message);
+        } catch (IOException | RuntimeException ex) {
+            blockPhone(c, message);
+        }
+    }
+
+    private void blockPhone(AuthenticationFlowContext c, String message) {
+        // Irrecoverable/uncertain state cannot authenticate or dispatch again.
+        // Leave the public form generic; a new login session is required.
+        var s = c.getAuthenticationSession();
+        s.setAuthNote(PHONE_BLOCKED, "true");
+        s.removeAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE);
+        s.removeAuthNote(IDENTIFIED_MOBILE);
+        show(c, "code", message);
     }
 
     private void deliver(AuthenticationFlowContext c, OtpBridgeClient.Receipt receipt, boolean replacing) {
