@@ -16,14 +16,46 @@ public sealed class PostgresOtpChallengeStore(NpgsqlDataSource dataSource, OtpCh
         CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var tx = await connection.BeginTransactionAsync(ct);
-        var issued = kernel.Issue(binding, policy, await ReadClockAsync(connection, tx, ct));
+        await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+        // One persisted policy row serializes all issue admissions across clients,
+        // sessions, purposes and replicas. No configured global budget means no issue.
+        int globalLimit;
+        await using (var readPolicy = new NpgsqlCommand("""
+            SELECT global_hourly_limit FROM identity_otp.admission_policy WHERE singleton = true FOR UPDATE
+            """, connection, tx))
+        {
+            if (await readPolicy.ExecuteScalarAsync(ct) is not int limit || limit <= 0)
+                return null;
+            globalLimit = limit;
+        }
+        // Owner-approved initial policy. Changes require a versioned, authorized settings contract;
+        // never allow an issuer caller to silently choose weaker parameters.
+        if (policy.CodeLength != 6 || policy.Lifetime != TimeSpan.FromMinutes(2) || policy.MaxAttempts != 5)
+            return null;
+
+        var now = await ReadClockAsync(connection, tx, ct);
+        var issued = kernel.Issue(binding, policy, now);
+        await using (var budget = new NpgsqlCommand("""
+            SELECT count(*), count(*) FILTER (WHERE mobile = @mobile),
+                   max(issued_utc_ticks) FILTER (WHERE mobile = @mobile)
+            FROM identity_otp.challenges
+            WHERE issued_utc_ticks > @hour_start
+            """, connection, tx))
+        {
+            budget.Parameters.AddWithValue("mobile", binding.Mobile);
+            budget.Parameters.AddWithValue("hour_start", now.UtcTicks - TimeSpan.TicksPerHour);
+            await using var reader = await budget.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("OTP admission evidence unavailable.");
+            if (reader.GetInt64(0) >= globalLimit || reader.GetInt64(1) >= 5 ||
+                (!reader.IsDBNull(2) && now.UtcTicks - reader.GetInt64(2) < TimeSpan.TicksPerMinute))
+                return null;
+        }
         var c = issued.Challenge;
         await using var cmd = new NpgsqlCommand("""
             INSERT INTO identity_otp.challenges
-            (id, realm, client_id, auth_session_id, purpose, subject, mobile, expires_utc_ticks,
+            (id, realm, client_id, auth_session_id, purpose, subject, mobile, issued_utc_ticks, expires_utc_ticks,
              code_length, max_attempts, key_id, digest, state, attempts, revision)
-            VALUES (@id,@realm,@client,@session,@purpose,@subject,@mobile,@expiry,@length,@max,@key,@digest,@state,0,0)
+            VALUES (@id,@realm,@client,@session,@purpose,@subject,@mobile,@issued,@expiry,@length,@max,@key,@digest,@state,0,0)
             ON CONFLICT (realm, client_id, auth_session_id, purpose) DO NOTHING
             """, connection, tx);
         cmd.Parameters.AddWithValue("id", c.Id);
@@ -33,6 +65,7 @@ public sealed class PostgresOtpChallengeStore(NpgsqlDataSource dataSource, OtpCh
         cmd.Parameters.AddWithValue("purpose", binding.Purpose.ToString());
         cmd.Parameters.Add("subject", NpgsqlDbType.Text).Value = (object?)binding.Subject ?? DBNull.Value;
         cmd.Parameters.AddWithValue("mobile", binding.Mobile);
+        cmd.Parameters.AddWithValue("issued", now.UtcTicks);
         cmd.Parameters.AddWithValue("expiry", c.ExpiresAt.UtcTicks);
         cmd.Parameters.AddWithValue("length", c.CodeLength);
         cmd.Parameters.AddWithValue("max", c.MaxAttempts);
