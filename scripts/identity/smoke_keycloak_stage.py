@@ -63,6 +63,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                             HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
 
     api_http = opener()
+    observed_roles = set()
+    bridge_proc = None
+    bridge_log = None
 
     def call(url, *, form=None, body=None, token=None, method=None, browser=api_http):
         headers = {}
@@ -80,7 +83,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     def decode(response):
         return json.load(response)
 
-    def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None, wrong_token=None):
+    def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None,
+              wrong_token=None, otp_code_file=None):
         location = None
         browser = opener()
         verifier = secrets.token_urlsafe(55)
@@ -98,6 +102,33 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         try:
             with call(form_url, form=dict(username=name, password=password, credentialId=''),
                       browser=browser) as response:
+                if otp_code_file is not None:
+                    def otp_action(page):
+                        match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+                        assert match, 'OTP form missing'
+                        action = unescape(match[1])
+                        assert action.startswith(issuer + '/login-actions/')
+                        return action
+
+                    start_page = response.read().decode()
+                    assert 'ارسال کد ورود' in start_page
+                    assert not otp_code_file.exists(), 'No implicit SMS on form display'
+                    with call(otp_action(start_page), form={'operation': 'send'}, browser=browser) as r:
+                        code_page = r.read().decode()
+                    assert 'otp-code' in code_page and otp_code_file.exists()
+                    code = otp_code_file.read_text()
+                    otp_code_file.unlink()
+                    assert re.fullmatch(r'[0-9]{6}', code)
+                    # Immediate resend must be denied by the real shared budget.
+                    with call(otp_action(code_page), form={'operation': 'resend'}, browser=browser) as r:
+                        code_page = r.read().decode()
+                    assert 'otp-code' in code_page and not otp_code_file.exists()
+                    wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                    with call(otp_action(code_page), form={'operation': 'verify', 'code': wrong}, browser=browser) as r:
+                        code_page = r.read().decode()
+                    assert 'کد واردشده معتبر نیست.' in code_page
+                    with call(otp_action(code_page), form={'operation': 'verify', 'code': code}, browser=browser):
+                        raise AssertionError('Expected OAuth redirect only after valid OTP')
                 assert evidence_token is not None, 'Unexpected additional authentication challenge'
                 probe = decode(response)
                 assert probe['action'].startswith(issuer + '/login-actions/')
@@ -114,6 +145,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert evidence['sessionId'] == probe['handle'] and evidence['purpose'] == 'Login'
                 assert evidence['subject'] and evidence['roleIds']
                 assert evidence['customerRoleId'] in evidence['roleIds']
+                observed_roles.update(evidence['roleIds'])
                 for invalid in (dict(requested, sessionId=probe['handle'] + 'x'),
                                 dict(requested, purpose='PasswordRecovery'),
                                 dict(requested, clientId='foreign')):
@@ -361,12 +393,115 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 log.seek(0)
                 assert log.read().count('CHARKHOONE_OTP_SESSION_REHEARSAL_PASS') >= 2
                 print('PASS: real Keycloak SPI active-session binding, mobile and web; wrong tab/client/subject denied')
+            if otp_session_rehearsal:
+                # The actual candidate form is a REQUIRED step after password in
+                # this disposable rehearsal; it does not yet test phone-only login.
+                assert observed_roles and roles['customer']['id'] in observed_roles
+                second_id, second_password, _ = make_user('ordinary-second', ['customer'])
+                alias = 'otp-form-real-bridge-rehearsal'
+                assert call(flows, token=token, body=dict(alias=alias, providerId='basic-flow',
+                            topLevel=True, builtIn=False, description='CI-only real bridge')).status == 201
+                flow_id = next(x['id'] for x in decode(call(flows, token=token)) if x['alias'] == alias)
+                for provider in ('auth-username-password-form', 'charkhoone-otp-login-candidate'):
+                    assert call(f'{flows}/{alias}/executions/execution', token=token,
+                                body=dict(provider=provider)).status in (201, 204)
+                    executions = decode(call(f'{flows}/{alias}/executions', token=token))
+                    execution = next(x for x in executions if x.get('providerId') == provider)
+                    execution['requirement'] = 'REQUIRED'
+                    assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
+                for target in (MOBILE, web_client):
+                    found = decode(call(f'{admin}/clients?clientId={target}', token=token))
+                    assert len(found) == 1
+                    config = found[0]
+                    config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
+                    assert call(f"{admin}/clients/{config['id']}", method='PUT', token=token, body=config).status == 204
+
+                # Restart only this temporary issuer with the observed exact
+                # ordinary-role IDs and isolated TLS trust, never relax TLS.
+                proc.terminate()
+                proc.wait(timeout=30)
+                trust = work / 'java-trust.p12'
+                subprocess.run(['keytool', '-importcert', '-noprompt', '-alias', 'rehearsal',
+                                '-file', str(cert), '-keystore', str(trust), '-storetype', 'PKCS12',
+                                '-storepass', 'fixture-trust-only'], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                with socket.socket() as sock:
+                    sock.bind(('127.0.0.1', 0))
+                    bridge_port = sock.getsockname()[1]
+                bridge_origin = f'https://localhost:{bridge_port}'
+                role_ids = ','.join(sorted(observed_roles))
+                settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
+                                CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
+                                CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
+                                CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
+                                CHARKHOONE_OTP_LOGIN_SERVICE_SECRET=otp_secret,
+                                CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client,
+                                CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS=role_ids,
+                                JAVA_OPTS_APPEND=f'-Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=fixture-trust-only')
+                log.seek(0, os.SEEK_END)
+                proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
+                                         '--http-port=0', '--http-host=127.0.0.1',
+                                         f'--https-port={port}', f'--https-certificate-file={cert}',
+                                         f'--https-certificate-key-file={key}', f'--hostname={base}'],
+                                        env=settings, stdout=log, stderr=subprocess.STDOUT)
+                deadline = time.monotonic() + 120
+                while time.monotonic() < deadline:
+                    assert proc.poll() is None, 'Temporary issuer restart failed'
+                    try:
+                        assert decode(call(f'{issuer}/.well-known/openid-configuration'))['issuer'] == issuer
+                        break
+                    except (URLError, TimeoutError):
+                        time.sleep(1)
+                else:
+                    raise RuntimeError('Temporary issuer restart timed out')
+
+                ready, stop, code_file = work / 'bridge-ready', work / 'bridge-stop', work / 'fixture-code'
+                bridge_env = dict(os.environ, SSL_CERT_FILE=str(cert),
+                    CHARKHOONE_OTP_REHEARSAL='true', OTP_FIXTURE_AUTHORITY=issuer,
+                    OTP_FIXTURE_PORT=str(bridge_port), OTP_FIXTURE_CERT=str(cert), OTP_FIXTURE_KEY=str(key),
+                    OTP_FIXTURE_READY=str(ready), OTP_FIXTURE_STOP=str(stop), OTP_FIXTURE_CODE=str(code_file),
+                    OTP_FIXTURE_SERVICE=OTP_SERVICE, OTP_FIXTURE_SERVICE_SUB=service_user['id'],
+                    OTP_FIXTURE_AUDIENCE=OTP_AUDIENCE, OTP_FIXTURE_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
+                    OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
+                    OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
+                    OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client,
+                    OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id)
+                bridge_log = (work / 'bridge.log').open('w+')
+                bridge_proc = subprocess.Popen(['dotnet', 'test',
+                    str(ROOT / 'tests/Charkhoone.Api.IntegrationTests/Charkhoone.Api.IntegrationTests.csproj'),
+                    '--configuration', 'Release', '--no-build',
+                    '--filter', 'FullyQualifiedName~OtpCrossProcessRehearsalTests'],
+                    env=bridge_env, stdout=bridge_log, stderr=subprocess.STDOUT)
+                deadline = time.monotonic() + 120
+                while not ready.exists() and time.monotonic() < deadline:
+                    assert bridge_proc.poll() is None, 'Real bridge test host exited before readiness'
+                    time.sleep(0.5)
+                assert ready.exists(), 'Real bridge test host not ready'
+                assert login('ordinary', plain_password, otp_code_file=code_file) == (plain_id, {'customer'})
+                assert login('ordinary-second', second_password, web_client, web_callback, web_secret,
+                             otp_code_file=code_file) == (second_id, {'customer'})
+                stop.touch()
+                assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
+                print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')
             print('PASS: HTTPS OIDC / PKCE, API audience, independent role removal, explicit brokerage manager role, confidential web fixture, effective role lookup, ordinary account isolation, Keycloak admin boundary')
         except Exception:
             log.seek(0)
             print(log.read()[-6000:], file=sys.stderr)
             raise
         finally:
+            if bridge_proc is not None:
+                if bridge_proc.poll() is None:
+                    bridge_proc.terminate()
+                    try:
+                        bridge_proc.wait(timeout=12)
+                    except subprocess.TimeoutExpired:
+                        bridge_proc.kill()
+                        bridge_proc.wait()
+                if bridge_log is not None:
+                    if bridge_proc.returncode != 0:
+                        bridge_log.seek(0)
+                        print(bridge_log.read()[-6000:], file=sys.stderr)
+                    bridge_log.close()
             proc.terminate()
             try:
                 proc.wait(timeout=12)

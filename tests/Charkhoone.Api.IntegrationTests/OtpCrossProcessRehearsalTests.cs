@@ -1,0 +1,116 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Charkhoone.Api.Identity;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+
+namespace Charkhoone.Api.IntegrationTests;
+
+// Explicit CI-only process harness, never part of API Program or production DI.
+// Invoked by the disposable Keycloak rehearsal after Release build.
+public sealed class OtpCrossProcessRehearsalTests
+{
+    private static string Required(string name) =>
+        Environment.GetEnvironmentVariable(name) is { Length: > 0 } value
+            ? value : throw new InvalidOperationException("Missing OTP fixture configuration: " + name);
+
+    [Fact]
+    public async Task RealIssuerAndPostgresBridge()
+    {
+        if (Environment.GetEnvironmentVariable("CHARKHOONE_OTP_REHEARSAL") != "true") return;
+        var authority = Required("OTP_FIXTURE_AUTHORITY");
+        Assert.Equal("localhost", new Uri(authority).Host);
+        var realm = Required("OTP_FIXTURE_REALM");
+        var clients = Required("OTP_FIXTURE_CLIENTS").Split(',');
+        var subjects = Required("OTP_FIXTURE_SUBJECTS").Split(',');
+        Assert.Equal(2, subjects.Length);
+        Assert.Equal(2, clients.Length);
+        await using var isolated = new IsolatedQueueDatabase(Required("CHARKHOONE_INTEGRATION_POSTGRES"));
+        await isolated.Factory.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using var setup = await source.OpenConnectionAsync();
+        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "otp-challenge-store-candidate.sql"));
+        await using (var command = new NpgsqlCommand(sql, setup)) await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand(
+            "INSERT INTO identity_otp.admission_policy VALUES (true, 100)", setup))
+            await command.ExecuteNonQueryAsync();
+        using var kernel = new OtpChallengeKernel("rehearsal", RandomNumberGenerator.GetBytes(32));
+        var store = new PostgresOtpChallengeStore(source, kernel);
+        var registry = new PostgresVerifiedMobileRegistry(source);
+        var policy = new OtpChallengePolicy(6, TimeSpan.FromMinutes(2), 5);
+        // Existing disposable Keycloak accounts created by the Python fixture.
+        // Establish synthetic registration evidence through the real store only;
+        // this is not an issuer provisioning or public registration test.
+        string[] mobiles = ["09120000000", "09120000001"];
+        for (var i = 0; i < subjects.Length; i++)
+        {
+            var binding = new OtpBinding(realm, clients[i], "fixture-registration-" + i,
+                OtpPurpose.Registration, null, mobiles[i]);
+            var challenge = (await store.IssueAsync(binding, policy))!;
+            Assert.Equal(OtpStoreResult.SendRecorded,
+                await store.RecordSendAsync(challenge.Challenge.Id, binding, 0, new(OtpSmsStatus.Accepted, 1)));
+            Assert.Equal(OtpStoreResult.ConsumptionCommitted,
+                await store.VerifyAsync(challenge.Challenge.Id, binding, 1, challenge.Code));
+            Assert.True(await registry.ReserveNewRegistrationAsync(challenge.Challenge.Id, binding));
+            Assert.True(await registry.CompleteNewRegistrationAsync(challenge.Challenge.Id, binding, subjects[i]));
+        }
+        // Age fixture-only registration admissions, not the live policy.
+        await using (var command = new NpgsqlCommand(
+            "UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000", setup))
+            await command.ExecuteNonQueryAsync();
+
+        var options = new OtpIssuerBridgeOptions(authority, Required("OTP_FIXTURE_AUDIENCE"),
+            "charkhoone-api", Required("OTP_FIXTURE_SERVICE"), Required("OTP_FIXTURE_SERVICE_SUB"), realm, clients);
+        using var resolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
+            Required("OTP_FIXTURE_EVIDENCE_SECRET"), Required("OTP_FIXTURE_CUSTOMER_ROLE"),
+            Required("OTP_FIXTURE_ROLES").Split(','), registry);
+        var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), mobiles);
+        var operations = new OtpIssuerOperations(new OtpDeliveryCoordinator(store, sms));
+        using var cert = X509Certificate2.CreateFromPemFile(Required("OTP_FIXTURE_CERT"), Required("OTP_FIXTURE_KEY"));
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(server => server.ListenLocalhost(
+            int.Parse(Required("OTP_FIXTURE_PORT"), System.Globalization.CultureInfo.InvariantCulture),
+            listen => listen.UseHttps(cert)));
+        builder.Services.AddOtpIssuerBridgeCandidate(options);
+        builder.Services.AddSingleton<IOtpIssuerFlowResolver>(resolver);
+        builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapOtpIssuerBridgeCandidate();
+        await app.StartAsync();
+        await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        while (!File.Exists(Required("OTP_FIXTURE_STOP")))
+            await Task.Delay(200, timeout.Token);
+        await app.StopAsync();
+        Assert.Equal(2, sms.Calls);
+        await using var check = new NpgsqlCommand("""
+            SELECT count(*) FROM identity_otp.challenges
+            WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
+            """, setup);
+        Assert.Equal(2L, await check.ExecuteScalarAsync());
+        await using var total = new NpgsqlCommand(
+            "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
+        Assert.Equal(2L, await total.ExecuteScalarAsync());
+    }
+
+    private sealed class FixtureSms(string path, string[] allowedMobiles) : IOtpSmsTransport
+    {
+        private int calls;
+        public int Calls => calls;
+        public async Task<OtpSmsResult> SendAsync(string mobile, string code, CancellationToken ct = default)
+        {
+            Assert.Contains(mobile, allowedMobiles);
+            Assert.False(File.Exists(path));
+            // Local disposable test directory, not an endpoint or a log.
+            await File.WriteAllTextAsync(path, code, ct);
+            return new(OtpSmsStatus.Accepted, Interlocked.Increment(ref calls));
+        }
+    }
+}
