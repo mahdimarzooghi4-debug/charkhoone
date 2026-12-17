@@ -103,12 +103,32 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         assert form, 'Keycloak login form missing'
         form_url = unescape(form[1])
         assert form_url.startswith(issuer + '/login-actions/')
+        def submit_password_action(action, fields):
+            # Keycloak may redirect to its required-action page before presenting
+            # UPDATE_PASSWORD. Follow only the same issuer's required-action GET;
+            # keep the final OAuth redirect for the existing state/PKCE assertions.
+            try:
+                return call(action, form=fields, browser=browser)
+            except HTTPError as err:
+                target = err.headers.get('Location', '')
+                for _ in range(3):
+                    if err.code != 302 or not target.startswith(issuer + '/login-actions/required-action?'):
+                        raise err
+                    try:
+                        return call(target, browser=browser)
+                    except HTTPError as next_err:
+                        err = next_err
+                        target = err.headers.get('Location', '')
+                raise err
+
         try:
             credentials = dict(username=name, password=password, credentialId='')
             if mobile is not None:
                 assert 'otp-mobile' in html
                 credentials = dict(operation='identify', mobile=mobile)
-            with call(form_url, form=credentials, browser=browser) as response:
+            response = (submit_password_action(form_url, credentials) if change_password is not None
+                        else call(form_url, form=credentials, browser=browser))
+            with response:
                 if expect_password_rejection:
                     rejected = response.read().decode()
                     assert 'password-new' not in rejected and 'name="password"' in rejected
@@ -119,8 +139,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     action = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
                     assert action and unescape(action[1]).startswith(issuer + '/login-actions/')
                     # No administrator API or application password storage. Disposable fixture only.
-                    with call(unescape(action[1]), form={'password-new': change_password,
-                              'password-confirm': change_password}, browser=browser):
+                    with submit_password_action(unescape(action[1]), {'password-new': change_password,
+                              'password-confirm': change_password}):
                         raise AssertionError('Expected OAuth redirect after Keycloak password update')
                 if otp_code_file is not None:
                     def otp_action(page):
@@ -184,8 +204,11 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             assert not expect_password_rejection, 'Rejected password unexpectedly redirected'
             assert e.code == 302, f'Unexpected sign-in response {e.code}'
             location = e.headers['Location']
-        assert location.startswith(callback + '?')
+        assert location.startswith(callback + '?'), ('Unexpected login redirect', urlsplit(location).path,
+                                                      sorted(parse_qs(urlsplit(location).query)))
         query = parse_qs(urlsplit(location).query)
+        if change_password is not None:
+            assert query.get('kc_action_status', ['success']) == ['success']
         assert query['state'] == [state]
         form = dict(client_id=client, grant_type='authorization_code', redirect_uri=callback,
                     code=query['code'][0], code_verifier=verifier)
