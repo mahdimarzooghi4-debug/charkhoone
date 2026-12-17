@@ -84,7 +84,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         return json.load(response)
 
     def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None,
-              wrong_token=None, otp_code_file=None, mobile=None):
+              wrong_token=None, otp_code_file=None, mobile=None, change_password=None,
+              expect_password_rejection=False, token_capture=None):
         location = None
         browser = opener()
         verifier = secrets.token_urlsafe(55)
@@ -92,6 +93,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         state = secrets.token_urlsafe(18)
         params = dict(client_id=client, response_type='code', scope='openid', state=state,
                       redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
+        if change_password is not None:
+            # Native Keycloak application-initiated action, requiring fresh authentication.
+            params.update(kc_action='UPDATE_PASSWORD', prompt='login')
         url = f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}'
         with call(url, browser=browser) as response:
             html = response.read().decode()
@@ -99,12 +103,45 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         assert form, 'Keycloak login form missing'
         form_url = unescape(form[1])
         assert form_url.startswith(issuer + '/login-actions/')
+        def submit_password_action(action, fields):
+            # Keycloak may redirect to its required-action page before presenting
+            # UPDATE_PASSWORD. Follow only the same issuer's required-action GET;
+            # keep the final OAuth redirect for the existing state/PKCE assertions.
+            try:
+                return call(action, form=fields, browser=browser)
+            except HTTPError as err:
+                target = err.headers.get('Location', '')
+                for _ in range(3):
+                    if err.code != 302 or not target.startswith(issuer + '/login-actions/required-action?'):
+                        raise err
+                    try:
+                        return call(target, browser=browser)
+                    except HTTPError as next_err:
+                        err = next_err
+                        target = err.headers.get('Location', '')
+                raise err
+
         try:
             credentials = dict(username=name, password=password, credentialId='')
             if mobile is not None:
                 assert 'otp-mobile' in html
                 credentials = dict(operation='identify', mobile=mobile)
-            with call(form_url, form=credentials, browser=browser) as response:
+            response = (submit_password_action(form_url, credentials) if change_password is not None
+                        else call(form_url, form=credentials, browser=browser))
+            with response:
+                if expect_password_rejection:
+                    rejected = response.read().decode()
+                    assert 'password-new' not in rejected and 'name="password"' in rejected
+                    return None
+                if change_password is not None:
+                    page = response.read().decode()
+                    assert 'password-new' in page and 'password-confirm' in page
+                    action = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+                    assert action and unescape(action[1]).startswith(issuer + '/login-actions/')
+                    # No administrator API or application password storage. Disposable fixture only.
+                    with submit_password_action(unescape(action[1]), {'password-new': change_password,
+                              'password-confirm': change_password}):
+                        raise AssertionError('Expected OAuth redirect after Keycloak password update')
                 if otp_code_file is not None:
                     def otp_action(page):
                         match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
@@ -164,16 +201,22 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 with call(probe['action'], form={'continue': '1'}, browser=browser):
                     raise AssertionError('Expected OAuth redirect after probe')
         except HTTPError as e:
+            assert not expect_password_rejection, 'Rejected password unexpectedly redirected'
             assert e.code == 302, f'Unexpected sign-in response {e.code}'
             location = e.headers['Location']
-        assert location.startswith(callback + '?')
+        assert location.startswith(callback + '?'), ('Unexpected login redirect', urlsplit(location).path,
+                                                      sorted(parse_qs(urlsplit(location).query)))
         query = parse_qs(urlsplit(location).query)
+        if change_password is not None:
+            assert query.get('kc_action_status', ['success']) == ['success']
         assert query['state'] == [state]
         form = dict(client_id=client, grant_type='authorization_code', redirect_uri=callback,
                     code=query['code'][0], code_verifier=verifier)
         if client_secret is not None:
             form['client_secret'] = client_secret
         result = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))
+        if token_capture is not None:
+            token_capture.update(result)
         jwt = result['access_token'].split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(jwt + '=' * (-len(jwt) % 4)))
         aud = claims['aud']
@@ -517,8 +560,11 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 bridge_origin = f'https://localhost:{bridge_port}'
                 role_ids = ','.join(sorted(observed_roles))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
+                                CHARKHOONE_PASSWORD_REVOKE_OTHER_SESSIONS='true',
+                                CHARKHOONE_PASSWORD_POLICY_REALM=REALM,
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
+                                CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
@@ -624,7 +670,33 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 config['authenticationFlowBindingOverrides'] = {'browser': browser_flow['id']}
                 assert call(f"{admin}/clients/{config['id']}", method='PUT',
                             token=fresh_admin_token, body=config).status == 204
-                assert login('09120000003', web_password, web_client, web_callback, web_secret) == (new_web, set())
+                previous_session = {}
+                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                             token_capture=previous_session) == (new_web, set())
+                refresh_form = dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
+                                    refresh_token=previous_session['refresh_token'])
+                refreshed = decode(call(f'{issuer}/protocol/openid-connect/token', form=refresh_form))
+                refresh_form['refresh_token'] = refreshed['refresh_token']
+                new_password = secrets.token_urlsafe(28)
+                current_session = {}
+                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                             change_password=new_password, expect_password_rejection=False,
+                             token_capture=current_session) == (new_web, set())
+                # Server-side policy must invalidate an
+                # independently established, previously refreshable session.
+                try:
+                    with call(f'{issuer}/protocol/openid-connect/token', form=refresh_form):
+                        raise AssertionError('Old session refresh survived password change')
+                except HTTPError as err:
+                    assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
+                assert decode(call(f'{issuer}/protocol/openid-connect/token',
+                    form=dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
+                              refresh_token=current_session['refresh_token'])))['access_token']
+                print('PASS: password change without sign-out form field revokes old refresh session; current session remains valid')
+                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                             expect_password_rejection=True) is None
+                assert login('09120000003', new_password, web_client, web_callback, web_secret) == (new_web, set())
+                print('PASS: native Keycloak user-owned password update, fresh authentication and unchanged subject')
                 print('PASS: mobile and web self-registration, verified unique binding and optional private password')
 
                 # An unknown number sees the same start/code/wrong-code form.
@@ -661,6 +733,61 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
                 assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                # Recovery on a different client uses the verified mobile and
+                # native password action, never an OAuth login on completion.
+                prior = {}
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
+                             token_capture=prior) == (plain_id, {'customer'})
+                def recovery_page(mobile):
+                    browser = opener()
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    recovery_params = dict(params, state=secrets.token_urlsafe(18), code_challenge=pkce)
+                    with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(recovery_params)}', browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'رمز عبورم را فراموش کرده‌ام' in page
+                    with call(form_action(page), form=dict(operation='recover', mobile=mobile), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'ارسال کد بازیابی' in page and not code_file.exists()
+                    with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'otp-code' in page
+                    return browser, page
+
+                unknown_browser, unknown_page = recovery_page('09120000009')
+                assert not code_file.exists()
+                with call(form_action(unknown_page), form=dict(operation='verify', code='123456'),
+                          browser=unknown_browser) as r:
+                    assert 'کد واردشده معتبر نیست.' in r.read().decode()
+                browser, page = recovery_page('09120000000')
+                assert code_file.exists()
+                code = code_file.read_text()
+                code_file.unlink()
+                wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                with call(form_action(page), form=dict(operation='verify', code=wrong), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'otp-code' in page and 'password-new' not in page
+                try:
+                    page = call(form_action(page), form=dict(operation='verify', code=code), browser=browser).read().decode()
+                except HTTPError as err:
+                    target = err.headers.get('Location', '')
+                    assert err.code == 302 and target.startswith(issuer + '/login-actions/required-action?')
+                    page = call(target, browser=browser).read().decode()
+                assert 'password-new' in page and 'password-confirm' in page
+                recovered = secrets.token_urlsafe(28)
+                # No redirect carrying an OAuth code is acceptable after recovery.
+                with call(form_action(page), form={'password-new': recovered, 'password-confirm': recovered}, browser=browser) as r:
+                    assert r.status == 200 and 'password-new' not in r.read().decode()
+                try:
+                    with call(f'{issuer}/protocol/openid-connect/token', form=dict(client_id=web_client,
+                              client_secret=web_secret, grant_type='refresh_token', refresh_token=prior['refresh_token'])):
+                        raise AssertionError('Prior refresh survived recovery')
+                except HTTPError as err:
+                    assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
+                             expect_password_rejection=True) is None
+                assert login('ordinary', recovered, web_client, web_callback, web_secret) == (plain_id, {'customer'})
+                print('PASS: purpose-bound password recovery, no automatic OAuth login, previous refresh revoked')
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')

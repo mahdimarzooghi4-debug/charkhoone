@@ -78,7 +78,9 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
         var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
         if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
-                !realm.getName().equals(input.get("realm")) || !"Login".equals(input.get("purpose")) ||
+                !realm.getName().equals(input.get("realm")) ||
+                !("Login".equals(input.get("purpose")) ||
+                    ("PasswordRecovery".equals(input.get("purpose")) && OtpLoginAuthenticator.recoveryEnabled(realm))) ||
                 !(input.get("clientId") instanceof String clientId) ||
                 !Arrays.asList(allowed.split(",")).contains(clientId) ||
                 !(input.get("sessionId") instanceof String handle) || handle.length() > 2048)
@@ -94,8 +96,11 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             var root = session.authenticationSessions().getRootAuthenticationSession(realm, rootId);
             if (root == null) return deny(403);
             var auth = root.getAuthenticationSession(client, tabId);
-            if (auth == null || ! "Login".equals(auth.getAuthNote(PURPOSE_NOTE)) ||
+            if (auth == null || !input.get("purpose").equals(auth.getAuthNote(PURPOSE_NOTE)) ||
                     auth.getAuthenticatedUser() == null) return deny(403);
+            boolean recovery = "PasswordRecovery".equals(input.get("purpose"));
+            if (recovery != "true".equals(auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_MODE)) ||
+                    (recovery && !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE)))) return deny(403);
             var subject = auth.getAuthenticatedUser().getId();
             var e = new ActiveOtpSession.Evidence(realm.getName(), clientId, rootId, clientUuid, tabId, subject);
             if (!handle.equals(e.handle()) || ActiveOtpSession.resolve(session, realm, e) == null) return deny(403);
@@ -109,7 +114,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                     !(phone && RoleUtils.getDeepUserRoleMappings(user).isEmpty()))) return deny(403);
             var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
             var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,
-                    "sessionId", handle, "purpose", "Login", "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles));
+                    "sessionId", handle, "purpose", input.get("purpose"), "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles));
             // Only the authenticated reverse service can see this session-bound identifier.
             if ("true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE))) {
                 var original = auth.getAuthNote(OtpLoginAuthenticator.IDENTIFIED_MOBILE);

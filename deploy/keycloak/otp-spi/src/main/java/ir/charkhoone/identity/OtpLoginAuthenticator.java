@@ -31,6 +31,15 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private static final String PHASE = "charkhoone.otp.phase";
     static final String PHONE_MODE = "charkhoone.otp.phone-mode";
     static final String IDENTIFIED_MOBILE = "charkhoone.otp.identified-mobile";
+    static final String RECOVERY_MODE = "charkhoone.otp.recovery-mode";
+    static final String RECOVERY_PROVEN_SUBJECT = "charkhoone.otp.recovery-proven-subject";
+    static final String RECOVERY_PROVEN_MOBILE = "charkhoone.otp.recovery-proven-mobile";
+
+    static boolean recoveryEnabled(RealmModel realm) {
+        return "true".equals(System.getenv("CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED")) &&
+                ManagedUpdatePassword.enforced(realm);
+    }
+
     private static final String UNRESOLVED = "charkhoone.otp.unresolved";
     private static final String PHONE_BLOCKED = "charkhoone.otp.phone-blocked";
     private static final String PHONE_VERIFY_CLOSED = "charkhoone.otp.phone-verify-closed";
@@ -75,7 +84,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     private void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, PHONE_BLOCKED, PHONE_VERIFY_CLOSED,
+        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, PHONE_BLOCKED, PHONE_VERIFY_CLOSED, RECOVERY_MODE,
                 OtpSessionEvidenceResource.PURPOSE_NOTE))
             s.removeAuthNote(note);
     }
@@ -86,6 +95,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
         c.challenge(c.form().setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
+                .setAttribute("recoveryEnabled", "phone".equals(phase) && recoveryEnabled(c.getRealm()))
+                .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
                 .setAttribute("registrationEnabled", "phone".equals(phase) &&
                         RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
                 .createForm("charkhoone-otp-login.ftl"));
@@ -194,7 +205,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         var fields = c.getHttpRequest().getDecodedFormParameters();
         if (c.getUser() != null || s.getAuthenticatedUser() != null ||
                 fields.get("operation") == null || fields.get("operation").size() != 1 ||
-                !"identify".equals(fields.getFirst("operation")) ||
+                !("identify".equals(fields.getFirst("operation")) ||
+                    ("recover".equals(fields.getFirst("operation")) && recoveryEnabled(c.getRealm()))) ||
                 fields.get("mobile") == null || fields.get("mobile").size() != 1) {
             deny(c); return;
         }
@@ -214,6 +226,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             show(c, "phone", "شماره موبایل را به صورت ۱۱ رقم وارد کنید.");
             return;
         }
+        boolean recovery = "recover".equals(fields.getFirst("operation"));
+        if (recovery) s.setAuthNote(RECOVERY_MODE, "true");
         UserModel user = null;
         try {
             var bridge = OtpBridgeClient.configured(c.getRealm().getName());
@@ -239,7 +253,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             }
             s.setAuthNote(OWNER, e.subject());
             s.setAuthNote(HANDLE, e.handle());
-            s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "Login");
+            s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, recovery ? "PasswordRecovery" : "Login");
         } else {
             // No fake account, challenge, or SMS. A generic form is displayed
             // without a subject; this path can never authenticate.
@@ -262,6 +276,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         boolean verifying = "code".equals(phase) && "verify".equals(op);
         if (!sending && !verifying || (verifying && fields.get("code") != null &&
                 fields.get("code").size() != 1)) { deny(c); return; }
+        boolean recovery = "true".equals(s.getAuthNote(RECOVERY_MODE));
+        String purpose = recovery ? "PasswordRecovery" : "Login";
+        if (recovery && !recoveryEnabled(c.getRealm())) { deny(c); return; }
         String message = sending ? SEND_MESSAGE : INVALID_MESSAGE;
         if ("true".equals(s.getAuthNote(UNRESOLVED)) || "true".equals(s.getAuthNote(PHONE_BLOCKED))) {
             show(c, "code", message);
@@ -270,7 +287,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         try {
             var e = eligible(c);
             if (e == null || !e.subject().equals(s.getAuthNote(OWNER)) || !e.handle().equals(s.getAuthNote(HANDLE)) ||
-                    !"Login".equals(s.getAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE))) {
+                    !purpose.equals(s.getAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE))) {
                 blockPhone(c, message); return;
             }
             var bridge = OtpBridgeClient.configured(e.realm());
@@ -281,7 +298,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             if (id != null && revision < 1) { blockPhone(c, message); return; }
             if (sending) {
                 if ("send".equals(op) && id != null) { blockPhone(c, message); return; }
-                var receipt = bridge.send(e, id, revision);
+                var receipt = bridge.send(e, purpose, id, revision);
                 // No replay or new issue following ambiguous acknowledgement.
                 if (receipt == null) { blockPhone(c, message); return; }
                 if (!"NotAdmitted".equals(receipt.status())) {
@@ -293,7 +310,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             } else if (id != null && !"true".equals(s.getAuthNote(PHONE_VERIFY_CLOSED))) {
                 var code = fields.getFirst("code");
                 if (code != null && code.length() > 64) code = null;
-                var result = bridge.verify(e, id, revision, code);
+                var result = bridge.verify(e, purpose, id, revision, code);
                 if ("ConsumptionCommitted".equals(result)) {
                     var current = eligible(c);
                     var originalMobile = s.getAuthNote(IDENTIFIED_MOBILE);
@@ -303,6 +320,14 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                         blockPhone(c, message); return;
                     }
                     clear(c);
+                    if (recovery) {
+                        var action = c.getRealm().getRequiredActionProviderByAlias("UPDATE_PASSWORD");
+                        if (!recoveryEnabled(c.getRealm()) || action == null || !action.isEnabled()) { deny(c); return; }
+                        s.setAuthNote(RECOVERY_PROVEN_SUBJECT, e.subject());
+                        s.setAuthNote(RECOVERY_PROVEN_MOBILE, originalMobile);
+                        s.addRequiredAction("UPDATE_PASSWORD");
+                        s.setAuthNote(org.keycloak.services.managers.AuthenticationManager.END_AFTER_REQUIRED_ACTIONS, "true");
+                    }
                     c.success();
                     return;
                 }

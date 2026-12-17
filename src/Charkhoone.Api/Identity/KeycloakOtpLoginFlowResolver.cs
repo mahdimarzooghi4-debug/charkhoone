@@ -34,8 +34,9 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
 
     public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct)
     {
-        // No recovery/registration/password-change or privileged-account OTP policy invented.
-        if (flow.Realm != realm || flow.Purpose != nameof(OtpPurpose.Login) ||
+        // Only the issuer can attest a live, explicitly selected recovery session.
+        var recovery = flow.Purpose == nameof(OtpPurpose.PasswordRecovery);
+        if (flow.Realm != realm || (!recovery && flow.Purpose != nameof(OtpPurpose.Login)) ||
             string.IsNullOrWhiteSpace(flow.ClientId) || string.IsNullOrWhiteSpace(flow.SessionId) ||
             flow.SessionId.Length > 2048)
             return null;
@@ -45,7 +46,7 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
             if (evidence is null || evidence.Realm != flow.Realm || evidence.ClientId != flow.ClientId ||
                 evidence.SessionId != flow.SessionId || evidence.Purpose != flow.Purpose ||
                 string.IsNullOrWhiteSpace(evidence.Subject) || evidence.CustomerRoleId != customerRoleId ||
-                evidence.RoleIds is null ||
+                (recovery && evidence.IdentifiedMobile is null) || evidence.RoleIds is null ||
                 evidence.RoleIds.Any(role => !allowedRoleIds.Contains(role)))
                 return null;
             // A roleless account is accepted only for phone login when it was
@@ -62,7 +63,8 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
                     !string.Equals(mobile, evidence.IdentifiedMobile, StringComparison.Ordinal)) ||
                 await registry.FindBoundSubjectAsync(flow.Realm, mobile, ct) != evidence.Subject)
                 return null;
-            return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.Login,
+            return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId,
+                recovery ? OtpPurpose.PasswordRecovery : OtpPurpose.Login,
                 evidence.Subject, mobile);
         }
         catch (HttpRequestException) { return null; }

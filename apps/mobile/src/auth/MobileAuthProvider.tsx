@@ -30,6 +30,8 @@ type MobileAuthContextValue = {
   status: AuthStatus;
   error: string | null;
   signIn: () => Promise<void>;
+  canChangePassword: boolean;
+  changePassword: () => Promise<void>;
   signOut: () => Promise<void>;
   apiRequest: <T>(path: string, init?: RequestInit) => Promise<T>;
 };
@@ -229,6 +231,34 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     await promptAsync();
   }, [config, discovery, promptAsync, request]);
 
+  // A separate PKCE request for the issuer's native password action. Never
+  // exchange its code or replace the current app identity with another subject.
+  const canChangePassword =
+    process.env.EXPO_PUBLIC_CHARKHOONE_PASSWORD_CHANGE_ENABLED === "true" &&
+    status === "authenticated" && config !== null && discovery !== null;
+  const changePassword = useCallback(async () => {
+    if (!canChangePassword || !config || !discovery) {
+      throw new Error("mobile_password_change_unavailable");
+    }
+    const action = new AuthSession.AuthRequest({
+      clientId: config.oidcClientId,
+      redirectUri,
+      responseType: AuthSession.ResponseType.Code,
+      scopes: ["openid"],
+      usePKCE: true,
+      extraParams: { ...authRequestConfig.extraParams, kc_action: "UPDATE_PASSWORD", prompt: "login" },
+    });
+    const result = await action.promptAsync(discovery);
+    if (result.type === "cancel" || result.type === "dismiss") return;
+    if (result.type !== "success" || result.params.state !== action.state ||
+        result.params.kc_action_status !== "success" || !result.params.code) {
+      throw new Error("mobile_password_change_not_confirmed");
+    }
+    // A successful action ends the local app session. Require a fresh normal
+    // login; the unused authorization code is never stored or exchanged.
+    await clearToken();
+  }, [authRequestConfig, canChangePassword, clearToken, config, discovery, redirectUri]);
+
   const signOut = useCallback(async () => {
     setError(null);
     await clearToken();
@@ -310,8 +340,8 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo<MobileAuthContextValue>(
-    () => ({ status, error, signIn, signOut, apiRequest }),
-    [apiRequest, error, signIn, signOut, status],
+    () => ({ status, error, signIn, signOut, apiRequest, canChangePassword, changePassword }),
+    [apiRequest, canChangePassword, changePassword, error, signIn, signOut, status],
   );
 
   return <MobileAuthContext.Provider value={value}>{children}</MobileAuthContext.Provider>;

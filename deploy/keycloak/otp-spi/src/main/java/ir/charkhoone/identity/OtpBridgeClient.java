@@ -115,6 +115,12 @@ final class OtpBridgeClient {
         return receipt(call(id == null ? "issue" : "resend", e, id, revision, null), id);
     }
 
+    Receipt send(ActiveOtpSession.Evidence e, String purpose, UUID id, long revision)
+            throws IOException, InterruptedException {
+        return receipt(call(id == null ? "issue" : "resend", e.realm(), e.clientId(), e.handle(),
+                purpose, id, revision, null), id);
+    }
+
     private Receipt receipt(Map<?, ?> body, UUID id) {
         if (body == null || !(body.get("status") instanceof String status)) return null;
         if ("NotAdmitted".equals(status)) return new Receipt(status, null, -1);
@@ -147,6 +153,12 @@ final class OtpBridgeClient {
     boolean complete(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
         var body = call("complete", h.realm(), h.clientId(), h.value(), "Registration", id, 0, null);
         return body != null && Boolean.TRUE.equals(body.get("completed"));
+    }
+
+    String verify(ActiveOtpSession.Evidence e, String purpose, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var body = call("verify", e.realm(), e.clientId(), e.handle(), purpose, id, revision, code);
+        return body != null && body.get("result") instanceof String result ? result : null;
     }
 
     String verify(ActiveOtpSession.Evidence e, UUID id, long revision, String code)
