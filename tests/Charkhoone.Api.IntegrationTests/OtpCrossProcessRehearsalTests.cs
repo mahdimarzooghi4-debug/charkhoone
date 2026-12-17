@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Charkhoone.Api.Identity;
@@ -176,6 +178,8 @@ public sealed class OtpCrossProcessRehearsalTests
         var aged = false;
         var staffAged = false;
         var activated = false;
+        var permissionsVerified = false;
+        var permissionTokenPath = Environment.GetEnvironmentVariable("OTP_FIXTURE_PERMISSION_TOKEN");
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
         {
             if (staffEnabled && !activated && File.Exists(Required("OTP_FIXTURE_ACTIVATE")))
@@ -249,11 +253,94 @@ public sealed class OtpCrossProcessRehearsalTests
                 await File.WriteAllTextAsync(age + ".staff.done", "done", timeout.Token);
                 staffAged = true;
             }
+            if (staffEnabled && !permissionsVerified && !string.IsNullOrEmpty(permissionTokenPath) && File.Exists(permissionTokenPath))
+            {
+                Assert.True(activated);
+                // Only the central operator is synthetic. Staff requests below
+                // use the actual API's JwtBearer handler and issuer discovery/JWKS.
+                void ConfigureAccess(IWebHostBuilder web)
+                {
+                    foreach (var flag in new[] { "CentralAccountProvisioning:Enabled",
+                        "IdentityOtp:StaffInitialPasswordEnabled", "InternalStaffRegistry:NominationsEnabled",
+                        "InternalStaffRegistry:DirectoryPermissionsEnabled", "InternalStaffRegistry:DirectoryRuntimeEnabled",
+                        "CentralPartnerDirectory:BanksEnabled", "CentralPartnerDirectory:OrganizationsEnabled" })
+                        web.UseSetting(flag, "true");
+                    web.UseSetting("Authentication:Authority", authority);
+                    web.UseSetting("Authentication:Audience", "charkhoone-api");
+                    web.UseSetting("KeycloakAdmin:BaseUrl", new Uri(authority).GetLeftPart(UriPartial.Authority) + "/");
+                    web.UseSetting("KeycloakAdmin:Realm", realm);
+                    web.UseSetting("KeycloakAdmin:ClientId", Required("OTP_FIXTURE_ACTIVATION_CLIENT"));
+                    web.UseSetting("KeycloakAdmin:ClientSecret", Required("OTP_FIXTURE_ACTIVATION_SECRET"));
+                    web.ConfigureServices(services =>
+                    {
+                        services.AddSingleton(registry);
+                        services.AddSingleton(options);
+                    });
+                }
+                using var adminHost = isolated.Factory.WithWebHostBuilder(web =>
+                {
+                    ConfigureAccess(web);
+                    web.ConfigureServices(services => services.AddTransient<IClaimsTransformation, CentralFixtureRole>());
+                });
+                using var staffHost = isolated.Factory.WithWebHostBuilder(web =>
+                {
+                    ConfigureAccess(web);
+                    web.ConfigureServices(services => services.AddAuthentication(auth =>
+                    {
+                        auth.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
+                    }));
+                });
+                using var admin = adminHost.CreateClient();
+                admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+                using var staff = staffHost.CreateClient();
+                using var unsigned = staffHost.CreateClient();
+                using var forged = staffHost.CreateClient();
+                var bearer = await File.ReadAllTextAsync(permissionTokenPath, timeout.Token);
+                File.Delete(permissionTokenPath);
+                staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+                unsigned.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject!);
+                unsigned.DefaultRequestHeaders.Add("X-Test-Phone", "09120000004");
+                unsigned.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+                var parts = bearer.Split('.');
+                Assert.Equal(3, parts.Length);
+                Assert.NotEmpty(parts[2]);
+                parts[2] = (parts[2][0] == 'A' ? 'B' : 'A') + parts[2][1..];
+                forged.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", string.Join('.', parts));
+                const string panel = "/api/v1/internal-staff/directories/panel-access";
+                const string banks = "/api/v1/internal-staff/directories/banks";
+                const string organizations = "/api/v1/internal-staff/directories/organizations";
+                Assert.Equal(HttpStatusCode.Unauthorized, (await unsigned.GetAsync(panel, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await forged.GetAsync(panel, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
+                await using var verify = new CharkhooneDbContext(
+                    new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+                var target = await verify.Users.SingleAsync(u => u.OidcSubject == staffSubject, timeout.Token);
+                var nomination = $"/api/v1/admin/internal-staff/nomination/{Guid.NewGuid():D}";
+                var grant = nomination + "/directory-permissions";
+                Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(nomination, new { userId = target.Id }, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(nomination, new { userId = target.Id }, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant,
+                    new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false }, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(organizations, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null, timeout.Token)).StatusCode);
+                // The exact same valid signed token no longer grants the revoked access.
+                Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks, timeout.Token)).StatusCode);
+                await File.WriteAllTextAsync(permissionTokenPath + ".done", "done", timeout.Token);
+                permissionsVerified = true;
+            }
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
         Assert.Equal(staffEnabled ? 10 : 7, sms.Calls);
         Assert.Equal(staffEnabled, staffAged);
+        Assert.Equal(staffEnabled && !string.IsNullOrEmpty(permissionTokenPath), permissionsVerified);
         Assert.Equal(staffEnabled, activated);
         if (staffEnabled)
         {

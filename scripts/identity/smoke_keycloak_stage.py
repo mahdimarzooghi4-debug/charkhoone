@@ -640,7 +640,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
                     OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
                     OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
-                    OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'))
+                    OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'),
+                    OTP_FIXTURE_PERMISSION_TOKEN=str(work / 'fixture-permission-token'))
                 bridge_log = (work / 'bridge.log').open('w+')
                 bridge_proc = subprocess.Popen(['dotnet', 'test',
                     str(ROOT / 'tests/Charkhoone.Api.IntegrationTests/Charkhoone.Api.IntegrationTests.csproj'),
@@ -1071,6 +1072,19 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert claims['sub'] == staff_id and claims['phone_number'] == '09120000004'
                 assert claims['phone_number_verified'] is True
                 print('PASS: staff recovery, prior sessions revoked, no automatic OAuth login')
+                # Local disposable transfer of a short-lived access token only.
+                # Never print it, include it in arguments, or preserve it as an artifact.
+                permission_path = work / 'fixture-permission-token'
+                pending_token = work / 'fixture-permission-token.pending'
+                with os.fdopen(os.open(pending_token, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as f:
+                    f.write(staff_after_recovery['access_token'])
+                pending_token.rename(permission_path)
+                deadline = time.monotonic() + 60
+                while not Path(str(permission_path) + '.done').exists() and time.monotonic() < deadline:
+                    assert bridge_proc.poll() is None, 'Signed permission rehearsal failed'
+                    time.sleep(0.2)
+                assert Path(str(permission_path) + '.done').exists() and not permission_path.exists()
+                print('PASS: actual issuer-signed staff token through API authorization; grant, isolation and revoke')
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')
