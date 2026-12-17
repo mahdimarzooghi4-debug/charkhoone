@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -96,9 +97,15 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             var customer = app.getRole("customer");
             if (customer == null || !user.hasRole(customer)) return deny(403);
             var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
-            return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
-                    "purpose", "Login", "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles))
-                    .header("Cache-Control", "no-store").build();
+            var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,
+                    "sessionId", handle, "purpose", "Login", "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles));
+            // Only the authenticated reverse service can see this session-bound identifier.
+            if ("true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE))) {
+                var original = auth.getAuthNote(OtpLoginAuthenticator.IDENTIFIED_MOBILE);
+                if (original == null || !original.matches("09[0-9]{9}")) return deny(403);
+                evidence.put("identifiedMobile", original);
+            }
+            return Response.ok(evidence).header("Cache-Control", "no-store").build();
         } catch (IllegalArgumentException ex) {
             return deny(403);
         }

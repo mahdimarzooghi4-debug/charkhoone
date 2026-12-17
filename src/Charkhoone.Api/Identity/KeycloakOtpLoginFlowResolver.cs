@@ -87,7 +87,13 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
                 evidence.RoleIds.Any(role => !allowedRoleIds.Contains(role)))
                 return null;
             var mobile = await registry.FindBoundMobileAsync(flow.Realm, evidence.Subject, ct);
-            if (mobile is null || await registry.FindBoundSubjectAsync(flow.Realm, mobile, ct) != evidence.Subject)
+            // Standalone phone login must not silently switch to a different number
+            // if the subject binding changes after identification. Legacy identified
+            // login has no original phone note and retains its existing semantics.
+            if (mobile is null ||
+                (evidence.IdentifiedMobile is not null &&
+                    !string.Equals(mobile, evidence.IdentifiedMobile, StringComparison.Ordinal)) ||
+                await registry.FindBoundSubjectAsync(flow.Realm, mobile, ct) != evidence.Subject)
                 return null;
             return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.Login,
                 evidence.Subject, mobile);
@@ -103,5 +109,5 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
         [property: JsonPropertyName("token_type")] string? TokenType);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record SessionEvidence(string Realm, string ClientId, string SessionId, string Purpose,
-        string Subject, string CustomerRoleId, string[] RoleIds);
+        string Subject, string CustomerRoleId, string[] RoleIds, string? IdentifiedMobile = null);
 }

@@ -481,6 +481,27 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert bridge_proc.poll() is None, 'Real bridge test host exited before readiness'
                     time.sleep(0.5)
                 assert ready.exists(), 'Real bridge test host not ready'
+
+                # The new lookup is service-only and scoped to the exact realm/client.
+                lookup_url = bridge_origin + '/internal/identity/otp/identify'
+                lookup = dict(realm=REALM, clientId=MOBILE, mobile='09120000000')
+                lookup_token = decode(call(endpoint, form=service_grant))['access_token']
+                for bad_token in (None, access, evidence_token):
+                    try:
+                        with call(lookup_url, body=lookup, token=bad_token):
+                            raise AssertionError('Unauthorized mobile lookup')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                for invalid in (dict(lookup, realm='foreign'), dict(lookup, clientId='foreign'),
+                                dict(lookup, mobile='invalid')):
+                    try:
+                        with call(lookup_url, body=invalid, token=lookup_token):
+                            raise AssertionError('Invalid mobile lookup accepted')
+                    except HTTPError as err:
+                        assert err.code == 403
+                assert decode(call(lookup_url, body=lookup, token=lookup_token)) == {'subject': plain_id}
+                assert decode(call(lookup_url, body=dict(lookup, mobile='09120000009'),
+                                   token=lookup_token)) == {'subject': None}
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})

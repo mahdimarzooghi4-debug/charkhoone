@@ -29,7 +29,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private static final String ID = "charkhoone.otp.challenge";
     private static final String REV = "charkhoone.otp.revision";
     private static final String PHASE = "charkhoone.otp.phase";
-    private static final String PHONE_MODE = "charkhoone.otp.phone-mode";
+    static final String PHONE_MODE = "charkhoone.otp.phone-mode";
+    static final String IDENTIFIED_MOBILE = "charkhoone.otp.identified-mobile";
     private static final String UNRESOLVED = "charkhoone.otp.unresolved";
     private static final String ATTEMPTS = "charkhoone.otp.unresolved-attempts";
 
@@ -68,7 +69,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     private void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, UNRESOLVED, ATTEMPTS,
+        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, ATTEMPTS,
                 OtpSessionEvidenceResource.PURPOSE_NOTE))
             s.removeAuthNote(note);
     }
@@ -145,6 +146,13 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 // A new local check is required; no retry on uncertain acknowledgement.
                 var current = eligible(c);
                 if (!e.equals(current)) { deny(c); return; }
+                if ("true".equals(s.getAuthNote(PHONE_MODE))) {
+                    var originalMobile = s.getAuthNote(IDENTIFIED_MOBILE);
+                    if (originalMobile == null || !originalMobile.matches("09[0-9]{9}") ||
+                            !e.subject().equals(bridge.identify(e.realm(), e.clientId(), originalMobile))) {
+                        deny(c); return;
+                    }
+                }
                 clear(c);
                 c.success();
                 return;
@@ -206,6 +214,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             // Generic response, never log the number or reveal account existence.
         }
         if (permittedUser(c, user)) {
+            // Server-owned, normalized identifier for this authentication session only.
+            // Never expose it to the browser or logs; clear it with the other OTP notes.
+            s.setAuthNote(IDENTIFIED_MOBILE, mobile);
             c.setUser(user);
             var e = eligible(c);
             if (e == null) { deny(c); return; }
