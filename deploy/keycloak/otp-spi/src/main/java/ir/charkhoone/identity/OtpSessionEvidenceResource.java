@@ -1,0 +1,116 @@
+package ir.charkhoone.identity;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Map;
+import java.util.Set;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.ext.Provider;
+import org.keycloak.Config;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.models.utils.RoleUtils;
+import org.keycloak.services.managers.AppAuthManager;
+import org.keycloak.services.resource.RealmResourceProvider;
+import org.keycloak.services.resource.RealmResourceProviderFactory;
+
+/** Read-only, default-disabled issuer resource; never a public login or OTP endpoint. */
+@Provider
+public final class OtpSessionEvidenceResource implements RealmResourceProvider {
+    public static final String PURPOSE_NOTE = "charkhoone.otp.purpose";
+    private final KeycloakSession session;
+    OtpSessionEvidenceResource(KeycloakSession session) { this.session = session; }
+
+    @Override public Object getResource() { return this; }
+    @Override public void close() {}
+
+    private static boolean present(String value) { return value != null && !value.isBlank(); }
+    private static Response deny(int status) {
+        return Response.status(status).header("Cache-Control", "no-store").build();
+    }
+    private static String decode(String encoded) {
+        var value = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+        if (!Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8)).equals(encoded))
+            throw new IllegalArgumentException("Invalid handle");
+        return value;
+    }
+
+    @POST @Path("resolve") @Consumes("application/json") @Produces("application/json")
+    public Response resolve(Map<String, Object> input) {
+        var realm = session.getContext().getRealm();
+        var configuredRealm = System.getenv("CHARKHOONE_OTP_EVIDENCE_REALM");
+        var serviceId = System.getenv("CHARKHOONE_OTP_EVIDENCE_CLIENT");
+        var audience = System.getenv("CHARKHOONE_OTP_EVIDENCE_AUDIENCE");
+        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
+        var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
+        if (realm == null || !present(configuredRealm) || !realm.getName().equals(configuredRealm) ||
+                !present(serviceId) || !present(audience) || !present(appId) || !present(allowed) ||
+                serviceId.equals(appId) || audience.equals(appId) || audience.equals(serviceId))
+            return deny(404);
+        var caller = realm.getClientByClientId(serviceId);
+        if (caller == null || !caller.isEnabled() || caller.isPublicClient() || !caller.isServiceAccountsEnabled())
+            return deny(401);
+        var serviceUser = session.users().getServiceAccount(caller);
+        var result = new AppAuthManager.BearerTokenAuthenticator(session).setAudience(audience).authenticate();
+        if (result == null || result.token() == null || result.user() == null || result.client() == null ||
+                serviceUser == null || !serviceUser.isEnabled() ||
+                !serviceUser.getId().equals(result.user().getId()) ||
+                !serviceUser.getId().equals(result.token().getSubject()) ||
+                !caller.getId().equals(result.client().getId()) ||
+                !serviceId.equals(result.token().getIssuedFor()) ||
+                !"Bearer".equals(result.token().getType()) ||
+                !Arrays.equals(new String[]{audience}, result.token().getAudience()))
+            return deny(401);
+
+        if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
+                !realm.getName().equals(input.get("realm")) || !"Login".equals(input.get("purpose")) ||
+                !(input.get("clientId") instanceof String clientId) ||
+                !Arrays.asList(allowed.split(",")).contains(clientId) ||
+                !(input.get("sessionId") instanceof String handle) || handle.length() > 2048)
+            return deny(403);
+        try {
+            var parts = handle.split("\\.", -1);
+            if (parts.length != 3) return deny(403);
+            var rootId = decode(parts[0]);
+            var clientUuid = decode(parts[1]);
+            var tabId = decode(parts[2]);
+            var client = realm.getClientById(clientUuid);
+            if (client == null || !client.isEnabled() || !clientId.equals(client.getClientId())) return deny(403);
+            var root = session.authenticationSessions().getRootAuthenticationSession(realm, rootId);
+            if (root == null) return deny(403);
+            var auth = root.getAuthenticationSession(client, tabId);
+            if (auth == null || ! "Login".equals(auth.getAuthNote(PURPOSE_NOTE)) ||
+                    auth.getAuthenticatedUser() == null) return deny(403);
+            var subject = auth.getAuthenticatedUser().getId();
+            var e = new ActiveOtpSession.Evidence(realm.getName(), clientId, rootId, clientUuid, tabId, subject);
+            if (!handle.equals(e.handle()) || ActiveOtpSession.resolve(session, realm, e) == null) return deny(403);
+            var user = session.users().getUserById(realm, subject);
+            var app = realm.getClientByClientId(appId);
+            if (user == null || user.getServiceAccountClientLink() != null ||
+                    user.getRequiredActionsStream().findAny().isPresent() || app == null) return deny(403);
+            var customer = app.getRole("customer");
+            if (customer == null || !user.hasRole(customer)) return deny(403);
+            var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
+            return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
+                    "purpose", "Login", "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles))
+                    .header("Cache-Control", "no-store").build();
+        } catch (IllegalArgumentException ex) {
+            return deny(403);
+        }
+    }
+
+    public static final class Factory implements RealmResourceProviderFactory {
+        @Override public RealmResourceProvider create(KeycloakSession session) {
+            return new OtpSessionEvidenceResource(session);
+        }
+        @Override public String getId() { return "charkhoone-otp-evidence"; }
+        @Override public void init(Config.Scope config) {}
+        @Override public void postInit(KeycloakSessionFactory factory) {}
+        @Override public void close() {}
+    }
+}

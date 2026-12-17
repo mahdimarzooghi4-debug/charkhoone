@@ -27,6 +27,8 @@ MOBILE = 'charkhoone-mobile-stage'
 CALLBACK = 'charkhoone://auth/callback'
 OTP_SERVICE = 'charkhoone-otp-issuer-rehearsal'
 OTP_AUDIENCE = 'charkhoone-otp-bridge-rehearsal'
+EVIDENCE_CLIENT = 'charkhoone-otp-evidence-caller-rehearsal'
+EVIDENCE_AUDIENCE = 'charkhoone-otp-evidence-resource-rehearsal'
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -78,7 +80,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     def decode(response):
         return json.load(response)
 
-    def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None):
+    def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None, wrong_token=None):
+        location = None
         browser = opener()
         verifier = secrets.token_urlsafe(55)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
@@ -94,8 +97,33 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         assert form_url.startswith(issuer + '/login-actions/')
         try:
             with call(form_url, form=dict(username=name, password=password, credentialId=''),
-                      browser=browser):
-                raise AssertionError('Expected OAuth redirect after logging in')
+                      browser=browser) as response:
+                assert evidence_token is not None, 'Unexpected additional authentication challenge'
+                probe = decode(response)
+                assert probe['action'].startswith(issuer + '/login-actions/')
+                evidence_url = issuer + '/charkhoone-otp-evidence/resolve'
+                requested = dict(realm=REALM, clientId=client, sessionId=probe['handle'], purpose='Login')
+                for bad_token in (None, wrong_token):
+                    try:
+                        with call(evidence_url, body=requested, token=bad_token):
+                            raise AssertionError('Unauthorized evidence access')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                evidence = decode(call(evidence_url, body=requested, token=evidence_token))
+                assert evidence['realm'] == REALM and evidence['clientId'] == client
+                assert evidence['sessionId'] == probe['handle'] and evidence['purpose'] == 'Login'
+                assert evidence['subject'] and evidence['roleIds']
+                assert evidence['customerRoleId'] in evidence['roleIds']
+                for invalid in (dict(requested, sessionId=probe['handle'] + 'x'),
+                                dict(requested, purpose='PasswordRecovery'),
+                                dict(requested, clientId='foreign')):
+                    try:
+                        with call(evidence_url, body=invalid, token=evidence_token):
+                            raise AssertionError('Unexpected foreign session evidence')
+                    except HTTPError as err:
+                        assert err.code == 403
+                with call(probe['action'], form={'continue': '1'}, browser=browser):
+                    raise AssertionError('Expected OAuth redirect after probe')
         except HTTPError as e:
             assert e.code == 302, f'Unexpected sign-in response {e.code}'
             location = e.headers['Location']
@@ -124,7 +152,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         return claims['sub'], set(roles)
 
     settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
-                    KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password)
+                    KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password,
+                    CHARKHOONE_OTP_EVIDENCE_REALM=REALM,
+                    CHARKHOONE_OTP_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
+                    CHARKHOONE_OTP_EVIDENCE_AUDIENCE=EVIDENCE_AUDIENCE,
+                    CHARKHOONE_OTP_EVIDENCE_APP_CLIENT=API,
+                    CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS=MOBILE + ',charkhoone-partner-web-rehearsal')
     with (work / 'server.log').open('w+') as log:
         proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
                                  '--import-realm', '--http-port=0', '--http-host=127.0.0.1',
@@ -290,6 +323,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             effective = decode(call(manager_mapping + '/composite', token=token))
             assert all(r['name'] != 'brokerage-staff-manager' for r in effective)
             if otp_session_rehearsal:
+                evidence_secret = secrets.token_urlsafe(32)
+                evidence_client = dict(otp_service, clientId=EVIDENCE_CLIENT, secret=evidence_secret,
+                    protocolMappers=[dict(name='Session evidence only', protocol='openid-connect',
+                        protocolMapper='oidc-audience-mapper', config={'included.custom.audience': EVIDENCE_AUDIENCE,
+                        'access.token.claim': 'true', 'id.token.claim': 'false'})])
+                assert call(f'{admin}/clients', token=token, body=evidence_client).status == 201
+                evidence_token = decode(call(endpoint, form=dict(client_id=EVIDENCE_CLIENT,
+                    client_secret=evidence_secret, grant_type='client_credentials')))['access_token']
                 # A separate required flow on the disposable clients only. Password
                 # verification remains mandatory; the probe cannot replace it.
                 alias = 'otp-session-evidence-rehearsal'
@@ -310,8 +351,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     config = found[0]
                     config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
                     assert call(f"{admin}/clients/{config['id']}", method='PUT', token=token, body=config).status == 204
-                assert login('ordinary', plain_password) == (plain_id, {'customer'})
-                assert login('ordinary', plain_password, web_client, web_callback, web_secret) == (plain_id, {'customer'})
+                assert login('ordinary', plain_password, evidence_token=evidence_token,
+                             wrong_token=access) == (plain_id, {'customer'})
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
+                             evidence_token=evidence_token, wrong_token=access) == (plain_id, {'customer'})
                 # The probe writes a non-identifying success marker only after
                 # actual root/client/tab/user re-resolution and negative checks.
                 log.flush()
