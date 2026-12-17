@@ -594,6 +594,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
+                                CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
@@ -932,11 +933,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 prior = {}
                 assert login('ordinary', plain_password, web_client, web_callback, web_secret,
                              token_capture=prior) == (plain_id, {'customer'})
-                def recovery_page(mobile):
+                def recovery_page(mobile, client=MOBILE, callback=CALLBACK):
                     browser = opener()
                     verifier = secrets.token_urlsafe(55)
                     pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
-                    recovery_params = dict(params, state=secrets.token_urlsafe(18), code_challenge=pkce)
+                    recovery_params = dict(params, client_id=client, redirect_uri=callback,
+                                           state=secrets.token_urlsafe(18), code_challenge=pkce)
                     with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(recovery_params)}', browser=browser) as r:
                         page = r.read().decode()
                     assert 'رمز عبورم را فراموش کرده‌ام' in page
@@ -982,6 +984,60 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                              expect_password_rejection=True) is None
                 assert login('ordinary', recovered, web_client, web_callback, web_secret) == (plain_id, {'customer'})
                 print('PASS: purpose-bound password recovery, no automatic OAuth login, previous refresh revoked')
+                # Staff recovery is available on the configured web client only.
+                # Age the disposable staff login admission timestamp, not its
+                # consumption or expiry, to preserve the shared send budget.
+                staff_age = Path(str(age) + '.staff')
+                staff_age.touch()
+                deadline = time.monotonic() + 15
+                while not Path(str(staff_age) + '.done').exists() and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                assert Path(str(staff_age) + '.done').exists()
+                wrong_client, wrong_page = recovery_page('09120000004')
+                assert not code_file.exists()
+                with call(form_action(wrong_page), form=dict(operation='verify', code='123456'), browser=wrong_client) as r:
+                    assert 'کد واردشده معتبر نیست.' in r.read().decode()
+                # Switch only the disposable web client to the OTP form.
+                config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
+                assert call(f"{admin}/clients/{config['id']}", method='PUT',
+                            token=fresh_admin_token, body=config).status == 204
+                browser, page = recovery_page('09120000004', web_client, web_callback)
+                assert code_file.exists()
+                code = code_file.read_text()
+                code_file.unlink()
+                wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                with call(form_action(page), form=dict(operation='verify', code=wrong), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'otp-code' in page and 'password-new' not in page
+                try:
+                    page = call(form_action(page), form=dict(operation='verify', code=code), browser=browser).read().decode()
+                except HTTPError as err:
+                    target = err.headers.get('Location', '')
+                    assert err.code == 302 and target.startswith(issuer + '/login-actions/required-action?')
+                    page = call(target, browser=browser).read().decode()
+                assert 'password-new' in page and 'password-confirm' in page
+                staff_recovered = secrets.token_urlsafe(28) + 'Aa1!'
+                with call(form_action(page), form={'password-new': staff_recovered, 'password-confirm': staff_recovered}, browser=browser) as r:
+                    assert r.status == 200 and 'password-new' not in r.read().decode()
+                for old_session in (staff_otp_session, staff_session):
+                    try:
+                        with call(f'{issuer}/protocol/openid-connect/token', form=dict(client_id=web_client,
+                                  client_secret=web_secret, grant_type='refresh_token', refresh_token=old_session['refresh_token'])):
+                            raise AssertionError('Prior staff refresh survived recovery')
+                    except HTTPError as err:
+                        assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
+                config['authenticationFlowBindingOverrides'] = {'browser': browser_flow['id']}
+                assert call(f"{admin}/clients/{config['id']}", method='PUT',
+                            token=fresh_admin_token, body=config).status == 204
+                assert login('staff-initial-fixture', staff_password, web_client, web_callback, web_secret,
+                             expect_password_rejection=True) is None
+                staff_after_recovery = {}
+                assert login('staff-initial-fixture', staff_recovered, web_client, web_callback, web_secret,
+                             token_capture=staff_after_recovery) == (staff_id, set())
+                claims = jwt_payload(staff_after_recovery['access_token'])
+                assert claims['sub'] == staff_id and claims['phone_number'] == '09120000004'
+                assert claims['phone_number_verified'] is True
+                print('PASS: staff recovery, prior sessions revoked, no automatic OAuth login')
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')

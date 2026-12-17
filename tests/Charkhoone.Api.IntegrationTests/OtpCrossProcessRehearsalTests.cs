@@ -117,7 +117,7 @@ public sealed class OtpCrossProcessRehearsalTests
             builder.Services.AddSingleton(sp => new KeycloakStaffLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
                 Required("OTP_FIXTURE_EVIDENCE_SECRET"), [Required("OTP_FIXTURE_STAFF_CLIENT")],
                 (Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_ROLES") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
-                Required("OTP_FIXTURE_CUSTOMER_ROLE"), sp.GetRequiredService<IServiceScopeFactory>(), registry));
+                Required("OTP_FIXTURE_CUSTOMER_ROLE"), sp.GetRequiredService<IServiceScopeFactory>(), registry, recoveryEnabled: true));
         }
         builder.Services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
             Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver, sp.GetService<IStaffInitialPasswordFlowResolver>(),
@@ -142,6 +142,7 @@ public sealed class OtpCrossProcessRehearsalTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var age = Required("OTP_FIXTURE_AGE");
         var aged = false;
+        var staffAged = false;
         var activated = false;
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
         {
@@ -206,10 +207,21 @@ public sealed class OtpCrossProcessRehearsalTests
                 await File.WriteAllTextAsync(age + ".done", "done", timeout.Token);
                 aged = true;
             }
+            if (staffEnabled && !staffAged && File.Exists(age + ".staff"))
+            {
+                await using var ageStaff = new NpgsqlCommand("""
+                    UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
+                    WHERE purpose = 'Login' AND mobile = '09120000004'
+                    """, setup);
+                Assert.Equal(1, await ageStaff.ExecuteNonQueryAsync(timeout.Token));
+                await File.WriteAllTextAsync(age + ".staff.done", "done", timeout.Token);
+                staffAged = true;
+            }
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
-        Assert.Equal(staffEnabled ? 9 : 7, sms.Calls);
+        Assert.Equal(staffEnabled ? 10 : 7, sms.Calls);
+        Assert.Equal(staffEnabled, staffAged);
         Assert.Equal(staffEnabled, activated);
         if (staffEnabled)
         {
@@ -237,6 +249,14 @@ public sealed class OtpCrossProcessRehearsalTests
             staffLogin.Parameters.AddWithValue("realm", realm);
             staffLogin.Parameters.AddWithValue("subject", staffSubject!);
             Assert.Equal(1L, await staffLogin.ExecuteScalarAsync());
+            await using var staffRecovery = new NpgsqlCommand("""
+                SELECT count(*) FROM identity_otp.challenges WHERE realm = @realm AND subject = @subject
+                    AND mobile = '09120000004' AND purpose = 'PasswordRecovery' AND state = 'Consumed'
+                    AND attempts = 2 AND revision = 3
+                """, setup);
+            staffRecovery.Parameters.AddWithValue("realm", realm);
+            staffRecovery.Parameters.AddWithValue("subject", staffSubject!);
+            Assert.Equal(1L, await staffRecovery.ExecuteScalarAsync());
         }
         await using var recovery = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
@@ -246,7 +266,7 @@ public sealed class OtpCrossProcessRehearsalTests
         Assert.Equal(1L, await recovery.ExecuteScalarAsync());
         await using var recoveryTotal = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'PasswordRecovery'", setup);
-        Assert.Equal(1L, await recoveryTotal.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 2L : 1L, await recoveryTotal.ExecuteScalarAsync());
         await using var check = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3

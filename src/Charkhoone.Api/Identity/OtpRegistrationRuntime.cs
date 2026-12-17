@@ -69,6 +69,8 @@ public static class OtpRegistrationRuntime
                 settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
         }
+        if (config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled") && !config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
+            throw new InvalidOperationException("Staff recovery requires staff login configuration.");
         if (config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
         {
             if (!config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
@@ -77,7 +79,8 @@ public static class OtpRegistrationRuntime
                 List("IdentityOtp:StaffInitialPasswordClients"),
                 (config["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] ?? "").Split(',',
                     StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), customerRole,
-                sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+                sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<PostgresVerifiedMobileRegistry>(),
+                config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled")));
         }
         services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(settings, evidenceClient, evidenceSecret,
             sp.GetRequiredService<KeycloakOtpLoginFlowResolver>(), sp.GetService<IStaffInitialPasswordFlowResolver>(),

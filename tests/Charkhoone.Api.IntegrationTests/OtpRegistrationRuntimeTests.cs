@@ -27,10 +27,12 @@ public sealed class OtpRegistrationRuntimeTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes(bool staffEnabled, bool staffLoginEnabled)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes(bool staffEnabled, bool staffLoginEnabled, bool staffRecoveryEnabled)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -61,11 +63,17 @@ public sealed class OtpRegistrationRuntimeTests
                 ["CentralAccountProvisioning:Enabled"] = "true",
                 ["IdentityOtp:StaffInitialPasswordEnabled"] = "true",
                 ["IdentityOtp:StaffLoginEnabled"] = staffLoginEnabled.ToString(),
+                ["IdentityOtp:StaffRecoveryEnabled"] = staffRecoveryEnabled.ToString(),
                 ["IdentityOtp:StaffInitialPasswordClients"] = "web",
                 ["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] = "",
             });
         }
         builder.Services.AddSingleton<IOtpSmsTransport>(_ => SmsIrOtpTransport.FromConfiguration(builder.Configuration));
+        if (staffRecoveryEnabled && !staffLoginEnabled)
+        {
+            Assert.Throws<InvalidOperationException>(() => builder.Services.AddOtpRegistrationRuntime(builder.Configuration));
+            return;
+        }
         Assert.True(builder.Services.AddOtpRegistrationRuntime(builder.Configuration));
         await using var app = builder.Build();
         app.MapOtpRegistrationRuntime();

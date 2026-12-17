@@ -33,6 +33,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     static final String IDENTIFIED_MOBILE = "charkhoone.otp.identified-mobile";
     static final String RECOVERY_MODE = "charkhoone.otp.recovery-mode";
     static final String STAFF_LOGIN = "charkhoone.otp.staff-login";
+    static final String STAFF_RECOVERY_PROVEN = "charkhoone.otp.staff-recovery-proven";
     static final String RECOVERY_PROVEN_SUBJECT = "charkhoone.otp.recovery-proven-subject";
     static final String RECOVERY_PROVEN_MOBILE = "charkhoone.otp.recovery-proven-mobile";
 
@@ -81,6 +82,11 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 OtpBridgeClient.configured(realm.getName()) != null;
     }
 
+    static boolean staffRecoveryEnabled(RealmModel realm, String clientId) {
+        return staffLoginEnabled(realm, clientId) && recoveryEnabled(realm) &&
+                "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED"));
+    }
+
     static boolean permittedStaff(RealmModel realm, UserModel user) {
         var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
         var roleIds = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS");
@@ -103,7 +109,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if ("true".equals(auth.getAuthNote(STAFF_LOGIN))) {
             if (!staffLoginEnabled(context.getRealm(), e.clientId()) ||
                     !"true".equals(auth.getAuthNote(PHONE_MODE)) ||
-                    "true".equals(auth.getAuthNote(RECOVERY_MODE)) ||
+                    ("true".equals(auth.getAuthNote(RECOVERY_MODE)) && !staffRecoveryEnabled(context.getRealm(), e.clientId())) ||
                     !permittedStaff(context.getRealm(), context.getUser())) return null;
         } else if (!permittedUser(context.getRealm(), context.getUser(),
                         "true".equals(auth.getAuthNote(PHONE_MODE)))) return null;
@@ -271,8 +277,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             var bridge = OtpBridgeClient.configured(c.getRealm().getName());
             var subject = bridge == null ? null : bridge.identify(c.getRealm().getName(),
                     s.getClient().getClientId(), mobile);
-            if (subject == null && !recovery && bridge != null &&
-                    staffLoginEnabled(c.getRealm(), s.getClient().getClientId())) {
+            if (subject == null && bridge != null &&
+                    (recovery ? staffRecoveryEnabled(c.getRealm(), s.getClient().getClientId()) :
+                        staffLoginEnabled(c.getRealm(), s.getClient().getClientId()))) {
                 subject = bridge.identifyStaff(c.getRealm().getName(), s.getClient().getClientId(), mobile);
                 staff = subject != null;
             }
@@ -365,12 +372,14 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                                 : bridge.identify(e.realm(), e.clientId(), originalMobile))) {
                         blockPhone(c, message); return;
                     }
+                    boolean staffRecovery = recovery && "true".equals(s.getAuthNote(STAFF_LOGIN));
                     clear(c);
                     if (recovery) {
                         var action = c.getRealm().getRequiredActionProviderByAlias("UPDATE_PASSWORD");
                         if (!recoveryEnabled(c.getRealm()) || action == null || !action.isEnabled()) { deny(c); return; }
                         s.setAuthNote(RECOVERY_PROVEN_SUBJECT, e.subject());
                         s.setAuthNote(RECOVERY_PROVEN_MOBILE, originalMobile);
+                        if (staffRecovery) s.setAuthNote(STAFF_RECOVERY_PROVEN, "true");
                         s.addRequiredAction("UPDATE_PASSWORD");
                         s.setAuthNote(org.keycloak.services.managers.AuthenticationManager.END_AFTER_REQUIRED_ACTIONS, "true");
                     }

@@ -35,17 +35,21 @@ public final class ManagedUpdatePassword extends UpdatePassword {
         var auth = context.getAuthenticationSession();
         var subject = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_SUBJECT);
         var mobile = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_MOBILE);
-        if (subject != null || mobile != null) {
+        boolean staff = "true".equals(auth.getAuthNote(OtpLoginAuthenticator.STAFF_RECOVERY_PROVEN));
+        if (subject != null || mobile != null || staff) {
             var user = context.getUser();
             if (!OtpLoginAuthenticator.recoveryEnabled(context.getRealm()) ||
                     subject == null || mobile == null || user == null || !subject.equals(user.getId()) ||
-                    !OtpLoginAuthenticator.permittedUser(context.getRealm(), user, true) ||
+                    !(staff ? OtpLoginAuthenticator.staffRecoveryEnabled(context.getRealm(), auth.getClient().getClientId()) &&
+                        OtpLoginAuthenticator.permittedStaff(context.getRealm(), user) :
+                        OtpLoginAuthenticator.permittedUser(context.getRealm(), user, true)) ||
                     !"true".equals(auth.getAuthNote(org.keycloak.services.managers.AuthenticationManager.END_AFTER_REQUIRED_ACTIONS))) {
                 context.failure(); return;
             }
             try {
                 var bridge = OtpBridgeClient.configured(context.getRealm().getName());
-                if (bridge == null || !subject.equals(bridge.identify(context.getRealm().getName(),
+                if (bridge == null || !subject.equals(staff ? bridge.identifyStaff(context.getRealm().getName(),
+                        auth.getClient().getClientId(), mobile) : bridge.identify(context.getRealm().getName(),
                         auth.getClient().getClientId(), mobile))) { context.failure(); return; }
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt(); context.failure(); return;
