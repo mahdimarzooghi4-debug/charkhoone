@@ -77,14 +77,19 @@ final class OtpBridgeClient {
 
     private Map<?, ?> call(String operation, ActiveOtpSession.Evidence e, UUID id, long revision, String code)
             throws IOException, InterruptedException {
+        return call(operation, e.realm(), e.clientId(), e.handle(), "Login", id, revision, code);
+    }
+
+    private Map<?, ?> call(String operation, String realm, String clientId, String handle, String purpose,
+            UUID id, long revision, String code) throws IOException, InterruptedException {
         var token = token();
         if (token == null) return null;
         var body = new LinkedHashMap<String,Object>();
-        body.put("flow", Map.of("realm", e.realm(), "clientId", e.clientId(),
-                "sessionId", e.handle(), "purpose", "Login"));
+        body.put("flow", Map.of("realm", realm, "clientId", clientId, "sessionId", handle, "purpose", purpose));
         if (id != null) {
             body.put("challengeId", id.toString());
-            body.put("expectedRevision", revision);
+            if (!"reserve".equals(operation) && !"complete".equals(operation))
+                body.put("expectedRevision", revision);
         }
         if ("verify".equals(operation)) body.put("code", code);
         return read(HttpRequest.newBuilder(bridge.resolve(operation)).timeout(Duration.ofSeconds(15))
@@ -107,7 +112,10 @@ final class OtpBridgeClient {
 
     Receipt send(ActiveOtpSession.Evidence e, UUID id, long revision)
             throws IOException, InterruptedException {
-        var body = call(id == null ? "issue" : "resend", e, id, revision, null);
+        return receipt(call(id == null ? "issue" : "resend", e, id, revision, null), id);
+    }
+
+    private Receipt receipt(Map<?, ?> body, UUID id) {
         if (body == null || !(body.get("status") instanceof String status)) return null;
         if ("NotAdmitted".equals(status)) return new Receipt(status, null, -1);
         if (!"AwaitingCode".equals(status) && !"SendUnconfirmed".equals(status) && !"Expired".equals(status))
@@ -117,6 +125,28 @@ final class OtpBridgeClient {
         var challenge = UUID.fromString(raw);
         if (challenge.equals(new UUID(0, 0)) || challenge.equals(id)) return null;
         return new Receipt(status, challenge, rev.longValue());
+    }
+
+    Receipt sendRegistration(RegistrationSession.Handle h, UUID id, long revision)
+            throws IOException, InterruptedException {
+        return receipt(call(id == null ? "issue" : "resend", h.realm(), h.clientId(), h.value(),
+                "Registration", id, revision, null), id);
+    }
+
+    String verifyRegistration(RegistrationSession.Handle h, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var body = call("verify", h.realm(), h.clientId(), h.value(), "Registration", id, revision, code);
+        return body != null && body.get("result") instanceof String result ? result : null;
+    }
+
+    String reserve(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("reserve", h.realm(), h.clientId(), h.value(), "Registration", id, 0, null);
+        return body != null && body.get("subject") instanceof String subject ? subject : null;
+    }
+
+    boolean complete(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("complete", h.realm(), h.clientId(), h.value(), "Registration", id, 0, null);
+        return body != null && Boolean.TRUE.equals(body.get("completed"));
     }
 
     String verify(ActiveOtpSession.Evidence e, UUID id, long revision, String code)

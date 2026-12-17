@@ -66,10 +66,12 @@ public sealed class OtpCrossProcessRehearsalTests
 
         var options = new OtpIssuerBridgeOptions(authority, Required("OTP_FIXTURE_AUDIENCE"),
             "charkhoone-api", Required("OTP_FIXTURE_SERVICE"), Required("OTP_FIXTURE_SERVICE_SUB"), realm, clients);
-        using var resolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
+        using var loginResolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
             Required("OTP_FIXTURE_EVIDENCE_SECRET"), Required("OTP_FIXTURE_CUSTOMER_ROLE"),
             Required("OTP_FIXTURE_ROLES").Split(','), registry);
-        var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), mobiles);
+        using var resolver = new KeycloakOtpRegistrationFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
+            Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver);
+        var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), [.. mobiles, "09120000002", "09120000003"]);
         var operations = new OtpIssuerOperations(new OtpDeliveryCoordinator(store, sms));
         using var cert = X509Certificate2.CreateFromPemFile(Required("OTP_FIXTURE_CERT"), Required("OTP_FIXTURE_KEY"));
         var builder = WebApplication.CreateBuilder();
@@ -79,27 +81,53 @@ public sealed class OtpCrossProcessRehearsalTests
         builder.Services.AddOtpIssuerBridgeCandidate(options);
         builder.Services.AddSingleton(registry);
         builder.Services.AddSingleton<IOtpIssuerFlowResolver>(resolver);
+        builder.Services.AddSingleton<IOtpRegistrationFlowResolver>(resolver);
         builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
         await using var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapOtpIssuerBridgeCandidate();
         app.MapOtpMobileLookupCandidate();
+        app.MapOtpRegistrationCandidate();
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var age = Required("OTP_FIXTURE_AGE");
+        var aged = false;
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
+        {
+            if (!aged && File.Exists(age))
+            {
+                // Disposable fixture only. Advance the shared send window so
+                // the new accounts can immediately exercise subsequent login.
+                await using var ageCommand = new NpgsqlCommand("""
+                    UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
+                    WHERE purpose = 'Registration'
+                    """, setup);
+                await ageCommand.ExecuteNonQueryAsync(timeout.Token);
+                await File.WriteAllTextAsync(age + ".done", "done", timeout.Token);
+                aged = true;
+            }
             await Task.Delay(200, timeout.Token);
+        }
         await app.StopAsync();
-        Assert.Equal(2, sms.Calls);
+        Assert.Equal(6, sms.Calls);
         await using var check = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
             """, setup);
-        Assert.Equal(2L, await check.ExecuteScalarAsync());
+        Assert.Equal(4L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(2L, await total.ExecuteScalarAsync());
+        Assert.Equal(4L, await total.ExecuteScalarAsync());
+        await using var registrations = new NpgsqlCommand("""
+            SELECT count(*) FROM identity_otp.mobile_bindings b
+            JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
+            WHERE b.mobile IN ('09120000002', '09120000003') AND b.state = 'Bound'
+              AND b.subject = b.reserved_subject AND c.purpose = 'Registration'
+              AND c.state = 'Consumed' AND c.attempts = 2 AND c.revision = 3
+            """, setup);
+        Assert.Equal(2L, await registrations.ExecuteScalarAsync());
     }
 
     private sealed class FixtureSms(string path, string[] allowedMobiles) : IOtpSmsTransport

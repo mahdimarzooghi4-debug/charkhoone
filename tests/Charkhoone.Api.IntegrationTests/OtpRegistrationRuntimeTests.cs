@@ -1,0 +1,71 @@
+using Charkhoone.Api.Identity;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Charkhoone.Api.IntegrationTests;
+
+public sealed class OtpRegistrationRuntimeTests
+{
+    [Fact]
+    public void RegistrationIsOffByDefaultAndRequiresConfiguration()
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder().Build();
+        Assert.False(services.AddOtpRegistrationRuntime(config));
+        Assert.Empty(services);
+        config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["IdentityOtp:Enabled"] = "true",
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => services.AddOtpRegistrationRuntime(config));
+    }
+
+    [Fact]
+    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:Authority"] = "https://issuer.example/realms/test",
+            ["Authentication:Audience"] = "application",
+            ["IdentityOtp:Enabled"] = "true",
+            ["IdentityOtp:BridgeAudience"] = "bridge",
+            ["IdentityOtp:ServiceClient"] = "issuer",
+            ["IdentityOtp:ServiceSubject"] = "service-subject",
+            ["IdentityOtp:Realm"] = "test",
+            ["IdentityOtp:AllowedClients"] = "web,mobile",
+            ["IdentityOtp:EvidenceClient"] = "evidence",
+            ["IdentityOtp:EvidenceSecret"] = "fixture",
+            ["IdentityOtp:CustomerRoleId"] = "customer",
+            ["IdentityOtp:AllowedRoleIds"] = "customer",
+            ["IdentityOtp:ConnectionString"] = "Host=localhost;Database=fixture;Username=fixture",
+            ["IdentityOtp:MacKeyId"] = "fixture",
+            ["IdentityOtp:MacKeyBase64"] = Convert.ToBase64String(new byte[32]),
+            ["IdentityMessaging:Mode"] = "SmsIr",
+            ["IdentityMessaging:SmsIr:ApiKey"] = "fixture",
+            ["IdentityMessaging:SmsIr:TemplateId"] = "1",
+        });
+        builder.Services.AddSingleton<IOtpSmsTransport>(_ => SmsIrOtpTransport.FromConfiguration(builder.Configuration));
+        Assert.True(builder.Services.AddOtpRegistrationRuntime(builder.Configuration));
+        await using var app = builder.Build();
+        app.MapOtpRegistrationRuntime();
+        Assert.IsType<KeycloakOtpRegistrationFlowResolver>(app.Services.GetRequiredService<IOtpIssuerFlowResolver>());
+        Assert.Same(app.Services.GetRequiredService<IOtpIssuerFlowResolver>(),
+            app.Services.GetRequiredService<IOtpRegistrationFlowResolver>());
+        Assert.IsType<OtpIssuerOperations>(app.Services.GetRequiredService<IOtpIssuerOperations>());
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
+            .OfType<RouteEndpoint>().ToArray();
+        Assert.Equal(6, routes.Length);
+        Assert.All(routes, route =>
+        {
+            Assert.StartsWith("/internal/identity/otp/", route.RoutePattern.RawText);
+            Assert.Contains(route.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy == OtpIssuerBridge.Policy);
+        });
+    }
+}

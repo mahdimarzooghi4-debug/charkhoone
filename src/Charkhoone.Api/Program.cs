@@ -103,6 +103,7 @@ builder.Services.AddInfrastructure(
     builder.Configuration,
     allowDevelopmentMocks: builder.Environment.IsDevelopment(),
     databasePoolName: "Charkhoone.Api.Postgres");
+var otpRegistrationEnabled = builder.Services.AddOtpRegistrationRuntime(builder.Configuration);
 builder.Services.AddCharkhooneObservability(builder.Configuration, "Charkhoone.Api");
 builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
 {
@@ -191,6 +192,7 @@ api.MapMobileAccountEndpoints();
 api.MapContractEndpoints();
 api.MapPilotOperationsEndpoints();
 api.MapPlatformUserEndpoints();
+if (otpRegistrationEnabled) app.MapOtpRegistrationRuntime();
 
 app.Run();
 

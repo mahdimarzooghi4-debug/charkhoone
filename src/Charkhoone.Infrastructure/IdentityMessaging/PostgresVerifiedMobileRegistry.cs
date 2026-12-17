@@ -11,7 +11,19 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
     // True means NEW reservation committed, never a replay authorization to create a user.
     // A caller losing the acknowledgement must not create another issuer account.
     public async Task<bool> ReserveNewRegistrationAsync(Guid challengeId, OtpBinding registration,
+        CancellationToken ct = default) => await ReserveAsync(challengeId, registration, null, ct);
+
+    // The subject is generated here and committed with the reservation. Only a
+    // newly committed reservation returns it; a lost acknowledgement is never retried.
+    public async Task<string?> ReserveProvisioningAsync(Guid challengeId, OtpBinding registration,
         CancellationToken ct = default)
+    {
+        var subject = Guid.NewGuid().ToString("D");
+        return await ReserveAsync(challengeId, registration, subject, ct) ? subject : null;
+    }
+
+    private async Task<bool> ReserveAsync(Guid challengeId, OtpBinding registration, string? subject,
+        CancellationToken ct)
     {
         if (!ValidRegistration(registration) || challengeId == Guid.Empty) return false;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -21,14 +33,15 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         var now = await ClockAsync(connection, tx, ct);
         await using var insert = new NpgsqlCommand("""
             INSERT INTO identity_otp.mobile_bindings
-                (realm, mobile, registration_challenge_id, client_id, auth_session_id, state)
-            SELECT realm, mobile, id, client_id, auth_session_id, 'Reserved'
+                (realm, mobile, registration_challenge_id, client_id, auth_session_id, state, reserved_subject)
+            SELECT realm, mobile, id, client_id, auth_session_id, 'Reserved', @subject
             FROM identity_otp.challenges
             WHERE id = @id AND expires_utc_ticks > @now
             ON CONFLICT DO NOTHING
             """, connection, tx);
         insert.Parameters.AddWithValue("id", challengeId);
         insert.Parameters.AddWithValue("now", now.UtcTicks);
+        insert.Parameters.Add("subject", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)subject ?? DBNull.Value;
         if (await insert.ExecuteNonQueryAsync(ct) != 1) return false;
         await tx.CommitAsync(ct);
         return true;
@@ -40,7 +53,17 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
     // That cross-system provisioning proof is NOT implemented here.
     // No success replay, reassignment, override, phone change or recovery.
     public async Task<bool> CompleteNewRegistrationAsync(Guid challengeId, OtpBinding registration,
-        string issuerCreatedSubject, CancellationToken ct = default)
+        string issuerCreatedSubject, CancellationToken ct = default) =>
+        await CompleteAsync(challengeId, registration, issuerCreatedSubject, false, ct);
+
+    // Called only after the reverse issuer channel confirms the committed new
+    // account for this session. A legacy reservation cannot use this path.
+    public async Task<bool> CompleteProvisioningAsync(Guid challengeId, OtpBinding registration,
+        string issuerCreatedSubject, CancellationToken ct = default) =>
+        await CompleteAsync(challengeId, registration, issuerCreatedSubject, true, ct);
+
+    private async Task<bool> CompleteAsync(Guid challengeId, OtpBinding registration,
+        string issuerCreatedSubject, bool provisioned, CancellationToken ct)
     {
         if (!ValidRegistration(registration) || challengeId == Guid.Empty ||
             string.IsNullOrWhiteSpace(issuerCreatedSubject)) return false;
@@ -57,10 +80,13 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
               AND b.realm = c.realm AND b.mobile = c.mobile
               AND b.client_id = c.client_id AND b.auth_session_id = c.auth_session_id
               AND b.state = 'Reserved' AND c.expires_utc_ticks > @now
+              AND ((@provisioned AND b.reserved_subject = @subject) OR
+                   (NOT @provisioned AND b.reserved_subject IS NULL))
             """, connection, tx);
         update.Parameters.AddWithValue("id", challengeId);
         update.Parameters.AddWithValue("subject", issuerCreatedSubject);
         update.Parameters.AddWithValue("now", now.UtcTicks);
+        update.Parameters.AddWithValue("provisioned", provisioned);
         try
         {
             if (await update.ExecuteNonQueryAsync(ct) != 1) return false;
@@ -86,6 +112,20 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         string.IsNullOrWhiteSpace(realm) || string.IsNullOrWhiteSpace(subject)
             ? Task.FromResult<string?>(null)
             : LookupAsync(realm, subject, byMobile: false, ct);
+
+    // Distinguishes an account created by the verified registration protocol
+    // from a legacy binding. It grants no application role or resource access.
+    public async Task<bool> IsProvisionedSubjectAsync(string realm, string subject, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings
+              WHERE realm = @realm AND subject = @subject AND reserved_subject = subject AND state = 'Bound')
+            """, connection);
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("subject", subject);
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
 
     private async Task<string?> LookupAsync(string realm, string value, bool byMobile, CancellationToken ct)
     {
