@@ -7,7 +7,7 @@ namespace Charkhoone.Application.IdentityMessaging;
 // Internal issuer-only security kernel. Never serialize these objects to a client.
 // A transition is merely a candidate until committed by an authoritative atomic store.
 public enum OtpPurpose { Registration, Login, InitialPassword, PasswordRecovery, PasswordChange }
-public enum OtpChallengeState { PendingSend, AwaitingCode, SendUnconfirmed, Consumed, Exhausted, Expired }
+public enum OtpChallengeState { PendingSend, AwaitingCode, SendUnconfirmed, Consumed, Exhausted, Expired, Superseded }
 public enum OtpTransitionResult { Rejected, Stale, SendRecorded, Incorrect, Exhausted, Expired, ConsumeCandidate }
 
 public sealed class OtpChallengePolicy
@@ -158,6 +158,17 @@ public sealed class OtpChallengeKernel : IDisposable
         var exhausted = attempts >= current.MaxAttempts;
         return new(exhausted ? OtpTransitionResult.Exhausted : OtpTransitionResult.Incorrect,
             current.Advance(exhausted ? OtpChallengeState.Exhausted : OtpChallengeState.AwaitingCode, attempts));
+    }
+
+    // Internal persistence-only check. No code or digest is exposed to a client.
+    internal bool CanReplaceWithDifferentCode(OtpChallenge prior, string candidate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (prior.KeyId != _keyId || candidate.Length != prior.CodeLength)
+            return false;
+        var digest = Compute(prior.Id, prior.Binding, prior.ExpiresAt, prior.CodeLength, prior.MaxAttempts, candidate);
+        try { return !CryptographicOperations.FixedTimeEquals(digest, prior.Digest); }
+        finally { CryptographicOperations.ZeroMemory(digest); }
     }
 
     private byte[] Compute(Guid id, OtpBinding binding, DateTimeOffset expiresAt, int codeLength,

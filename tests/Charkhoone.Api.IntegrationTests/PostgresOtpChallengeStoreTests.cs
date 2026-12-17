@@ -138,4 +138,79 @@ public sealed class PostgresOtpChallengeStoreTests
         Assert.Single(global.OfType<IssuedOtpChallenge>());
         Assert.Null(await a.IssueAsync(first with { Mobile = "09120000003", AuthenticationSessionId = "global-denied" }, policy));
     }
+
+    [Fact]
+    public async Task RealPostgres_ExplicitResendSupersedesPriorAndPreservesCharges()
+    {
+        var baseConnection = Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
+            ?? "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
+        await using var isolated = new IsolatedQueueDatabase(baseConnection);
+        await isolated.Factory.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using var setup = await source.OpenConnectionAsync();
+        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "otp-challenge-store-candidate.sql"));
+        await using (var cmd = new NpgsqlCommand(sql, setup)) await cmd.ExecuteNonQueryAsync();
+        await using (var cmd = new NpgsqlCommand(
+            "INSERT INTO identity_otp.admission_policy VALUES (true, 100)", setup))
+            await cmd.ExecuteNonQueryAsync();
+
+        using var kernelA = new OtpChallengeKernel("test-key", new byte[32]);
+        using var kernelB = new OtpChallengeKernel("test-key", new byte[32]);
+        var a = new PostgresOtpChallengeStore(source, kernelA);
+        var b = new PostgresOtpChallengeStore(source, kernelB);
+        var policy = new OtpChallengePolicy(6, TimeSpan.FromMinutes(2), 5);
+        var binding = new OtpBinding("test-realm", "mobile", "session-a", OtpPurpose.Login,
+            "subject-a", "09120000000");
+        var first = (await a.IssueAsync(binding, policy))!;
+        var id = first.Challenge.Id;
+        Assert.Null(await a.ResendAsync(id, 0, binding, policy));
+        Assert.Equal(OtpStoreResult.SendRecorded, await a.RecordSendAsync(id, binding, 0, new(OtpSmsStatus.Accepted, 123)));
+        Assert.Null(await a.ResendAsync(id, 1, binding, policy));
+        await using (var age = new NpgsqlCommand("""
+            UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
+            """, setup)) await age.ExecuteNonQueryAsync();
+        Assert.Null(await a.ResendAsync(id, 0, binding, policy));
+        Assert.Null(await a.ResendAsync(id, 1, binding with { Subject = "foreign" }, policy));
+        Assert.Null(await a.IssueAsync(binding, policy));
+
+        // Retry the synthetic concurrent test only if both fresh random codes collided.
+        // No real provider send or retry occurs here.
+        IssuedOtpChallenge? replacement = null;
+        for (var attempt = 0; attempt < 4 && replacement is null; attempt++)
+        {
+            var results = await Task.WhenAll(a.ResendAsync(id, 1, binding, policy),
+                b.ResendAsync(id, 1, binding, policy));
+            var winners = results.OfType<IssuedOtpChallenge>().ToArray();
+            Assert.True(winners.Length <= 1);
+            replacement = winners.SingleOrDefault();
+        }
+        Assert.NotNull(replacement);
+        var next = replacement!;
+        Assert.NotEqual(first.Code, next.Code);
+        Assert.Equal(OtpStoreResult.Rejected, await a.VerifyAsync(id, binding, 2, first.Code));
+        Assert.Equal(OtpStoreResult.Rejected, await b.RecordSendAsync(id, binding, 2, new(OtpSmsStatus.Accepted, 999)));
+        Assert.Equal(OtpStoreResult.SendRecorded, await b.RecordSendAsync(next.Challenge.Id,
+            binding, 0, new(OtpSmsStatus.Accepted, 456)));
+        Assert.Equal(OtpStoreResult.Incorrect, await a.VerifyAsync(next.Challenge.Id, binding, 1, first.Code));
+        Assert.Equal(OtpStoreResult.ConsumptionCommitted, await b.VerifyAsync(next.Challenge.Id, binding, 2, next.Code));
+
+        await using (var read = new NpgsqlCommand("""
+            SELECT count(*), count(*) FILTER (WHERE state = 'Superseded'),
+                   count(*) FILTER (WHERE supersedes_id = @id)
+            FROM identity_otp.challenges
+            """, setup))
+        {
+            read.Parameters.AddWithValue("id", id);
+            await using var reader = await read.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(2L, reader.GetInt64(0));
+            Assert.Equal(1L, reader.GetInt64(1));
+            Assert.Equal(1L, reader.GetInt64(2));
+        }
+        await using (var age = new NpgsqlCommand("""
+            UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
+            """, setup)) await age.ExecuteNonQueryAsync();
+        Assert.Null(await a.ResendAsync(next.Challenge.Id, 3, binding, policy));
+        Assert.Null(await a.IssueAsync(binding, policy));
+    }
 }
