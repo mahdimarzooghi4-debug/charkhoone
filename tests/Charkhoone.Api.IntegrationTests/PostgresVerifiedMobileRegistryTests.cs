@@ -8,6 +8,99 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class PostgresVerifiedMobileRegistryTests
 {
     [Fact]
+    public async Task StaffInitialPasswordReservationSharesCustomerUniquenessAndNeverGrantsLogin()
+    {
+        var connection = Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
+            ?? "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
+        await using var isolated = new IsolatedQueueDatabase(connection);
+        await isolated.Factory.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using var setup = await source.OpenConnectionAsync();
+        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "otp-challenge-store-candidate.sql"));
+        await using (var command = new NpgsqlCommand(sql, setup)) await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand("INSERT INTO identity_otp.admission_policy VALUES (true, 100)", setup))
+            await command.ExecuteNonQueryAsync();
+        using var kernel = new OtpChallengeKernel("test-key", new byte[32]);
+        var store = new PostgresOtpChallengeStore(source, kernel);
+        var registry = new PostgresVerifiedMobileRegistry(source);
+        var otherRegistry = new PostgresVerifiedMobileRegistry(source);
+        var policy = new OtpChallengePolicy(6, TimeSpan.FromMinutes(2), 5);
+        var subject = Guid.NewGuid().ToString("D");
+        var staff = new OtpBinding("test-realm", "staff-web", "initial-a", OtpPurpose.InitialPassword, subject, "09120000000");
+        async Task<Guid> Consume(OtpBinding binding)
+        {
+            var issue = (await store.IssueAsync(binding, policy))!;
+            Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(issue.Challenge.Id, binding, 0, new(OtpSmsStatus.Accepted, 1)));
+            Assert.Equal(OtpStoreResult.ConsumptionCommitted, await store.VerifyAsync(issue.Challenge.Id, binding, 1, issue.Code));
+            return issue.Challenge.Id;
+        }
+        async Task AgeAdmission()
+        {
+            await using var age = new NpgsqlCommand("UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000", setup);
+            await age.ExecuteNonQueryAsync();
+        }
+        var pending = (await store.IssueAsync(staff, policy))!;
+        var id = pending.Challenge.Id;
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff));
+        Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(id, staff, 0, new(OtpSmsStatus.Accepted, 1)));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff));
+        Assert.Equal(OtpStoreResult.ConsumptionCommitted, await store.VerifyAsync(id, staff, 1, pending.Code));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff with { Subject = Guid.NewGuid().ToString("D") }));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff with { AuthenticationSessionId = "foreign" }));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff with { ClientId = "customer" }));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff with { Mobile = "09120000001" }));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff with { Purpose = OtpPurpose.Login }));
+        Assert.Single((await Task.WhenAll(registry.ReserveStaffInitialPasswordAsync(id, staff),
+            otherRegistry.ReserveStaffInitialPasswordAsync(id, staff))).Where(x => x));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff));
+        Assert.Null(await registry.FindBoundSubjectAsync(staff.Realm, staff.Mobile));
+        Assert.Null(await registry.FindBoundMobileAsync(staff.Realm, subject));
+        Assert.False(await registry.IsProvisionedSubjectAsync(staff.Realm, subject));
+        var customer = new OtpBinding(staff.Realm, "web", "registration-a", OtpPurpose.Registration, null, staff.Mobile);
+        await AgeAdmission();
+        var registration = await Consume(customer);
+        Assert.Null(await registry.ReserveProvisioningAsync(registration, customer));
+        Assert.False(await registry.CompleteProvisioningAsync(id, customer, subject));
+
+        var another = staff with { Mobile = "09120000001", AuthenticationSessionId = "initial-b" };
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(another), another));
+
+        var customerFirst = customer with { Mobile = "09120000002", AuthenticationSessionId = "registration-b" };
+        var customerId = await Consume(customerFirst);
+        var customerSubject = await registry.ReserveProvisioningAsync(customerId, customerFirst);
+        Assert.NotNull(customerSubject);
+        Assert.True(await registry.CompleteProvisioningAsync(customerId, customerFirst, customerSubject!));
+        await AgeAdmission();
+        var collision = staff with { Mobile = customerFirst.Mobile, Subject = Guid.NewGuid().ToString("D"), AuthenticationSessionId = "initial-c" };
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(collision), collision));
+        Assert.Equal(customerSubject, await registry.FindBoundSubjectAsync(customerFirst.Realm, customerFirst.Mobile));
+
+        var legacy = customer with { Mobile = "09120000004", AuthenticationSessionId = "legacy-registration" };
+        var legacyId = await Consume(legacy);
+        var legacySubject = Guid.NewGuid().ToString("D");
+        Assert.True(await registry.ReserveNewRegistrationAsync(legacyId, legacy));
+        Assert.True(await registry.CompleteNewRegistrationAsync(legacyId, legacy, legacySubject));
+        var existingIdentity = staff with { Subject = legacySubject, Mobile = "09120000005", AuthenticationSessionId = "legacy-collision" };
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(existingIdentity), existingIdentity));
+        var legacyAgainstStaff = customer with { Mobile = "09120000006", AuthenticationSessionId = "legacy-against-staff" };
+        var legacyAgainstStaffId = await Consume(legacyAgainstStaff);
+        Assert.True(await registry.ReserveNewRegistrationAsync(legacyAgainstStaffId, legacyAgainstStaff));
+        Assert.False(await registry.CompleteNewRegistrationAsync(legacyAgainstStaffId, legacyAgainstStaff, subject));
+
+        var expired = staff with { Mobile = "09120000003", Subject = Guid.NewGuid().ToString("D"), AuthenticationSessionId = "initial-d" };
+        var expiredId = await Consume(expired);
+        await using (var age = new NpgsqlCommand("""
+            UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 1800000000,
+                expires_utc_ticks = expires_utc_ticks - 1800000000 WHERE id = @id
+            """, setup))
+        {
+            age.Parameters.AddWithValue("id", expiredId);
+            await age.ExecuteNonQueryAsync();
+        }
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(expiredId, expired));
+    }
+
+    [Fact]
     public async Task ProvisioningRequiresExactReservedSubjectAndCannotBeReplayed()
     {
         var connection = Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")

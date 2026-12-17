@@ -79,7 +79,7 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
             WHERE b.registration_challenge_id = @id AND c.id = b.registration_challenge_id
               AND b.realm = c.realm AND b.mobile = c.mobile
               AND b.client_id = c.client_id AND b.auth_session_id = c.auth_session_id
-              AND b.state = 'Reserved' AND c.expires_utc_ticks > @now
+              AND b.state = 'Reserved' AND b.binding_purpose = 'Registration' AND c.expires_utc_ticks > @now
               AND ((@provisioned AND b.reserved_subject = @subject) OR
                    (NOT @provisioned AND b.reserved_subject IS NULL))
             """, connection, tx);
@@ -98,6 +98,50 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
             // Another number already belongs to that subject. Do not reassign either.
             return false;
         }
+    }
+
+    // Internal candidate: caller must first attest the exact staff issuer session
+    // and match the confirmed, immutable central provisioning request. The
+    // challenge is consumed by the ordinary OTP kernel, not by an admin.
+    // Shares the SAME unique realm/mobile and reserved-subject constraints as
+    // customer registration. No login binding, password action or activation.
+    public async Task<bool> ReserveStaffInitialPasswordAsync(Guid challengeId, OtpBinding binding,
+        CancellationToken ct = default)
+    {
+        if (challengeId == Guid.Empty || binding.Purpose != OtpPurpose.InitialPassword ||
+            !Guid.TryParseExact(binding.Subject, "D", out var subject) || subject == Guid.Empty ||
+            binding.Subject != subject.ToString("D") || !ValidMobile(binding.Mobile) ||
+            string.IsNullOrWhiteSpace(binding.Realm) || string.IsNullOrWhiteSpace(binding.ClientId) ||
+            string.IsNullOrWhiteSpace(binding.AuthenticationSessionId)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await using var locked = new NpgsqlCommand("""
+            SELECT id FROM identity_otp.challenges
+            WHERE id = @id AND realm = @realm AND client_id = @client AND auth_session_id = @session
+              AND mobile = @mobile AND purpose = 'InitialPassword' AND subject = @subject AND state = 'Consumed'
+            FOR UPDATE
+            """, connection, tx);
+        locked.Parameters.AddWithValue("id", challengeId);
+        locked.Parameters.AddWithValue("realm", binding.Realm);
+        locked.Parameters.AddWithValue("client", binding.ClientId);
+        locked.Parameters.AddWithValue("session", binding.AuthenticationSessionId);
+        locked.Parameters.AddWithValue("mobile", binding.Mobile);
+        locked.Parameters.AddWithValue("subject", subject.ToString("D"));
+        if (await locked.ExecuteScalarAsync(ct) is not Guid stored || stored != challengeId) return false;
+        var now = await ClockAsync(connection, tx, ct);
+        await using var insert = new NpgsqlCommand("""
+            INSERT INTO identity_otp.mobile_bindings
+                (realm, mobile, registration_challenge_id, binding_purpose, client_id, auth_session_id, state, reserved_subject)
+            SELECT realm, mobile, id, 'InitialPassword', client_id, auth_session_id, 'Reserved', subject
+            FROM identity_otp.challenges
+            WHERE id = @id AND expires_utc_ticks > @now
+            ON CONFLICT DO NOTHING
+            """, connection, tx);
+        insert.Parameters.AddWithValue("id", challengeId);
+        insert.Parameters.AddWithValue("now", now.UtcTicks);
+        if (await insert.ExecuteNonQueryAsync(ct) != 1) return false;
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     // Internal lookup only. No account existence or phone details may be exposed
@@ -120,7 +164,7 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = new NpgsqlCommand("""
             SELECT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings
-              WHERE realm = @realm AND subject = @subject AND reserved_subject = subject AND state = 'Bound')
+              WHERE realm = @realm AND subject = @subject AND reserved_subject = subject AND state = 'Bound' AND binding_purpose = 'Registration')
             """, connection);
         command.Parameters.AddWithValue("realm", realm);
         command.Parameters.AddWithValue("subject", subject);

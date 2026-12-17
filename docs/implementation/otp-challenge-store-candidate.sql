@@ -46,6 +46,7 @@ CREATE TABLE identity_otp.mobile_bindings (
     realm text NOT NULL CHECK (length(btrim(realm)) > 0),
     mobile text NOT NULL CHECK (mobile ~ '^09[0-9]{9}$'),
     registration_challenge_id uuid NOT NULL UNIQUE REFERENCES identity_otp.challenges(id),
+    binding_purpose text NOT NULL DEFAULT 'Registration' CHECK (binding_purpose IN ('Registration','InitialPassword')),
     client_id text NOT NULL CHECK (length(btrim(client_id)) > 0),
     auth_session_id text NOT NULL CHECK (length(btrim(auth_session_id)) > 0),
     state text NOT NULL CHECK (state IN ('Reserved','Bound')),
@@ -55,6 +56,11 @@ CREATE TABLE identity_otp.mobile_bindings (
     UNIQUE (realm, subject),
     UNIQUE (realm, reserved_subject),
     CHECK (state <> 'Bound' OR reserved_subject IS NULL OR subject = reserved_subject),
+    -- Initial-password proof is reservation only until the separate issuer onboarding contract is admitted.
+    CHECK (binding_purpose <> 'InitialPassword' OR (state = 'Reserved' AND reserved_subject IS NOT NULL)),
     CHECK ((state = 'Reserved' AND subject IS NULL) OR
            (state = 'Bound' AND subject IS NOT NULL AND length(btrim(subject)) > 0))
 );
+-- A reserved subject and a bound legacy subject occupy one shared identity slot.
+CREATE UNIQUE INDEX otp_mobile_bindings_identity ON identity_otp.mobile_bindings
+    (realm, COALESCE(subject, reserved_subject)) WHERE COALESCE(subject, reserved_subject) IS NOT NULL;
