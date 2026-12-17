@@ -25,6 +25,8 @@ REALM = 'charkhoone-stage'
 API = 'charkhoone-api'
 MOBILE = 'charkhoone-mobile-stage'
 CALLBACK = 'charkhoone://auth/callback'
+OTP_SERVICE = 'charkhoone-otp-issuer-rehearsal'
+OTP_AUDIENCE = 'charkhoone-otp-bridge-rehearsal'
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -110,6 +112,7 @@ def rehearsal(home: Path, work: Path) -> None:
         aud = claims['aud']
         assert claims['iss'] == issuer and API in ([aud] if isinstance(aud, str) else aud)
         assert claims['azp'] == client
+        assert OTP_AUDIENCE not in ([aud] if isinstance(aud, str) else aud)
         try:
             with call(f'{base}/admin/realms/{REALM}/users', token=result['access_token']):
                 raise AssertionError('An application account must not administer Keycloak')
@@ -157,6 +160,62 @@ def rehearsal(home: Path, work: Path) -> None:
             web = dict(mobile_template, clientId=web_client, publicClient=False,
                        secret=web_secret, redirectUris=[web_callback], webOrigins=[])
             assert call(f'{admin}/clients', token=token, body=web).status == 201
+            # Disposable dedicated OTP service identity: no browser or password grants,
+            # no full scope, no application or admin roles, one explicit audience.
+            otp_secret = secrets.token_urlsafe(32)
+            otp_service = dict(clientId=OTP_SERVICE, protocol='openid-connect', enabled=True,
+                               publicClient=False, bearerOnly=False, clientAuthenticatorType='client-secret',
+                               secret=otp_secret, standardFlowEnabled=False,
+                               directAccessGrantsEnabled=False, implicitFlowEnabled=False,
+                               serviceAccountsEnabled=True, fullScopeAllowed=False,
+                               defaultClientScopes=['basic'], optionalClientScopes=[],
+                               protocolMappers=[dict(name='OTP bridge dedicated audience',
+                                   protocol='openid-connect', protocolMapper='oidc-audience-mapper',
+                                   config={'included.custom.audience': OTP_AUDIENCE,
+                                           'access.token.claim': 'true', 'id.token.claim': 'false'})])
+            assert call(f'{admin}/clients', token=token, body=otp_service).status == 201
+            otp_clients = decode(call(f'{admin}/clients?clientId={OTP_SERVICE}', token=token))
+            assert len(otp_clients) == 1
+            otp_id = otp_clients[0]['id']
+            service_user = decode(call(f'{admin}/clients/{otp_id}/service-account-user', token=token))
+            assert service_user['enabled'] is True and service_user['serviceAccountClientId'] == OTP_SERVICE
+            endpoint = f'{issuer}/protocol/openid-connect/token'
+            service_grant = dict(client_id=OTP_SERVICE, client_secret=otp_secret, grant_type='client_credentials')
+            issued = decode(call(endpoint, form=service_grant))
+            assert 'refresh_token' not in issued
+            access = issued['access_token']
+            jwt = access.split('.')[1]
+            claims = json.loads(base64.urlsafe_b64decode(jwt + '=' * (-len(jwt) % 4)))
+            header = access.split('.')[0]
+            header = json.loads(base64.urlsafe_b64decode(header + '=' * (-len(header) % 4)))
+            assert header['alg'] == 'RS256'
+            assert claims['iss'] == issuer and claims['azp'] == OTP_SERVICE
+            assert claims['sub'] == service_user['id'] and claims['typ'] == 'Bearer'
+            aud = claims['aud']
+            assert ([aud] if isinstance(aud, str) else aud) == [OTP_AUDIENCE]
+            assert claims['exp'] > time.time()
+            assert not claims.get('charkhoone_roles')
+            assert API not in claims.get('resource_access', {})
+            assert 'realm-management' not in claims.get('resource_access', {})
+            # Introspect the actual signed access token at this issuer, not a local fake.
+            introspected = decode(call(f'{issuer}/protocol/openid-connect/token/introspect',
+                                       form=dict(client_id=OTP_SERVICE, client_secret=otp_secret, token=access)))
+            assert introspected['active'] is True and introspected['sub'] == service_user['id']
+            for route in ('users', 'clients', 'roles'):
+                try:
+                    with call(f'{admin}/{route}', token=access):
+                        raise AssertionError('OTP service must not administer Keycloak')
+                except HTTPError as err:
+                    assert err.code in (401, 403)
+            try:
+                with call(endpoint, form=dict(service_grant, client_secret=secrets.token_urlsafe(32))):
+                    raise AssertionError('Unexpected OTP service token with wrong secret')
+            except HTTPError as err:
+                assert err.code in (400, 401)
+            # Service client is not an end-user sign-in path.
+            for field in ('standardFlowEnabled', 'directAccessGrantsEnabled', 'implicitFlowEnabled', 'fullScopeAllowed'):
+                assert otp_clients[0][field] is False
+
             role_root = f'{admin}/clients/{client_id}/roles'
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
             assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
@@ -180,6 +239,13 @@ def rehearsal(home: Path, work: Path) -> None:
             assert login('multi-role', password) == (user_id, {'platform-admin'})
             plain_id, plain_password, _ = make_user('ordinary', ['customer'])
             assert login('ordinary', plain_password) == (plain_id, {'customer'})
+            try:
+                with call(endpoint, form=dict(client_id=OTP_SERVICE, client_secret=otp_secret,
+                          grant_type='password', username='ordinary', password=plain_password)):
+                    raise AssertionError('OTP service must not accept user password grants')
+            except HTTPError as err:
+                assert err.code in (400, 401, 403)
+            print('PASS: real Keycloak isolated OTP service token, exact dedicated audience and subject, no admin access, no password grant')
             manager_id, manager_password, manager_mapping = make_user(
                 'brokerage-manager', ['brokerage-staff', 'brokerage-staff-manager'])
             assert login('brokerage-manager', manager_password) == (

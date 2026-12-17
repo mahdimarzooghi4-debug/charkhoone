@@ -120,6 +120,27 @@ public static class OtpIssuerBridge
                 },
             };
         });
+        // Defense in depth for the existing application bearer scheme. Even if a
+        // future Keycloak misconfiguration adds the application audience to a service
+        // token, never let that token become an application user. Only applied when
+        // the candidate is explicitly registered; preserve prior validation callback.
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+        {
+            var previous = options.Events.OnTokenValidated;
+            options.Events.OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                if (principal is not null &&
+                    (principal.FindAll("sub").Any(c => c.Value == settings.ServiceSubject) ||
+                     principal.FindAll("azp").Any(c => c.Value == settings.ServiceClientId) ||
+                     principal.FindAll("aud").Any(c => c.Value == settings.Audience)))
+                {
+                    context.Fail("Issuer bridge identity is not an application user.");
+                    return;
+                }
+                await previous(context);
+            };
+        });
         services.AddAuthorizationBuilder().AddPolicy(Policy, policy =>
         {
             policy.AddAuthenticationSchemes(Scheme);
