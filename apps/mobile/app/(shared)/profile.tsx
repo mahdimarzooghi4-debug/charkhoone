@@ -22,7 +22,9 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 export default function ProfileScreen() {
   const router = useRouter();
   const { status, data, error, loading } = useMobileBootstrap();
-  const { apiRequest } = useMobileAuth();
+  const { apiRequest, canChangePassword, changePassword } = useMobileAuth();
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordActionError, setPasswordActionError] = useState(false);
   const [identity, setIdentity] = useState<PhoneNationalIdentityStatus | null>(null);
   const [identityUnavailable, setIdentityUnavailable] = useState(false);
 
@@ -40,6 +42,19 @@ export default function ProfileScreen() {
       .catch(() => { if (active) { setIdentity(null); setIdentityUnavailable(true); } });
     return () => { active = false; };
   }, [status, apiRequest]);
+
+  const beginPasswordChange = async () => {
+    if (changingPassword || !canChangePassword) return;
+    setChangingPassword(true);
+    setPasswordActionError(false);
+    try {
+      await changePassword();
+    } catch {
+      setPasswordActionError(true);
+    } finally {
+      setChangingPassword(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -86,6 +101,16 @@ export default function ProfileScreen() {
         </View>
 
         <EditableMobileAccount />
+        {canChangePassword ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>امنیت حساب</Text>
+            <Pressable accessibilityRole="button" disabled={changingPassword} onPress={beginPasswordChange}>
+              <Text style={styles.cardTitle}>{changingPassword ? "در حال انتقال به صفحه امن..." : "تعیین یا تغییر رمز عبور"}</Text>
+            </Pressable>
+            <Text style={styles.note}>رمز عبور فقط در صفحه امن ارائه‌دهنده هویت تعیین می‌شود. پس از تأیید، دوباره وارد برنامه شوید.</Text>
+            {passwordActionError ? <Text accessibilityRole="alert" style={styles.error}>تغییر رمز در برنامه تأیید نشد. وضعیت حساب را در صفحه ورود بررسی کنید.</Text> : null}
+          </View>
+        ) : null}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>اعلان‌های حساب</Text>
           <MobileNotifications data={data} />
