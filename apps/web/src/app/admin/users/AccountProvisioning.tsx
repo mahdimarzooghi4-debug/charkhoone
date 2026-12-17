@@ -1,0 +1,60 @@
+import Link from "next/link";
+import { randomUUID } from "node:crypto";
+import { isUuid } from "@/lib/adminPartnerPeople";
+import { listPartners, type PartnerPage } from "@/lib/adminPartnerDirectory";
+import { isProvisioningCategory, provisioningCategories, provisioningLabels, provisioningPartnerKind, readProvisioning, type ProvisioningResult } from "@/lib/adminAccountProvisioning";
+
+type Query = Record<string,string|string[]|undefined>;
+function first(value: Query[string]) { return Array.isArray(value)?value[0]:value; }
+
+export default async function AccountProvisioning({query}:{query:Query}) {
+  const requested = first(query.provisioningId);
+  if (isUuid(requested)) {
+    let record: ProvisioningResult|undefined;
+    try { record = await readProvisioning(requested); } catch { /* no success from URL or failed request */ }
+    const label = record?.state === "created" ? "حساب غیرفعال ایجاد شد؛ در انتظار احراز هویت شخص"
+      : record?.state === "conflict" ? "ایجاد حساب با تعارض مواجه شد"
+      : "نتیجه قطعی در دسترس نیست؛ ارسال خودکار مجدد انجام نمی‌شود.";
+    const kind = record && provisioningPartnerKind(record.category);
+    return <section className="admin-users__create">
+      <h3>نتیجه درخواست تعریف حساب</h3><p role="status">{label}</p>
+      <p>شناسه درخواست: <bdi>{requested}</bdi></p>
+      {record?.subject ? <p>شناسه حساب: <bdi>{record.subject}</bdi></p>:null}
+      {record?.state === "created" ? <p>این حساب هنوز مجوز ورود یا نقش مدیریتی ندارد. فرایند احراز هویت و انتصاب جداگانه است.</p>:null}
+      <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
+      {record?.state === "created" && kind && record.partnerId ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}`}>مشاهده مجموعه مربوطه</Link>:null}
+      {record?.state === "created" && !kind ? <Link href="/admin/users/internal-staff">مشاهده کارکنان داخلی</Link>:null}
+      <Link href="/admin/users">بازگشت به فهرست</Link>
+    </section>;
+  }
+  const raw = first(query.category);
+  const category = isProvisioningCategory(raw) ? raw : "internal-staff";
+  const kind = provisioningPartnerKind(category);
+  const parsed = Number(first(query.partnerPage)??"1");
+  const page = Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
+  let partners: PartnerPage|undefined;
+  if (kind) try { partners=await listPartners(kind,page); } catch { /* no sample or arbitrary ID */ }
+  const url = "/admin/users?category="+category;
+  return <section className="admin-users__create">
+    <h3>ساخت حساب جدید</h3>
+    <nav className="admin-users__management-nav" aria-label="نوع حساب">
+      {provisioningCategories.map(key=><Link key={key} href={"/admin/users?category="+key} aria-current={key===category?"page":undefined}>{provisioningLabels[key]}</Link>)}
+    </nav>
+    {kind && !partners?.items.length ? <p role="alert">مجموعه ثبت‌شده قابل انتخاب نیست.</p> :
+      <form className="admin-users__create-form" action="/admin/api/users/provisioning" method="post">
+        <input type="hidden" name="id" value={randomUUID()}/><input type="hidden" name="category" value={category}/>
+        {kind ? <label>مجموعه ثبت‌شده<select name="partnerId" required defaultValue=""><option value="" disabled>انتخاب مجموعه</option>
+          {partners?.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
+        <label>نام کاربری<input name="username" required minLength={3} maxLength={120} autoComplete="off"/></label>
+        <label>ایمیل (اختیاری)<input name="email" type="email" maxLength={254}/></label>
+        <label>نام<input name="firstName" maxLength={100}/></label>
+        <label>نام خانوادگی<input name="lastName" maxLength={100}/></label>
+        <button type="submit">ساخت حساب در انتظار احراز هویت</button>
+      </form>}
+    {kind && partners ? <nav className="admin-users__management-nav">
+      {page>1?<Link href={url+"&partnerPage="+(page-1)}>مجموعه‌های قبلی</Link>:null}
+      {partners.hasMore&&page<10000?<Link href={url+"&partnerPage="+(page+1)}>مجموعه‌های بعدی</Link>:null}
+    </nav>:null}
+    <small>رمز عبور و کد پیامک توسط ادمین تعیین یا دریافت نمی‌شوند. ایجاد حساب به معنای انتصاب یا فعال‌سازی نیست.</small>
+  </section>;
+}

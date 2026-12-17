@@ -1,4 +1,6 @@
 import Link from "next/link";
+import AccountProvisioning from "./AccountProvisioning";
+import { provisioningEnabled } from "@/lib/adminAccountProvisioning";
 import { internalStaffWebEnabled } from "@/lib/adminInternalStaff";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { getPlatformUsers, pilotApiRequest, PilotApiError, type PlatformUserListResponse } from "@/lib/pilotOperations";
@@ -100,7 +102,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
           <Link href="/admin/partners?kind=organizations">مدیر سازمان</Link>
           <Link href="/admin/partners?kind=brokerages">مدیر کارگزاری</Link>
         </nav>
-        <small>این مسیرها برای بررسی و انتصاب حساب‌های موجود هستند. ساخت حساب جدید تا تکمیل فرایند اختصاصی و احراز هویت شخص در دسترس نیست؛ انتخاب مجموعه به معنای اعطای اختیار نیست.</small>
+        <small>مسیرهای انتصاب برای حساب‌های موجود هستند؛ انتخاب مجموعه به معنای اعطای اختیار نیست.</small>
+        {provisioningEnabled() ? <AccountProvisioning query={query}/> : <p>ساخت حساب جدید هنوز در محیط اجرا فعال نیست.</p>}
       </section> : null}
 
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">

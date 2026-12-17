@@ -466,6 +466,135 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
     }
 
     [Fact]
+    public async Task ScopedAccountProvisioningRequiresExactCategoryAndRegisteredPartnerAndNeverActivates()
+    {
+        var actor = Guid.NewGuid();
+        var actorSubject = $"internal-staff-admin-{actor:D}";
+        var bank = Guid.NewGuid();
+        var org = Guid.NewGuid();
+        var brokerage = Guid.NewGuid();
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
+        db.Users.Add(new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},{bank.ToString("D")},'Fixture bank')""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES ({org},'Fixture organization')""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({brokerage},'Fixture brokerage',false)""");
+        using var provider = new ScopedProvisioningFixture();
+        using var enabled = factory.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "CentralAccountProvisioning:Enabled", "InternalStaffRegistry:NominationsEnabled",
+                "CentralPartnerDirectory:BanksEnabled", "CentralPartnerDirectory:OrganizationsEnabled", "CentralBrokerageRegistry:Enabled" })
+                builder.UseSetting(flag, "true");
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var off = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, FixtureRole>()));
+        using var admin = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        using var unmapped = enabled.CreateClient();
+        using var disabled = off.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject", Guid.NewGuid().ToString("D"));
+        unmapped.DefaultRequestHeaders.Add("X-Test-Subject", $"internal-staff-admin-{Guid.NewGuid():D}");
+        disabled.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        string Path(Guid id) => $"/api/v1/admin/users/provisioning/{id:D}";
+        var invalid = Path(Guid.NewGuid());
+        var internalBody = new { category = "internal-staff", partnerId = (Guid?)null, username = "fixture-internal" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.PutAsJsonAsync(invalid, internalBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.PutAsJsonAsync(invalid, internalBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await disabled.PutAsJsonAsync(invalid, internalBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(invalid, new { category = "owner", username = "fixture-owner" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(invalid, new { category = "internal-staff", partnerId = bank, username = "fixture-invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(invalid, new { category = "internal-staff", username = "fixture-invalid", password = "not-allowed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync(invalid, new { category = "bank-manager", partnerId = org, username = "fixture-invalid" })).StatusCode);
+        Assert.Equal(0, provider.Calls);
+        foreach (var (category, partner) in new (string, Guid?)[] { ("internal-staff", null), ("bank-manager", bank),
+            ("organization-manager", org), ("brokerage-manager", brokerage) })
+        {
+            var id = Guid.NewGuid();
+            var body = new { category, partnerId = partner, username = $"fixture-{id:N}" };
+            var result = await admin.PutAsJsonAsync(Path(id), body);
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+            var entry = await result.Content.ReadFromJsonAsync<ProvisioningProjection>();
+            Assert.NotNull(entry);
+            Assert.Equal(id, entry.Id);
+            Assert.Equal(category, entry.Category);
+            Assert.Equal(partner, entry.PartnerId);
+            Assert.Equal("created", entry.State);
+            Assert.NotNull(entry.Subject);
+            Assert.False(entry.ActivationAuthorized);
+            var calls = provider.Calls;
+            Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(Path(id), body)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(Path(id))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(Path(id), new { category, partnerId = partner, username = "fixture-different" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{entry.Subject:D}/enabled", new { enabled = true })).StatusCode);
+            Assert.Equal(calls, provider.Calls);
+            Assert.False(await db.Users.AnyAsync(x => x.OidcSubject == entry.Subject.ToString()));
+            Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.AggregateType == "CentralAccountProvisioning" && x.AggregateId == id));
+        }
+        Assert.Equal(12, provider.Calls);
+        provider.FailConfirmation = true;
+        var uncertain = Path(Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
+        Assert.Equal(15, provider.Calls);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
+        Assert.Equal(15, provider.Calls);
+        var evidence = await admin.GetFromJsonAsync<ProvisioningProjection>(uncertain);
+        Assert.Equal("unknown", evidence?.State);
+        Assert.Null(evidence?.Subject);
+    }
+
+    private sealed record ProvisioningProjection(Guid Id, string Category, Guid? PartnerId, string State, Guid? Subject, bool ActivationAuthorized);
+
+    private sealed class ScopedProvisioningFixture : HttpMessageHandler
+    {
+        private int calls;
+        public int Calls => calls;
+        public bool FailConfirmation { get; set; }
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,string> users = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref calls);
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            var path = request.RequestUri.AbsolutePath;
+            if (path == "/realms/fixture/protocol/openid-connect/token")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") };
+            if (path == "/admin/realms/fixture/users")
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var root = payload.RootElement;
+                Assert.False(root.GetProperty("enabled").GetBoolean());
+                Assert.False(root.GetProperty("emailVerified").GetBoolean());
+                foreach (var key in new[] { "credentials", "realmRoles", "clientRoles", "roles", "requiredActions", "attributes" })
+                    Assert.False(root.TryGetProperty(key, out _), key);
+                var subject = Guid.NewGuid();
+                users[subject] = root.GetProperty("username").GetString()!;
+                var result = new HttpResponseMessage(HttpStatusCode.Created);
+                result.Headers.Location = new Uri($"https://identity.invalid/admin/realms/fixture/users/{subject:D}");
+                return result;
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.True(Guid.TryParse(path.Split('/').Last(), out var id));
+            Assert.True(users.TryGetValue(id, out var username));
+            if (FailConfirmation) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id, username, enabled = false }) };
+        }
+    }
+
+    [Fact]
     public async Task LegacyUserCreateGrantCannotInvokeUnscopedProvisioning()
     {
         var adminId = Guid.NewGuid();

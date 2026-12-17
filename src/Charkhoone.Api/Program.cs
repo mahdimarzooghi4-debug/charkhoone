@@ -81,6 +81,7 @@ builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNo
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralAccountProvisioning>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffPermissions>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffOperations>();
 builder.Services.AddAuthorization(options =>
@@ -192,6 +193,7 @@ api.MapMobileAccountEndpoints();
 api.MapContractEndpoints();
 api.MapPilotOperationsEndpoints();
 api.MapPlatformUserEndpoints();
+api.MapCentralAccountProvisioningEndpoints();
 if (otpRegistrationEnabled) app.MapOtpRegistrationRuntime();
 
 app.Run();

@@ -118,6 +118,7 @@ public static class PlatformUserEndpoints
         HttpRequest request,
         ClaimsPrincipal principal,
         KeycloakAdminUsersClient users,
+        EfCentralAccountProvisioning provisioning,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -138,6 +139,9 @@ public static class PlatformUserEndpoints
         {
             return Results.Conflict(new { code = "cannot_disable_current_operator" });
         }
+
+        if (enabled && await provisioning.IsProvisionedSubjectAsync(userId, cancellationToken))
+            return Results.Conflict(new { code = "verified_staff_onboarding_required" });
 
         KeycloakUserMutationResult result;
         try

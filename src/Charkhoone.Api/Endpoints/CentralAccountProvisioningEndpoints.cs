@@ -1,0 +1,110 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Charkhoone.Api.Identity;
+using Charkhoone.Api.Security;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
+
+namespace Charkhoone.Api.Endpoints;
+
+public static partial class CentralAccountProvisioningEndpoints
+{
+    public static RouteGroupBuilder MapCentralAccountProvisioningEndpoints(this RouteGroupBuilder api)
+    {
+        var route = api.MapGroup("/admin/users/provisioning").RequireAuthorization(PlatformAdminRole.AuthorizationPolicy)
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        route.MapPut("/{id:guid}", CreateAsync);
+        route.MapGet("/{id:guid}", ReadAsync);
+        return api;
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record Request(string? Category, Guid? PartnerId, string? Username, string? Email, string? FirstName, string? LastName);
+
+    private static bool Enabled(IConfiguration config) => config.GetValue<bool>("CentralAccountProvisioning:Enabled");
+
+    private static Task<Guid?> Actor(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
+        principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
+            ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
+
+    private static object Projection(CentralAccountProvisioningEntry row) => new
+    {
+        row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
+        row.State, row.Subject, activationAuthorized = false
+    };
+
+    private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfCentralAccountProvisioning registry, IConfiguration config, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        var row = await registry.ReadAsync(id, ct);
+        return row is null || row.ActorId != actor ? Results.NotFound() : Results.Ok(Projection(row));
+    }
+
+    private static async Task<IResult> CreateAsync(Guid id, HttpRequest http, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfCentralAccountProvisioning registry, KeycloakAdminUsersClient provider,
+        IConfiguration config, TimeProvider time, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty || !http.HasJsonContentType()) return Results.BadRequest();
+        Request? input;
+        try { input = await http.ReadFromJsonAsync<Request>(ct); }
+        catch (JsonException) { return Results.BadRequest(); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
+        if (input is null || input.Category is not ("internal-staff" or "bank-manager" or "organization-manager" or "brokerage-manager"))
+            return Results.BadRequest();
+        var category = input.Category;
+        if (category == "internal-staff" ? input.PartnerId is not null : input.PartnerId is null || input.PartnerId == Guid.Empty)
+            return Results.BadRequest();
+        var requiredFlag = category switch
+        {
+            "bank-manager" => "CentralPartnerDirectory:BanksEnabled",
+            "organization-manager" => "CentralPartnerDirectory:OrganizationsEnabled",
+            "brokerage-manager" => "CentralBrokerageRegistry:Enabled",
+            _ => "InternalStaffRegistry:NominationsEnabled"
+        };
+        if (!config.GetValue<bool>(requiredFlag)) return Results.NotFound();
+        var username = input.Username?.Trim();
+        var email = Clean(input.Email);
+        var first = Clean(input.FirstName);
+        var last = Clean(input.LastName);
+        if (username is null || !ValidUsername().IsMatch(username) ||
+            (email is not null && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))) ||
+            first?.Length > 100 || last?.Length > 100 || first?.Any(char.IsControl) == true || last?.Any(char.IsControl) == true)
+            return Results.BadRequest();
+
+        var payload = new CreateKeycloakUserRequest(username, email, first, last);
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
+        var admission = await registry.AdmitAsync(id, category, input.PartnerId, actor, hash, time.GetUtcNow(), ct);
+        if (admission.Outcome == "missing") return Results.NotFound();
+        if (admission.Entry is null) return Results.Conflict();
+        if (admission.Outcome == "existing")
+            return admission.Entry.State == "created" ? Results.Ok(Projection(admission.Entry)) :
+                Results.Conflict(Projection(admission.Entry)); // No automatic resend or adoption.
+        var state = "unknown";
+        Guid? providerSubject = null;
+        try
+        {
+            (state, providerSubject) = await provider.CreatePendingScopedAsync(payload, ct);
+        }
+        catch (HttpRequestException) { }
+        catch (JsonException) { }
+        catch (InvalidOperationException) { }
+        catch (OperationCanceledException) { }
+        await registry.CompleteAsync(id, actor, state, providerSubject, time.GetUtcNow(), CancellationToken.None);
+        var completed = await registry.ReadAsync(id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Provisioning record missing.");
+        return state == "created" ? Results.Json(Projection(completed), statusCode: 201) :
+            state == "conflict" ? Results.Conflict(Projection(completed)) : Results.Json(Projection(completed), statusCode: 503);
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    [GeneratedRegex("^[A-Za-z0-9._@+\\-]{3,120}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ValidUsername();
+}
