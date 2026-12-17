@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { canonicalStaffMobile, isProvisioningCategory, provisioningEnabled } from "@/lib/adminAccountProvisioning";
+import { canonicalStaffMobile, isProvisioningCategory, provisioningEnabled, readProvisioning } from "@/lib/adminAccountProvisioning";
 
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
@@ -14,6 +14,20 @@ export async function POST(request: NextRequest) {
   if ((await readAdminPanelAccess()).mode !== "admin") return new NextResponse(null,{status:403});
   let form: FormData;
   try { form = await request.formData(); } catch { return new NextResponse(null,{status:400}); }
+  if (form.get("action") === "bind") {
+    const id = form.get("id");
+    if (!isUuid(id) || [...form.keys()].some(key => !["id","action"].includes(key) || form.getAll(key).length !== 1))
+      return new NextResponse(null,{status:400});
+    const target = new URL("/admin/users",origin);
+    target.searchParams.set("provisioningId",id);
+    try {
+      const record = await readProvisioning(id);
+      if (record.id === id && record.activationState === "activated" && record.accountState === "enabled" &&
+          record.bindingAvailable === true && isUuid(record.subject))
+        await pilotApiRequest(`/api/v1/admin/users/${record.subject}/internal-identity`, {method:"PUT"});
+    } catch { /* No success assumption; GET on the result page confirms the binding. */ }
+    return NextResponse.redirect(target,303);
+  }
   if (form.get("action") === "activate") {
     const id = form.get("id");
     if (!isUuid(id) || [...form.keys()].some(key => !["id","action"].includes(key) || form.getAll(key).length !== 1))

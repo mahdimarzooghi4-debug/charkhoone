@@ -1,18 +1,31 @@
 import Link from "next/link";
 import { getPlatformUsers, pilotApiRequest, type PlatformUserListResponse } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-export async function readAccountSelection(rawSearch:string|undefined,rawSubject:string|undefined,rawPage:string|undefined) {
+import { readProvisioning, scopedAppointmentTarget } from "@/lib/adminAccountProvisioning";
+export async function readAccountSelection(rawSearch:string|undefined,rawSubject:string|undefined,rawPage:string|undefined, scoped?:{id:string;kind:string;partner:string}) {
   const search=(rawSearch??"").trim().slice(0,120), parsed=Number(rawPage??"1");
   const page=Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
   let accounts:PlatformUserListResponse|undefined;
+  if(scoped){
+    let userId:string|undefined;
+    try{
+      const record=await readProvisioning(scoped.id);
+      if(record.id===scoped.id)userId=scopedAppointmentTarget(record,scoped.kind,scoped.partner);
+    }catch{/* No fallback to a different person or a query-supplied subject. */}
+    return {search,page,accounts,selected:undefined,userId,scopedId:scoped.id};
+  }
   try{accounts=await getPlatformUsers(search,page,25);}catch{}
   const selected=accounts?.items.find(x=>x.id===rawSubject&&x.enabled&&isUuid(x.id));
   let userId:string|undefined;
   if(selected){try{const result=await pilotApiRequest<{userId:string}>(`/api/v1/admin/users/${selected.id}/internal-identity`);if(isUuid(result.userId))userId=result.userId;}catch{}}
-  return {search,page,accounts,selected,userId};
+  return {search,page,accounts,selected,userId,scopedId:undefined};
 }
 export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people"|"internal";kind:string;partner:string}) {
   const path=target==="internal"?"/admin/users/internal-staff":target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";
+  if(selection.scopedId!==undefined)return <section className="admin-users__create"><h2>حساب همین درخواست</h2>
+    {selection.userId?<p>هویت داخلی و مجموعه تأیید شد: <bdi>{selection.userId}</bdi></p>:<p role="alert">هویت فعال یا محدوده درخواست تأیید نشد. معرفی مجاز نیست.</p>}
+    <Link href={"/admin/users?provisioningId="+encodeURIComponent(selection.scopedId)}>بازگشت به درخواست ساخت حساب</Link>
+  </section>;
   const href=(page:number,subject?:string)=>path+"?"+new URLSearchParams({kind,partner,search:selection.search,accountPage:String(page),...(subject?{subject}:{})});
   return <section className="admin-users__create"><h2>انتخاب کاربر از حساب‌های واقعی</h2>
     <form action={path} method="get" className="admin-users__search-form"><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><label>جست‌وجوی حساب<input name="search" defaultValue={selection.search} maxLength={120}/></label><button type="submit">جست‌وجو</button></form>

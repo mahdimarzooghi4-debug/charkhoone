@@ -727,11 +727,31 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(1, provider.EnabledWrites);
         Assert.False(await db.Users.AnyAsync(x => x.OidcSubject == entry.Subject.ToString()));
         Assert.Equal(4, await db.AuditEvents.CountAsync(x => x.AggregateType == "CentralAccountProvisioning" && x.AggregateId == entry.Id));
+        // Read projections in a separate test host/window; no runtime limit changes.
+        using var readHost = host.WithWebHostBuilder(_ => { });
+        using var reader = readHost.CreateClient();
+        reader.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        var ready = await reader.GetFromJsonAsync<ProvisioningProjection>(Path(entry.Id));
+        Assert.NotNull(ready);
+        Assert.Equal("enabled", ready.AccountState);
+        Assert.True(ready.BindingAvailable);
+        Assert.Null(ready.InternalUserId);
         // Identity binding is a separate explicit action, not an activation side effect.
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/admin/users/{entry.Subject:D}/internal-identity", null)).StatusCode);
         var target = await db.Users.SingleAsync(x => x.OidcSubject == entry.Subject.ToString());
         Assert.False(await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM internal_staff_nominations WHERE "UserId" = {target.Id}) AS "Value" """).SingleAsync());
 
+        var bound = await reader.GetFromJsonAsync<ProvisioningProjection>(Path(entry.Id));
+        Assert.NotNull(bound);
+        Assert.Equal(target.Id, bound.InternalUserId);
+        Assert.False(bound.BindingAvailable);
+        provider.FailEnableReadback = true;
+        var unavailable = await reader.GetFromJsonAsync<ProvisioningProjection>(Path(entry.Id));
+        Assert.NotNull(unavailable);
+        Assert.Equal("unavailable", unavailable.AccountState);
+        Assert.Null(unavailable.InternalUserId);
+        Assert.False(unavailable.BindingAvailable);
+        provider.FailEnableReadback = false;
         var uncertain = await Create(Guid.NewGuid(), "09120000001");
         await Confirm(uncertain, "09120000001");
         provider.FailEnableReadback = true;
@@ -743,6 +763,10 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(unknown, null)).StatusCode);
         Assert.Equal(2, provider.EnabledWrites);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync($"/api/v1/admin/users/{uncertain.Subject:D}/internal-identity", null)).StatusCode);
+        var unresolved = await reader.GetFromJsonAsync<ProvisioningProjection>(Path(uncertain.Id));
+        Assert.NotNull(unresolved);
+        Assert.Null(unresolved.InternalUserId);
+        Assert.False(unresolved.BindingAvailable);
     }
 
     private sealed class ActivationFixture : IStaffInitialPasswordFlowResolver
@@ -759,7 +783,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         public Task<OtpBinding?> ResolvePasswordConfirmationAsync(OtpIssuerFlow flow, CancellationToken ct) => Task.FromResult<OtpBinding?>(null);
     }
 
-    private sealed record ProvisioningProjection(Guid Id, string Category, Guid? PartnerId, string State, Guid? Subject, bool ActivationAuthorized, bool MobileRegistered, bool MobileVerified);
+    private sealed record ProvisioningProjection(Guid Id, string Category, Guid? PartnerId, string State, Guid? Subject, bool ActivationAuthorized, bool MobileRegistered, bool MobileVerified, string? AccountState, Guid? InternalUserId, bool BindingAvailable);
 
     private sealed class ScopedProvisioningFixture : HttpMessageHandler
     {

@@ -27,9 +27,15 @@ export default async function AccountProvisioning({query}:{query:Query}) {
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="activate"/>
         <button type="submit">فعال‌سازی حساب تأییدشده</button>
       </form>:null}
+      {record?.activationState === "activated" ? <p>وضعیت فعلی حساب: {record.accountState === "enabled" ? "فعال" : record.accountState === "disabled" ? "غیرفعال" : "نامشخص"}</p>:null}
+      {record?.bindingAvailable === true ? <form action="/admin/api/users/provisioning" method="post">
+        <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="bind"/>
+        <button type="submit">اتصال هویت داخلی همین حساب</button>
+      </form>:null}
+      {isUuid(record?.internalUserId) ? <p>هویت داخلی تأیید شد: <bdi>{record.internalUserId}</bdi></p>:null}
       <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
-      {record?.state === "created" && kind && record.partnerId ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}`}>مشاهده مجموعه مربوطه</Link>:null}
-      {record?.state === "created" && !kind ? <Link href="/admin/users/internal-staff">مشاهده کارکنان داخلی</Link>:null}
+      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>ادامه به معرفی مدیر همین مجموعه</Link>:null}
+      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link href={`/admin/users/internal-staff?provisioningId=${requested}`}>ادامه به معرفی کارمند و تعیین اختیارات</Link>:null}
       <Link href="/admin/users">بازگشت به فهرست</Link>
     </section>;
   }

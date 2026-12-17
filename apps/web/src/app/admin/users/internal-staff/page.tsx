@@ -21,7 +21,9 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
   let staff: InternalStaffPage | undefined;
   let loadStatus: number | undefined;
   try { staff = await listInternalStaff(page); } catch (error) { loadStatus = error instanceof PilotApiError ? error.status : undefined; }
-  const account = staff ? await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage)) : undefined;
+  const scopedId = first(q.provisioningId);
+  const account = staff ? await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
+    scopedId !== undefined ? {id:scopedId,kind:"internal",partner:""} : undefined) : undefined;
   const grants = await Promise.all((staff?.items ?? []).map(async row => {
     try { return { id: row.id, grant: await readDirectoryGrant(row.id), unavailable: false }; }
     catch (error) { return { id: row.id, grant: undefined, unavailable: !(error instanceof PilotApiError && error.status === 404) }; }

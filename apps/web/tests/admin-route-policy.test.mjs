@@ -172,3 +172,26 @@ test("self identity activation is explicit, default-off, and cannot select anoth
   assert.ok(route.includes('pilotApiRequest<void>("/api/v1/mobile/account/activate", {method:"POST"})'));
   assert.ok(!route.includes("form.get("));
 });
+
+
+test("provisioned account handoff requires current enabled identity and exact category and partner", async () => {
+  const { scopedAppointmentTarget } = await import("../src/lib/adminProvisioningScope.ts");
+  const subject = "a136c6d2-667f-4b13-9864-b64f8b595f01";
+  const user = "b136c6d2-667f-4b13-9864-b64f8b595f02";
+  const partner = "c136c6d2-667f-4b13-9864-b64f8b595f03";
+  const other = "d136c6d2-667f-4b13-9864-b64f8b595f04";
+  for (const [category, kind, partnerId] of [["internal-staff","internal",null],["bank-manager","banks",partner],
+      ["organization-manager","organizations",partner],["brokerage-manager","brokerages",partner]]) {
+    const row = {category,partnerId,state:"created",activationState:"activated",accountState:"enabled",subject,internalUserId:user};
+    assert.equal(scopedAppointmentTarget(row,kind,partnerId??""),user);
+    for(const wrong of ["internal","banks","organizations","brokerages"].filter(x=>x!==kind))
+      assert.equal(scopedAppointmentTarget(row,wrong,partnerId??""),undefined);
+    assert.equal(scopedAppointmentTarget(row,kind,other),undefined);
+    for(const change of [{state:"unknown"},{activationState:"pending"},{activationState:"unknown"},
+      {accountState:"disabled"},{accountState:"unavailable"},{internalUserId:null},{subject:null},{category:"owner"}])
+      assert.equal(scopedAppointmentTarget({...row,...change},kind,partnerId??""),undefined);
+  }
+  const access = staff({}, {canReadUserDirectory:true});
+  assert.equal(mayEnterAdminRoute(access,"/admin/api/users/provisioning","POST"),false);
+  assert.equal(mayEnterAdminRoute(access,"/admin/users/internal-staff","GET"),false);
+});

@@ -33,17 +33,19 @@ public static partial class CentralAccountProvisioningEndpoints
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct) : Task.FromResult<Guid?>(null);
 
-    private static object Projection(CentralAccountProvisioningEntry row, bool confirmed = false, bool activationAvailable = false) => new
+    private static object Projection(CentralAccountProvisioningEntry row, bool confirmed = false, bool activationAvailable = false,
+        string? accountState = null, Guid? internalUserId = null, bool bindingAvailable = false) => new
     {
         row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
         row.State, subject = row.State == "created" ? row.Subject : null,
         mobileRegistered = true, mobileVerified = confirmed, passwordConfirmed = confirmed,
         activationState = row.ActivationState, activationAvailable = activationAvailable,
-        activationAuthorized = false
+        activationAuthorized = false, accountState, internalUserId, bindingAvailable
     };
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
-        EfCentralAccountProvisioning registry, IConfiguration config, HttpContext http, CancellationToken ct)
+        EfCentralAccountProvisioning registry, IConfiguration config, HttpContext http,
+        KeycloakAdminUsersClient provider, EfInternalStaffRegistry identity, CancellationToken ct)
     {
         if (!Enabled(config)) return Results.NotFound();
         if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
@@ -57,8 +59,26 @@ public static partial class CentralAccountProvisioningEndpoints
         {
             confirmed = await mobileRegistry.HasConfirmedStaffPasswordAsync(issuer.Realm, row.ExpectedMobile, subject.ToString("D"), ct);
         }
+        string? accountState = null;
+        Guid? internalUserId = null;
+        var bindingAvailable = false;
+        // The historical activation receipt is not a current account-state read.
+        // Never expose an appointment target from a pending or disabled account.
+        if (row.ActivationState == "activated" && row.Subject is { } activated &&
+            await registry.IsActivatedSubjectAsync(activated, ct))
+        {
+            var state = await provider.ReadAccountStateAsync(activated.ToString("D"), ct);
+            accountState = state.ToString().ToLowerInvariant();
+            if (state == KeycloakAccountState.Enabled && config.GetValue<bool>("InternalStaffRegistry:IdentityBindingEnabled"))
+            {
+                var mapped = await identity.FindIdentityAsync(activated.ToString("D"), ct);
+                if (mapped != Guid.Empty) internalUserId = mapped;
+                else bindingAvailable = true;
+            }
+        }
         http.Response.Headers["Cache-Control"] = "no-store";
-        return Results.Ok(Projection(row, confirmed, confirmed && row.ActivationState == "not_started" && ActivationEnabled(config)));
+        return Results.Ok(Projection(row, confirmed, confirmed && row.ActivationState == "not_started" && ActivationEnabled(config),
+            accountState, internalUserId, bindingAvailable));
     }
 
     private static bool ActivationEnabled(IConfiguration config) =>

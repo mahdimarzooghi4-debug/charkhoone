@@ -29,8 +29,11 @@ export function provisioningEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED === "true";
 }
 export type ProvisioningResult = { id: string; category: ProvisioningCategory; partnerId: string|null;
-  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: boolean; passwordConfirmed?: boolean; activationState?: "not_started"|"pending"|"activated"|"unknown"; activationAvailable?: boolean; activationAuthorized: false };
+  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: boolean; passwordConfirmed?: boolean; activationState?: "not_started"|"pending"|"activated"|"unknown"; activationAvailable?: boolean; activationAuthorized: false;
+  accountState?: "enabled"|"disabled"|"missing"|"unavailable"|null; internalUserId?: string|null; bindingAvailable?: boolean };
 export function readProvisioning(id: string) {
   if (!provisioningEnabled() || !isUuid(id)) throw new Error("Provisioning unavailable");
   return pilotApiRequest<ProvisioningResult>(`/api/v1/admin/users/provisioning/${id}`);
 }
+
+export { scopedAppointmentTarget } from "@/lib/adminProvisioningScope";
