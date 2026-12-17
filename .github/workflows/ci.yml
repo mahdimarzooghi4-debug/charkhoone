@@ -39,9 +39,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Rehearse real Keycloak issuer and brokerage manager claim
-        shell: bash
-        run: bash scripts/identity/ci-keycloak-rehearsal.sh
       - name: Validate pilot scenario cohort runner
         run: |
           python3 -m py_compile scripts/pilot/run-scenario-cohort.py
@@ -57,6 +54,9 @@ jobs:
         run: dotnet restore Charkhoone.slnx
       - name: Build
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
+      - name: Rehearse real Keycloak issuer and brokerage manager claim
+        shell: bash
+        run: bash scripts/identity/ci-keycloak-rehearsal.sh
       - name: Test
         run: dotnet test Charkhoone.slnx --configuration Release --no-build
       - name: Run minimum real PostgreSQL pilot scenario cohort
