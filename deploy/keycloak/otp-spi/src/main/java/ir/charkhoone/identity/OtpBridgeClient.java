@@ -92,6 +92,17 @@ final class OtpBridgeClient {
                 .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(body))).build());
     }
 
+    String identify(String realm, String clientId, String mobile) throws IOException, InterruptedException {
+        var accessToken = token();
+        if (accessToken == null) return null;
+        var body = read(HttpRequest.newBuilder(bridge.resolve("identify")).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
+                        Map.of("realm", realm, "clientId", clientId, "mobile", mobile)))).build());
+        if (body == null || !(body.get("subject") instanceof String subject) || subject.isBlank()) return null;
+        return subject;
+    }
+
     record Receipt(String status, UUID challengeId, long revision) {}
 
     Receipt send(ActiveOtpSession.Evidence e, UUID id, long revision)

@@ -19,7 +19,8 @@ import org.keycloak.models.UserModel;
 import org.keycloak.models.utils.RoleUtils;
 import org.keycloak.provider.ProviderConfigProperty;
 
-/** Candidate required execution for an already identified customer.
+/** Candidate required execution for an ordinary customer, either identified
+ * by an earlier execution or by the unique verified mobile registry.
  * Disabled by default, not installed in any normal realm flow.
  */
 public final class OtpLoginAuthenticator implements Authenticator, AuthenticatorFactory {
@@ -28,31 +29,47 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private static final String ID = "charkhoone.otp.challenge";
     private static final String REV = "charkhoone.otp.revision";
     private static final String PHASE = "charkhoone.otp.phase";
+    private static final String PHONE_MODE = "charkhoone.otp.phone-mode";
+    private static final String UNRESOLVED = "charkhoone.otp.unresolved";
+    private static final String ATTEMPTS = "charkhoone.otp.unresolved-attempts";
+
+    private boolean phoneEnabled(AuthenticationFlowContext c) {
+        var auth = c.getAuthenticationSession();
+        var clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
+        return "true".equals(System.getenv("CHARKHOONE_OTP_PHONE_LOGIN_ENABLED")) &&
+                auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
+                clients != null && Arrays.asList(clients.split(",")).contains(auth.getClient().getClientId()) &&
+                OtpBridgeClient.configured(c.getRealm().getName()) != null;
+    }
+
+    private boolean permittedUser(AuthenticationFlowContext context, UserModel user) {
+        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
+        var roleIds = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS");
+        if (appId == null || roleIds == null || user == null || !user.isEnabled() ||
+                user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent())
+            return false;
+        var app = context.getRealm().getClientByClientId(appId);
+        if (app == null) return false;
+        var customer = app.getRole("customer");
+        if (customer == null || !user.hasRole(customer)) return false;
+        Set<String> allowed = Arrays.stream(roleIds.split(",")).collect(Collectors.toSet());
+        return allowed.contains(customer.getId()) &&
+                RoleUtils.getDeepUserRoleMappings(user).stream().allMatch(r -> allowed.contains(r.getId()));
+    }
 
     private ActiveOtpSession.Evidence eligible(AuthenticationFlowContext context) {
         var e = ActiveOtpSession.capture(context);
         if (e == null || OtpBridgeClient.configured(e.realm()) == null) return null;
         var clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
-        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
-        var roleIds = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS");
-        if (clients == null || appId == null || roleIds == null ||
-                !Arrays.asList(clients.split(",")).contains(e.clientId())) return null;
-        var app = context.getRealm().getClientByClientId(appId);
-        var user = context.getUser();
-        if (app == null || user == null || user.getServiceAccountClientLink() != null ||
-                user.getRequiredActionsStream().findAny().isPresent()) return null;
-        var customer = app.getRole("customer");
-        if (customer == null || !user.hasRole(customer)) return null;
-        Set<String> allowed = Arrays.stream(roleIds.split(",")).collect(Collectors.toSet());
-        if (!allowed.contains(customer.getId())) return null;
-        if (RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(r -> !allowed.contains(r.getId())))
-            return null;
+        if (clients == null || !Arrays.asList(clients.split(",")).contains(e.clientId()) ||
+                !permittedUser(context, context.getUser())) return null;
         return e;
     }
 
     private void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, OtpSessionEvidenceResource.PURPOSE_NOTE))
+        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, UNRESOLVED, ATTEMPTS,
+                OtpSessionEvidenceResource.PURPOSE_NOTE))
             s.removeAuthNote(note);
     }
     private void deny(AuthenticationFlowContext c) {
@@ -66,9 +83,16 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     }
 
     @Override public void authenticate(AuthenticationFlowContext c) {
+        var s = c.getAuthenticationSession();
+        if (s.getAuthNote(PHASE) != null) { deny(c); return; }
+        if (c.getUser() == null) {
+            if (!phoneEnabled(c) || s.getAuthenticatedUser() != null) { deny(c); return; }
+            s.setAuthNote(PHONE_MODE, "true");
+            show(c, "phone", "");
+            return;
+        }
         var e = eligible(c);
         if (e == null) { deny(c); return; }
-        var s = c.getAuthenticationSession();
         // Don't automatically send when starting or re-entering this execution.
         // Persist the purpose note before a separate browser action: the reverse
         // callback must see committed Keycloak session state.
@@ -80,8 +104,13 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     }
 
     @Override public void action(AuthenticationFlowContext c) {
-        var e = eligible(c);
         var s = c.getAuthenticationSession();
+        if ("true".equals(s.getAuthNote(PHONE_MODE))) {
+            if (!phoneEnabled(c)) { deny(c); return; }
+            if ("phone".equals(s.getAuthNote(PHASE))) { identify(c); return; }
+            if ("true".equals(s.getAuthNote(UNRESOLVED))) { unresolved(c); return; }
+        }
+        var e = eligible(c);
         if (e == null || !e.subject().equals(s.getAuthNote(OWNER)) || !e.handle().equals(s.getAuthNote(HANDLE)) ||
                 !"Login".equals(s.getAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE))) {
             deny(c); return;
@@ -140,6 +169,77 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         }
     }
 
+    private void identify(AuthenticationFlowContext c) {
+        var s = c.getAuthenticationSession();
+        var fields = c.getHttpRequest().getDecodedFormParameters();
+        if (c.getUser() != null || s.getAuthenticatedUser() != null ||
+                fields.get("operation") == null || fields.get("operation").size() != 1 ||
+                !"identify".equals(fields.getFirst("operation")) ||
+                fields.get("mobile") == null || fields.get("mobile").size() != 1) {
+            deny(c); return;
+        }
+        var mobile = fields.getFirst("mobile");
+        // Persian and Arabic-Indic digit normalization, no guessed country code.
+        if (mobile != null) {
+            var normalized = new StringBuilder();
+            for (int i = 0; i < mobile.length(); i++) {
+                char ch = mobile.charAt(i);
+                if (ch >= '\u06f0' && ch <= '\u06f9') ch = (char)('0' + ch - '\u06f0');
+                if (ch >= '\u0660' && ch <= '\u0669') ch = (char)('0' + ch - '\u0660');
+                normalized.append(ch);
+            }
+            mobile = normalized.toString();
+        }
+        if (mobile == null || !mobile.matches("09[0-9]{9}")) {
+            show(c, "phone", "شماره موبایل را به صورت ۱۱ رقم وارد کنید.");
+            return;
+        }
+        UserModel user = null;
+        try {
+            var bridge = OtpBridgeClient.configured(c.getRealm().getName());
+            var subject = bridge == null ? null : bridge.identify(c.getRealm().getName(),
+                    s.getClient().getClientId(), mobile);
+            if (subject != null) user = c.getSession().users().getUserById(c.getRealm(), subject);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException ex) {
+            // Generic response, never log the number or reveal account existence.
+        }
+        if (permittedUser(c, user)) {
+            c.setUser(user);
+            var e = eligible(c);
+            if (e == null) { deny(c); return; }
+            s.setAuthNote(OWNER, e.subject());
+            s.setAuthNote(HANDLE, e.handle());
+            s.setAuthNote(OtpSessionEvidenceResource.PURPOSE_NOTE, "Login");
+        } else {
+            // No fake account, challenge, or SMS. A generic form is displayed
+            // without a subject; this path can never authenticate.
+            s.setAuthNote(UNRESOLVED, "true");
+            s.setAuthNote(ATTEMPTS, "0");
+        }
+        show(c, "start", "");
+    }
+
+    private void unresolved(AuthenticationFlowContext c) {
+        var s = c.getAuthenticationSession();
+        if (c.getUser() != null || s.getAuthenticatedUser() != null) { deny(c); return; }
+        var fields = c.getHttpRequest().getDecodedFormParameters();
+        var phase = s.getAuthNote(PHASE);
+        var op = fields.getFirst("operation");
+        if (fields.get("operation") == null || fields.get("operation").size() != 1) { deny(c); return; }
+        if ("start".equals(phase) && "send".equals(op)) {
+            show(c, "code", "");
+        } else if (("code".equals(phase) || "resend".equals(phase)) && "resend".equals(op)) {
+            show(c, phase, "درخواست ارسال در حال حاضر پذیرفته نشد.");
+        } else if ("code".equals(phase) && "verify".equals(op)) {
+            int attempts = Integer.parseInt(s.getAuthNote(ATTEMPTS)) + 1;
+            s.setAuthNote(ATTEMPTS, Integer.toString(attempts));
+            if (attempts >= 5) show(c, "resend", "کد قبلی قابل استفاده نیست. ارسال مجدد را انتخاب کنید.");
+            else show(c, "code", "کد واردشده معتبر نیست.");
+        } else deny(c);
+    }
+
     private void deliver(AuthenticationFlowContext c, OtpBridgeClient.Receipt receipt, boolean replacing) {
         if (receipt == null) { deny(c); return; }
         var s = c.getAuthenticationSession();
@@ -153,7 +253,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         else show(c, "resend", "ارسال کد تأیید نشد. در صورت امکان دوباره درخواست دهید.");
     }
 
-    @Override public boolean requiresUser() { return true; }
+    @Override public boolean requiresUser() { return false; }
     @Override public boolean configuredFor(KeycloakSession s, RealmModel r, UserModel u) { return true; }
     @Override public void setRequiredActions(KeycloakSession s, RealmModel r, UserModel u) {}
     @Override public Authenticator create(KeycloakSession session) { return this; }
@@ -167,7 +267,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             AuthenticationExecutionModel.Requirement.REQUIRED, AuthenticationExecutionModel.Requirement.DISABLED
         };
     }
-    @Override public String getHelpText() { return "Requires an identified customer and configured OTP bridge."; }
+    @Override public String getHelpText() { return "Requires a verified mobile binding or identified customer and configured OTP bridge."; }
     @Override public List<ProviderConfigProperty> getConfigProperties() { return List.of(); }
     @Override public void init(Config.Scope config) {}
     @Override public void postInit(KeycloakSessionFactory factory) {}

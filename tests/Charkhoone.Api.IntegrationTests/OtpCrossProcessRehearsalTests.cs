@@ -77,12 +77,14 @@ public sealed class OtpCrossProcessRehearsalTests
             int.Parse(Required("OTP_FIXTURE_PORT"), System.Globalization.CultureInfo.InvariantCulture),
             listen => listen.UseHttps(cert)));
         builder.Services.AddOtpIssuerBridgeCandidate(options);
+        builder.Services.AddSingleton(registry);
         builder.Services.AddSingleton<IOtpIssuerFlowResolver>(resolver);
         builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
         await using var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapOtpIssuerBridgeCandidate();
+        app.MapOtpMobileLookupCandidate();
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));

@@ -84,7 +84,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         return json.load(response)
 
     def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None,
-              wrong_token=None, otp_code_file=None):
+              wrong_token=None, otp_code_file=None, mobile=None):
         location = None
         browser = opener()
         verifier = secrets.token_urlsafe(55)
@@ -100,8 +100,11 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         form_url = unescape(form[1])
         assert form_url.startswith(issuer + '/login-actions/')
         try:
-            with call(form_url, form=dict(username=name, password=password, credentialId=''),
-                      browser=browser) as response:
+            credentials = dict(username=name, password=password, credentialId='')
+            if mobile is not None:
+                assert 'otp-mobile' in html
+                credentials = dict(operation='identify', mobile=mobile)
+            with call(form_url, form=credentials, browser=browser) as response:
                 if otp_code_file is not None:
                     def otp_action(page):
                         match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
@@ -394,15 +397,15 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert log.read().count('CHARKHOONE_OTP_SESSION_REHEARSAL_PASS') >= 2
                 print('PASS: real Keycloak SPI active-session binding, mobile and web; wrong tab/client/subject denied')
             if otp_session_rehearsal:
-                # The actual candidate form is a REQUIRED step after password in
-                # this disposable rehearsal; it does not yet test phone-only login.
+                # The actual candidate form is the REQUIRED phone-only execution
+                # in this disposable flow. Password clients are otherwise unchanged.
                 assert observed_roles and roles['customer']['id'] in observed_roles
                 second_id, second_password, _ = make_user('ordinary-second', ['customer'])
                 alias = 'otp-form-real-bridge-rehearsal'
                 assert call(flows, token=token, body=dict(alias=alias, providerId='basic-flow',
                             topLevel=True, builtIn=False, description='CI-only real bridge')).status == 201
                 flow_id = next(x['id'] for x in decode(call(flows, token=token)) if x['alias'] == alias)
-                for provider in ('auth-username-password-form', 'charkhoone-otp-login-candidate'):
+                for provider in ('charkhoone-otp-login-candidate',):
                     assert call(f'{flows}/{alias}/executions/execution', token=token,
                                 body=dict(provider=provider)).status in (201, 204)
                     executions = decode(call(f'{flows}/{alias}/executions', token=token))
@@ -431,6 +434,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 bridge_origin = f'https://localhost:{bridge_port}'
                 role_ids = ','.join(sorted(observed_roles))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
+                                CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
@@ -477,9 +481,34 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert bridge_proc.poll() is None, 'Real bridge test host exited before readiness'
                     time.sleep(0.5)
                 assert ready.exists(), 'Real bridge test host not ready'
-                assert login('ordinary', plain_password, otp_code_file=code_file) == (plain_id, {'customer'})
-                assert login('ordinary-second', second_password, web_client, web_callback, web_secret,
-                             otp_code_file=code_file) == (second_id, {'customer'})
+                assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
+                assert login(None, None, web_client, web_callback, web_secret,
+                             otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
+
+                # An unknown number sees the same start/code/wrong-code form.
+                # No SMS is emitted and the flow never returns an OAuth code.
+                browser = opener()
+                verifier = secrets.token_urlsafe(55)
+                pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                params = dict(client_id=MOBILE, response_type='code', scope='openid', state=secrets.token_urlsafe(18),
+                              redirect_uri=CALLBACK, code_challenge=pkce, code_challenge_method='S256')
+                with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser) as r:
+                    page = r.read().decode()
+                def form_action(page):
+                    match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+                    assert match
+                    action = unescape(match[1])
+                    assert action.startswith(issuer + '/login-actions/')
+                    return action
+                with call(form_action(page), form=dict(operation='identify', mobile='09120000009'), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'ارسال کد ورود' in page
+                with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'otp-code' in page and not code_file.exists()
+                with call(form_action(page), form=dict(operation='verify', code='123456'), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'کد واردشده معتبر نیست.' in page and not code_file.exists()
                 stop.touch()
                 assert bridge_proc.wait(timeout=60) == 0, 'Real bridge persisted-state assertions failed'
                 print('PASS: real Keycloak form + HTTPS bearer bridge + PostgreSQL OTP; Web and mobile, explicit send, cooldown, wrong/correct code, committed consumption')
