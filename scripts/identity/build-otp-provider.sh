@@ -19,6 +19,8 @@ printf '%s\n' 'ir.charkhoone.identity.OtpLoginAuthenticator' \
   > "$work/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
 printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' \
   > "$work/META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory"
+printf '%s\n' 'ir.charkhoone.identity.ManagedUpdatePassword' \
+  > "$work/META-INF/services/org.keycloak.authentication.RequiredActionFactory"
 touch "$work/META-INF/beans.xml"
 cp -R "$root/deploy/keycloak/otp-spi/src/main/resources/theme-resources" "$work/"
 jar --create --file "$output" -C "$work" .

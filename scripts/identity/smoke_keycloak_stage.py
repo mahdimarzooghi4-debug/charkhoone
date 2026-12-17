@@ -140,7 +140,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert action and unescape(action[1]).startswith(issuer + '/login-actions/')
                     # No administrator API or application password storage. Disposable fixture only.
                     with submit_password_action(unescape(action[1]), {'password-new': change_password,
-                              'password-confirm': change_password, 'logout-sessions': 'on'}):
+                              'password-confirm': change_password}):
                         raise AssertionError('Expected OAuth redirect after Keycloak password update')
                 if otp_code_file is not None:
                     def otp_action(page):
@@ -560,6 +560,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 bridge_origin = f'https://localhost:{bridge_port}'
                 role_ids = ','.join(sorted(observed_roles))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
+                                CHARKHOONE_PASSWORD_REVOKE_OTHER_SESSIONS='true',
+                                CHARKHOONE_PASSWORD_POLICY_REALM=REALM,
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
@@ -679,7 +681,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login('09120000003', web_password, web_client, web_callback, web_secret,
                              change_password=new_password, expect_password_rejection=False,
                              token_capture=current_session) == (new_web, set())
-                # The native logout-other-sessions option must invalidate an
+                # Server-side policy must invalidate an
                 # independently established, previously refreshable session.
                 try:
                     with call(f'{issuer}/protocol/openid-connect/token', form=refresh_form):
@@ -689,7 +691,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert decode(call(f'{issuer}/protocol/openid-connect/token',
                     form=dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
                               refresh_token=current_session['refresh_token'])))['access_token']
-                print('PASS: password change with native sign-out option revokes old refresh session; current session remains valid')
+                print('PASS: password change without sign-out form field revokes old refresh session; current session remains valid')
                 assert login('09120000003', web_password, web_client, web_callback, web_secret,
                              expect_password_rejection=True) is None
                 assert login('09120000003', new_password, web_client, web_callback, web_secret) == (new_web, set())
