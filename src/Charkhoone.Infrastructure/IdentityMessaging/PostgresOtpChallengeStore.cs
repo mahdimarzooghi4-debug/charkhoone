@@ -1,0 +1,132 @@
+using Charkhoone.Application.IdentityMessaging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Charkhoone.Infrastructure.IdentityMessaging;
+
+// Server-only candidate. No runtime registration or public endpoints. A successful committed
+// consumption is evidence for the same issuer session only, never a token or authorization grant.
+public enum OtpStoreResult { Rejected, Stale, SendRecorded, Incorrect, Exhausted, Expired, ConsumptionCommitted }
+
+public sealed class PostgresOtpChallengeStore(NpgsqlDataSource dataSource, OtpChallengeKernel kernel)
+{
+    // One challenge per issuer session/purpose in this slice. No resend or renewal contract.
+    // Plaintext is returned only after insert commits; callers must never send on a null/failed result.
+    public async Task<IssuedOtpChallenge?> IssueAsync(OtpBinding binding, OtpChallengePolicy policy,
+        CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        var issued = kernel.Issue(binding, policy, await ReadClockAsync(connection, tx, ct));
+        var c = issued.Challenge;
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO identity_otp.challenges
+            (id, realm, client_id, auth_session_id, purpose, subject, mobile, expires_utc_ticks,
+             code_length, max_attempts, key_id, digest, state, attempts, revision)
+            VALUES (@id,@realm,@client,@session,@purpose,@subject,@mobile,@expiry,@length,@max,@key,@digest,@state,0,0)
+            ON CONFLICT (realm, client_id, auth_session_id, purpose) DO NOTHING
+            """, connection, tx);
+        cmd.Parameters.AddWithValue("id", c.Id);
+        cmd.Parameters.AddWithValue("realm", binding.Realm);
+        cmd.Parameters.AddWithValue("client", binding.ClientId);
+        cmd.Parameters.AddWithValue("session", binding.AuthenticationSessionId);
+        cmd.Parameters.AddWithValue("purpose", binding.Purpose.ToString());
+        cmd.Parameters.Add("subject", NpgsqlDbType.Text).Value = (object?)binding.Subject ?? DBNull.Value;
+        cmd.Parameters.AddWithValue("mobile", binding.Mobile);
+        cmd.Parameters.AddWithValue("expiry", c.ExpiresAt.UtcTicks);
+        cmd.Parameters.AddWithValue("length", c.CodeLength);
+        cmd.Parameters.AddWithValue("max", c.MaxAttempts);
+        cmd.Parameters.AddWithValue("key", c.KeyId);
+        cmd.Parameters.AddWithValue("digest", c.Digest);
+        cmd.Parameters.AddWithValue("state", c.State.ToString());
+        var inserted = await cmd.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+        return inserted == 1 ? issued : null;
+    }
+
+    public Task<OtpStoreResult> RecordSendAsync(Guid id, OtpBinding binding, long expectedRevision,
+        OtpSmsResult acknowledgement, CancellationToken ct = default) =>
+        TransitionAsync(id, binding, (c, now) => kernel.RecordSend(c, expectedRevision, acknowledgement, now), ct);
+
+    public Task<OtpStoreResult> VerifyAsync(Guid id, OtpBinding binding, long expectedRevision,
+        string? code, CancellationToken ct = default) =>
+        TransitionAsync(id, binding, (c, now) => kernel.Verify(c, expectedRevision, binding, code, now), ct);
+
+    private async Task<OtpStoreResult> TransitionAsync(Guid id, OtpBinding binding,
+        Func<OtpChallenge, DateTimeOffset, OtpTransition> transition, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        OtpChallenge? current = null;
+        await using (var read = new NpgsqlCommand("""
+            SELECT realm, client_id, auth_session_id, purpose, subject, mobile,
+                   expires_utc_ticks, code_length, max_attempts, key_id, digest, state, attempts, revision
+            FROM identity_otp.challenges WHERE id = @id FOR UPDATE
+            """, connection, tx))
+        {
+            read.Parameters.AddWithValue("id", id);
+            await using var reader = await read.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                var storedBinding = new OtpBinding(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    Enum.Parse<OtpPurpose>(reader.GetString(3)), reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.GetString(5));
+                current = new OtpChallenge(id, storedBinding, new DateTimeOffset(reader.GetInt64(6), TimeSpan.Zero),
+                    reader.GetInt32(7), reader.GetInt32(8), reader.GetString(9), reader.GetFieldValue<byte[]>(10),
+                    Enum.Parse<OtpChallengeState>(reader.GetString(11)), reader.GetInt32(12), reader.GetInt64(13));
+            }
+        }
+
+        if (current is null || current.Binding != binding)
+        {
+            await tx.RollbackAsync(ct);
+            return OtpStoreResult.Rejected;
+        }
+
+        // Database clock AFTER the row lock; a waiting transaction cannot use a stale pre-lock time.
+        var candidate = transition(current, await ReadClockAsync(connection, tx, ct));
+        if (candidate.Result is OtpTransitionResult.Rejected or OtpTransitionResult.Stale)
+        {
+            await tx.RollbackAsync(ct);
+            return candidate.Result == OtpTransitionResult.Stale ? OtpStoreResult.Stale : OtpStoreResult.Rejected;
+        }
+        var next = candidate.Challenge;
+        if (next.Id != id || next.Revision != checked(current.Revision + 1))
+            throw new InvalidOperationException("Invalid OTP transition revision.");
+
+        await using var update = new NpgsqlCommand("""
+            UPDATE identity_otp.challenges
+               SET state = @state, attempts = @attempts, revision = @next
+             WHERE id = @id AND revision = @expected
+            """, connection, tx);
+        update.Parameters.AddWithValue("state", next.State.ToString());
+        update.Parameters.AddWithValue("attempts", next.Attempts);
+        update.Parameters.AddWithValue("next", next.Revision);
+        update.Parameters.AddWithValue("id", id);
+        update.Parameters.AddWithValue("expected", current.Revision);
+        if (await update.ExecuteNonQueryAsync(ct) != 1)
+            throw new InvalidOperationException("OTP transition lost its locked revision.");
+        // Do not return positive evidence if commit fails or its acknowledgement is uncertain.
+        // A retry re-reads terminal state and cannot mint another successful consumption.
+        await tx.CommitAsync(ct);
+        return candidate.Result switch
+        {
+            OtpTransitionResult.ConsumeCandidate => OtpStoreResult.ConsumptionCommitted,
+            OtpTransitionResult.SendRecorded => OtpStoreResult.SendRecorded,
+            OtpTransitionResult.Incorrect => OtpStoreResult.Incorrect,
+            OtpTransitionResult.Exhausted => OtpStoreResult.Exhausted,
+            OtpTransitionResult.Expired => OtpStoreResult.Expired,
+            _ => throw new InvalidOperationException("Unexpected OTP transition."),
+        };
+    }
+
+    private static async Task<DateTimeOffset> ReadClockAsync(NpgsqlConnection connection,
+        NpgsqlTransaction tx, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT clock_timestamp()", connection, tx);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        if (result is not DateTime utc || utc.Kind != DateTimeKind.Utc)
+            throw new InvalidOperationException("OTP database clock is unavailable.");
+        return new DateTimeOffset(utc);
+    }
+}
