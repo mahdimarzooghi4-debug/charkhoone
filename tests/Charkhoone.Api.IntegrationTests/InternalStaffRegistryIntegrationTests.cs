@@ -745,6 +745,49 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.NotNull(bound);
         Assert.Equal(target.Id, bound.InternalUserId);
         Assert.False(bound.BindingAvailable);
+        // Existing permission endpoints remain authoritative. Exercise them with
+        // synthetic signed-claim equivalents, never pretend these are real JWTs.
+        using var accessHost = host.WithWebHostBuilder(builder =>
+        {
+            foreach (var flag in new[] { "DirectoryPermissionsEnabled", "DirectoryRuntimeEnabled",
+                "OperationPermissionsEnabled", "UserDirectoryRuntimeEnabled" })
+                builder.UseSetting($"InternalStaffRegistry:{flag}", "true");
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled", "true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled", "true");
+        });
+        using var permissionAdmin = accessHost.CreateAuthenticatedClient(actorSubject);
+        using var staff = accessHost.CreateAuthenticatedClient(entry.Subject!.Value.ToString("D"));
+        using var wrong = accessHost.CreateAuthenticatedClient(entry.Subject.Value.ToString("D"));
+        using var unverified = accessHost.CreateAuthenticatedClient(entry.Subject.Value.ToString("D"));
+        staff.DefaultRequestHeaders.Add("X-Test-Phone", "09120000000");
+        staff.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        wrong.DefaultRequestHeaders.Add("X-Test-Phone", "09120000001");
+        wrong.DefaultRequestHeaders.Add("X-Test-Phone-Verified", "true");
+        unverified.DefaultRequestHeaders.Add("X-Test-Phone", "09120000000");
+        var nomination = $"/api/v1/admin/internal-staff/nomination/{Guid.NewGuid():D}";
+        var grant = nomination + "/directory-permissions";
+        const string panel = "/api/v1/internal-staff/directories/panel-access";
+        const string banks = "/api/v1/internal-staff/directories/banks";
+        const string organizations = "/api/v1/internal-staff/directories/organizations";
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await permissionAdmin.PutAsJsonAsync(nomination, new { userId = target.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await permissionAdmin.PutAsJsonAsync(grant,
+            new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(organizations)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wrong.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wrong.GetAsync(banks)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unverified.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wrong.GetAsync("/api/v1/internal-staff/operations/users")).StatusCode);
+        provider.FailEnableReadback = true;
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(banks)).StatusCode);
+        provider.FailEnableReadback = false;
+        Assert.Equal(HttpStatusCode.NoContent, (await permissionAdmin.PostAsync(grant + "/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(banks)).StatusCode);
         provider.FailEnableReadback = true;
         var unavailable = await reader.GetFromJsonAsync<ProvisioningProjection>(Path(entry.Id));
         Assert.NotNull(unavailable);

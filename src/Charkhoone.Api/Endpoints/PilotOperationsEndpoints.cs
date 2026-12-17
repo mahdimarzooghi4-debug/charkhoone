@@ -35,15 +35,15 @@ public static class PilotOperationsEndpoints
 
     private static Task<IResult> StaffCasesAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
         IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
-        IPilotOperationsService service, CancellationToken ct) =>
+        IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
         InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.CaseQueueRead, principal, users,
-            permissions, config, pilot, () => ListCasesAsync(status, page, pageSize, service, ct), ct);
+            permissions, config, pilot, phoneEvidence, () => ListCasesAsync(status, page, pageSize, service, ct), ct);
 
     private static Task<IResult> StaffCaseDetailAsync(Guid applicationId, ClaimsPrincipal principal,
         IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
-        IPilotOperationsService service, CancellationToken ct) =>
+        IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
         InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.CaseDetailRead, principal, users,
-            permissions, config, pilot, async () =>
+            permissions, config, pilot, phoneEvidence, async () =>
             {
                 if (applicationId == Guid.Empty) return Results.NotFound();
                 var detail = await service.GetCaseAsync(applicationId, ct);
@@ -52,9 +52,9 @@ public static class PilotOperationsEndpoints
 
     private static Task<IResult> StaffPaymentsAsync(string? status, int? page, int? pageSize, ClaimsPrincipal principal,
         IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
-        IPilotOperationsService service, CancellationToken ct) =>
+        IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
         InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentQueueRead, principal, users,
-            permissions, config, pilot, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
+            permissions, config, pilot, phoneEvidence, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
 
     private static async Task<IResult> ListPaymentsAsync(
         [FromQuery] string? status,

@@ -50,13 +50,10 @@ public static class PlatformUserEndpoints
 
     private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup identity, EfInternalStaffOperations permissions,
-        IConfiguration config, KeycloakAdminUsersClient users, CancellationToken ct)
+        IConfiguration config, KeycloakAdminUsersClient users, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct)
     {
         if (!InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config)) return Results.NotFound();
-        if (principal.Identity?.IsAuthenticated != true ||
-            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
-            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var admission = await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct);
         if (admission is null) return Results.NotFound();

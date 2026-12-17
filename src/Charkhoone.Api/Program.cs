@@ -82,6 +82,7 @@ builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNomi
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralAccountProvisioning>();
+builder.Services.AddScoped<Charkhoone.Api.Identity.ScopedStaffPhoneEvidence>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffPermissions>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffOperations>();
 builder.Services.AddAuthorization(options =>
