@@ -25,5 +25,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../scripts/database/audit-financial-integrity.sql" Link="audit-financial-integrity.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/implementation/otp-challenge-store-candidate.sql" Link="otp-challenge-store-candidate.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
