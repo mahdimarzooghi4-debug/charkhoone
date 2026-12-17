@@ -1,3 +1,4 @@
+using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -108,6 +109,9 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
                 AND length(trim("OidcSubject")) > 0) AS "Value"
             """).SingleAsync(ct);
         if (!exists) return new(CentralBrokerageMembershipOutcome.NotFound);
+        if (!await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db, target,
+            initialManager ? "brokerage-manager" : "partner-staff", brokerage, ct))
+            return new(CentralBrokerageMembershipOutcome.Conflict);
 
         var existing = await db.Database.SqlQuery<BrokerageStaffEntry>(
             $"""

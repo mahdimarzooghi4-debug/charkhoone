@@ -326,22 +326,29 @@ public sealed class KeycloakAdminUsersClient(
             !Guid.TryParseExact(path[prefix.Length..], "D", out var subject) || subject == Guid.Empty ||
             !string.IsNullOrEmpty(resolved.Query) || !string.IsNullOrEmpty(resolved.Fragment))
             return ("unknown", null);
-        // Never follow provider-supplied URLs. Read the exact subject from the configured realm.
-        using var read = new HttpRequestMessage(HttpMethod.Get, BuildAdminUri(settings, $"users/{subject:D}"));
-        read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        ApplyPublicHostHeaders(read, settings);
-        using var confirmation = await client.SendAsync(read, ct);
-        if (!confirmation.IsSuccessStatusCode) return ("unknown", null);
-        await using var stream = await confirmation.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != subject.ToString("D") ||
-            !root.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False ||
-            !root.TryGetProperty("username", out var name) || name.ValueKind != JsonValueKind.String ||
-            !string.Equals(name.GetString(), input.Username, StringComparison.OrdinalIgnoreCase))
-            return ("unknown", null);
-        return ("created", subject);
+        try
+        {
+            // Never follow provider-supplied URLs. Read the exact subject from the configured realm.
+            using var read = new HttpRequestMessage(HttpMethod.Get, BuildAdminUri(settings, $"users/{subject:D}"));
+            read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            ApplyPublicHostHeaders(read, settings);
+            using var confirmation = await client.SendAsync(read, ct);
+            if (!confirmation.IsSuccessStatusCode) return ("unknown", subject);
+            await using var stream = await confirmation.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != subject.ToString("D") ||
+                !root.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False ||
+                !root.TryGetProperty("username", out var name) || name.ValueKind != JsonValueKind.String ||
+                !string.Equals(name.GetString(), input.Username, StringComparison.OrdinalIgnoreCase))
+                return ("unknown", subject);
+            return ("created", subject);
+        }
+        catch (HttpRequestException) { return ("unknown", subject); }
+        catch (JsonException) { return ("unknown", subject); }
+        catch (InvalidOperationException) { return ("unknown", subject); }
+        catch (OperationCanceledException) { return ("unknown", subject); }
     }
 
     public async Task<KeycloakUserMutationResult> CreateAsync(
@@ -393,7 +400,8 @@ public sealed class KeycloakAdminUsersClient(
     public async Task<KeycloakUserMutationResult> SetEnabledAsync(
         string userId,
         bool enabled,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task<bool>>? isReservedUsername = null)
     {
         var settings = ReadSettings();
         if (settings is null)
@@ -436,6 +444,8 @@ public sealed class KeycloakAdminUsersClient(
         {
             return KeycloakUserMutationResult.ProviderUnavailable;
         }
+        if (enabled && isReservedUsername is not null && await isReservedUsername(username.GetString()!, cancellationToken))
+            return KeycloakUserMutationResult.Conflict;
         if (state.GetBoolean() == enabled) return KeycloakUserMutationResult.Succeeded;
 
         // Only the requested account state may change. Never round-trip roles, attributes,

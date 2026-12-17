@@ -473,11 +473,13 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var bank = Guid.NewGuid();
         var org = Guid.NewGuid();
         var brokerage = Guid.NewGuid();
+        var otherBank = Guid.NewGuid();
         await using var db = new CharkhooneDbContext(
             new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(factory.ConnectionString).Options);
         db.Users.Add(new UserRow { Id = actor, OidcSubject = actorSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},{bank.ToString("D")},'Fixture bank')""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({otherBank},{otherBank.ToString("D")},'Other fixture bank')""");
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES ({org},'Fixture organization')""");
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({brokerage},'Fixture brokerage',false)""");
         using var provider = new ScopedProvisioningFixture();
@@ -510,7 +512,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         disabled.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
         string Path(Guid id) => $"/api/v1/admin/users/provisioning/{id:D}";
         var invalid = Path(Guid.NewGuid());
-        var internalBody = new { category = "internal-staff", partnerId = (Guid?)null, username = "fixture-internal" };
+        var internalBody = new { category = "internal-staff", partnerId = (Guid?)null, username = $"fixture-internal-{actor:N}" };
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.PutAsJsonAsync(invalid, internalBody)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await unmapped.PutAsJsonAsync(invalid, internalBody)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await disabled.PutAsJsonAsync(invalid, internalBody)).StatusCode);
@@ -537,11 +539,40 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             var calls = provider.Calls;
             Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(Path(id), body)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(Path(id))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(Path(Guid.NewGuid()), new { category, partnerId = partner, username = body.username.ToUpperInvariant() })).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(Path(id), new { category, partnerId = partner, username = "fixture-different" })).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{entry.Subject:D}/enabled", new { enabled = true })).StatusCode);
             Assert.Equal(calls, provider.Calls);
             Assert.False(await db.Users.AnyAsync(x => x.OidcSubject == entry.Subject.ToString()));
             Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.AggregateType == "CentralAccountProvisioning" && x.AggregateId == id));
+            // Test-only mapped identity simulates a later trusted onboarding result.
+            // These inserts are not an application activation or credential path.
+            var target = Guid.NewGuid();
+            db.Users.Add(new UserRow { Id = target, OidcSubject = entry.Subject!.Value.ToString("D"), CreatedAtUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            var now = DateTimeOffset.UtcNow;
+            var internalStaff = new Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry(db);
+            var manager = new Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations(db);
+            var staff = new Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations(db);
+            var broker = new Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry(db);
+            var internalResult = await internalStaff.NominateAsync(Guid.NewGuid(), target, actor, now, default);
+            Assert.Equal(category == "internal-staff" ? Charkhoone.Infrastructure.Partners.NominationOutcome.Created :
+                Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, internalResult.Outcome);
+            var wrongBank = await manager.NominateAsync(Charkhoone.Infrastructure.Partners.CentralPartnerKind.Bank, otherBank, Guid.NewGuid(), target, actor, now, default);
+            Assert.Equal(Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, wrongBank.Outcome);
+            var bankResult = await manager.NominateAsync(Charkhoone.Infrastructure.Partners.CentralPartnerKind.Bank, bank, Guid.NewGuid(), target, actor, now, default);
+            Assert.Equal(category == "bank-manager" ? Charkhoone.Infrastructure.Partners.NominationOutcome.Created :
+                Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, bankResult.Outcome);
+            var orgResult = await manager.NominateAsync(Charkhoone.Infrastructure.Partners.CentralPartnerKind.Organization, org, Guid.NewGuid(), target, actor, now, default);
+            Assert.Equal(category == "organization-manager" ? Charkhoone.Infrastructure.Partners.NominationOutcome.Created :
+                Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, orgResult.Outcome);
+            var brokerResult = await broker.PrepareMembershipAsync(brokerage, target, actor, true, now, default);
+            Assert.Equal(category == "brokerage-manager" ? Charkhoone.Infrastructure.Brokerages.CentralBrokerageMembershipOutcome.Created :
+                Charkhoone.Infrastructure.Brokerages.CentralBrokerageMembershipOutcome.Conflict, brokerResult.Outcome);
+            Assert.Equal(Charkhoone.Infrastructure.Partners.StaffNominationOutcome.Conflict,
+                (await staff.NominateAsync(Charkhoone.Infrastructure.Partners.CentralPartnerKind.Bank, bank, Guid.NewGuid(), target, actor, now, default)).Outcome);
+            Assert.Equal(Charkhoone.Infrastructure.Brokerages.CentralBrokerageMembershipOutcome.Conflict,
+                (await broker.PrepareMembershipAsync(brokerage, target, actor, false, now, default)).Outcome);
         }
         Assert.Equal(12, provider.Calls);
         provider.FailConfirmation = true;
@@ -553,6 +584,18 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var evidence = await admin.GetFromJsonAsync<ProvisioningProjection>(uncertain);
         Assert.Equal("unknown", evidence?.State);
         Assert.Null(evidence?.Subject);
+        var knownUncertain = provider.LastSubject;
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{knownUncertain:D}/enabled", new { enabled = true })).StatusCode);
+        Assert.Equal(15, provider.Calls);
+        provider.FailConfirmation = false;
+        provider.OmitLocation = true;
+        var unknownBody = new { category = "internal-staff", username = $"fixture-no-location-{actor:N}" };
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
+        Assert.Equal(17, provider.Calls);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
+        Assert.Equal(17, provider.Calls);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{provider.LastSubject:D}/enabled", new { enabled = true })).StatusCode);
+        Assert.Equal(19, provider.Calls);
     }
 
     private sealed record ProvisioningProjection(Guid Id, string Category, Guid? PartnerId, string State, Guid? Subject, bool ActivationAuthorized);
@@ -562,6 +605,8 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         private int calls;
         public int Calls => calls;
         public bool FailConfirmation { get; set; }
+        public bool OmitLocation { get; set; }
+        public Guid LastSubject { get; private set; }
         private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,string> users = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -581,9 +626,10 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                 foreach (var key in new[] { "credentials", "realmRoles", "clientRoles", "roles", "requiredActions", "attributes" })
                     Assert.False(root.TryGetProperty(key, out _), key);
                 var subject = Guid.NewGuid();
+                LastSubject = subject;
                 users[subject] = root.GetProperty("username").GetString()!;
                 var result = new HttpResponseMessage(HttpStatusCode.Created);
-                result.Headers.Location = new Uri($"https://identity.invalid/admin/realms/fixture/users/{subject:D}");
+                if (!OmitLocation) result.Headers.Location = new Uri($"https://identity.invalid/admin/realms/fixture/users/{subject:D}");
                 return result;
             }
             Assert.Equal(HttpMethod.Get, request.Method);

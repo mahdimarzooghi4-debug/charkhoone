@@ -34,7 +34,7 @@ public static partial class CentralAccountProvisioningEndpoints
     private static object Projection(CentralAccountProvisioningEntry row) => new
     {
         row.Id, row.Category, partnerId = row.BankId ?? row.OrganizationId ?? row.BrokerageId,
-        row.State, row.Subject, activationAuthorized = false
+        row.State, subject = row.State == "created" ? row.Subject : null, activationAuthorized = false
     };
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
@@ -81,7 +81,7 @@ public static partial class CentralAccountProvisioningEndpoints
 
         var payload = new CreateKeycloakUserRequest(username, email, first, last);
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
-        var admission = await registry.AdmitAsync(id, category, input.PartnerId, actor, hash, time.GetUtcNow(), ct);
+        var admission = await registry.AdmitAsync(id, category, input.PartnerId, actor, hash, username, time.GetUtcNow(), ct);
         if (admission.Outcome == "missing") return Results.NotFound();
         if (admission.Entry is null) return Results.Conflict();
         if (admission.Outcome == "existing")

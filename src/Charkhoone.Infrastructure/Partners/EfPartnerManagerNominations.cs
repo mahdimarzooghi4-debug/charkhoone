@@ -55,6 +55,9 @@ public sealed class EfPartnerManagerNominations(CharkhooneDbContext db)
         if (!await db.Database.SqlQuery<bool>(
             $"""SELECT EXISTS (SELECT 1 FROM users WHERE "Id" = {target} AND length(trim("OidcSubject")) > 0) AS "Value" """).SingleAsync(ct))
             return new(NominationOutcome.NotFound);
+        if (!await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db, target,
+            kind == CentralPartnerKind.Bank ? "bank-manager" : "organization-manager", partner, ct))
+            return new(NominationOutcome.Conflict);
         if (await CurrentAsync(kind, partner, ct) is not null) return new(NominationOutcome.Conflict);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(kind switch
         {

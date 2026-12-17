@@ -73,6 +73,8 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
         if (!await db.Database.SqlQuery<bool>(
             $"""SELECT EXISTS (SELECT 1 FROM users WHERE "Id" = {target} AND length(trim("OidcSubject")) > 0) AS "Value" """).SingleAsync(ct))
             return new(StaffNominationOutcome.NotFound);
+        if (!await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db, target, "partner-staff", partner, ct))
+            return new(StaffNominationOutcome.Conflict);
         if (await CurrentAsync(kind, partner, target, ct) is not null) return new(StaffNominationOutcome.Conflict);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(kind switch
         {

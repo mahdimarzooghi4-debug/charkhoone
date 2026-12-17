@@ -146,7 +146,7 @@ public static class PlatformUserEndpoints
         KeycloakUserMutationResult result;
         try
         {
-            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken);
+            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken, provisioning.IsReservedUsernameAsync);
         }
         catch (HttpRequestException)
         {
@@ -171,6 +171,7 @@ public static class PlatformUserEndpoints
         {
             KeycloakUserMutationResult.Succeeded => Results.NoContent(),
             KeycloakUserMutationResult.NotFound => Results.NotFound(new { code = "identity_user_not_found" }),
+            KeycloakUserMutationResult.Conflict => Results.Conflict(new { code = "verified_staff_onboarding_required" }),
             _ => IdentityUnavailable(),
         };
     }

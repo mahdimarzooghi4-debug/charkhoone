@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +15,7 @@ public sealed class CentralAccountProvisioningEntry
     public Guid? BrokerageId { get; set; }
     public Guid ActorId { get; set; }
     public string PayloadHash { get; set; } = "";
+    public string UsernameHash { get; set; } = "";
     public string State { get; set; } = "";
     public Guid? Subject { get; set; }
 }
@@ -21,11 +24,11 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 {
     public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>(
-            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","State","Subject" FROM central_account_provisioning WHERE "Id" = {id}""")
+            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","State","Subject" FROM central_account_provisioning WHERE "Id" = {id}""")
             .SingleOrDefaultAsync(ct);
 
     public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
-        Guid id, string category, Guid? partner, Guid actor, string hash, DateTimeOffset now, CancellationToken ct)
+        Guid id, string category, Guid? partner, Guid actor, string hash, string username, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Guid? bank = category == "bank-manager" ? partner : null;
@@ -41,15 +44,16 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
             _ => false
         };
         if (!exists) return ("missing", null);
+        var usernameHash = HashUsername(username);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","State","RequestedAtUtc")
-            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},'pending',{now})
-            ON CONFLICT ("Id") DO NOTHING
+            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","State","RequestedAtUtc")
+            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},'pending',{now})
+            ON CONFLICT DO NOTHING
             """, ct);
         var row = await ReadAsync(id, ct);
         if (row is null || row.ActorId != actor || row.Category != category || row.BankId != bank ||
-            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash)
+            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash)
             return ("conflict", null);
         if (inserted == 1)
         {
@@ -76,6 +80,34 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 
     public Task<bool> IsProvisionedSubjectAsync(Guid subject, CancellationToken ct) =>
         db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning WHERE "Subject" = {subject}) AS "Value" """).SingleAsync(ct);
+
+    private static string HashUsername(string username) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant())));
+
+    // Check the independently read provider username, not browser input. Even a
+    // lost create response with no subject must not reopen the generic enable path.
+    public Task<bool> IsReservedUsernameAsync(string username, CancellationToken ct)
+    {
+        var hash = HashUsername(username);
+        return db.Database.SqlQuery<bool>(
+            $"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning WHERE "UsernameHash" = {hash} AND "State" IN ('pending','created','unknown')) AS "Value" """).SingleAsync(ct);
+    }
+
+    // Existing identities retain their existing contract. Newly provisioned identities
+    // are constrained by their durable category and exact registered partner.
+    // Unknown evidence can only deny, never authorize an appointment.
+    internal static Task<bool> MatchesAppointmentScopeAsync(CharkhooneDbContext db, Guid target,
+        string category, Guid? partner, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>(
+            $"""
+            SELECT NOT EXISTS (
+                SELECT 1 FROM central_account_provisioning p JOIN users u ON p."Subject"::text = u."OidcSubject"
+                WHERE u."Id" = {target} AND (
+                    p."State" <> 'created' OR p."Category" <> {category}
+                    OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner}
+                )
+            ) AS "Value"
+            """).SingleAsync(ct);
 
     private void Audit(Guid id, Guid actor, string action, string reason, DateTimeOffset now) =>
         db.AuditEvents.Add(new AuditEventRow { Id = Guid.NewGuid(), AggregateType = "CentralAccountProvisioning",
