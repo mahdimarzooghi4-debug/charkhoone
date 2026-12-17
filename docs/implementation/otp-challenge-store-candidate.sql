@@ -39,3 +39,19 @@ CREATE UNIQUE INDEX otp_challenges_current_flow
     WHERE state <> 'Superseded';
 CREATE INDEX otp_challenges_issue_time ON identity_otp.challenges (issued_utc_ticks);
 CREATE INDEX otp_challenges_mobile_issue_time ON identity_otp.challenges (mobile, issued_utc_ticks);
+
+-- Registration reservation is deliberately separate from Keycloak account creation.
+-- An unresolved reservation blocks duplicate provisioning and is not a verified binding.
+CREATE TABLE identity_otp.mobile_bindings (
+    realm text NOT NULL CHECK (length(btrim(realm)) > 0),
+    mobile text NOT NULL CHECK (mobile ~ '^09[0-9]{9}$'),
+    registration_challenge_id uuid NOT NULL UNIQUE REFERENCES identity_otp.challenges(id),
+    client_id text NOT NULL CHECK (length(btrim(client_id)) > 0),
+    auth_session_id text NOT NULL CHECK (length(btrim(auth_session_id)) > 0),
+    state text NOT NULL CHECK (state IN ('Reserved','Bound')),
+    subject text NULL,
+    PRIMARY KEY (realm, mobile),
+    UNIQUE (realm, subject),
+    CHECK ((state = 'Reserved' AND subject IS NULL) OR
+           (state = 'Bound' AND subject IS NOT NULL AND length(btrim(subject)) > 0))
+);
