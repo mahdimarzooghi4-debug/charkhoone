@@ -1,0 +1,137 @@
+using Charkhoone.Application.IdentityMessaging;
+using Npgsql;
+
+namespace Charkhoone.Infrastructure.IdentityMessaging;
+
+// Candidate issuer-only registry. Not registered in DI, no endpoint or migration.
+// A reservation is not an account, login permission or phone ownership proof.
+public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
+{
+    // Only a freshly consumed Registration challenge can reserve a new number.
+    // True means NEW reservation committed, never a replay authorization to create a user.
+    // A caller losing the acknowledgement must not create another issuer account.
+    public async Task<bool> ReserveNewRegistrationAsync(Guid challengeId, OtpBinding registration,
+        CancellationToken ct = default)
+    {
+        if (!ValidRegistration(registration) || challengeId == Guid.Empty) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        if (!await LockConsumedRegistrationAsync(connection, tx, challengeId, registration, ct))
+            return false;
+        var now = await ClockAsync(connection, tx, ct);
+        await using var insert = new NpgsqlCommand("""
+            INSERT INTO identity_otp.mobile_bindings
+                (realm, mobile, registration_challenge_id, client_id, auth_session_id, state)
+            SELECT realm, mobile, id, client_id, auth_session_id, 'Reserved'
+            FROM identity_otp.challenges
+            WHERE id = @id AND expires_utc_ticks > @now
+            ON CONFLICT DO NOTHING
+            """, connection, tx);
+        insert.Parameters.AddWithValue("id", challengeId);
+        insert.Parameters.AddWithValue("now", now.UtcTicks);
+        if (await insert.ExecuteNonQueryAsync(ct) != 1) return false;
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    // Only the trusted issuer orchestrator may call after independently proving
+    // this subject is the NEW account created for this reservation, never an old
+    // account selected by phone/email or a subject supplied by a browser.
+    // That cross-system provisioning proof is NOT implemented here.
+    // No success replay, reassignment, override, phone change or recovery.
+    public async Task<bool> CompleteNewRegistrationAsync(Guid challengeId, OtpBinding registration,
+        string issuerCreatedSubject, CancellationToken ct = default)
+    {
+        if (!ValidRegistration(registration) || challengeId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(issuerCreatedSubject)) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        if (!await LockConsumedRegistrationAsync(connection, tx, challengeId, registration, ct))
+            return false;
+        var now = await ClockAsync(connection, tx, ct);
+        await using var update = new NpgsqlCommand("""
+            UPDATE identity_otp.mobile_bindings b
+            SET state = 'Bound', subject = @subject
+            FROM identity_otp.challenges c
+            WHERE b.registration_challenge_id = @id AND c.id = b.registration_challenge_id
+              AND b.realm = c.realm AND b.mobile = c.mobile
+              AND b.client_id = c.client_id AND b.auth_session_id = c.auth_session_id
+              AND b.state = 'Reserved' AND c.expires_utc_ticks > @now
+            """, connection, tx);
+        update.Parameters.AddWithValue("id", challengeId);
+        update.Parameters.AddWithValue("subject", issuerCreatedSubject);
+        update.Parameters.AddWithValue("now", now.UtcTicks);
+        try
+        {
+            if (await update.ExecuteNonQueryAsync(ct) != 1) return false;
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            // Another number already belongs to that subject. Do not reassign either.
+            return false;
+        }
+    }
+
+    // Internal lookup only. No account existence or phone details may be exposed
+    // to an unauthenticated user. The issuer must independently check account status,
+    // privilege restrictions and current authentication session before use.
+    public Task<string?> FindBoundSubjectAsync(string realm, string mobile, CancellationToken ct = default) =>
+        string.IsNullOrWhiteSpace(realm) || !ValidMobile(mobile)
+            ? Task.FromResult<string?>(null)
+            : LookupAsync(realm, mobile, byMobile: true, ct);
+
+    public Task<string?> FindBoundMobileAsync(string realm, string subject, CancellationToken ct = default) =>
+        string.IsNullOrWhiteSpace(realm) || string.IsNullOrWhiteSpace(subject)
+            ? Task.FromResult<string?>(null)
+            : LookupAsync(realm, subject, byMobile: false, ct);
+
+    private async Task<string?> LookupAsync(string realm, string value, bool byMobile, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand(byMobile
+            ? "SELECT subject FROM identity_otp.mobile_bindings WHERE realm = @realm AND mobile = @value AND state = 'Bound'"
+            : "SELECT mobile FROM identity_otp.mobile_bindings WHERE realm = @realm AND subject = @value AND state = 'Bound'",
+            connection);
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("value", value);
+        return await command.ExecuteScalarAsync(ct) as string;
+    }
+
+    private static async Task<bool> LockConsumedRegistrationAsync(NpgsqlConnection connection,
+        NpgsqlTransaction tx, Guid id, OtpBinding binding, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT id FROM identity_otp.challenges
+            WHERE id = @id AND realm = @realm AND client_id = @client AND auth_session_id = @session
+              AND mobile = @mobile AND purpose = 'Registration' AND subject IS NULL AND state = 'Consumed'
+            FOR UPDATE
+            """, connection, tx);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("realm", binding.Realm);
+        command.Parameters.AddWithValue("client", binding.ClientId);
+        command.Parameters.AddWithValue("session", binding.AuthenticationSessionId);
+        command.Parameters.AddWithValue("mobile", binding.Mobile);
+        return await command.ExecuteScalarAsync(ct) is Guid stored && stored == id;
+    }
+
+    private static async Task<DateTimeOffset> ClockAsync(NpgsqlConnection connection,
+        NpgsqlTransaction tx, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("SELECT clock_timestamp()", connection, tx);
+        var value = await command.ExecuteScalarAsync(ct);
+        if (value is not DateTime utc || utc.Kind != DateTimeKind.Utc)
+            throw new InvalidOperationException("OTP database clock unavailable.");
+        return new DateTimeOffset(utc);
+    }
+
+    private static bool ValidRegistration(OtpBinding? binding) =>
+        binding is not null && binding.Purpose == OtpPurpose.Registration && binding.Subject is null &&
+        !string.IsNullOrWhiteSpace(binding.Realm) && !string.IsNullOrWhiteSpace(binding.ClientId) &&
+        !string.IsNullOrWhiteSpace(binding.AuthenticationSessionId) && ValidMobile(binding.Mobile);
+
+    private static bool ValidMobile(string? mobile) =>
+        mobile is not null && mobile.Length == 11 && mobile.StartsWith("09", StringComparison.Ordinal) &&
+        mobile.All(char.IsAsciiDigit);
+}
