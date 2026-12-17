@@ -16,22 +16,17 @@ printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
 tar -xzf "$archive" -C "$work" --no-same-owner
 test -x "$work/keycloak-$version/bin/kc.sh"
 printf 'keycloak-version=%s\nkeycloak-archive-sha256=%s\n' "$version" "$digest"
-# Compile against the exact pinned issuer distribution, no extra dependency downloads.
-mkdir -p "$work/spi-classes/META-INF/services"
+# Rehearse the same provider artifact used for a release. The probe is a
+# separate CI-only jar and is never included in the production artifact.
+bash "$root/scripts/identity/build-otp-provider.sh" "$work/keycloak-$version" "$work/charkhoone-otp.jar"
+cp "$work/charkhoone-otp.jar" "$work/keycloak-$version/providers/"
+mkdir -p "$work/probe/META-INF/services"
 classpath="$(find "$work/keycloak-$version/lib" -type f -name '*.jar' -print | sort | paste -sd: -)"
-test -n "$classpath"
-javac --release 21 -classpath "$classpath" -d "$work/spi-classes" \
-  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/ActiveOtpSession.java" \
-  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/OtpSessionEvidenceResource.java" \
-  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/OtpBridgeClient.java" \
-  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/OtpLoginAuthenticator.java" \
+javac --release 21 -classpath "$classpath:$work/charkhoone-otp.jar" -d "$work/probe" \
   "$root/scripts/identity/fixtures/OtpSessionRehearsalAuthenticator.java"
-printf '%s\n' 'ir.charkhoone.identity.OtpSessionRehearsalAuthenticator' 'ir.charkhoone.identity.OtpLoginAuthenticator' \
-  > "$work/spi-classes/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
-printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' \
-  > "$work/spi-classes/META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory"
-touch "$work/spi-classes/META-INF/beans.xml"
-cp -R "$root/deploy/keycloak/otp-spi/src/main/resources/theme-resources" "$work/spi-classes/"
-jar --create --file "$work/otp-session-rehearsal.jar" -C "$work/spi-classes" .
-cp "$work/otp-session-rehearsal.jar" "$work/keycloak-$version/providers/"
+printf '%s\n' 'ir.charkhoone.identity.OtpSessionRehearsalAuthenticator' \
+  > "$work/probe/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
+touch "$work/probe/META-INF/beans.xml"
+jar --create --file "$work/otp-rehearsal-probe.jar" -C "$work/probe" .
+cp "$work/otp-rehearsal-probe.jar" "$work/keycloak-$version/providers/"
 python3 "$root/scripts/identity/smoke_keycloak_stage.py" "$work/keycloak-$version" --otp-session-rehearsal

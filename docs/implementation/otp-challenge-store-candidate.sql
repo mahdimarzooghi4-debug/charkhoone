@@ -50,8 +50,11 @@ CREATE TABLE identity_otp.mobile_bindings (
     auth_session_id text NOT NULL CHECK (length(btrim(auth_session_id)) > 0),
     state text NOT NULL CHECK (state IN ('Reserved','Bound')),
     subject text NULL,
+    reserved_subject text NULL CHECK (reserved_subject IS NULL OR length(btrim(reserved_subject)) > 0),
     PRIMARY KEY (realm, mobile),
     UNIQUE (realm, subject),
+    UNIQUE (realm, reserved_subject),
+    CHECK (state <> 'Bound' OR reserved_subject IS NULL OR subject = reserved_subject),
     CHECK ((state = 'Reserved' AND subject IS NULL) OR
            (state = 'Bound' AND subject IS NOT NULL AND length(btrim(subject)) > 0))
 );

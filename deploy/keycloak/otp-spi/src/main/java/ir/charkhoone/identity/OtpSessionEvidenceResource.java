@@ -41,8 +41,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         return value;
     }
 
-    @POST @Path("resolve") @Consumes("application/json") @Produces("application/json")
-    public Response resolve(Map<String, Object> input) {
+    private int authorize() {
         var realm = session.getContext().getRealm();
         var configuredRealm = System.getenv("CHARKHOONE_OTP_EVIDENCE_REALM");
         var serviceId = System.getenv("CHARKHOONE_OTP_EVIDENCE_CLIENT");
@@ -52,10 +51,10 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         if (realm == null || !present(configuredRealm) || !realm.getName().equals(configuredRealm) ||
                 !present(serviceId) || !present(audience) || !present(appId) || !present(allowed) ||
                 serviceId.equals(appId) || audience.equals(appId) || audience.equals(serviceId))
-            return deny(404);
+            return 404;
         var caller = realm.getClientByClientId(serviceId);
         if (caller == null || !caller.isEnabled() || caller.isPublicClient() || !caller.isServiceAccountsEnabled())
-            return deny(401);
+            return 401;
         var serviceUser = session.users().getServiceAccount(caller);
         var result = new AppAuthManager.BearerTokenAuthenticator(session).setAudience(audience).authenticate();
         if (result == null || result.token() == null || result.user() == null || result.client() == null ||
@@ -66,8 +65,18 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                 !serviceId.equals(result.token().getIssuedFor()) ||
                 !"Bearer".equals(result.token().getType()) ||
                 !Arrays.equals(new String[]{audience}, result.token().getAudience()))
-            return deny(401);
+            return 401;
 
+        return 0;
+    }
+
+    @POST @Path("resolve") @Consumes("application/json") @Produces("application/json")
+    public Response resolve(Map<String, Object> input) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
+        var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
         if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
                 !realm.getName().equals(input.get("realm")) || !"Login".equals(input.get("purpose")) ||
                 !(input.get("clientId") instanceof String clientId) ||
@@ -95,7 +104,9 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             if (user == null || user.getServiceAccountClientLink() != null ||
                     user.getRequiredActionsStream().findAny().isPresent() || app == null) return deny(403);
             var customer = app.getRole("customer");
-            if (customer == null || !user.hasRole(customer)) return deny(403);
+            boolean phone = "true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE));
+            if (customer == null || (!user.hasRole(customer) &&
+                    !(phone && RoleUtils.getDeepUserRoleMappings(user).isEmpty()))) return deny(403);
             var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
             var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,
                     "sessionId", handle, "purpose", "Login", "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles));
@@ -109,6 +120,42 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         } catch (IllegalArgumentException ex) {
             return deny(403);
         }
+    }
+
+    @POST @Path("registration") @Consumes("application/json") @Produces("application/json")
+    public Response registration(Map<String, Object> input) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
+        if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
+                !realm.getName().equals(input.get("realm")) || !"Registration".equals(input.get("purpose")) ||
+                !(input.get("clientId") instanceof String clientId) ||
+                !Arrays.asList(allowed.split(",")).contains(clientId) ||
+                !(input.get("sessionId") instanceof String handle)) return deny(403);
+        var auth = RegistrationSession.resolve(session, realm, clientId, handle);
+        if (!RegistrationSession.enabled(realm, auth) ||
+                !"Registration".equals(auth.getAuthNote(PURPOSE_NOTE))) return deny(403);
+        var mobile = auth.getAuthNote(RegistrationSession.MOBILE);
+        var phase = auth.getAuthNote(RegistrationSession.PHASE);
+        if (mobile == null || !mobile.matches("09[0-9]{9}") ||
+                !Set.of("start", "code", "resend", "created").contains(phase == null ? "" : phase)) return deny(403);
+        var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,
+                "sessionId", handle, "purpose", "Registration", "mobile", mobile));
+        if ("created".equals(phase)) {
+            var subject = auth.getAuthNote(RegistrationSession.SUBJECT);
+            var user = auth.getAuthenticatedUser();
+            if (subject == null || user == null || !subject.equals(user.getId()) ||
+                    !mobile.equals(user.getUsername()) ||
+                    !OtpLoginAuthenticator.permittedUser(realm, user, true)) return deny(403);
+            var current = session.users().getUserById(realm, subject);
+            if (current == null || !subject.equals(current.getId()) ||
+                    !mobile.equals(current.getUsername()) ||
+                    !OtpLoginAuthenticator.permittedUser(realm, current, true)) return deny(403);
+            evidence.put("createdSubject", subject);
+        } else if (auth.getAuthenticatedUser() != null ||
+                auth.getAuthNote(RegistrationSession.SUBJECT) != null) return deny(403);
+        return Response.ok(evidence).header("Cache-Control", "no-store").build();
     }
 
     public static final class Factory implements RealmResourceProviderFactory {

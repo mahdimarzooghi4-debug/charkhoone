@@ -185,10 +185,81 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 raise AssertionError('An application account must not administer Keycloak')
         except HTTPError as err:
             assert err.code in (401, 403), f'Unexpected access rejection: {err.code}'
-        roles = claims.get('charkhoone_roles')
+        roles = claims.get('charkhoone_roles', [])
         assert isinstance(roles, list) and all(isinstance(role, str) for role in roles)
         assert len(roles) == len(set(roles)), 'Duplicate application role claims'
         return claims['sub'], set(roles)
+
+    def register(client, callback, secret, mobile, code_file, set_password):
+        browser = opener()
+        verifier = secrets.token_urlsafe(55)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        state = secrets.token_urlsafe(18)
+        params = dict(client_id=client, response_type='code', scope='openid', state=state,
+                      redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
+
+        def action(page):
+            match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+            assert match, 'Registration form missing'
+            url = unescape(match[1])
+            assert url.startswith(issuer + '/login-actions/')
+            return url
+
+        def finish(page):
+            try:
+                return call(action(page), form=dict(operation='finish'), browser=browser)
+            except HTTPError as err:
+                location = err.headers.get('Location', '')
+                if err.code != 302 or not location.startswith(issuer + '/login-actions/'):
+                    raise
+                return call(location, browser=browser)
+
+        try:
+            page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser).read().decode()
+            page = call(action(page), form=dict(operation='register'), browser=browser).read().decode()
+            assert 'registration-mobile' in page
+            page = call(action(page), form=dict(operation='identify', mobile=mobile), browser=browser).read().decode()
+            assert not code_file.exists(), 'No implicit registration SMS'
+            page = call(action(page), form=dict(operation='send'), browser=browser).read().decode()
+            assert 'registration-code' in page and code_file.exists()
+            code = code_file.read_text()
+            code_file.unlink()
+            assert re.fullmatch(r'[0-9]{6}', code)
+            wrong = ('1' if code[0] == '0' else '0') + code[1:]
+            page = call(action(page), form=dict(operation='verify', code=wrong), browser=browser).read().decode()
+            assert 'کد واردشده معتبر نیست.' in page
+            fields = dict(operation='verify', code=code)
+            if set_password:
+                fields['setPassword'] = 'true'
+            page = call(action(page), form=fields, browser=browser).read().decode()
+            assert 'operation' in page and 'finish' in page
+            with finish(page) as response:
+                page = response.read().decode()
+                assert set_password, ('Unexpected registration required action',
+                                      re.findall(r' name="([^"]+)"', page)[:20])
+            assert 'password-new' in page and 'password-confirm' in page
+            password = secrets.token_urlsafe(28)
+            with call(action(page), form={'password-new': password, 'password-confirm': password},
+                      browser=browser):
+                raise AssertionError('Expected OAuth redirect after password setup')
+        except HTTPError as err:
+            assert err.code == 302, f'Registration failed with {err.code}'
+            location = err.headers['Location']
+        assert location.startswith(callback + '?'), (
+            'Unexpected registration redirect', urlsplit(location).path,
+            sorted(parse_qs(urlsplit(location).query)))
+        query = parse_qs(urlsplit(location).query)
+        assert query['state'] == [state]
+        form = dict(client_id=client, grant_type='authorization_code', redirect_uri=callback,
+                    code=query['code'][0], code_verifier=verifier)
+        if secret:
+            form['client_secret'] = secret
+        token = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))['access_token']
+        payload = token.split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        assert claims['iss'] == issuer and claims['azp'] == client
+        assert claims.get('charkhoone_roles', []) == []
+        return claims['sub'], password if set_password else None
 
     settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
                     KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password,
@@ -423,6 +494,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
                     assert call(f"{admin}/clients/{config['id']}", method='PUT', token=token, body=config).status == 204
 
+                # Disposable realm only. Phone-only registration must not require
+                # unverified names or email through Keycloak's profile action.
+                profile = decode(call(f'{admin}/users/profile', token=token))
+                for attribute in profile['attributes']:
+                    if attribute['name'] in ('email', 'firstName', 'lastName'):
+                        attribute.pop('required', None)
+                assert call(f'{admin}/users/profile', method='PUT', token=token, body=profile).status == 200
+
                 # Restart only this temporary issuer with the observed exact
                 # ordinary-role IDs and isolated TLS trust, never relax TLS.
                 proc.terminate()
@@ -439,6 +518,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 role_ids = ','.join(sorted(observed_roles))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
+                                CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
@@ -464,10 +544,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     raise RuntimeError('Temporary issuer restart timed out')
 
                 ready, stop, code_file = work / 'bridge-ready', work / 'bridge-stop', work / 'fixture-code'
+                age = work / 'fixture-age'
                 bridge_env = dict(os.environ, SSL_CERT_FILE=str(cert),
                     CHARKHOONE_OTP_REHEARSAL='true', OTP_FIXTURE_AUTHORITY=issuer,
                     OTP_FIXTURE_PORT=str(bridge_port), OTP_FIXTURE_CERT=str(cert), OTP_FIXTURE_KEY=str(key),
                     OTP_FIXTURE_READY=str(ready), OTP_FIXTURE_STOP=str(stop), OTP_FIXTURE_CODE=str(code_file),
+                    OTP_FIXTURE_AGE=str(age),
                     OTP_FIXTURE_SERVICE=OTP_SERVICE, OTP_FIXTURE_SERVICE_SUB=service_user['id'],
                     OTP_FIXTURE_AUDIENCE=OTP_AUDIENCE, OTP_FIXTURE_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
                     OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
@@ -514,6 +596,36 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
+
+                new_mobile, _ = register(MOBILE, CALLBACK, None, '۰۹۱۲۰۰۰۰۰۰۲', code_file, False)
+                new_web, web_password = register(web_client, web_callback, web_secret, '09120000003', code_file, True)
+                assert new_mobile != new_web and new_mobile not in (plain_id, second_id)
+                for mobile, subject, password_set in (('09120000002', new_mobile, False),
+                                                      ('09120000003', new_web, True)):
+                    assert decode(call(lookup_url, body=dict(lookup, mobile=mobile),
+                                       token=lookup_token)) == {'subject': subject}
+                    account = decode(call(f'{admin}/users/{subject}', token=fresh_admin_token))
+                    assert account['enabled'] and account['username'] == mobile
+                    credentials = decode(call(f'{admin}/users/{subject}/credentials', token=fresh_admin_token))
+                    assert any(c['type'] == 'password' for c in credentials) == password_set
+                age.touch()
+                deadline = time.monotonic() + 15
+                while not Path(str(age) + '.done').exists() and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                assert Path(str(age) + '.done').exists()
+                assert login(None, None, otp_code_file=code_file, mobile='09120000002') == (new_mobile, set())
+                assert login(None, None, web_client, web_callback, web_secret,
+                             otp_code_file=code_file, mobile='09120000003') == (new_web, set())
+                # The standard Keycloak password form can use the verified
+                # mobile as username after the user chose a private password.
+                config = decode(call(f'{admin}/clients?clientId={web_client}', token=fresh_admin_token))[0]
+                browser_flow = next(f for f in decode(call(flows, token=fresh_admin_token))
+                                    if f['alias'] == 'browser')
+                config['authenticationFlowBindingOverrides'] = {'browser': browser_flow['id']}
+                assert call(f"{admin}/clients/{config['id']}", method='PUT',
+                            token=fresh_admin_token, body=config).status == 204
+                assert login('09120000003', web_password, web_client, web_callback, web_secret) == (new_web, set())
+                print('PASS: mobile and web self-registration, verified unique binding and optional private password')
 
                 # An unknown number sees the same start/code/wrong-code form.
                 # No SMS is emitted and the flow never returns an OAuth code.

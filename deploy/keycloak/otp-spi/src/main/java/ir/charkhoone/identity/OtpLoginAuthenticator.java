@@ -47,19 +47,20 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 OtpBridgeClient.configured(c.getRealm().getName()) != null;
     }
 
-    private boolean permittedUser(AuthenticationFlowContext context, UserModel user) {
+    static boolean permittedUser(RealmModel realm, UserModel user, boolean allowRoleless) {
         var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
         var roleIds = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS");
         if (appId == null || roleIds == null || user == null || !user.isEnabled() ||
                 user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent())
             return false;
-        var app = context.getRealm().getClientByClientId(appId);
+        var app = realm.getClientByClientId(appId);
         if (app == null) return false;
         var customer = app.getRole("customer");
-        if (customer == null || !user.hasRole(customer)) return false;
+        if (customer == null) return false;
         Set<String> allowed = Arrays.stream(roleIds.split(",")).collect(Collectors.toSet());
-        return allowed.contains(customer.getId()) &&
-                RoleUtils.getDeepUserRoleMappings(user).stream().allMatch(r -> allowed.contains(r.getId()));
+        var roles = RoleUtils.getDeepUserRoleMappings(user);
+        return allowed.contains(customer.getId()) && (user.hasRole(customer) || (allowRoleless && roles.isEmpty())) &&
+                roles.stream().allMatch(r -> allowed.contains(r.getId()));
     }
 
     private ActiveOtpSession.Evidence eligible(AuthenticationFlowContext context) {
@@ -67,7 +68,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if (e == null || OtpBridgeClient.configured(e.realm()) == null) return null;
         var clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
         if (clients == null || !Arrays.asList(clients.split(",")).contains(e.clientId()) ||
-                !permittedUser(context, context.getUser())) return null;
+                !permittedUser(context.getRealm(), context.getUser(),
+                        "true".equals(context.getAuthenticationSession().getAuthNote(PHONE_MODE)))) return null;
         return e;
     }
 
@@ -84,6 +86,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
         c.challenge(c.form().setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
+                .setAttribute("registrationEnabled", "phone".equals(phase) &&
+                        RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
                 .createForm("charkhoone-otp-login.ftl"));
     }
 
@@ -110,9 +114,19 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     @Override public void action(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
+        if (RegistrationFlow.active(c)) {
+            RegistrationFlow.action(c, () -> clear(c));
+            return;
+        }
         if ("true".equals(s.getAuthNote(PHONE_MODE))) {
             if (!phoneEnabled(c)) { deny(c); return; }
-            if ("phone".equals(s.getAuthNote(PHASE))) { identify(c); return; }
+            if ("phone".equals(s.getAuthNote(PHASE))) {
+                var operations = c.getHttpRequest().getDecodedFormParameters().get("operation");
+                if (operations != null && operations.size() == 1 && "register".equals(operations.getFirst())) {
+                    RegistrationFlow.begin(c); return;
+                }
+                identify(c); return;
+            }
             phoneAction(c);
             return;
         }
@@ -211,7 +225,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         } catch (IOException | RuntimeException ex) {
             // Generic response, never log the number or reveal account existence.
         }
-        if (permittedUser(c, user)) {
+        if (permittedUser(c.getRealm(), user, true)) {
             // Server-owned, normalized identifier for this authentication session only.
             // Never expose it to the browser or logs; clear it with the other OTP notes.
             s.setAuthNote(IDENTIFIED_MOBILE, mobile);

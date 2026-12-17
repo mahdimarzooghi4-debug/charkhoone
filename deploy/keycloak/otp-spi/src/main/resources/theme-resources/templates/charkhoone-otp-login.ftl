@@ -1,6 +1,6 @@
 <#import "template.ftl" as layout>
 <@layout.registrationLayout displayMessage=false; section>
-  <#if section = "header">ورود با رمز یک‌بارمصرف
+  <#if section = "header"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#else>ورود با رمز یک‌بارمصرف</#if>
   <#elseif section = "form">
     <div dir="rtl" lang="fa">
       <#if otpMessage?has_content><p role="status">${otpMessage}</p></#if>
@@ -9,6 +9,9 @@
           <label for="otp-mobile">شماره موبایل</label>
           <input id="otp-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
           <button type="submit" name="operation" value="identify">ادامه</button>
+          <#if registrationEnabled?? && registrationEnabled>
+            <button type="submit" name="operation" value="register" formnovalidate>ثبت‌نام مالک یا مستأجر</button>
+          </#if>
         <#elseif otpPhase == "start">
           <p>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</p>
           <button type="submit" name="operation" value="send">ارسال کد ورود</button>
@@ -19,6 +22,23 @@
           <button type="submit" name="operation" value="resend">ارسال مجدد</button>
         <#elseif otpPhase == "resend">
           <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+        <#elseif otpPhase == "registration-phone">
+          <label for="registration-mobile">شماره موبایل</label>
+          <input id="registration-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
+          <button type="submit" name="operation" value="identify">ادامه</button>
+        <#elseif otpPhase == "registration-start">
+          <button type="submit" name="operation" value="send">ارسال کد ثبت‌نام</button>
+        <#elseif otpPhase == "registration-code">
+          <label for="registration-code">رمز یک‌بارمصرف</label>
+          <input id="registration-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
+          <label><input type="checkbox" name="setPassword" value="true" /> پس از ثبت‌نام رمز شخصی تعیین می‌کنم</label>
+          <button type="submit" name="operation" value="verify">تأیید کد و ثبت‌نام</button>
+          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+        <#elseif otpPhase == "registration-resend">
+          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+        <#elseif otpPhase == "registration-created">
+          <p>شماره شما تأیید شد. برای پایان ثبت‌نام ادامه دهید.</p>
+          <button type="submit" name="operation" value="finish">پایان ثبت‌نام</button>
         </#if>
       </form>
     </div>
