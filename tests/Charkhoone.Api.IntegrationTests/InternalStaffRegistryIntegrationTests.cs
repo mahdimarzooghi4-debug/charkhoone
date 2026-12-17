@@ -575,26 +575,32 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                 (await broker.PrepareMembershipAsync(brokerage, target, actor, false, now, default)).Outcome);
         }
         Assert.Equal(12, provider.Calls);
+        // Exercise the uncertain-result scenario in an independent test host with
+        // the same persisted database and actor, but a fresh rate-limit window.
+        // Do not change or bypass the application's sensitive-mutation policy.
+        using var uncertaintyHost = enabled.WithWebHostBuilder(_ => { });
+        using var uncertaintyAdmin = uncertaintyHost.CreateClient();
+        uncertaintyAdmin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
         provider.FailConfirmation = true;
         var uncertain = Path(Guid.NewGuid());
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await uncertaintyAdmin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
         Assert.Equal(15, provider.Calls);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await uncertaintyAdmin.PutAsJsonAsync(uncertain, internalBody)).StatusCode);
         Assert.Equal(15, provider.Calls);
-        var evidence = await admin.GetFromJsonAsync<ProvisioningProjection>(uncertain);
+        var evidence = await uncertaintyAdmin.GetFromJsonAsync<ProvisioningProjection>(uncertain);
         Assert.Equal("unknown", evidence?.State);
         Assert.Null(evidence?.Subject);
         var knownUncertain = provider.LastSubject;
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{knownUncertain:D}/enabled", new { enabled = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await uncertaintyAdmin.PatchAsJsonAsync($"/api/v1/admin/users/{knownUncertain:D}/enabled", new { enabled = true })).StatusCode);
         Assert.Equal(15, provider.Calls);
         provider.FailConfirmation = false;
         provider.OmitLocation = true;
         var unknownBody = new { category = "internal-staff", username = $"fixture-no-location-{actor:N}" };
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await uncertaintyAdmin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
         Assert.Equal(17, provider.Calls);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await uncertaintyAdmin.PutAsJsonAsync(Path(Guid.NewGuid()), unknownBody)).StatusCode);
         Assert.Equal(17, provider.Calls);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/v1/admin/users/{provider.LastSubject:D}/enabled", new { enabled = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await uncertaintyAdmin.PatchAsJsonAsync($"/api/v1/admin/users/{provider.LastSubject:D}/enabled", new { enabled = true })).StatusCode);
         Assert.Equal(19, provider.Calls);
     }
 
