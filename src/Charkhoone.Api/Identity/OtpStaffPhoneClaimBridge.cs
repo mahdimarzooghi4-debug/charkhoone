@@ -8,8 +8,34 @@ namespace Charkhoone.Api.Identity;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record StaffPhoneClaimRequest(string Realm, string ClientId, string Subject);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PartnerPhoneClaimRequest(string Realm, string ClientId, string Subject, string Category);
+
 public static class OtpStaffPhoneClaimBridge
 {
+    // Evidence only. The issuer does not obtain a new role or authentication
+    // assurance from this endpoint; partner authorization remains independent.
+    public static void MapPartnerPhoneClaimCandidate(this IEndpointRouteBuilder endpoints, IEnumerable<string> clients)
+    {
+        var allowed = new HashSet<string>(clients, StringComparer.Ordinal);
+        endpoints.MapPost("/internal/identity/otp/partner-phone-claim",
+            async (PartnerPhoneClaimRequest request, [FromServices] OtpIssuerBridgeOptions settings,
+                [FromServices] EfCentralAccountProvisioning provisioning,
+                [FromServices] PostgresVerifiedMobileRegistry registry, HttpContext http, CancellationToken ct) =>
+            {
+                http.Response.Headers["Cache-Control"] = "no-store";
+                if (request.Realm != settings.Realm || request.ClientId is null ||
+                    !allowed.Contains(request.ClientId) || !settings.IsAllowedClient(request.ClientId) ||
+                    request.Category is not ("bank-manager" or "organization-manager" or "brokerage-manager") ||
+                    !Guid.TryParseExact(request.Subject, "D", out var subject) || subject == Guid.Empty ||
+                    request.Subject != subject.ToString("D")) return Results.StatusCode(403);
+                var mobile = await provisioning.FindActivatedPartnerManagerMobileAsync(subject, request.Category, ct);
+                if (mobile is null || !await registry.HasConfirmedStaffPasswordAsync(settings.Realm, mobile, request.Subject, ct))
+                    return Results.Ok(new { subject = request.Subject, mobile = (string?)null });
+                return Results.Ok(new { subject = request.Subject, mobile });
+            }).RequireAuthorization(OtpIssuerBridge.Policy);
+    }
+
     public static void MapStaffLoginLookupCandidate(this IEndpointRouteBuilder endpoints, IEnumerable<string> clients)
     {
         var allowed = new HashSet<string>(clients, StringComparer.Ordinal);

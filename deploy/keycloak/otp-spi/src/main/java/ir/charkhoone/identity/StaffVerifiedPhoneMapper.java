@@ -39,12 +39,27 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
         var app = realm.getClientByClientId(appId);
         if (app == null) return;
         var roles = Arrays.asList(allowedRoles.split(","));
-        if (RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(r ->
-                !roles.contains(r.getId()) || app.getId().equals(r.getContainerId()) ||
-                "platform-admin".equals(r.getName()))) return;
+        var effective = RoleUtils.getDeepUserRoleMappings(user);
+        if (effective.stream().anyMatch(r -> "platform-admin".equals(r.getName()) ||
+                (!app.getId().equals(r.getContainerId()) && !roles.contains(r.getId())))) return;
+        var appRoles = effective.stream().filter(r -> app.getId().equals(r.getContainerId())).toList();
+        String category = null;
+        if (!appRoles.isEmpty()) {
+            if (!"true".equals(System.getenv("CHARKHOONE_OTP_PARTNER_PHONE_CLAIMS_ENABLED")) ||
+                    appRoles.size() != 1) return;
+            category = switch (appRoles.getFirst().getName()) {
+                case "bank-staff" -> "bank-manager";
+                case "organization-staff" -> "organization-manager";
+                case "brokerage-staff-manager" -> "brokerage-manager";
+                default -> null;
+            };
+            if (category == null) return;
+        }
         try {
             var bridge = OtpBridgeClient.configured(realm.getName());
-            var mobile = bridge == null ? null : bridge.staffPhoneClaim(realm.getName(), client.getClientId(), user.getId());
+            var mobile = bridge == null ? null : category == null
+                    ? bridge.staffPhoneClaim(realm.getName(), client.getClientId(), user.getId())
+                    : bridge.partnerPhoneClaim(realm.getName(), client.getClientId(), user.getId(), category);
             if (mobile != null) {
                 token.getOtherClaims().put("phone_number", mobile);
                 token.getOtherClaims().put("phone_number_verified", true);

@@ -69,6 +69,8 @@ public static class OtpRegistrationRuntime
                 settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
         }
+        if (config.GetValue<bool>("IdentityOtp:PartnerPhoneClaimsEnabled") && !config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+            throw new InvalidOperationException("Partner phone claims require verified onboarding.");
         if (config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled") && !config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
             throw new InvalidOperationException("Staff recovery requires staff login configuration.");
         if (config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
@@ -102,6 +104,8 @@ public static class OtpRegistrationRuntime
             var staffClients = (config["IdentityOtp:StaffInitialPasswordClients"] ?? "")
                 .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             endpoints.MapStaffPhoneClaimCandidate(staffClients);
+            if (config.GetValue<bool>("IdentityOtp:PartnerPhoneClaimsEnabled"))
+                endpoints.MapPartnerPhoneClaimCandidate(staffClients);
             if (endpoints.ServiceProvider.GetService<KeycloakStaffLoginFlowResolver>() is not null)
                 endpoints.MapStaffLoginLookupCandidate(staffClients);
         }

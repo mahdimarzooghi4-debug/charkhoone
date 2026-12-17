@@ -128,6 +128,18 @@ final class OtpBridgeClient {
         return mobile;
     }
 
+    String partnerPhoneClaim(String realm, String clientId, String subject, String category) throws IOException, InterruptedException {
+        var accessToken = token();
+        if (accessToken == null) return null;
+        var body = read(HttpRequest.newBuilder(bridge.resolve("partner-phone-claim")).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
+                        Map.of("realm", realm, "clientId", clientId, "subject", subject, "category", category)))).build());
+        if (body == null || !subject.equals(body.get("subject")) ||
+                !(body.get("mobile") instanceof String mobile) || !mobile.matches("09[0-9]{9}")) return null;
+        return mobile;
+    }
+
     record Receipt(String status, UUID challengeId, long revision) {}
 
     Receipt send(ActiveOtpSession.Evidence e, UUID id, long revision)

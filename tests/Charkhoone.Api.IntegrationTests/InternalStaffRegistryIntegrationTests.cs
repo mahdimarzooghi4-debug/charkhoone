@@ -585,6 +585,11 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             Assert.True(await provisioning.AdmitActivationAsync(id, entry.Subject.Value, actor, now, default));
             Assert.True(!await provisioning.AdmitActivationAsync(id, entry.Subject.Value, actor, now, default));
             await provisioning.CompleteActivationAsync(id, actor, true, now, default);
+            foreach (var claimCategory in new[] { "internal-staff", "bank-manager", "organization-manager", "brokerage-manager", "platform-admin" })
+                Assert.Equal(claimCategory == category && category != "internal-staff" ? body.mobile : null,
+                    await provisioning.FindActivatedPartnerManagerMobileAsync(entry.Subject.Value, claimCategory, default));
+            Assert.Equal(category == "internal-staff" ? body.mobile : null,
+                await provisioning.FindActivatedInternalStaffMobileAsync(entry.Subject.Value, default));
             var internalResult = await internalStaff.NominateAsync(Guid.NewGuid(), target, actor, now, default);
             Assert.Equal(category == "internal-staff" ? Charkhoone.Infrastructure.Partners.NominationOutcome.Created :
                 Charkhoone.Infrastructure.Partners.NominationOutcome.Conflict, internalResult.Outcome);

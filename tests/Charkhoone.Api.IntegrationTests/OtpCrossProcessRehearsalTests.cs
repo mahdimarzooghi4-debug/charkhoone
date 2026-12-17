@@ -79,6 +79,8 @@ public sealed class OtpCrossProcessRehearsalTests
             Required("OTP_FIXTURE_ROLES").Split(','), registry);
         var staffSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_SUBJECT");
         var staffEnabled = !string.IsNullOrWhiteSpace(staffSubject);
+        var partnerSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_PARTNER_SUBJECT");
+        var partnerEnabled = staffEnabled && !string.IsNullOrWhiteSpace(partnerSubject);
         var actor = Guid.NewGuid();
         var requestId = Guid.NewGuid();
         var actorSubject = $"staff-fixture-admin-{actor:D}";
@@ -94,6 +96,35 @@ public sealed class OtpCrossProcessRehearsalTests
                 new string('A', 64), "staff-initial-fixture", "09120000004", DateTimeOffset.UtcNow, default);
             Assert.Equal("admitted", admitted.Outcome);
             await provisioning.CompleteAsync(requestId, actor, "created", Guid.ParseExact(staffSubject!, "D"), DateTimeOffset.UtcNow, default);
+            if (partnerEnabled)
+            {
+                // A synthetic, previously onboarded partner account in the disposable
+                // realm. The production provisioning flow is not bypassed by any API.
+                var bank = Guid.NewGuid();
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES ({bank}, {$"fixture-{bank:D}"}, 'Fixture bank')""");
+                var partnerId = Guid.ParseExact(partnerSubject!, "D");
+                var request = Guid.NewGuid();
+                const string phone = "09120000005";
+                var admittedPartner = await provisioning.AdmitAsync(request, "bank-manager", bank, actor,
+                    new string('B', 64), "partner-manager-fixture", phone, DateTimeOffset.UtcNow, default);
+                Assert.Equal("admitted", admittedPartner.Outcome);
+                await provisioning.CompleteAsync(request, actor, "created", partnerId, DateTimeOffset.UtcNow, default);
+                var binding = new OtpBinding(realm, Required("OTP_FIXTURE_STAFF_CLIENT"), "fixture-partner-onboarding",
+                    OtpPurpose.InitialPassword, partnerSubject, phone);
+                var proof = (await store.IssueAsync(binding, policy))!;
+                Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(proof.Challenge.Id, binding, 0,
+                    new(OtpSmsStatus.Accepted, 1)));
+                Assert.Equal(OtpStoreResult.ConsumptionCommitted,
+                    await store.VerifyAsync(proof.Challenge.Id, binding, 1, proof.Code));
+                Assert.True(await registry.ReserveStaffInitialPasswordAsync(proof.Challenge.Id, binding));
+                Assert.True(await registry.ClaimStaffPasswordWriteAsync(proof.Challenge.Id, binding));
+                Assert.True(await registry.ConfirmStaffPasswordAsync(proof.Challenge.Id, binding));
+                Assert.True(await provisioning.AdmitActivationAsync(request, partnerId, actor, DateTimeOffset.UtcNow, default));
+                await provisioning.CompleteActivationAsync(request, actor, true, DateTimeOffset.UtcNow, default);
+                db.Users.Add(new UserRow { Id = Guid.NewGuid(), OidcSubject = partnerSubject!, CreatedAtUtc = DateTimeOffset.UtcNow });
+                await db.SaveChangesAsync();
+            }
         }
         var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), [.. mobiles, "09120000002", "09120000003", "09120000004"]);
         var operations = new OtpIssuerOperations(new OtpDeliveryCoordinator(store, sms));
@@ -136,6 +167,7 @@ public sealed class OtpCrossProcessRehearsalTests
             app.MapStaffInitialPasswordCandidate();
             app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
             app.MapStaffLoginLookupCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+            if (partnerEnabled) app.MapPartnerPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
         }
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
@@ -239,7 +271,7 @@ public sealed class OtpCrossProcessRehearsalTests
             Assert.Equal(1L, await staff.ExecuteScalarAsync());
             await using var staffTotal = new NpgsqlCommand(
                 "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'InitialPassword'", setup);
-            Assert.Equal(1L, await staffTotal.ExecuteScalarAsync());
+            Assert.Equal(partnerEnabled ? 2L : 1L, await staffTotal.ExecuteScalarAsync());
             Assert.Null(await registry.FindBoundSubjectAsync(realm, "09120000004"));
             await using var staffLogin = new NpgsqlCommand("""
                 SELECT count(*) FROM identity_otp.challenges WHERE realm = @realm AND subject = @subject

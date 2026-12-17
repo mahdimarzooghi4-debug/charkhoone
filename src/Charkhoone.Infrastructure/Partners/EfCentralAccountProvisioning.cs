@@ -151,6 +151,20 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                 WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
             """).SingleOrDefaultAsync(ct);
 
+    // Phone evidence for the existing password-authenticated partner manager.
+    // The category must come from the separately verified issuer role contract.
+    public Task<string?> FindActivatedPartnerManagerMobileAsync(Guid subject, string category, CancellationToken ct) =>
+        category is not ("bank-manager" or "organization-manager" or "brokerage-manager")
+            ? Task.FromResult<string?>(null)
+            : db.Database.SqlQuery<string>($"""
+                SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p
+                JOIN users u ON u."OidcSubject" = p."Subject"::text
+                WHERE p."Subject" = {subject} AND p."Category" = {category}
+                  AND p."State" = 'created' AND p."ActivationState" = 'activated'
+                  AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x
+                    WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
+                """).SingleOrDefaultAsync(ct);
+
     public Task<Guid?> FindActivatedInternalStaffSubjectAsync(string mobile, CancellationToken ct) =>
         db.Database.SqlQuery<Guid?>($"""
             SELECT p."Subject" AS "Value" FROM central_account_provisioning p

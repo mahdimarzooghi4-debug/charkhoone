@@ -569,6 +569,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     body=dict(username='staff-initial-fixture', enabled=False))
                 assert staff_response.status == 201
                 staff_id = staff_response.headers['Location'].rsplit('/', 1)[1]
+                partner_subject, partner_password, partner_mapping = make_user('partner-manager-fixture', ['bank-staff'])
                 staff_role_ids = ','.join(sorted(observed_roles - {roles['customer']['id']}))
 
                 # Restart only this temporary issuer with the observed exact
@@ -593,6 +594,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_PARTNER_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
@@ -635,7 +637,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
                     OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client,
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
-                    OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_STAFF_CLIENT=web_client,
+                    OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
                     OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
                     OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
                     OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'))
@@ -864,6 +866,37 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert not staff_claims.get('charkhoone_roles')
                 assert 'phone_number_verified' not in jwt_payload(staff_session['id_token'])
                 print('PASS: registry-backed signed staff phone claims in access token only')
+                partner_session = {}
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
+                             token_capture=partner_session) == (partner_subject, {'bank-staff'})
+                partner_claims = jwt_payload(partner_session['access_token'])
+                assert partner_claims['sub'] == partner_subject and partner_claims['phone_number'] == '09120000005'
+                assert partner_claims['phone_number_verified'] is True
+                partner_claim_url = bridge_origin + '/internal/identity/otp/partner-phone-claim'
+                partner_request = dict(realm=REALM, clientId=web_client, subject=partner_subject, category='bank-manager')
+                assert decode(call(partner_claim_url, body=partner_request, token=lookup_token)) == dict(subject=partner_subject, mobile='09120000005')
+                for wrong_category in ('organization-manager', 'brokerage-manager'):
+                    assert decode(call(partner_claim_url, body=dict(partner_request, category=wrong_category),
+                                       token=lookup_token)) == dict(subject=partner_subject, mobile=None)
+                assert decode(call(staff_lookup, body=dict(staff_lookup_body, mobile='09120000005'),
+                                   token=lookup_token)) == {'subject': None}
+                for bad_token in (None, evidence_token_now, fresh_admin_token):
+                    try:
+                        with call(partner_claim_url, body=partner_request, token=bad_token):
+                            raise AssertionError('Unauthorized partner claim read')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                # Independent role change cannot make another category's phone
+                # evidence appear. Only the disposable realm is mutated here.
+                assert call(partner_mapping, method='DELETE', body=[roles['bank-staff']], token=fresh_admin_token).status == 204
+                assert call(partner_mapping, body=[roles['organization-staff']], token=fresh_admin_token).status == 204
+                wrong_scope_session = {}
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
+                             token_capture=wrong_scope_session) == (partner_subject, {'organization-staff'})
+                assert 'phone_number_verified' not in jwt_payload(wrong_scope_session['access_token'])
+                assert call(partner_mapping, method='DELETE', body=[roles['organization-staff']], token=fresh_admin_token).status == 204
+                assert call(partner_mapping, body=[roles['bank-staff']], token=fresh_admin_token).status == 204
+                print('PASS: existing partner role, exact verified phone category and cross-category denial')
                 previous_session = {}
                 assert login('09120000003', web_password, web_client, web_callback, web_secret,
                              token_capture=previous_session) == (new_web, set())

@@ -27,12 +27,12 @@ public sealed class OtpRegistrationRuntimeTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, true)]
-    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes(bool staffEnabled, bool staffLoginEnabled, bool staffRecoveryEnabled)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, false)]
+    public async Task OptInMapsOnlyServiceAuthorizedInternalRoutes(bool staffEnabled, bool staffLoginEnabled, bool staffRecoveryEnabled, bool partnerClaimsEnabled)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -64,6 +64,7 @@ public sealed class OtpRegistrationRuntimeTests
                 ["IdentityOtp:StaffInitialPasswordEnabled"] = "true",
                 ["IdentityOtp:StaffLoginEnabled"] = staffLoginEnabled.ToString(),
                 ["IdentityOtp:StaffRecoveryEnabled"] = staffRecoveryEnabled.ToString(),
+                ["IdentityOtp:PartnerPhoneClaimsEnabled"] = partnerClaimsEnabled.ToString(),
                 ["IdentityOtp:StaffInitialPasswordClients"] = "web",
                 ["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] = "",
             });
@@ -83,7 +84,8 @@ public sealed class OtpRegistrationRuntimeTests
         Assert.IsType<OtpIssuerOperations>(app.Services.GetRequiredService<IOtpIssuerOperations>());
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
             .OfType<RouteEndpoint>().ToArray();
-        Assert.Equal(staffLoginEnabled ? 11 : staffEnabled ? 10 : 6, routes.Length);
+        Assert.Equal((staffLoginEnabled ? 11 : staffEnabled ? 10 : 6) + (partnerClaimsEnabled ? 1 : 0), routes.Length);
+        Assert.Equal(partnerClaimsEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/partner-phone-claim"));
         Assert.Equal(staffLoginEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-identify"));
         Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-phone-claim"));
         Assert.Equal(staffEnabled, routes.Any(r => r.RoutePattern.RawText == "/internal/identity/otp/staff-initial-password/confirm-password"));
