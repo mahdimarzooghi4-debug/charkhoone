@@ -49,12 +49,11 @@ function UserLoadError({ error }: { error: unknown }) {
 
 export default async function AdminUsersPage({ searchParams }: { searchParams: SearchParams }) {
   const access = await readAdminPanelAccess();
-  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadUserDirectory && !access.operations.canCreateUser))
+  if (access.mode === "denied" || (access.mode === "staff" && !access.operations.canReadUserDirectory))
     return <p role="alert">دسترسی تأیید نشد.</p>;
   const staffRead = access.mode === "staff";
   const staffManagementEnabled = internalStaffWebEnabled();
   const canRead = access.mode === "admin" || (access.mode === "staff" && access.operations.canReadUserDirectory);
-  const canCreate = access.mode === "admin" || (access.mode === "staff" && access.operations.canCreateUser);
   const query = await searchParams;
   const search = (firstValue(query.search) ?? "").trim().slice(0, 120);
   const page = positiveInt(firstValue(query.page), 1);
@@ -83,45 +82,25 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         {!staffManagementEnabled ? <small>مدیریت کارکنان هنوز در محیط اجرا فعال نشده است.</small> : null}
       </nav> : null}
 
-      {canCreate && firstValue(query.result) === "created" ? (
-        <p className="admin-users__notice" role="status">
-          حساب ساخته شد. برای ورود، کاربر باید رمز خود را از مسیر امن تنظیم کند؛ ارسال پیامک هنوز متصل نیست.
-        </p>
-      ) : null}
       {!staffRead && firstValue(query.result) === "updated" ? (
         <p className="admin-users__notice" role="status">وضعیت حساب به‌روزرسانی شد.</p>
       ) : null}
-      {canCreate && firstValue(query.result) === "error" ? (
+      {!staffRead && firstValue(query.result) === "error" ? (
         <p className="admin-users__notice admin-users__notice--error" role="alert">
           عملیات انجام نشد. کد: {firstValue(query.code) ?? "admin_user_operation_failed"}
         </p>
       ) : null}
 
-      {canCreate ? <section className="admin-users__create" aria-labelledby="create-user-heading">
-        <div>
-          <h2 id="create-user-heading">تعریف کاربر</h2>
-          <p>این کار فقط حساب هویتی می‌سازد و نقش مدیریتی به آن نمی‌دهد.</p>
-        </div>
-        <form action="/admin/api/users" method="post" className="admin-users__create-form">
-          <label>
-            نام کاربری
-            <input name="username" autoComplete="off" required minLength={3} maxLength={120} />
-          </label>
-          <label>
-            ایمیل، در صورت وجود
-            <input name="email" type="email" autoComplete="email" maxLength={254} />
-          </label>
-          <label>
-            نام
-            <input name="firstName" maxLength={100} />
-          </label>
-          <label>
-            نام خانوادگی
-            <input name="lastName" maxLength={100} />
-          </label>
-          <button type="submit">ساخت حساب</button>
-        </form>
-        <small>بعد از ساخت، رمز ورود باید از مسیر امن تنظیم شود. رمز یا کد یک‌بارمصرف در این صفحه جمع‌آوری نمی‌شود.</small>
+      {!staffRead ? <section className="admin-users__create" aria-labelledby="create-user-heading">
+        <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
+        <p>مالک و مستأجر با شماره موبایل خود ثبت‌نام می‌کنند. تعریف حساب از پنل مرکزی فقط برای کارکنان داخلی و مدیران مجموعه‌های ثبت‌شده مجاز است.</p>
+        <nav className="admin-users__management-nav" aria-label="مسیرهای تعریف و انتصاب">
+          <Link href="/admin/users/internal-staff">کارکنان داخلی چارخونه</Link>
+          <Link href="/admin/partners?kind=banks">مدیر بانک</Link>
+          <Link href="/admin/partners?kind=organizations">مدیر سازمان</Link>
+          <Link href="/admin/partners?kind=brokerages">مدیر کارگزاری</Link>
+        </nav>
+        <small>این مسیرها برای بررسی و انتصاب حساب‌های موجود هستند. ساخت حساب جدید تا تکمیل فرایند اختصاصی و احراز هویت شخص در دسترس نیست؛ انتخاب مجموعه به معنای اعطای اختیار نیست.</small>
       </section> : null}
 
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">

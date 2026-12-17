@@ -32,8 +32,9 @@ public static class InternalStaffOperationEndpoints
     internal static bool UserDirectoryRuntimeEnabled(IConfiguration config) =>
         Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserDirectoryRuntimeEnabled");
 
-    internal static bool UserCreateRuntimeEnabled(IConfiguration config) =>
-        Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserCreateRuntimeEnabled");
+    // A legacy generic grant is not admission to the new scoped provisioning contract.
+    // Keep existing grant history; no configuration flag can reopen generic creation.
+    internal static bool UserCreateRuntimeEnabled(IConfiguration config) => false;
 
     private static async Task<Guid?> Actor(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject

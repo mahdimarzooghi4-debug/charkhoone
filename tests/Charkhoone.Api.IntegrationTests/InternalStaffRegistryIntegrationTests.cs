@@ -466,7 +466,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
     }
 
     [Fact]
-    public async Task UserCreateGrantDoesNotAllowSearchOrAccountStateChanges()
+    public async Task LegacyUserCreateGrantCannotInvokeUnscopedProvisioning()
     {
         var adminId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
@@ -510,23 +510,17 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, body)).StatusCode);
         Assert.Equal(0, provider.Calls);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, new { expectedRevision = 0L, allowed = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostAsJsonAsync(create, new { username = "fixture-created-account", roles = new[] { "platform-admin" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, new { username = "fixture-created-account", roles = new[] { "platform-admin" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/admin/users", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync("/api/v1/admin/users", body)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync("/api/v1/internal-staff/operations/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PatchAsJsonAsync($"/api/v1/admin/users/{Guid.NewGuid():D}/enabled", new { enabled = false })).StatusCode);
         Assert.Equal(0, provider.Calls);
-        provider.BeforeCreateResponse = async () =>
-        {
-            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, new { expectedRevision = 1L, allowed = false })).StatusCode);
-        };
-        Assert.Equal(HttpStatusCode.Created, (await staff.PostAsJsonAsync(create, body)).StatusCode);
-        Assert.Equal(2, provider.Calls);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(grant, new { expectedRevision = 1L, allowed = false })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.PostAsJsonAsync(create, body)).StatusCode);
-        Assert.Equal(2, provider.Calls);
-        var audit = await db.AuditEvents.AsNoTracking().Where(x => x.AggregateType == "InternalStaffAccountCreate" && x.ActorId == $"user:{staffId:D}").ToListAsync();
-        Assert.Equal(2, audit.Count);
-        Assert.Single(audit.Select(x => x.AggregateId).Distinct());
-        Assert.Contains(audit, x => x.Action == "internal_staff_account_create_admitted");
-        Assert.Contains(audit, x => x.Action == "internal_staff_account_create_result" && x.Reason == "created");
+        Assert.Equal(0, provider.Calls);
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(x => x.AggregateType == "InternalStaffAccountCreate" && x.ActorId == $"user:{staffId:D}"));
     }
 
     private sealed class AccountCreateFixture : HttpMessageHandler

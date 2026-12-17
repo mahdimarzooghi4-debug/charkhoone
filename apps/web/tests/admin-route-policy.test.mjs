@@ -29,7 +29,7 @@ test("independent queue and directory grants, revocation and admin compatibility
   assert.equal(mayEnterAdminRoute(a,"/admin/payments/manual","GET"),false);
   assert.equal(mayEnterAdminRoute(a,"/admin/partners/people","GET"),false);
   assert.equal(mayEnterAdminRoute(staff({canReadBanks:true}),"/admin/payments","GET"),false);
-  assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),true);
+  assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),false);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login","GET"),true);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login/anything","GET"),false);
 });
@@ -43,13 +43,17 @@ test("user directory read opens only the list, not account mutations or staff ma
   assert.equal(mayEnterAdminRoute(a,"/admin/users","POST"),false);
 });
 
-test("account create grant opens only explicit create form and action, not other mutations", () => {
+test("legacy account create grant cannot open unscoped provisioning", () => {
   const a = staff({}, {canCreateUser:true});
-  assert.deepEqual(staffPanelPaths(a), ["/admin","/admin/users"]);
-  assert.equal(mayEnterAdminRoute(a,"/admin/api/users","POST"),true);
-  assert.equal(mayEnterAdminRoute(a,"/admin/api/users/123/enabled","POST"),false);
-  assert.equal(mayEnterAdminRoute(a,"/admin/users/internal-staff","GET"),false);
-  assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users","POST"),false);
+  assert.deepEqual(a, {mode:"denied"});
+  assert.deepEqual(staffPanelPaths(a), []);
+  assert.equal(mayEnterAdminRoute(a,"/admin/api/users","POST"),false);
+  const reader = staff({}, {canCreateUser:true,canReadUserDirectory:true});
+  assert.equal(reader.operations.canCreateUser,false);
+  assert.deepEqual(staffPanelPaths(reader), ["/admin","/admin/users"]);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/api/users","POST"),false);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/api/users/123/enabled","POST"),false);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/users/internal-staff","GET"),false);
 });
 
 test("case detail grant is separate from case queue and never opens reconciliation", () => {

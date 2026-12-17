@@ -11,15 +11,15 @@ export function parseAdminPanelAccess(value: unknown): AdminPanelAccess {
   if (v.mode === "staff" && p && o && typeof p.canReadBanks === "boolean" &&
       typeof p.canReadOrganizations === "boolean" && typeof p.canReadBrokerages === "boolean" &&
       typeof o.canReadCaseQueue === "boolean" && typeof o.canReadPaymentQueue === "boolean" && typeof o.canReadUserDirectory === "boolean" && typeof o.canCreateUser === "boolean" && typeof o.canReadCaseDetail === "boolean" &&
-      (p.canReadBanks || p.canReadOrganizations || p.canReadBrokerages || o.canReadCaseQueue || o.canReadPaymentQueue || o.canReadUserDirectory || o.canCreateUser || o.canReadCaseDetail))
+      (p.canReadBanks || p.canReadOrganizations || p.canReadBrokerages || o.canReadCaseQueue || o.canReadPaymentQueue || o.canReadUserDirectory || o.canReadCaseDetail))
     return { mode: "staff", permissions: { canReadBanks: p.canReadBanks, canReadOrganizations: p.canReadOrganizations, canReadBrokerages: p.canReadBrokerages },
-      operations: { canReadCaseQueue: o.canReadCaseQueue, canReadPaymentQueue: o.canReadPaymentQueue, canReadUserDirectory: o.canReadUserDirectory, canCreateUser: o.canCreateUser, canReadCaseDetail: o.canReadCaseDetail } };
+      operations: { canReadCaseQueue: o.canReadCaseQueue, canReadPaymentQueue: o.canReadPaymentQueue, canReadUserDirectory: o.canReadUserDirectory, canCreateUser: false, canReadCaseDetail: o.canReadCaseDetail } };
   return { mode: "denied" };
 }
 
 export function staffPanelPaths(access: AdminPanelAccess): string[] {
   if (access.mode !== "staff") return [];
-  return ["/admin", ...((access.operations.canReadUserDirectory || access.operations.canCreateUser) ? ["/admin/users"] : []), ...(Object.values(access.permissions).some(Boolean) ? ["/admin/partners"] : []),
+  return ["/admin", ...(access.operations.canReadUserDirectory ? ["/admin/users"] : []), ...(Object.values(access.permissions).some(Boolean) ? ["/admin/partners"] : []),
     ...(access.operations.canReadCaseQueue ? ["/admin/cases"] : []),
     ...(access.operations.canReadPaymentQueue ? ["/admin/payments"] : [])];
 }
@@ -34,9 +34,8 @@ export function isCaseDetailPath(path: string): boolean {
 
 // Exact normalized path matching; named read routes and explicit action grants only.
 export function mayEnterAdminRoute(access: AdminPanelAccess, path: string, method: string): boolean {
+  if (method === "POST" && path === "/admin/api/users") return false;
   if (access.mode === "admin") return true;
-  if (access.mode === "staff" && method === "POST" && path === "/admin/api/users")
-    return access.operations.canCreateUser;
   return (method === "GET" || method === "HEAD") &&
     (isAdminLoginPath(path) || staffPanelPaths(access).includes(path) ||
       (access.mode === "staff" && access.operations.canReadCaseDetail && isCaseDetailPath(path)));
