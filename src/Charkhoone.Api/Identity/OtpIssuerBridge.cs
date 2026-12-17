@@ -171,7 +171,7 @@ public static class OtpIssuerBridge
             http.Response.Headers["Cache-Control"] = "no-store";
             var binding = await ResolveAsync(request.Flow, settings, resolver, ct);
             if (binding is null) return Results.StatusCode(403);
-            return Results.Ok(await operations.IssueAsync(binding, ct));
+            return Receipt(await operations.IssueAsync(binding, ct));
         });
         group.MapPost("/resend", async (OtpIssuerResendRequest request,
             [FromServices] OtpIssuerBridgeOptions settings, [FromServices] IOtpIssuerFlowResolver resolver,
@@ -181,7 +181,7 @@ public static class OtpIssuerBridge
             if (request.ChallengeId == Guid.Empty || request.ExpectedRevision < 0) return Results.BadRequest();
             var binding = await ResolveAsync(request.Flow, settings, resolver, ct);
             if (binding is null) return Results.StatusCode(403);
-            return Results.Ok(await operations.ResendAsync(request.ChallengeId, request.ExpectedRevision, binding, ct));
+            return Receipt(await operations.ResendAsync(request.ChallengeId, request.ExpectedRevision, binding, ct));
         });
         group.MapPost("/verify", async (OtpIssuerVerifyRequest request,
             [FromServices] OtpIssuerBridgeOptions settings, [FromServices] IOtpIssuerFlowResolver resolver,
@@ -192,11 +192,20 @@ public static class OtpIssuerBridge
             var binding = await ResolveAsync(request.Flow, settings, resolver, ct);
             if (binding is null) return Results.StatusCode(403);
             // Invalid/absent code is still an attempt in the existing kernel.
-            return Results.Ok(new { result = await operations.VerifyAsync(request.ChallengeId,
-                request.ExpectedRevision, binding, request.Code, ct) });
+            var result = await operations.VerifyAsync(request.ChallengeId,
+                request.ExpectedRevision, binding, request.Code, ct);
+            return Results.Ok(new { result = result.ToString() });
         });
         return endpoints;
     }
+
+    // Stable internal wire vocabulary shared with the Java provider, not enum ordinals.
+    private static IResult Receipt(OtpDeliveryReceipt receipt) => Results.Ok(new
+    {
+        status = receipt.Status.ToString(),
+        challengeId = receipt.ChallengeId,
+        revision = receipt.Revision,
+    });
 
     private static async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow? flow, OtpIssuerBridgeOptions settings,
         IOtpIssuerFlowResolver resolver, CancellationToken ct)

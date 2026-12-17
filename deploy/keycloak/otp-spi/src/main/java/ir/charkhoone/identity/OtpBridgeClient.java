@@ -1,0 +1,116 @@
+package ir.charkhoone.identity;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.keycloak.util.JsonSerialization;
+
+/** Server-to-server client only; no public endpoint or browser token. */
+final class OtpBridgeClient {
+    private final URI tokenEndpoint;
+    private final URI bridge;
+    private final String client;
+    private final String secret;
+    private final HttpClient http = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
+
+    private OtpBridgeClient(URI tokenEndpoint, URI bridge, String client, String secret) {
+        this.tokenEndpoint = tokenEndpoint;
+        this.bridge = bridge;
+        this.client = client;
+        this.secret = secret;
+    }
+
+    private static URI https(String text) {
+        if (text == null || text.isBlank()) throw new IllegalArgumentException("Unconfigured OTP");
+        URI uri = URI.create(text);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
+                uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null)
+            throw new IllegalArgumentException("Invalid OTP HTTPS endpoint");
+        return uri;
+    }
+
+    static OtpBridgeClient configured(String realm) {
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_LOGIN_ENABLED"))) return null;
+        try {
+            var issuer = https(System.getenv("CHARKHOONE_OTP_LOGIN_ISSUER"));
+            var bridge = https(System.getenv("CHARKHOONE_OTP_LOGIN_BRIDGE"));
+            var client = System.getenv("CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT");
+            var secret = System.getenv("CHARKHOONE_OTP_LOGIN_SERVICE_SECRET");
+            if (!issuer.getPath().equals("/realms/" + realm) ||
+                    !bridge.getPath().equals("/internal/identity/otp/") ||
+                    client == null || client.isBlank() || secret == null || secret.isBlank()) return null;
+            return new OtpBridgeClient(URI.create(issuer + "/protocol/openid-connect/token"),
+                    bridge, client, secret);
+        } catch (IllegalArgumentException ex) { return null; }
+    }
+
+    private static String enc(String text) { return URLEncoder.encode(text, StandardCharsets.UTF_8); }
+
+    private Map<?, ?> read(HttpRequest request) throws IOException, InterruptedException {
+        var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var stream = response.body()) {
+            if (response.statusCode() != 200) return null;
+            byte[] data = stream.readNBytes(32769);
+            if (data.length > 32768) return null;
+            return JsonSerialization.readValue(data, Map.class);
+        }
+    }
+
+    private String token() throws IOException, InterruptedException {
+        var form = "grant_type=client_credentials&client_id=" + enc(client) + "&client_secret=" + enc(secret);
+        var payload = read(HttpRequest.newBuilder(tokenEndpoint).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build());
+        if (payload == null || !"Bearer".equalsIgnoreCase(String.valueOf(payload.get("token_type"))) ||
+                !(payload.get("access_token") instanceof String value) || value.isBlank()) return null;
+        return value;
+    }
+
+    private Map<?, ?> call(String operation, ActiveOtpSession.Evidence e, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var token = token();
+        if (token == null) return null;
+        var body = new LinkedHashMap<String,Object>();
+        body.put("flow", Map.of("realm", e.realm(), "clientId", e.clientId(),
+                "sessionId", e.handle(), "purpose", "Login"));
+        if (id != null) {
+            body.put("challengeId", id.toString());
+            body.put("expectedRevision", revision);
+        }
+        if ("verify".equals(operation)) body.put("code", code);
+        return read(HttpRequest.newBuilder(bridge.resolve(operation)).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(body))).build());
+    }
+
+    record Receipt(String status, UUID challengeId, long revision) {}
+
+    Receipt send(ActiveOtpSession.Evidence e, UUID id, long revision)
+            throws IOException, InterruptedException {
+        var body = call(id == null ? "issue" : "resend", e, id, revision, null);
+        if (body == null || !(body.get("status") instanceof String status)) return null;
+        if ("NotAdmitted".equals(status)) return new Receipt(status, null, -1);
+        if (!"AwaitingCode".equals(status) && !"SendUnconfirmed".equals(status) && !"Expired".equals(status))
+            return null;
+        if (!(body.get("challengeId") instanceof String raw) ||
+                !(body.get("revision") instanceof Number rev) || rev.longValue() != 1L) return null;
+        var challenge = UUID.fromString(raw);
+        if (challenge.equals(new UUID(0, 0)) || challenge.equals(id)) return null;
+        return new Receipt(status, challenge, rev.longValue());
+    }
+
+    String verify(ActiveOtpSession.Evidence e, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var body = call("verify", e, id, revision, code);
+        return body != null && body.get("result") instanceof String result ? result : null;
+    }
+}
