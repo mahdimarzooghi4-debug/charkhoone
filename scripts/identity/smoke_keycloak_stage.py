@@ -162,6 +162,16 @@ def rehearsal(home: Path, work: Path) -> None:
             assert call(f'{admin}/clients', token=token, body=web).status == 201
             # Disposable dedicated OTP service identity: no browser or password grants,
             # no full scope, no application or admin roles, one explicit audience.
+            # Keycloak >= 26.6.2 requires the introspecting client to be in aud.
+            # The resource client may introspect but must not issue its own tokens.
+            resource_secret = secrets.token_urlsafe(32)
+            otp_resource = dict(clientId=OTP_AUDIENCE, protocol='openid-connect', enabled=True,
+                                publicClient=False, bearerOnly=False, clientAuthenticatorType='client-secret',
+                                secret=resource_secret, standardFlowEnabled=False,
+                                directAccessGrantsEnabled=False, implicitFlowEnabled=False,
+                                serviceAccountsEnabled=False, fullScopeAllowed=False,
+                                defaultClientScopes=[], optionalClientScopes=[])
+            assert call(f'{admin}/clients', token=token, body=otp_resource).status == 201
             otp_secret = secrets.token_urlsafe(32)
             otp_service = dict(clientId=OTP_SERVICE, protocol='openid-connect', enabled=True,
                                publicClient=False, bearerOnly=False, clientAuthenticatorType='client-secret',
@@ -203,10 +213,21 @@ def rehearsal(home: Path, work: Path) -> None:
             assert not claims.get('charkhoone_roles')
             assert API not in claims.get('resource_access', {})
             assert 'realm-management' not in claims.get('resource_access', {})
-            # Introspect the actual signed access token at this issuer, not a local fake.
-            introspected = decode(call(f'{issuer}/protocol/openid-connect/token/introspect',
-                                       form=dict(client_id=OTP_SERVICE, client_secret=otp_secret, token=access)))
+            # The issuing client is deliberately absent from aud; introspection must deny it.
+            introspection_endpoint = f'{issuer}/protocol/openid-connect/token/introspect'
+            denied = decode(call(introspection_endpoint,
+                                 form=dict(client_id=OTP_SERVICE, client_secret=otp_secret, token=access)))
+            assert denied['active'] is False
+            # Only the dedicated resource audience may introspect the actual token.
+            introspected = decode(call(introspection_endpoint,
+                                       form=dict(client_id=OTP_AUDIENCE, client_secret=resource_secret, token=access)))
             assert introspected['active'] is True and introspected['sub'] == service_user['id']
+            try:
+                with call(endpoint, form=dict(client_id=OTP_AUDIENCE, client_secret=resource_secret,
+                                               grant_type='client_credentials')):
+                    raise AssertionError('Introspection-only resource must not issue service tokens')
+            except HTTPError as err:
+                assert err.code in (400, 401, 403)
             for route in ('users', 'clients', 'roles'):
                 try:
                     with call(f'{admin}/{route}', token=access):
