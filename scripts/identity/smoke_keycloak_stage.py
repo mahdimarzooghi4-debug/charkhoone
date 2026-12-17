@@ -486,7 +486,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 lookup_url = bridge_origin + '/internal/identity/otp/identify'
                 lookup = dict(realm=REALM, clientId=MOBILE, mobile='09120000000')
                 lookup_token = decode(call(endpoint, form=service_grant))['access_token']
-                for bad_token in (None, access, evidence_token):
+                fresh_evidence_token = decode(call(endpoint, form=dict(client_id=EVIDENCE_CLIENT,
+                    client_secret=evidence_secret, grant_type='client_credentials')))['access_token']
+                fresh_admin_token = decode(call(base + '/realms/master/protocol/openid-connect/token',
+                    form=dict(client_id='admin-cli', grant_type='password',
+                              username=admin_name, password=admin_password)))['access_token']
+                for bad_token in (None, fresh_admin_token, fresh_evidence_token):
                     try:
                         with call(lookup_url, body=lookup, token=bad_token):
                             raise AssertionError('Unauthorized mobile lookup')
