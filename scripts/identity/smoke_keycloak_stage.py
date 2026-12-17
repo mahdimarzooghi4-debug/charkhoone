@@ -545,6 +545,13 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                         attribute.pop('required', None)
                 assert call(f'{admin}/users/profile', method='PUT', token=token, body=profile).status == 200
 
+                # Disabled, credential-free account for the staff proof flow.
+                staff_response = call(f'{admin}/users', token=token,
+                    body=dict(username='staff-initial-fixture', enabled=False))
+                assert staff_response.status == 201
+                staff_id = staff_response.headers['Location'].rsplit('/', 1)[1]
+                staff_role_ids = ','.join(sorted(observed_roles - {roles['customer']['id']}))
+
                 # Restart only this temporary issuer with the observed exact
                 # ordinary-role IDs and isolated TLS trust, never relax TLS.
                 proc.terminate()
@@ -565,6 +572,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_REGISTRATION_ENABLED='true',
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
+                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
+                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
+                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
@@ -601,7 +611,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
                     OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
                     OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client,
-                    OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id)
+                    OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
+                    OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_STAFF_CLIENT=web_client,
+                    OTP_FIXTURE_STAFF_ROLES=staff_role_ids)
                 bridge_log = (work / 'bridge.log').open('w+')
                 bridge_proc = subprocess.Popen(['dotnet', 'test',
                     str(ROOT / 'tests/Charkhoone.Api.IntegrationTests/Charkhoone.Api.IntegrationTests.csproj'),
@@ -639,6 +651,65 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert decode(call(lookup_url, body=lookup, token=lookup_token)) == {'subject': plain_id}
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000009'),
                                    token=lookup_token)) == {'subject': None}
+                # Staff proof is a distinct web-only, non-authenticating flow.
+                def staff_form(page):
+                    match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
+                    assert match
+                    action = unescape(match[1])
+                    assert action.startswith(issuer + '/login-actions/')
+                    return action
+
+                def staff_start(client=web_client, callback=web_callback):
+                    browser = opener()
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    params = dict(client_id=client, response_type='code', scope='openid',
+                        state=secrets.token_urlsafe(18), redirect_uri=callback,
+                        code_challenge=pkce, code_challenge_method='S256')
+                    with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser) as r:
+                        return browser, r.read().decode()
+
+                _, mobile_page = staff_start(MOBILE, CALLBACK)
+                assert 'value="staff-initial-password"' not in mobile_page
+
+                def staff_code_page(username, mobile):
+                    browser, page = staff_start()
+                    assert 'value="staff-initial-password"' in page
+                    with call(staff_form(page), form=dict(operation='staff-initial-password'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'staff-username' in page and 'staff-mobile' in page
+                    with call(staff_form(page), form=dict(operation='identify', username=username, mobile=mobile), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'ارسال کد تأیید شماره' in page and not code_file.exists()
+                    with call(staff_form(page), form=dict(operation='send'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'staff-code' in page
+                    return browser, page
+
+                for name, mobile in (('missing-staff', '09120000004'), ('staff-initial-fixture', '09120000005'),
+                                     ('ordinary', '09120000000')):
+                    browser, page = staff_code_page(name, mobile)
+                    assert not code_file.exists()
+                    with call(staff_form(page), form=dict(operation='verify', code='123456'), browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'staff-code' in page and 'staff-proof-verified' not in page
+                browser, page = staff_code_page('staff-initial-fixture', '۰۹۱۲۰۰۰۰۰۰۴')
+                assert code_file.exists()
+                code = code_file.read_text()
+                code_file.unlink()
+                wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                with call(staff_form(page), form=dict(operation='verify', code=wrong), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'staff-code' in page and 'staff-proof-verified' not in page
+                with call(staff_form(page), form=dict(operation='verify', code=code), browser=browser) as r:
+                    page = r.read().decode()
+                assert 'staff-proof-verified' in page and 'password-new' not in page
+                account = decode(call(f'{admin}/users/{staff_id}', token=fresh_admin_token))
+                assert account['enabled'] is False
+                assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token)) == []
+                assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
+                assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
+                print('PASS: staff phone proof, no login session, account enablement or credential')
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})

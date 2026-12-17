@@ -164,7 +164,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
     }
 
     // Separate purpose; never accepts ordinary customer login/registration notes.
-    // The future staff authenticator owns these notes. No endpoint writes them.
+    // The staff browser authenticator owns these notes. No endpoint writes them.
     static final String STAFF_SUBJECT = "charkhoone.staff.initial.subject";
     static final String STAFF_MOBILE = "charkhoone.staff.initial.mobile";
     static final String STAFF_PHASE = "charkhoone.staff.initial.phase";
@@ -197,12 +197,8 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
         } catch (IllegalArgumentException ex) { return deny(403); }
         var user = session.users().getUserById(realm, subject);
-        if (user == null || user.isEnabled() || user.getServiceAccountClientLink() != null ||
-                user.getRequiredActionsStream().findAny().isPresent() ||
-                user.credentialManager().getStoredCredentialsStream().findAny().isPresent()) return deny(403);
+        if (!StaffInitialPasswordFlow.eligible(realm, user)) return deny(403);
         var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
-        var allowedRoles = Arrays.asList(rolePolicy.split(","));
-        if (!roles.stream().allMatch(allowedRoles::contains)) return deny(403);
         return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
                 "purpose", "InitialPassword", "subject", subject, "mobile", mobile, "disabled", true,
                 "roleIds", roles)).header("Cache-Control", "no-store").build();

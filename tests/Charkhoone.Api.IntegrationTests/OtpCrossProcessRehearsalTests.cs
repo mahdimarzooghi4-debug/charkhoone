@@ -3,6 +3,10 @@ using System.Security.Cryptography.X509Certificates;
 using Charkhoone.Api.Identity;
 using Charkhoone.Application.IdentityMessaging;
 using Charkhoone.Infrastructure.IdentityMessaging;
+using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,9 +73,24 @@ public sealed class OtpCrossProcessRehearsalTests
         using var loginResolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
             Required("OTP_FIXTURE_EVIDENCE_SECRET"), Required("OTP_FIXTURE_CUSTOMER_ROLE"),
             Required("OTP_FIXTURE_ROLES").Split(','), registry);
-        using var resolver = new KeycloakOtpRegistrationFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
-            Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver);
-        var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), [.. mobiles, "09120000002", "09120000003"]);
+        var staffSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_SUBJECT");
+        var staffEnabled = !string.IsNullOrWhiteSpace(staffSubject);
+        if (staffEnabled)
+        {
+            // Real disposable Keycloak account, synthetic central admission.
+            var actor = Guid.NewGuid();
+            var requestId = Guid.NewGuid();
+            await using var db = new CharkhooneDbContext(
+                new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+            db.Users.Add(new UserRow { Id = actor, OidcSubject = $"staff-fixture-admin-{actor:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            var provisioning = new EfCentralAccountProvisioning(db);
+            var admitted = await provisioning.AdmitAsync(requestId, "internal-staff", null, actor,
+                new string('A', 64), "staff-initial-fixture", "09120000004", DateTimeOffset.UtcNow, default);
+            Assert.Equal("admitted", admitted.Outcome);
+            await provisioning.CompleteAsync(requestId, actor, "created", Guid.ParseExact(staffSubject!, "D"), DateTimeOffset.UtcNow, default);
+        }
+        var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), [.. mobiles, "09120000002", "09120000003", "09120000004"]);
         var operations = new OtpIssuerOperations(new OtpDeliveryCoordinator(store, sms));
         using var cert = X509Certificate2.CreateFromPemFile(Required("OTP_FIXTURE_CERT"), Required("OTP_FIXTURE_KEY"));
         var builder = WebApplication.CreateBuilder();
@@ -80,8 +99,21 @@ public sealed class OtpCrossProcessRehearsalTests
             listen => listen.UseHttps(cert)));
         builder.Services.AddOtpIssuerBridgeCandidate(options);
         builder.Services.AddSingleton(registry);
-        builder.Services.AddSingleton<IOtpIssuerFlowResolver>(resolver);
-        builder.Services.AddSingleton<IOtpRegistrationFlowResolver>(resolver);
+        if (staffEnabled)
+        {
+            builder.Services.AddDbContext<CharkhooneDbContext>(db => db.UseNpgsql(isolated.Factory.ConnectionString));
+            builder.Services.AddScoped<EfCentralAccountProvisioning>();
+            var admission = new StaffInitialPasswordAdmission(options, [Required("OTP_FIXTURE_STAFF_CLIENT")],
+                (Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_ROLES") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
+                Required("OTP_FIXTURE_CUSTOMER_ROLE"));
+            builder.Services.AddSingleton<IStaffInitialPasswordFlowResolver>(sp => new KeycloakStaffInitialPasswordFlowResolver(
+                options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"), Required("OTP_FIXTURE_EVIDENCE_SECRET"),
+                admission, sp.GetRequiredService<IServiceScopeFactory>(), registry));
+        }
+        builder.Services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
+            Required("OTP_FIXTURE_EVIDENCE_SECRET"), loginResolver, sp.GetService<IStaffInitialPasswordFlowResolver>()));
+        builder.Services.AddSingleton<IOtpIssuerFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
+        builder.Services.AddSingleton<IOtpRegistrationFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         builder.Services.AddSingleton<IOtpIssuerOperations>(operations);
         await using var app = builder.Build();
         app.UseAuthentication();
@@ -89,6 +121,7 @@ public sealed class OtpCrossProcessRehearsalTests
         app.MapOtpIssuerBridgeCandidate();
         app.MapOtpMobileLookupCandidate();
         app.MapOtpRegistrationCandidate();
+        if (staffEnabled) app.MapStaffInitialPasswordCandidate();
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -111,7 +144,26 @@ public sealed class OtpCrossProcessRehearsalTests
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
-        Assert.Equal(7, sms.Calls);
+        Assert.Equal(staffEnabled ? 8 : 7, sms.Calls);
+        if (staffEnabled)
+        {
+            await using var staff = new NpgsqlCommand("""
+                SELECT count(*) FROM identity_otp.mobile_bindings b
+                JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
+                WHERE b.realm = @realm AND b.mobile = '09120000004' AND b.state = 'Reserved'
+                  AND b.binding_purpose = 'InitialPassword' AND b.subject IS NULL
+                  AND b.reserved_subject = @subject AND c.subject = @subject
+                  AND c.purpose = 'InitialPassword' AND c.state = 'Consumed'
+                  AND c.attempts = 2 AND c.revision = 3
+                """, setup);
+            staff.Parameters.AddWithValue("realm", realm);
+            staff.Parameters.AddWithValue("subject", staffSubject!);
+            Assert.Equal(1L, await staff.ExecuteScalarAsync());
+            await using var staffTotal = new NpgsqlCommand(
+                "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'InitialPassword'", setup);
+            Assert.Equal(1L, await staffTotal.ExecuteScalarAsync());
+            Assert.Null(await registry.FindBoundSubjectAsync(realm, "09120000004"));
+        }
         await using var recovery = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'PasswordRecovery' AND state = 'Consumed' AND attempts = 2 AND revision = 3

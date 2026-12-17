@@ -88,7 +88,7 @@ final class OtpBridgeClient {
         body.put("flow", Map.of("realm", realm, "clientId", clientId, "sessionId", handle, "purpose", purpose));
         if (id != null) {
             body.put("challengeId", id.toString());
-            if (!"reserve".equals(operation) && !"complete".equals(operation))
+            if (!"reserve".equals(operation) && !"complete".equals(operation) && !"staff-initial-password/reserve".equals(operation))
                 body.put("expectedRevision", revision);
         }
         if ("verify".equals(operation)) body.put("code", code);
@@ -137,6 +137,23 @@ final class OtpBridgeClient {
             throws IOException, InterruptedException {
         return receipt(call(id == null ? "issue" : "resend", h.realm(), h.clientId(), h.value(),
                 "Registration", id, revision, null), id);
+    }
+
+    Receipt sendStaffInitialPassword(RegistrationSession.Handle h, UUID id, long revision)
+            throws IOException, InterruptedException {
+        return receipt(call(id == null ? "issue" : "resend", h.realm(), h.clientId(), h.value(),
+                "InitialPassword", id, revision, null), id);
+    }
+
+    String verifyStaffInitialPassword(RegistrationSession.Handle h, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var body = call("verify", h.realm(), h.clientId(), h.value(), "InitialPassword", id, revision, code);
+        return body != null && body.get("result") instanceof String result ? result : null;
+    }
+
+    boolean reserveStaffInitialPassword(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("staff-initial-password/reserve", h.realm(), h.clientId(), h.value(), "InitialPassword", id, 0, null);
+        return body != null && Boolean.TRUE.equals(body.get("reserved"));
     }
 
     String verifyRegistration(RegistrationSession.Handle h, UUID id, long revision, String code)

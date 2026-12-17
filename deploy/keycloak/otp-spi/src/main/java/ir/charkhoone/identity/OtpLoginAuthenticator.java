@@ -99,6 +99,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
                 .setAttribute("registrationEnabled", "phone".equals(phase) &&
                         RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
+                .setAttribute("staffInitialPasswordEnabled", "phone".equals(phase) &&
+                        StaffInitialPasswordFlow.enabled(c.getRealm(), c.getAuthenticationSession()))
                 .createForm("charkhoone-otp-login.ftl"));
     }
 
@@ -125,6 +127,10 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     @Override public void action(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
+        if (StaffInitialPasswordFlow.active(c)) {
+            StaffInitialPasswordFlow.action(c);
+            return;
+        }
         if (RegistrationFlow.active(c)) {
             RegistrationFlow.action(c, () -> clear(c));
             return;
@@ -133,6 +139,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             if (!phoneEnabled(c)) { deny(c); return; }
             if ("phone".equals(s.getAuthNote(PHASE))) {
                 var operations = c.getHttpRequest().getDecodedFormParameters().get("operation");
+                if (operations != null && operations.size() == 1 && "staff-initial-password".equals(operations.getFirst())) {
+                    StaffInitialPasswordFlow.begin(c); return;
+                }
                 if (operations != null && operations.size() == 1 && "register".equals(operations.getFirst())) {
                     RegistrationFlow.begin(c); return;
                 }

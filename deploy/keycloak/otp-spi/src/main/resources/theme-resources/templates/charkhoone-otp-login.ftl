@@ -1,6 +1,6 @@
 <#import "template.ftl" as layout>
 <@layout.registrationLayout displayMessage=false; section>
-  <#if section = "header"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#else>ورود با رمز یک‌بارمصرف</#if>
+  <#if section = "header"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#elseif otpPhase?starts_with("staff-")>تأیید شماره کارکنان و مدیران<#else>ورود با رمز یک‌بارمصرف</#if>
   <#elseif section = "form">
     <div dir="rtl" lang="fa">
       <#if otpMessage?has_content><p role="status">${otpMessage}</p></#if>
@@ -15,6 +15,24 @@
           <#if registrationEnabled?? && registrationEnabled>
             <button type="submit" name="operation" value="register" formnovalidate>ثبت‌نام مالک یا مستأجر</button>
           </#if>
+          <#if staffInitialPasswordEnabled?? && staffInitialPasswordEnabled>
+            <button type="submit" name="operation" value="staff-initial-password" formnovalidate>راه‌اندازی حساب کارکنان و مدیران</button>
+          </#if>
+        <#elseif otpPhase == "staff-phone">
+          <label for="staff-username">نام کاربری ثبت‌شده</label>
+          <input id="staff-username" name="username" type="text" autocomplete="username" maxlength="120" required />
+          <label for="staff-mobile">شماره موبایل ثبت‌شده</label>
+          <input id="staff-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
+          <button type="submit" name="operation" value="identify">ادامه</button>
+        <#elseif otpPhase == "staff-start">
+          <button type="submit" name="operation" value="send">ارسال کد تأیید شماره</button>
+        <#elseif otpPhase == "staff-code">
+          <label for="staff-code">رمز یک‌بارمصرف</label>
+          <input id="staff-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
+          <button type="submit" name="operation" value="verify">تأیید کد</button>
+          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+        <#elseif otpPhase == "staff-verified">
+          <p id="staff-proof-verified" role="status">شماره موبایل تأیید شد. حساب هنوز فعال نیست.</p>
         <#elseif otpPhase == "start">
           <#if recoveryMode?? && recoveryMode>
             <p>در صورت امکان، کد بازیابی به شماره ثبت‌شده ارسال می‌شود.</p>
