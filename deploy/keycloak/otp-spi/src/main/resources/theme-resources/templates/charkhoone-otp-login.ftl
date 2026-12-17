@@ -5,8 +5,12 @@
     <div dir="rtl" lang="fa">
       <#if otpMessage?has_content><p role="status">${otpMessage}</p></#if>
       <form method="post" action="${url.loginAction}">
-        <#if otpPhase == "start">
-          <p>کد ورود به شماره ثبت‌شده حساب شما ارسال می‌شود.</p>
+        <#if otpPhase == "phone">
+          <label for="otp-mobile">شماره موبایل</label>
+          <input id="otp-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
+          <button type="submit" name="operation" value="identify">ادامه</button>
+        <#elseif otpPhase == "start">
+          <p>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</p>
           <button type="submit" name="operation" value="send">ارسال کد ورود</button>
         <#elseif otpPhase == "code">
           <label for="otp-code">رمز یک‌بارمصرف</label>

@@ -76,6 +76,9 @@ public sealed class OtpIssuerOperations(OtpDeliveryCoordinator coordinator) : IO
         coordinator.VerifyAsync(id, revision, binding, code, ct);
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record OtpMobileLookupRequest(string Realm, string ClientId, string Mobile);
+
 public static class OtpIssuerBridge
 {
     public const string Scheme = "CharkhooneOtpIssuer";
@@ -196,6 +199,29 @@ public static class OtpIssuerBridge
                 request.ExpectedRevision, binding, request.Code, ct);
             return Results.Ok(new { result = result.ToString() });
         });
+        return endpoints;
+    }
+
+    // Separate candidate registration, service-authenticated only. This lookup
+    // provides identification, never authentication or permission to send a code.
+    public static IEndpointRouteBuilder MapOtpMobileLookupCandidate(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapPost("/internal/identity/otp/identify", async (OtpMobileLookupRequest request,
+            [FromServices] OtpIssuerBridgeOptions settings, [FromServices] PostgresVerifiedMobileRegistry registry,
+            HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers["Cache-Control"] = "no-store";
+            if (request.Realm != settings.Realm || string.IsNullOrWhiteSpace(request.ClientId) ||
+                !settings.IsAllowedClient(request.ClientId) || request.Mobile is null ||
+                request.Mobile.Length != 11 || !request.Mobile.StartsWith("09", StringComparison.Ordinal) ||
+                !request.Mobile.All(char.IsAsciiDigit))
+                return Results.StatusCode(403);
+            var subject = await registry.FindBoundSubjectAsync(request.Realm, request.Mobile, ct);
+            if (subject is not null &&
+                await registry.FindBoundMobileAsync(request.Realm, subject, ct) != request.Mobile)
+                subject = null;
+            return Results.Ok(new { subject });
+        }).RequireAuthorization(Policy);
         return endpoints;
     }
 
