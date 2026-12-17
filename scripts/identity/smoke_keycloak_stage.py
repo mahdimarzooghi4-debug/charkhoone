@@ -35,7 +35,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def rehearsal(home: Path, work: Path) -> None:
+def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     instance = work / 'keycloak'
     shutil.copytree(home, instance, ignore=shutil.ignore_patterns('data'))
     with socket.socket() as sock:
@@ -289,6 +289,35 @@ def rehearsal(home: Path, work: Path) -> None:
                 manager_id, {'brokerage-staff'})
             effective = decode(call(manager_mapping + '/composite', token=token))
             assert all(r['name'] != 'brokerage-staff-manager' for r in effective)
+            if otp_session_rehearsal:
+                # A separate required flow on the disposable clients only. Password
+                # verification remains mandatory; the probe cannot replace it.
+                alias = 'otp-session-evidence-rehearsal'
+                flows = f'{admin}/authentication/flows'
+                assert call(flows, token=token, body=dict(alias=alias, providerId='basic-flow',
+                            topLevel=True, builtIn=False, description='CI-only session evidence')).status == 201
+                flow_id = next(x['id'] for x in decode(call(flows, token=token)) if x['alias'] == alias)
+                for provider in ('auth-username-password-form', 'charkhoone-otp-session-rehearsal'):
+                    assert call(f'{flows}/{alias}/executions/execution', token=token,
+                                body=dict(provider=provider)).status in (201, 204)
+                    executions = decode(call(f'{flows}/{alias}/executions', token=token))
+                    execution = next(x for x in executions if x.get('providerId') == provider)
+                    execution['requirement'] = 'REQUIRED'
+                    assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
+                for target in (MOBILE, web_client):
+                    found = decode(call(f'{admin}/clients?clientId={target}', token=token))
+                    assert len(found) == 1
+                    config = found[0]
+                    config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
+                    assert call(f"{admin}/clients/{config['id']}", method='PUT', token=token, body=config).status == 204
+                assert login('ordinary', plain_password) == (plain_id, {'customer'})
+                assert login('ordinary', plain_password, web_client, web_callback, web_secret) == (plain_id, {'customer'})
+                # The probe writes a non-identifying success marker only after
+                # actual root/client/tab/user re-resolution and negative checks.
+                log.flush()
+                log.seek(0)
+                assert log.read().count('CHARKHOONE_OTP_SESSION_REHEARSAL_PASS') >= 2
+                print('PASS: real Keycloak SPI active-session binding, mobile and web; wrong tab/client/subject denied')
             print('PASS: HTTPS OIDC / PKCE, API audience, independent role removal, explicit brokerage manager role, confidential web fixture, effective role lookup, ordinary account isolation, Keycloak admin boundary')
         except Exception:
             log.seek(0)
@@ -304,7 +333,8 @@ def rehearsal(home: Path, work: Path) -> None:
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or not (Path(sys.argv[1]) / 'bin/kc.sh').is_file():
-        sys.exit('Usage: smoke_keycloak_stage.py /path/to/official/keycloak-distribution')
+    if len(sys.argv) not in (2, 3) or not (Path(sys.argv[1]) / 'bin/kc.sh').is_file() or (
+            len(sys.argv) == 3 and sys.argv[2] != '--otp-session-rehearsal'):
+        sys.exit('Usage: smoke_keycloak_stage.py /path/to/official/keycloak-distribution [--otp-session-rehearsal]')
     with tempfile.TemporaryDirectory(prefix='charkhoone-idp-smoke-') as tmp:
-        rehearsal(Path(sys.argv[1]).resolve(), Path(tmp))
+        rehearsal(Path(sys.argv[1]).resolve(), Path(tmp), len(sys.argv) == 3)

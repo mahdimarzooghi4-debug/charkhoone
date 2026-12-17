@@ -16,4 +16,15 @@ printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
 tar -xzf "$archive" -C "$work" --no-same-owner
 test -x "$work/keycloak-$version/bin/kc.sh"
 printf 'keycloak-version=%s\nkeycloak-archive-sha256=%s\n' "$version" "$digest"
-python3 "$root/scripts/identity/smoke_keycloak_stage.py" "$work/keycloak-$version"
+# Compile against the exact pinned issuer distribution, no extra dependency downloads.
+mkdir -p "$work/spi-classes/META-INF/services"
+classpath="$(find "$work/keycloak-$version/lib" -type f -name '*.jar' -print | sort | paste -sd: -)"
+test -n "$classpath"
+javac --release 21 -classpath "$classpath" -d "$work/spi-classes" \
+  "$root/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/ActiveOtpSession.java" \
+  "$root/scripts/identity/fixtures/OtpSessionRehearsalAuthenticator.java"
+printf '%s\n' 'ir.charkhoone.identity.OtpSessionRehearsalAuthenticator' \
+  > "$work/spi-classes/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
+jar --create --file "$work/otp-session-rehearsal.jar" -C "$work/spi-classes" .
+cp "$work/otp-session-rehearsal.jar" "$work/keycloak-$version/providers/"
+python3 "$root/scripts/identity/smoke_keycloak_stage.py" "$work/keycloak-$version" --otp-session-rehearsal
