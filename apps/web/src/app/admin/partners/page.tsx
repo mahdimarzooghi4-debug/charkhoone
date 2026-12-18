@@ -35,7 +35,6 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
     <section className="admin-users admin-partner-directory" dir="rtl" data-name="Admin / Partner directory">
       <header className="admin-users__header">
         <div className="admin-users__heading"><h1>مدیریت همکاران</h1><p>ثبت و مدیریت بانک‌ها، سازمان‌ها و کارگزاری‌های همکار چارخونه</p></div>
-        {registration ? <a className="admin-partner-directory__primary" href="#register-partner">افزودن {kindName}</a> : <button type="button" className="admin-partner-directory__primary" disabled>افزودن {kindName}</button>}
       </header>
       <nav className="admin-directory-tabs" aria-label="نوع همکار">
         {partnerKinds.map(item => <Link key={item} href={`/admin/partners?kind=${item}`} aria-current={item === kind ? "page" : undefined}>{partnerLabels[item]}</Link>)}
