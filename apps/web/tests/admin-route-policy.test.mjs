@@ -330,3 +330,11 @@ test("operational general, site and SMS surfaces separate real controls from pro
   const proxy=await source("app/admin/api/settings/route.ts");
   assert.ok(proxy.includes('request.headers.get("origin")!==origin.origin'));
 });
+
+
+test("admin sample-data banner is gated by explicit preview mode", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/components/admin/AdminShell.tsx", import.meta.url), "utf8");
+  assert.match(source, /accessMode === "admin" && previewMode && !isOperationalRoute && <p className="admin-shell__preview-note"/);
+  assert.equal((source.match(/className="admin-shell__preview-note"/g) ?? []).length, 1);
+});
