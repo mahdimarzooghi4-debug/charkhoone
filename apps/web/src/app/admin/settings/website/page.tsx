@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 
@@ -12,6 +14,8 @@ const sections = [
 ] as const;
 
 export default function AdminWebsiteSettingsPage() {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/website"/>;
+
   return (
     <section className="admin-settings admin-website" data-node-id="732:89" data-name="Admin / Settings / Website">
       <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت محتوای صفحه اصلی، لینک‌های دانلود، صفحات حقوقی، پیش‌نویس و انتشار نسخه سایت</p></header>

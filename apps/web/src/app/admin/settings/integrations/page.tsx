@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 
@@ -15,6 +17,8 @@ const services = [
 function SelectedIntegration() { return <section className="admin-settings__panel admin-integrations__selected"><div className="admin-settings__panel-heading"><h2>مدیریت اتصال منتخب</h2><p>بانک توسعه مسکن — Production</p></div><div className="admin-integrations__status-row"><b className="admin-settings__badge admin-settings__badge--success">فعال</b><b className="admin-settings__badge admin-settings__badge--success">اتصال سالم</b><button className="admin-settings__secondary" type="button" disabled>تست اتصال</button></div><div className="admin-settings__fields admin-integrations__fields"><label className="admin-integrations__wide"><span>نشانی پایه سرویس</span><input disabled dir="ltr" defaultValue="https://api.partner.example/v1" /></label><label><span>روش احراز</span><input disabled dir="ltr" defaultValue="OAuth 2.0 / Client Credentials" /></label><label><span>مهلت پاسخ / تلاش مجدد</span><input disabled dir="ltr" defaultValue="15s / 3 retries" /></label><label><span>شناسه برنامه</span><input disabled dir="ltr" defaultValue="charkhooneh-prod" /></label><label><span>رمز برنامه</span><input disabled dir="ltr" defaultValue="••••••••••••••••" readOnly /></label></div><div className="admin-integrations__actions"><button className="admin-integrations__warning" type="button" disabled>غیرفعال کردن</button><button className="admin-settings__primary" type="button" disabled>ذخیره تغییرات</button></div></section>; }
 
 export default function AdminIntegrationsPage() {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/integrations"/>;
+
   return <section className="admin-settings admin-integrations" data-node-id="732:243" data-name="Admin / Settings / Integrations">
     <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت اتصال سرویس‌ها، کلیدهای دسترسی، وب‌هوک‌ها، تست سلامت و خطاهای API</p></header>
     <SettingsTabs activePath="/admin/settings/integrations" />

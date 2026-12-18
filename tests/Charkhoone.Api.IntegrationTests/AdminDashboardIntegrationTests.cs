@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
+using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
@@ -252,6 +253,70 @@ public sealed class AdminDashboardIntegrationTests
         var finalDb = check.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
         Assert.Equal(0,await finalDb.ExternalTransactions.CountAsync());
         Assert.Equal(0,await finalDb.JournalEntries.CountAsync());
+    }
+
+    [Fact]
+    public async Task Settings_ChecksRealReadiness_CalculatesAndReadsPlans_WithoutMutations()
+    {
+        const string admin = "dashboard-admin-settings";
+        const string pilotOnly = "dashboard-settings-pilot-only";
+        await using var isolated = new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        using var enabled = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("PilotOperations:Enabled", "true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0", admin);
+            builder.UseSetting("PilotOperations:AllowedSubjects:1", pilotOnly);
+            builder.UseSetting("RabbitMq:Enabled", "false");
+            builder.ConfigureServices(services => services.AddTransient<IClaimsTransformation, DashboardRoles>());
+        });
+        const string root = "/api/v1/pilot/settings/";
+        using var anonymous = enabled.CreateClient();
+        using var denied = enabled.CreateClient();
+        denied.DefaultRequestHeaders.Add("X-Test-Subject", pilotOnly);
+        using var client = enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject", admin);
+        foreach (var route in new[] {"health", "calculator?cashDepositRial=1&monthlyRentRial=1", "financial-products"})
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(root + route)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(root + route)).StatusCode);
+        }
+        using (var health = await ReadAsync(client, root + "health"))
+        {
+            Assert.Equal("Healthy",health.RootElement.GetProperty("postgres").GetString());
+            Assert.Equal("Disabled",health.RootElement.GetProperty("rabbitmq").GetString());
+            Assert.True(health.RootElement.TryGetProperty("checkedAtUtc",out _));
+            Assert.False(health.RootElement.TryGetProperty("entries",out _));
+        }
+        using (var result = await ReadAsync(client, root+"calculator?cashDepositRial=4000000000&monthlyRentRial=80000000"))
+        {
+            Assert.Equal("6666666666",result.RootElement.GetProperty("fullDepositRial").GetString());
+            Assert.Equal("0.03",result.RootElement.GetProperty("conversionRatio").GetString());
+        }
+        foreach (var amount in new[] {"-1","1.5","1000000000000001","oops"})
+            Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(root+"calculator?cashDepositRial="+amount+"&monthlyRentRial=1")).StatusCode);
+        using (var empty = await ReadAsync(client,root+"financial-products"))
+            Assert.Empty(empty.RootElement.GetProperty("items").EnumerateArray());
+        await using var scope = isolated.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+        db.BankLoanPlanVersions.Add(new BankLoanPlanVersionRow {Id=Guid.NewGuid(),PlanId=Guid.NewGuid(),Version="v1",
+            BankId="fixture-provider",Title="Actual plan",InterestTerms="not exposed",Scope=BankLoanPlanScope.Public,
+            Status=BankLoanPlanStatus.Draft,TermMonths=12,CreatedAtUtc=DateTimeOffset.UtcNow});
+        await db.SaveChangesAsync();
+        using (var plans = await ReadAsync(client,root+"financial-products"))
+        {
+            var plan = Assert.Single(plans.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal("Actual plan",plan.GetProperty("title").GetString());
+            Assert.Equal("Draft",plan.GetProperty("status").GetString());
+            Assert.False(plan.TryGetProperty("bankId",out _));
+            Assert.False(plan.TryGetProperty("interestTerms",out _));
+        }
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(root+"financial-products?page=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed,(await client.PostAsync(root+"health",null)).StatusCode);
+        Assert.Equal(0, await db.ExternalTransactions.CountAsync());
+        Assert.Equal(0, await db.AuditEvents.CountAsync());
     }
 
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)

@@ -1,6 +1,7 @@
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import SettingsTabs from "./SettingsTabs";
+import { readSettingsHealth, settingsHealthLabel } from "@/lib/adminSettings";
 
 const previewMetrics = [
   { label: "محیط عملیاتی", value: "Production", note: "محیط نمونه در طرح مرجع" },
@@ -20,13 +21,17 @@ export default async function AdminSettingsPage() {
   if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   const previewMode = isAdminPreviewMode();
   const unavailable = "—";
+  const health = previewMode ? null : await readSettingsHealth();
+  const checkedAt = health ? new Date(health.checkedAtUtc).toLocaleString("fa-IR", {timeZone:"Asia/Tehran"}) : unavailable;
+  const checks = health ? [health.postgres, health.rabbitmq].filter(status => status !== "Disabled") : [];
+  const liveMetrics = health ? [health.environment, checks.length && checks.every(x => x === "Healthy") ? "آماده‌به‌کار" : checks.some(x => x === "Unhealthy" || x === "Degraded") ? "نیازمند بررسی" : "نامشخص", unavailable, checks.length && checks.every(x => ["Healthy","Degraded","Unhealthy"].includes(x)) ? checks.filter(x => x !== "Healthy").length.toLocaleString("fa-IR") : unavailable] : null;
   return (
     <section className="admin-settings admin-settings--general" data-node-id="721:12" data-name="Admin / Settings">
       <header className="admin-settings__header"><h1>تنظیمات عمومی</h1><p>اطلاعات پایه پلتفرم، سلامت سرویس‌ها، دسترسی سراسری و حالت نگهداری چارخونه</p></header>
       <SettingsTabs activePath="/admin/settings" />
-      <p className="admin-settings__availability" role="note">{previewMode ? "پیش‌نمایش طراحی؛ همه وضعیت‌ها و اطلاعات زیر نمونه‌اند و هیچ تغییری ثبت نمی‌شود." : "منبع تنظیمات و سلامت سرویس‌ها هنوز به این صفحه متصل نیست. اطلاعات تأییدنشده نمایش داده نمی‌شود و کنترل‌های تغییر تنظیمات غیرفعال‌اند."}</p>
+      <p className="admin-settings__availability" role="note">{previewMode ? "پیش‌نمایش طراحی؛ همه وضعیت‌ها و اطلاعات زیر نمونه‌اند و هیچ تغییری ثبت نمی‌شود." : "اطلاعات سلامت زیر فقط از بررسی واقعی زیرساخت دریافت می‌شود. تنظیمات پشتیبانی، نگهداری و کنترل دسترسی هنوز منبع قابل‌ویرایش ندارند."}</p>
       <section className="admin-settings__metrics" aria-label="وضعیت عمومی">
-        {previewMetrics.map(item => <article key={item.label}><span>{item.label}</span><strong>{previewMode ? item.value : unavailable}</strong><small>{previewMode ? item.note : "داده تأییدشده در دسترس نیست"}</small></article>)}
+        {previewMetrics.map((item,index) => <article key={item.label}><span>{item.label}</span><strong>{previewMode ? item.value : liveMetrics?.[index] ?? unavailable}</strong><small>{previewMode ? item.note : health && index !== 2 ? (index === 0 ? "محیط اجرا از API" : "فقط بررسی زیرساخت") : "داده تأییدشده در دسترس نیست"}</small></article>)}
       </section>
       <section className="admin-settings__panel">
         <div className="admin-settings__panel-heading"><h2>اطلاعات پلتفرم و پشتیبانی</h2><p>اطلاعات پایه برای کانال‌های عمومی، پشتیبانی و پیام‌های سیستمی</p></div>
@@ -49,6 +54,7 @@ export default async function AdminSettingsPage() {
           </div>)}
         </div>
       </section>
+      {!previewMode && <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>آزمایش اتصال زیرساخت</h2><p>{health ? `آخرین بررسی: ${checkedAt}` : "نتیجه بررسی دریافت نشد؛ اتصال یا دسترسی را بررسی کنید."}</p></div><div className="admin-settings__mini-grid"><article><span>API</span><strong>{health ? "پاسخ دریافت شد" : "نامشخص"}</strong></article><article><span>پایگاه داده</span><strong>{settingsHealthLabel(health?.postgres)}</strong></article><article><span>صف پیام</span><strong>{settingsHealthLabel(health?.rabbitmq)}</strong></article></div><form action="/admin/settings" method="get"><button className="admin-settings__primary" type="submit">بررسی دوباره اتصال</button></form></section>}
       <div className="admin-settings__split">
         <section className="admin-settings__panel">
           <div className="admin-settings__panel-heading"><h2>حالت نگهداری و پیام سراسری</h2><p>وضعیت نگهداری برنامه‌ریزی‌شده و پیام عمومی کاربران</p></div>

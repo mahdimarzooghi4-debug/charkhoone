@@ -138,7 +138,7 @@ test("real partner management routes do not show historical preview fixtures", a
 test("general settings do not report fixture service status or support contacts as live", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../src/app/admin/settings/page.tsx", import.meta.url), "utf8");
-  assert.ok(source.includes('previewMode ? item.value : unavailable'));
+  assert.ok(source.includes('previewMode ? item.value : liveMetrics?.[index] ?? unavailable'));
   assert.ok(source.includes('previewMode ? item.status : "نامشخص"'));
   assert.ok(source.includes('previewMode ? "support@charkhooneh.ir" : ""'));
   assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
@@ -274,4 +274,26 @@ test("partner registration asks only for name and presents allocated codes rathe
   assert.ok(!page.includes('>{item.id}</bdi>'));
   assert.ok(route.includes('new Set(["kind", "id", "name"])'));
   assert.ok(lib.includes('JSON.stringify({ name })'));
+});
+
+test("settings tabs, live read-only actions and all preview detail guards", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = path => readFile(new URL("../src/app/admin/settings/" + path, import.meta.url), "utf8");
+  const general = await source("page.tsx");
+  assert.ok(general.includes("await readSettingsHealth()"));
+  assert.ok(general.includes('<form action="/admin/settings" method="get">'));
+  assert.ok(general.includes('type="button" disabled>ذخیره اطلاعات'));
+  const calc = await source("calculator/page.tsx");
+  assert.ok(calc.includes('if (!isAdminPreviewMode()) return <LiveCalculator'));
+  assert.ok(calc.includes('await testSettingsCalculator(cash,rent)'));
+  assert.ok(calc.includes('method="get" action="/admin/settings/calculator"'));
+  const finance = await source("financial-products/page.tsx");
+  assert.ok(finance.includes('if (!isAdminPreviewMode()) return <LiveFinancialProducts'));
+  assert.ok(finance.includes('await readSettingsPlans(page)'));
+  for (const route of ["website/page.tsx","sms/page.tsx","integrations/page.tsx","membership-plans/page.tsx",
+    "calculator/rules/[id]/page.tsx","website/sections/[id]/page.tsx","sms/templates/[id]/page.tsx","integrations/[id]/page.tsx",
+    "financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx"]) {
+    assert.ok((await source(route)).includes("if (!isAdminPreviewMode()) return <UnavailableSettings"),route);
+  }
+  assert.ok((await source("layout.tsx")).includes('readAdminPanelAccess()).mode !== "admin"'));
 });

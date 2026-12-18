@@ -19,6 +19,7 @@ public static class PilotOperationsEndpoints
 
         pilot.MapGet("/dashboard", AdminDashboardEndpoint.ReadAsync)
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
+        AdminSettingsEndpoints.Map(pilot);
         ManualPaymentEvidenceEndpoints.Map(pilot);
         pilot.MapGet("/payments", ListPaymentsAsync);
         pilot.MapGet("/payments/{paymentId:guid}", GetPaymentAsync);

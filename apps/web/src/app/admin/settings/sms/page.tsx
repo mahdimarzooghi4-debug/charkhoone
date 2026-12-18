@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 
@@ -9,6 +11,8 @@ const templates = [
 ] as const;
 
 export default function AdminSmsSettingsPage() {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/sms"/>;
+
   return <section className="admin-settings admin-sms" data-node-id="732:166" data-name="Admin / Settings / SMS">
     <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت اتصال سامانه پیامکی، قالب‌ها، سلامت ارسال و پیامک‌های آزمایشی</p></header>
     <SettingsTabs activePath="/admin/settings/sms" />

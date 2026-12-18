@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
 const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
@@ -11,6 +13,8 @@ const products = [
 ] as const;
 
 export default function AdminFinancialProductAddPage() {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/financial-products" detail/>;
+
  return <section className="admin-settings admin-financial-products" data-node-id="760:43" data-name="Admin / Settings / Financial Products / Add">
   <header className="admin-settings__header"><h1>تنظیمات</h1><p>تعریف طرح مالی جدید و اتصال آن به شریک، محدودیت‌های مبلغ و Rule ماشین‌حساب</p></header>
   <nav className="admin-settings__tabs">{tabs.map(([label,href])=><Link className={`admin-settings__tab${href==="/admin/settings/financial-products"?" admin-settings__tab--active":""}`} href={href} key={href}>{label}</Link>)}</nav>

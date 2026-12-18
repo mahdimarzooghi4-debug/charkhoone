@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 
@@ -8,7 +10,9 @@ const plans = [
   {id:"MEM-03",slug:"mem-03",name:"طرح ۳ بار استفاده",uses:"۳ بار",ceiling:"۱٬۰۰۰ میلیون",price:"۵٬۵۰۰٬۰۰۰ تومان"},
 ] as const;
 
-export default function AdminMembershipPlansPage(){return <section className="admin-settings admin-membership" data-node-id="945:12" data-name="Admin / Settings / Membership Plans">
+export default function AdminMembershipPlansPage(){
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/membership-plans"/>;
+return <section className="admin-settings admin-membership" data-node-id="945:12" data-name="Admin / Settings / Membership Plans">
  <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت طرح‌های عضویت چارخونه، سقف تأمین مالی، تعداد استفاده، مبلغ حق عضویت و وضعیت انتشار</p></header>
  <SettingsTabs activePath="/admin/settings/membership-plans" />
     <p className="admin-settings__availability" role="note">پیش‌نمایش طراحی؛ مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند و تنظیمات واقعی سامانه را نشان نمی‌دهند.</p>
