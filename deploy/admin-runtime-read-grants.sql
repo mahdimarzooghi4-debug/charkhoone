@@ -10,7 +10,7 @@ GRANT SELECT ON TABLE
     bank_loan_plan_versions
 TO :"app_role";
 
--- Fail if the exact runtime role cannot read one of the required tables.
+-- Report effective read permissions for the exact runtime role.
 SELECT table_name,
        has_table_privilege(:'app_role', table_name, 'SELECT') AS can_read
 FROM unnest(ARRAY[
