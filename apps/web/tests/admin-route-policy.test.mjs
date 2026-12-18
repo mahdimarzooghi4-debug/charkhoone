@@ -425,3 +425,16 @@ test("Persian calendar converts valid dates and rejects invalid leap days",async
  assert.equal(persianMonthDays(1403,12),30);
  assert.equal(persianMonthDays(1404,12),29);
 });
+
+test("partner deletion is admin only and the confirmation uses a real POST endpoint",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const read=p=>readFile(new URL("../src/"+p,import.meta.url),"utf8");
+ const route=await read("app/admin/api/partners/delete/route.ts");
+ const button=await read("app/admin/partners/DeletePartnerButton.tsx");
+ assert.match(route,/readAdminPanelAccess/);
+ assert.match(route,/request.headers.get\("origin"\) !== origin.origin/);
+ assert.match(route,/method:"DELETE"/);
+ assert.match(button,/window.confirm/);
+ assert.match(button,/action="\/admin\/api\/partners\/delete"/);
+ assert.equal(mayEnterAdminRoute(staff({canReadBanks:true},{}),"/admin/api/partners/delete","POST"),false);
+});

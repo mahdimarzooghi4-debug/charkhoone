@@ -59,6 +59,8 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await GuardedPartnerDeletion.IsRetiredAsync(db, "brokerages", "BrokeragePartner", id, ct))
+            return new(CentralBrokerageRegistrationOutcome.Conflict);
         // Existing primary key is the retry boundary. No update, activation, or name-based identity matching.
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""

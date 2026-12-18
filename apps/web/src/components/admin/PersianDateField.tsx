@@ -4,8 +4,9 @@ import { useState } from "react";
 import { persianMonthDays, persianToIso } from "@/lib/persianCalendar";
 
 const months = ["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
-const currentYear = Number(new Intl.DateTimeFormat("en-US-u-ca-persian",{year:"numeric",timeZone:"UTC",numberingSystem:"latn"}).format(new Date()));
-const years = [...Array.from({ length: Math.max(0,currentYear-1199) },(_,i)=>currentYear-i), ...Array.from({length:Math.max(0,1699-currentYear)},(_,i)=>currentYear+i+1)];
+const currentYear = Number(new Intl.DateTimeFormat("en-US-u-ca-persian",{year:"numeric",timeZone:"UTC",numberingSystem:"latn"}).formatToParts(new Date()).find(part=>part.type==="year")?.value);
+const safeYear = Number.isInteger(currentYear)&&currentYear>=1200&&currentYear<=1699 ? currentYear : 1405;
+const years = [...Array.from({ length: Math.max(0,safeYear-1199) },(_,i)=>safeYear-i), ...Array.from({length:Math.max(0,1699-safeYear)},(_,i)=>safeYear+i+1)];
 const fa = (n: number) => n.toLocaleString("fa-IR", { useGrouping: false });
 
 export default function PersianDateField({ name, label, required = false, withTime = false }: {

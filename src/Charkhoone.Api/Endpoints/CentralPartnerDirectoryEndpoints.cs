@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.Persistence;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -15,9 +16,11 @@ public static class CentralPartnerDirectoryEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("/banks", ListBanksAsync);
         route.MapPut("/banks/{id:guid}", RegisterBankAsync);
+        route.MapDelete("/banks/{id:guid}", DeleteBankAsync);
         route.MapGet("/banks/{id:guid}", ReadBankAsync);
         route.MapGet("/organizations", ListOrganizationsAsync);
         route.MapPut("/organizations/{id:guid}", RegisterOrganizationAsync);
+        route.MapDelete("/organizations/{id:guid}", DeleteOrganizationAsync);
         route.MapGet("/organizations/{id:guid}", ReadOrganizationAsync);
         return api;
     }
@@ -121,5 +124,27 @@ public static class CentralPartnerDirectoryEndpoints
         var name = input?.Name?.Trim();
         if (id == Guid.Empty || !ValidLabel(name, 120)) return Invalid();
         return MutationResult(await directory.RegisterOrganizationAsync(id, name!, actor, time.GetUtcNow(), ct));
+    }
+
+    private static Task<IResult> DeleteBankAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        CharkhooneDbContext db, IConfiguration config, CancellationToken ct) =>
+        DeleteAsync("banks", "CentralPartnerDirectory:BanksEnabled", id, principal, users, db, config, ct);
+
+    private static Task<IResult> DeleteOrganizationAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        CharkhooneDbContext db, IConfiguration config, CancellationToken ct) =>
+        DeleteAsync("organizations", "CentralPartnerDirectory:OrganizationsEnabled", id, principal, users, db, config, ct);
+
+    internal static async Task<IResult> DeleteAsync(string kind, string flag, Guid id, ClaimsPrincipal principal,
+        IUserIdentityLookup users, CharkhooneDbContext db, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>(flag)) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty) return Invalid();
+        return await GuardedPartnerDeletion.DeleteAsync(db, kind, id, actor, ct) switch
+        {
+            "deleted" => Results.NoContent(),
+            "not_found" => Results.NotFound(),
+            _ => Results.Conflict(new { code = "partner_has_dependencies_or_external_identity" })
+        };
     }
 }

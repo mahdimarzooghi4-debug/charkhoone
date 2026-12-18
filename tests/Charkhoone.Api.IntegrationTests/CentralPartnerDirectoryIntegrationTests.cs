@@ -170,6 +170,70 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM bank_loan_plan_versions WHERE "BankId" LIKE 'central-directory:%'""").SingleAsync());
     }
 
+
+    [Fact]
+    public async Task DeleteUnusedPartnerIsAdminOnlyAuditedAndPreservesFinancialHistory()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        var actor = Guid.NewGuid();
+        var subject = $"partner-directory-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        await db.GetService<IMigrator>().MigrateAsync();
+        db.Users.Add(new UserRow {Id=actor,OidcSubject=subject,CreatedAtUtc=DateTimeOffset.UtcNow});
+        await db.SaveChangesAsync();
+
+        using var enabled = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled","true");
+            builder.UseSetting("CentralBrokerageRegistry:Enabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        using var anonymous = enabled.CreateClient();
+        using var ordinary = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject",subject);
+        ordinary.DefaultRequestHeaders.Add("X-Test-Subject","partner-directory-ordinary");
+        var payload = new {name="Delete fixture"};
+        foreach (var kind in new[] {"banks","organizations","brokerages"})
+        {
+            var id = Guid.NewGuid();
+            var path = $"/api/v1/admin/{kind}/{id:D}";
+            Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(path,payload)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.DeleteAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await ordinary.DeleteAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await admin.DeleteAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,(await admin.DeleteAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await admin.PutAsJsonAsync(path,payload)).StatusCode);
+            Assert.Equal(1,await db.AuditEvents.CountAsync(row=>row.AggregateId==id&&row.Action=="partner_directory_deleted"));
+        }
+
+        var bank = Guid.NewGuid();
+        var bankPath = $"/api/v1/admin/banks/{bank:D}";
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(bankPath,payload)).StatusCode);
+        var agreement = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO partner_revenue_agreements ("Id","BankDirectoryId","ContractReference","RatePercent","StartsOn","RecordedBy","RecordedAtUtc")
+            VALUES ({agreement},{bank},'Protected contract',2,DATE '2026-12-01',{actor},now())
+            """);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.DeleteAsync(bankPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await admin.GetAsync(bankPath)).StatusCode);
+        Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM partner_revenue_agreements WHERE "Id"={agreement}""").SingleAsync());
+        Assert.False(await db.AuditEvents.AnyAsync(row=>row.AggregateId==bank&&row.Action=="partner_directory_deleted"));
+
+        var legacy = Guid.NewGuid();
+        var legacyPath = $"/api/v1/admin/banks/{legacy:D}";
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(legacyPath,new {name="External bank",bankId="external-"+legacy})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.DeleteAsync(legacyPath)).StatusCode);
+
+        var brokerage = Guid.NewGuid();
+        var brokeragePath = $"/api/v1/admin/brokerages/{brokerage:D}";
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(brokeragePath,payload)).StatusCode);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_partners SET "IsActive"=true WHERE "Id"={brokerage}""");
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.DeleteAsync(brokeragePath)).StatusCode);
+    }
+
     [Fact]
     public async Task NominationsAreIsolatedCancelableAndNeverGrantAccess()
     {
