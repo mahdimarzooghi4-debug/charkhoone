@@ -349,3 +349,17 @@ test("SMS is no longer a settings navigation tab and integration health remains"
   assert.match(await source("integrations/page.tsx"), /readSmsConfiguration\(\)/);
   assert.match(await source("settings.css"), /admin-settings__tabs\{display:grid;grid-template-columns:repeat\(6,/);
 });
+
+
+test("manual payment uses real destination and issuing bank selection without changing evidence semantics", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("../src/app/admin/payments/manual/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /getPilotCases\(page, 25\)/);
+  assert.match(page, /listPartners\(kind,page\)/);
+  assert.match(page, /<select name="targetId" required/);
+  assert.match(page, /<select name="issuerBankId" required/);
+  assert.doesNotMatch(page, /<input name="(?:targetId|issuerBankId)"/);
+  assert.match(page, /hasSelection&&<form/);
+  assert.match(page, /در انتظار تطبیق و تأیید مالی/);
+  assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
+});
