@@ -45,3 +45,7 @@ No API or database changes; no real payment, bank, fund, OIDC tenant, environmen
 ## Next: owner/shared and obsolete identity quarantine
 
 PR #114 extends the same authenticated fail-closed screen to the remaining owner and shared prototype routes and the three obsolete local identity/OTP-error routes. The strict route inventory, security/authentication boundaries and residual gaps are documented in `mobile-owner-shared-legacy-quarantine-v1.md`. Real OIDC login, the OTP redirect, authenticated profile/contracts/payment screens and sign-out are not quarantined.
+
+## Separate configured estimate
+
+A new authenticated read-only `/(tenant)/rent-estimate` route is linked from real tenant home. It obtains policy limits and ratio from the public calculator-policy endpoint and obtains the whole-rial quote from the same API calculator used by admin/web. No credit grade, bank approval, payment or funding amount is inferred. The legacy calculator and result remain quarantined, and the isolated Figma preview is unchanged. Disabled/unavailable policy fails closed; no sample values are used. The screen follows the existing mobile theme and is not claimed to be a pixel-perfect Figma recreation.

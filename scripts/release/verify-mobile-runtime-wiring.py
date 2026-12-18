@@ -395,6 +395,16 @@ require(
     "only persisted owner contracts may link to owner contract details",
 )
 
+rent_estimate = read("apps/mobile/app/(tenant)/rent-estimate.tsx")
+rent_api = read("apps/mobile/src/api/rentEstimate.ts")
+require('router.push("/(tenant)/rent-estimate")' in home,"home must link the real configured estimate")
+for token in ("useMobileAuth", 'status!=="authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","getRentQuote"):
+    require(token in rent_estimate,f"real estimate is missing authenticated API boundary: {token}")
+for token in ("/api/v1/public/calculator-policy","/api/v1/public/calculator?cashDepositRial"):
+    require(token in rent_api,f"real estimate must use central calculator API: {token}")
+for prohibited in ("MockPreview","mockTenantData","calculator-result","financing-approved","membership-payment-success"):
+    require(prohibited not in rent_estimate,f"real estimate cannot enter synthetic financial flow: {prohibited}")
+
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)

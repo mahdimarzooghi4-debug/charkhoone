@@ -176,6 +176,9 @@ export default function TenantHomeScreen() {
               <Text style={styles.primaryButtonText}>پرداخت‌ها</Text>
             </Pressable>
           </View>
+          <Pressable style={styles.applicationButton} onPress={()=>router.push("/(tenant)/rent-estimate")}>
+            <Text style={styles.applicationButtonText}>ماشین‌حساب رهن</Text>
+          </Pressable>
           {bootstrap?.latestCreditApplication ? (
             <Pressable style={styles.applicationButton} onPress={openApplicationStatus}>
               <Text style={styles.applicationButtonText}>جزئیات authoritative درخواست</Text>
