@@ -609,6 +609,32 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(250m,decimal.Parse(report.RootElement.GetProperty("brokerageShareRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(750m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Contains(report.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("detail").GetString()=="B");
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var reversal=scope.ServiceProvider.GetRequiredService<EfRevenueReversalService>();
+            var originals=await (from j in db.JournalEntries.AsNoTracking()
+                join line in db.JournalLines.AsNoTracking() on j.Id equals line.JournalEntryId
+                join account in db.LedgerAccounts.AsNoTracking() on line.LedgerAccountId equals account.Id
+                where j.ReferenceType=="PartnerRevenueReceipt" && line.CreditRial>0 &&
+                    (account.Code=="platform-revenue-bank-fee"||account.Code=="platform-revenue-brokerage-share")
+                select new {j.Id,line.CreditRial}).ToListAsync();
+            Assert.Equal(3,originals.Count);
+            foreach(var entry in originals)
+            {
+                var id=Guid.NewGuid();
+                db.ExternalTransactions.Add(new ExternalTransactionRow {Id=id,AggregateId=entry.Id,
+                    AggregateType=EfRevenueReversalService.RefundAggregate,OperationType=EfRevenueReversalService.RefundOperation,
+                    Provider="test-only",ExternalReference=$"refund-{id:D}",AmountRial=entry.CreditRial,Currency="IRR",
+                    Status=ExternalTransactionStatus.Succeeded,IdempotencyKey=$"partner-refund-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now});
+                await db.SaveChangesAsync();
+                Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await reversal.ReverseAsync(entry.Id,id,now)).Outcome);
+            }
+            Assert.Equal(6,await db.JournalEntries.CountAsync());
+        }
+        using var net=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(0m,decimal.Parse(net.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+
 
     }
 
@@ -689,6 +715,47 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(1000m,decimal.Parse(report.RootElement.GetProperty("membershipRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(50m,decimal.Parse(report.RootElement.GetProperty("ownerFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(1050m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var reversal=scope.ServiceProvider.GetRequiredService<EfRevenueReversalService>();
+            var original=await db.JournalEntries.AsNoTracking().SingleAsync(j=>j.ReferenceType=="MembershipRevenueReceipt");
+            var ownerJournal=await db.JournalEntries.AsNoTracking().SingleAsync(j=>j.ReferenceType=="OwnerRevenueReceipt");
+            ExternalTransactionRow Refund(Guid journal,decimal amount,string reference,ExternalTransactionStatus status=ExternalTransactionStatus.Succeeded)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=journal,AggregateType=EfRevenueReversalService.RefundAggregate,
+                    OperationType=EfRevenueReversalService.RefundOperation,Provider="test-only",ExternalReference=reference,AmountRial=amount,
+                    Currency="IRR",Status=status,IdempotencyKey=$"revenue-refund-test-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var unconfirmed=Refund(original.Id,1000,"waiting",ExternalTransactionStatus.Pending);
+            var partial=Refund(original.Id,999,"partial");
+            var confirmed=Refund(original.Id,1000,"confirmed");
+            var repeat=Refund(original.Id,1000,"different-confirmation");
+            var ownerRefund=Refund(ownerJournal.Id,50,"owner-refund");
+            db.ExternalTransactions.AddRange(unconfirmed,partial,confirmed,repeat,ownerRefund);
+            await db.SaveChangesAsync();
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(original.Id,unconfirmed.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(original.Id,partial.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(ownerJournal.Id,confirmed.Id,now)).Outcome);
+            var reversed=await reversal.ReverseAsync(original.Id,confirmed.Id,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,reversed.Outcome);
+            var replayed=await reversal.ReverseAsync(original.Id,confirmed.Id,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,replayed.Outcome);
+            Assert.Equal(reversed.JournalId,replayed.JournalId);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await reversal.ReverseAsync(original.Id,repeat.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await reversal.ReverseAsync(ownerJournal.Id,ownerRefund.Id,now)).Outcome);
+            Assert.Equal(4,await db.JournalEntries.CountAsync());
+            Assert.Equal(8,await db.JournalLines.CountAsync());
+            Assert.Equal(original.Id,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==reversed.JournalId)).ReversalOfJournalEntryId);
+            Assert.Equal(original.Description,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==original.Id)).Description);
+        }
+        using var net=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(0m,decimal.Parse(net.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(net.RootElement.GetProperty("items").EnumerateArray(),item=>
+            item.GetProperty("referenceType").GetString()=="RevenueReceiptReversal"&&item.GetProperty("detail").GetString()=="Test membership"&&
+            item.GetProperty("reversalOfJournalEntryId").ValueKind==JsonValueKind.String);
+
     }
 
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)

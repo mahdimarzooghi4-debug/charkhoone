@@ -13,7 +13,7 @@ const sources = [
 const sourceLabel=(code:string)=>sources.find(([key])=>key===code)?.[1]??"منبع نامشخص";
 type Revenue={page:number;source:string|null;hasMore:boolean;classifiedAccountsExist:boolean;allSourcesConfigured:boolean;totalRial:string;
  sources:{code:string;configured:boolean;netRial:string|null}[];
- items:{id:string;code:string;contractId:string|null;referenceType:string;referenceId:string;journalId:string;occurredAtUtc:string;amountRial:string;detail:string|null}[]};
+ items:{id:string;code:string;contractId:string|null;referenceType:string;referenceId:string;journalId:string;occurredAtUtc:string;amountRial:string;detail:string|null;reversalOfJournalEntryId:string|null}[]};
 function url(page:number,source:string){
   const params=new URLSearchParams();
   if(source)params.set("source",source);
@@ -47,7 +47,7 @@ export default async function RevenuePage({searchParams}:{searchParams:Promise<R
       <header className="admin-revenue__ledger-header"><h2>سوابق درآمد</h2><form action="/admin/revenue" method="get" className="admin-revenue__filter"><label htmlFor="revenue-source">منبع درآمد</label><select name="source" id="revenue-source" defaultValue={source}><option value="">همه منابع</option>{sources.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select><button className="admin-revenue__button" type="submit">اعمال فیلتر</button></form></header>
       <div className="admin-revenue__table-scroll" tabIndex={0} role="region" aria-label="جدول اسناد درآمد">
         <table className="admin-revenue__table"><thead><tr><th scope="col">منبع</th><th scope="col">شرح مرجع</th><th scope="col">مبلغ</th><th scope="col">تاریخ</th><th scope="col">شناسه سند</th></tr></thead>
-          <tbody>{data.items.map(item=><tr key={item.id}><td>{sourceLabel(item.code)}</td><td>{item.detail??"—"}<small className="admin-revenue__id" dir="ltr">{item.contractId??item.referenceId}</small></td><td className={item.amountRial.startsWith("-")?"admin-revenue__negative":undefined}>{signedRevenueRial(item.amountRial)}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(item.occurredAtUtc))}</td><td><span className="admin-revenue__id" dir="ltr">{item.journalId}</span></td></tr>)}
+          <tbody>{data.items.map(item=><tr key={item.id}><td>{sourceLabel(item.code)}{item.reversalOfJournalEntryId&&<small>برگشت درآمد</small>}</td><td>{item.detail??"—"}<small className="admin-revenue__id" dir="ltr">{item.contractId??item.referenceId}</small></td><td className={item.amountRial.startsWith("-")?"admin-revenue__negative":undefined}>{signedRevenueRial(item.amountRial)}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(item.occurredAtUtc))}</td><td><span className="admin-revenue__id" dir="ltr">{item.journalId}</span>{item.reversalOfJournalEntryId&&<><small>سند اصلی</small><span className="admin-revenue__id" dir="ltr">{item.reversalOfJournalEntryId}</span></>}</td></tr>)}
           {!data.items.length&&<tr><td colSpan={5} className="admin-revenue__empty">سندی برای نمایش وجود ندارد.</td></tr>}</tbody>
         </table>
       </div>
