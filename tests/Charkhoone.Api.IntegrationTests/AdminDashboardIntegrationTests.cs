@@ -6,6 +6,7 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -557,6 +558,50 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal("2.0000",bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="A").GetProperty("ratePercent").GetString());
         var brokerageItem=Assert.Single(brokerData.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal("2.5000",brokerageItem.GetProperty("ratePercent").GetString());
+        var bankA=bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="A").GetProperty("id").GetGuid();
+        var bankB=bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="B").GetProperty("id").GetGuid();
+        var brokerageAgreement=brokerageItem.GetProperty("id").GetGuid();
+        var now=DateTimeOffset.Parse("2026-12-19T10:00:00Z");
+        var day=new DateOnly(2026,12,19);
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var posting=scope.ServiceProvider.GetRequiredService<EfPartnerRevenuePostingService>();
+            ExternalTransactionRow Receipt(Guid agreement,string operation,decimal amount,string reference)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=agreement,AggregateType=EfPartnerRevenuePostingService.EvidenceAggregate,
+                    OperationType=operation,Provider="test-only",ExternalReference=reference,AmountRial=amount,Currency="IRR",
+                    Status=ExternalTransactionStatus.Succeeded,IdempotencyKey=$"test-receipt-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var first=Receipt(bankA,EfPartnerRevenuePostingService.BankReceiptOperation,200,"fee-A");
+            var second=Receipt(bankB,EfPartnerRevenuePostingService.BankReceiptOperation,300,"fee-B");
+            var third=Receipt(brokerageAgreement,EfPartnerRevenuePostingService.BrokerageReceiptOperation,250,"fee-C");
+            var replay=Receipt(bankA,EfPartnerRevenuePostingService.BankReceiptOperation,200,"fee-A");
+            var principal=Receipt(bankA,"bank_principal_funding",10000,"principal");
+            db.ExternalTransactions.AddRange(first,second,third,replay,principal);
+            await db.SaveChangesAsync();
+            var evidence=new PartnerRevenueEvidence(first.Id,bankA,bank,day,10000m);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {AgreementId=bankB},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {PartnerId=broker},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {EligibleAmountRial=5000m},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {EligiblePaymentDate=day.AddYears(-1)},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {ExternalTransactionId=principal.Id},now)).Outcome);
+            var posted=await posting.PostAsync(evidence,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,posted.Outcome);
+            var repeated=await posting.PostAsync(evidence,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,repeated.Outcome);
+            Assert.Equal(posted.JournalId,repeated.JournalId);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await posting.PostAsync(evidence with {ExternalTransactionId=replay.Id},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostAsync(new(second.Id,bankB,bank,day,10000m),now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostAsync(new(third.Id,brokerageAgreement,broker,day,10000m),now)).Outcome);
+            Assert.Equal(3,await db.JournalEntries.CountAsync());
+            Assert.Equal(6,await db.JournalLines.CountAsync());
+        }
+        using var report=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(500m,decimal.Parse(report.RootElement.GetProperty("bankFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(250m,decimal.Parse(report.RootElement.GetProperty("brokerageShareRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(750m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)
