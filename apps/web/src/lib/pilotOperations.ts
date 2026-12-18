@@ -145,6 +145,10 @@ export type PlatformUser = {
   enabled: boolean;
   emailVerified: boolean;
   createdTimestamp: number | null;
+  isCurrent?: boolean;
+  provisioningCategory?: string | null;
+  provisioningId?: string | null;
+  enabledAction?: "enable" | "disable" | "onboarding" | "none";
 };
 
 export type PlatformUserListResponse = {

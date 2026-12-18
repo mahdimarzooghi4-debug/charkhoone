@@ -37,3 +37,18 @@ export function readProvisioning(id: string) {
 }
 
 export { scopedAppointmentTarget } from "@/lib/adminProvisioningScope";
+
+export type ProvisioningSummary = Pick<ProvisioningResult, "id" | "category" | "state" | "subject" | "activationState"> & {
+  partnerName: string | null; requestedAtUtc: string;
+};
+export function listProvisioning(page: number) {
+  if (!provisioningEnabled() || !Number.isInteger(page) || page < 1 || page > 10000) throw new Error("Provisioning unavailable");
+  return pilotApiRequest<{items: ProvisioningSummary[]; page:number; hasMore:boolean}>(`/api/v1/admin/users/provisioning?page=${page}`);
+}
+export function provisioningStatus(row: Pick<ProvisioningResult, "state" | "activationState">) {
+  if (row.state === "conflict") return "تعارض در ساخت حساب";
+  if (row.state !== "created") return "نتیجه ساخت نیازمند بررسی";
+  if (row.activationState === "activated") return "فعال‌سازی اولیه ثبت شده";
+  if (row.activationState === "pending" || row.activationState === "unknown") return "نتیجه فعال‌سازی نیازمند بررسی";
+  return "در انتظار تکمیل احراز هویت و فعال‌سازی";
+}

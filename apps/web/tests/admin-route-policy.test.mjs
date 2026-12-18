@@ -226,3 +226,20 @@ test("manual evidence form enters only a pending-evidence API, never a successfu
   assert.ok(!route.includes('status:"Succeeded"'));
   assert.equal(mayEnterAdminRoute(staff({}, {canReadPaymentQueue:true}),"/admin/api/pilot/manual-payments","POST"),false);
 });
+
+test("central user management follows the scoped onboarding contract and hides protected mutations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const directory = await readFile(new URL("../src/app/admin/users/page.tsx", import.meta.url), "utf8");
+  const provisioning = await readFile(new URL("../src/app/admin/users/AccountProvisioning.tsx", import.meta.url), "utf8");
+  assert.ok(directory.includes("/api/v1/admin/users/directory"));
+  assert.ok(directory.includes("/api/v1/internal-staff/operations/users"));
+  assert.ok(directory.includes('user.enabledAction === "enable" || user.enabledAction === "disable"'));
+  assert.ok(directory.includes('user.enabledAction === "onboarding"'));
+  assert.ok(directory.includes("user.isCurrent"));
+  assert.ok(provisioning.includes("listProvisioning(page)"));
+  assert.ok(provisioning.includes('record?.activationAvailable === true'));
+  assert.ok(provisioning.includes('record?.bindingAvailable === true'));
+  assert.ok(!provisioning.includes('name="password"'));
+  assert.ok(!provisioning.includes('name="otp"'));
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users/provisioning","POST"),false);
+});

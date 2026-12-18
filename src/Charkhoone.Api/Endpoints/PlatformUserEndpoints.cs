@@ -16,7 +16,8 @@ public static class PlatformUserEndpoints
         var users = api.MapGroup("/admin/users")
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
 
-        users.MapGet("", SearchAsync);
+        users.MapGet("", LegacySearchAsync);
+        users.MapGet("/directory", DirectoryAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapGet("/{userId:guid}/protection-evidence", ReadProtectionEvidenceAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPost("", () => Results.Conflict(new { code = "scoped_account_provisioning_required" }))
@@ -64,12 +65,24 @@ public static class PlatformUserEndpoints
         return result;
     }
 
+    private static Task<IResult> LegacySearchAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users, CancellationToken ct) =>
+        SearchAsync(search, page, pageSize, users, ct);
+
+    private static Task<IResult> DirectoryAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users,
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, HttpContext http, CancellationToken ct)
+    {
+        if (pageSize is > 25) return Task.FromResult<IResult>(Results.BadRequest());
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning);
+    }
+
     private static async Task<IResult> SearchAsync(
         string? search,
         int? page,
         int? pageSize,
         KeycloakAdminUsersClient users,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ClaimsPrincipal? principal = null,
+        IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null)
     {
         var term = search?.Trim();
         if (term?.Length > 120)
@@ -102,6 +115,27 @@ public static class PlatformUserEndpoints
             return IdentityUnavailable();
         }
 
+        if (result is not null && principal is not null && identity is not null && provisioning is not null)
+        {
+            var subject = principal.FindFirstValue("sub");
+            if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
+            var actor = await identity.FindInternalUserIdAsync(subject, cancellationToken);
+            var items = new List<object>();
+            foreach (var user in result.Items)
+            {
+                var valid = Guid.TryParse(user.Id, out var id) && id != Guid.Empty;
+                var current = string.Equals(subject, user.Id, StringComparison.OrdinalIgnoreCase);
+                var record = valid ? await provisioning.FindForSubjectAsync(id, cancellationToken) : null;
+                var restricted = !user.Enabled && (record is not null ||
+                    await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
+                items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName,
+                    user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
+                    provisioningCategory = record?.State == "created" ? record.Category : null,
+                    provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,
+                    enabledAction = !valid || current ? "none" : restricted ? "onboarding" : user.Enabled ? "disable" : "enable" });
+            }
+            return Results.Ok(new { items, result.Page, result.PageSize, result.HasMore });
+        }
         return result is null
             ? Results.Problem(
                 statusCode: StatusCodes.Status503ServiceUnavailable,

@@ -22,12 +22,46 @@ public sealed class CentralAccountProvisioningEntry
     public string ActivationState { get; set; } = "not_started";
 }
 
+public sealed class CentralProvisioningSummary
+{
+    public Guid Id { get; set; }
+    public string Category { get; set; } = "";
+    public string? PartnerName { get; set; }
+    public string State { get; set; } = "";
+    public Guid? Subject { get; set; }
+    public string ActivationState { get; set; } = "";
+    public DateTimeOffset RequestedAtUtc { get; set; }
+}
+
 public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 {
     public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>(
             $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState" FROM central_account_provisioning WHERE "Id" = {id}""")
             .SingleOrDefaultAsync(ct);
+
+    // Only the requesting operator's records; no credential, mobile, or hash projection.
+    public Task<List<CentralProvisioningSummary>> ListForActorAsync(Guid actor, int page, int size, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralProvisioningSummary>($"""
+            SELECT p."Id", p."Category", COALESCE(b."Name", o."Name", r."Name") AS "PartnerName",
+                p."State", CASE WHEN p."State" = 'created' THEN p."Subject" ELSE NULL END AS "Subject",
+                p."ActivationState", p."RequestedAtUtc"
+            FROM central_account_provisioning p
+            LEFT JOIN central_bank_directory b ON b."Id" = p."BankId"
+            LEFT JOIN central_organization_directory o ON o."Id" = p."OrganizationId"
+            LEFT JOIN brokerage_partners r ON r."Id" = p."BrokerageId"
+            WHERE p."ActorId" = {actor}
+            ORDER BY p."RequestedAtUtc" DESC, p."Id" DESC
+            LIMIT {size + 1} OFFSET {(page - 1) * size}
+            """).ToListAsync(ct);
+
+    // Used for display only. Reservation without an exact subject never establishes a category.
+    public Task<CentralAccountProvisioningEntry?> FindForSubjectAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralAccountProvisioningEntry>($"""
+            SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState"
+            FROM central_account_provisioning WHERE "Subject" = {subject}
+            ORDER BY CASE WHEN "State" = 'unknown' THEN 0 ELSE 1 END, "RequestedAtUtc" DESC LIMIT 1
+            """).FirstOrDefaultAsync(ct);
 
     public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
         Guid id, string category, Guid? partner, Guid actor, string hash, string username, string expectedMobile, DateTimeOffset now, CancellationToken ct)

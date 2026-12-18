@@ -638,6 +638,41 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(17, provider.Calls);
         Assert.Equal(HttpStatusCode.Conflict, (await uncertaintyAdmin.PatchAsJsonAsync($"/api/v1/admin/users/{provider.LastSubject:D}/enabled", new { enabled = true })).StatusCode);
         Assert.Equal(19, provider.Calls);
+
+        // Directory and request-history views are read-only and use separate fresh admission.
+        using var directoryHost = enabled.WithWebHostBuilder(_ => { });
+        using var directoryAdmin = directoryHost.CreateClient();
+        directoryAdmin.DefaultRequestHeaders.Add("X-Test-Subject", actorSubject);
+        var otherActor = Guid.NewGuid();
+        var otherSubject = $"internal-staff-admin-{otherActor:D}";
+        db.Users.Add(new UserRow { Id = otherActor, OidcSubject = otherSubject, CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        using var otherAdmin = directoryHost.CreateClient();
+        otherAdmin.DefaultRequestHeaders.Add("X-Test-Subject", otherSubject);
+        const string historyPath = "/api/v1/admin/users/provisioning";
+        const string directoryPath = "/api/v1/admin/users/directory";
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(historyPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(directoryPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await disabled.GetAsync(historyPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await directoryAdmin.GetAsync(historyPath + "?page=0")).StatusCode);
+        var history = await directoryAdmin.GetFromJsonAsync<System.Text.Json.JsonElement>(historyPath);
+        var entries = history.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(6, entries.Length);
+        Assert.Equal(4, entries.Count(x => x.GetProperty("state").GetString() == "created"));
+        Assert.All(entries, x => {
+            foreach (var key in new[] { "actorId", "expectedMobile", "usernameHash", "payloadHash" })
+                Assert.False(x.TryGetProperty(key, out _));
+        });
+        Assert.Empty((await otherAdmin.GetFromJsonAsync<System.Text.Json.JsonElement>(historyPath)).GetProperty("items").EnumerateArray());
+        var directory = await directoryAdmin.GetFromJsonAsync<System.Text.Json.JsonElement>(directoryPath);
+        var accounts = directory.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(6, accounts.Length);
+        Assert.All(accounts, x => Assert.Equal("onboarding", x.GetProperty("enabledAction").GetString()));
+        Assert.Equal(4, accounts.Count(x => x.GetProperty("provisioningCategory").ValueKind == System.Text.Json.JsonValueKind.String));
+        var otherDirectory = await otherAdmin.GetFromJsonAsync<System.Text.Json.JsonElement>(directoryPath);
+        Assert.All(otherDirectory.GetProperty("items").EnumerateArray(), x =>
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, x.GetProperty("provisioningId").ValueKind));
+        Assert.Equal(0, provider.EnabledWrites);
     }
 
     [Fact]
@@ -858,6 +893,9 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") };
             if (path == "/admin/realms/fixture/users")
             {
+                if (request.Method == HttpMethod.Get)
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(users.Select(x =>
+                        new { id = x.Key, username = x.Value, enabled = enabledStates.GetValueOrDefault(x.Key) }).ToArray()) };
                 Assert.Equal(HttpMethod.Post, request.Method);
                 using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
                 var root = payload.RootElement;

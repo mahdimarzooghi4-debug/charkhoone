@@ -19,6 +19,7 @@ public static partial class CentralAccountProvisioningEndpoints
         var route = api.MapGroup("/admin/users/provisioning").RequireAuthorization(PlatformAdminRole.AuthorizationPolicy)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapPut("/{id:guid}", CreateAsync);
+        route.MapGet("", ListAsync);
         route.MapGet("/{id:guid}", ReadAsync);
         route.MapPost("/{id:guid}/activate", ActivateAsync);
         return api;
@@ -42,6 +43,19 @@ public static partial class CentralAccountProvisioningEndpoints
         activationState = row.ActivationState, activationAvailable = activationAvailable,
         activationAuthorized = false, accountState, internalUserId, bindingAvailable
     };
+
+    private static async Task<IResult> ListAsync(int? page, ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfCentralAccountProvisioning registry, IConfiguration config, HttpContext http, CancellationToken ct)
+    {
+        if (!Enabled(config)) return Results.NotFound();
+        if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        var number = page ?? 1;
+        if (number < 1 || number > 10000) return Results.BadRequest();
+        const int size = 25;
+        var rows = await registry.ListForActorAsync(actor, number, size, ct);
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return Results.Ok(new { items = rows.Take(size), page = number, hasMore = rows.Count > size });
+    }
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
         EfCentralAccountProvisioning registry, IConfiguration config, HttpContext http,
