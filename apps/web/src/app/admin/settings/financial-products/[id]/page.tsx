@@ -2,7 +2,7 @@ import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
+const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 const productMap = {
   "deposit-housing": { name:"طرح ودیعه مسکن", partner:"بانک توسعه مسکن", rule:"CAL-1405-02", status:"فعال", min:"۵۰ میلیون تومان", max:"۵۰۰ میلیون تومان", duration:"۱۲ ماه", fee:"۱٫۵٪" },
   "corporate-rent": { name:"طرح اجاره سازمانی", partner:"سازمان رفاه کارکنان", rule:"CAL-1405-01", status:"فعال", min:"—", max:"۳۰۰ میلیون تومان", duration:"—", fee:"توافقی" },
