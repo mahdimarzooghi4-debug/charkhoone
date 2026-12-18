@@ -18,6 +18,12 @@ public sealed record ExternalPropertyContractEvidenceRequest(
     string BankLoanPlanVersion,
     string? VerifiedNationalId = null);
 
+public static class ExternalPropertyContractEvidenceProviders
+{
+    // Reserved for a server-side adapter that authoritatively verifies the lease.
+    public const string Khodnevis = "khodnevis";
+}
+
 public sealed record ExternalPropertyContractEvidenceResponse(
     ExternalPropertyContractEvidenceStatus Status,
     string Provider,
@@ -32,7 +38,10 @@ public sealed record ExternalPropertyContractEvidenceResponse(
     string? BankBeneficiaryId = null,
     IReadOnlyList<LeaseContractScheduleMonthInput>? ScheduleMonths = null,
     string? ExternalReference = null,
-    string? ReasonCode = null);
+    string? ReasonCode = null,
+    // Authoritative only when confirmed by the configured Khodnevis adapter.
+    // Upload previews and user-supplied values must never populate this field.
+    string? VerifiedKhodnevisTrackingCode = null);
 
 public interface IExternalPropertyContractEvidenceAdapter
 {
