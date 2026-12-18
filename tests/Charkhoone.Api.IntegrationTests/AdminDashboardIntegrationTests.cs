@@ -421,6 +421,22 @@ public sealed class AdminDashboardIntegrationTests
         using(var calculation=await ReadAsync(client,root+"calculator?cashDepositRial=100&monthlyRentRial=10"))
             Assert.Equal("300",calculation.RootElement.GetProperty("fullDepositRial").GetString());
         Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(root+"calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
+        using(var response=await anonymous.GetAsync("/api/v1/public/calculator-policy"))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore == true);
+            using var policy=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(2,policy.RootElement.GetProperty("revision").GetInt32());
+            Assert.Equal(0.05m,policy.RootElement.GetProperty("value").GetProperty("conversionRatio").GetDecimal());
+        }
+        using(var calculation=await ReadAsync(anonymous,"/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=10"))
+            Assert.Equal("300",calculation.RootElement.GetProperty("fullDepositRial").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=101")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100.5&monthlyRentRial=10")).StatusCode);
+        using(var disabledFactory=isolated.Factory.WithWebHostBuilder(builder=>builder.UseSetting("PlatformSettings:Enabled","false")))
+        using(var disabled=disabledFactory.CreateClient())
+            Assert.Equal(HttpStatusCode.NotFound,(await disabled.GetAsync("/api/v1/public/calculator-policy")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(root+"revenue")).StatusCode);
         using(var revenue=await ReadAsync(client,root+"revenue"))
             Assert.False(revenue.RootElement.GetProperty("classifiedAccountsExist").GetBoolean());

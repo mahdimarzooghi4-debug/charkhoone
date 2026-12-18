@@ -19,7 +19,28 @@ internal static class RuntimeSettingsEndpoints
         settings.MapPost("/website/publish",PublishWebsiteAsync);
         settings.MapGet("/sms",ReadSmsConfiguration);
     }
-    internal static void MapPublic(RouteGroupBuilder api)=>api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
+    internal static void MapPublic(RouteGroupBuilder api)
+    {
+        api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
+        api.MapGet("/public/calculator-policy",ReadPublicCalculatorAsync).AllowAnonymous();
+        api.MapGet("/public/calculator",CalculatePublicAsync).AllowAnonymous();
+    }
+
+    private static async Task<IResult> ReadPublicCalculatorAsync(RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!Enabled(config))return Results.NotFound();
+        var snapshot=await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct);
+        return snapshot.Value.IsValid()?Results.Ok(snapshot):Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static async Task<IResult> CalculatePublicAsync(string? cashDepositRial,string? monthlyRentRial,
+        RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!Enabled(config))return Results.NotFound();
+        return await AdminSettingsEndpoints.Calculate(cashDepositRial,monthlyRentRial,store,config,ct);
+    }
     internal static bool Enabled(IConfiguration configuration)=>configuration.GetValue<bool>("PlatformSettings:Enabled");
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

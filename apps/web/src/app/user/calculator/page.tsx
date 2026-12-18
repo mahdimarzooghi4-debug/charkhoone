@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import styles from "./page.module.css";
+import { ConfiguredRentEstimate } from "./ConfiguredRentEstimate";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { calculateFinancing, financingGaugeProgress } from "@/lib/sharedFinanceCalculator";
 
@@ -134,6 +135,8 @@ export default function CalculatorPage() {
         <header className={styles.header} data-node-id="150:590"><h1 data-node-id="150:592">ماشین‌حساب</h1><p data-node-id="150:593">سلام، علی رضایی</p></header>
         <section className={styles.pageHeader} data-node-id="150:594"><h2 data-node-id="150:595">محاسبه شرایط تأمین مالی مسکن</h2><p data-node-id="150:596">با تغییر مبلغ رهن و اجاره ماهانه، برآورد نمایشی را مشاهده کنید.</p></section>
 
+        <ConfiguredRentEstimate />
+        <section className={styles.pageHeader}><h2>پیش‌نمایش نمونه شرایط وام</h2><p>این بخش مستقل از تنظیمات عملیاتی است و درخواست واقعی ایجاد نمی‌کند.</p></section>
         <div className={styles.columns} data-node-id="150:597">
           <section className={styles.resultsCard} data-node-id="150:598" aria-live="polite">
             <div className={styles.cardHeader} data-node-id="150:599"><h2 data-node-id="150:600">برآورد شرایط تأمین مالی</h2><p data-node-id="150:601">ابتدا اجاره با نسبت ۳٪ به رهن تبدیل و با رهن نقدی جمع می‌شود؛ سپس نسبت رتبه اعتباری اعمال می‌شود.</p></div>

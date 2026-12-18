@@ -45,7 +45,7 @@ internal static class AdminSettingsEndpoints
         }
     }
 
-    private static async Task<IResult> Calculate(string? cashDepositRial, string? monthlyRentRial, RuntimePlatformSettings store, IConfiguration config, CancellationToken ct)
+    internal static async Task<IResult> Calculate(string? cashDepositRial, string? monthlyRentRial, RuntimePlatformSettings store, IConfiguration config, CancellationToken ct)
     {
         const decimal limit = 1000000000000000m;
         if (!decimal.TryParse(cashDepositRial, NumberStyles.None, CultureInfo.InvariantCulture, out var cash) ||
