@@ -15,18 +15,27 @@ internal static class AdminRevenueEndpoints
         // Only explicitly classified revenue accounts are eligible; never infer revenue from a payment or principal.
         const string membership="platform-revenue-membership";
         const string owner="platform-revenue-owner-fee";
-        var accounts=db.LedgerAccounts.AsNoTracking().Where(a=>a.Currency=="IRR"&&(a.Code==membership||a.Code==owner));
+        const string bank="platform-revenue-bank-fee";
+        const string brokerage="platform-revenue-brokerage-share";
+        string[] sourceCodes=[membership,owner,bank,brokerage];
+        var accounts=db.LedgerAccounts.AsNoTracking().Where(a=>a.Currency=="IRR"&&sourceCodes.Contains(a.Code));
         var entries=from line in db.JournalLines.AsNoTracking()
                     join a in accounts on line.LedgerAccountId equals a.Id
                     join journal in db.JournalEntries.AsNoTracking() on line.JournalEntryId equals journal.Id
                     select new {line.Id,a.Code,a.ContractId,journal.ReferenceType,journal.ReferenceId,JournalId=journal.Id,
                         journal.OccurredAtUtc,line.CreditRial,line.DebitRial};
+        var existingCodes=await accounts.Select(x=>x.Code).ToListAsync(ct);
         var totals=await entries.GroupBy(x=>x.Code).Select(g=>new {Code=g.Key,Net=g.Sum(x=>x.CreditRial-x.DebitRial)}).ToListAsync(ct);
         var rows=await entries.OrderByDescending(x=>x.OccurredAtUtc).ThenBy(x=>x.Id).Skip((number-1)*25).Take(26).ToListAsync(ct);
         string Format(decimal amount)=>amount.ToString(CultureInfo.InvariantCulture);
-        return Results.Ok(new {page=number,hasMore=rows.Count>25,classifiedAccountsExist=await accounts.AnyAsync(ct),
+        return Results.Ok(new {page=number,hasMore=rows.Count>25,classifiedAccountsExist=existingCodes.Count>0,
+            allSourcesConfigured=sourceCodes.All(existingCodes.Contains),
+            sources=sourceCodes.Select(code=>new {code,configured=existingCodes.Contains(code),
+                netRial=existingCodes.Contains(code)?Format(totals.Where(x=>x.Code==code).Sum(x=>x.Net)):null}),
             membershipRial=Format(totals.Where(x=>x.Code==membership).Sum(x=>x.Net)),
             ownerFeeRial=Format(totals.Where(x=>x.Code==owner).Sum(x=>x.Net)),
+            bankFeeRial=Format(totals.Where(x=>x.Code==bank).Sum(x=>x.Net)),
+            brokerageShareRial=Format(totals.Where(x=>x.Code==brokerage).Sum(x=>x.Net)),
             totalRial=Format(totals.Sum(x=>x.Net)),items=rows.Take(25).Select(x=>new {x.Id,x.Code,x.ContractId,x.ReferenceType,x.ReferenceId,x.JournalId,
                 x.OccurredAtUtc,amountRial=Format(x.CreditRial-x.DebitRial)})});
     }
