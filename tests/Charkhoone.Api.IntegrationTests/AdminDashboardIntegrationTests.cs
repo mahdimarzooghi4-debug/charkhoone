@@ -381,6 +381,55 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(0,await finalDb.JournalEntries.CountAsync());
     }
 
+
+    [Fact]
+    public async Task RuntimeSettings_PersistAndEnforceIntake_WebsiteDraftRequiresPublish()
+    {
+        const string admin="dashboard-admin-runtime";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            db.Users.Add(new UserRow {Id=Guid.NewGuid(),OidcSubject=admin,CreatedAtUtc=DateTimeOffset.UtcNow});
+            await db.SaveChangesAsync();
+        }
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.UseSetting("PlatformSettings:Enabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        using var anonymous=enabled.CreateClient();
+        const string root="/api/v1/pilot/settings/";
+        var general=new {revision=1,value=new {name="New platform",supportEmail="support@example.org",supportPhone="+982112345678",
+            acceptNewCases=false,acceptNewRegistration=true,maintenance=false,maintenanceMessage=""}};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(root+"general",general)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync(root+"general",general)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PutAsJsonAsync(root+"general",general)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await client.PostAsync("/api/v1/credit-applications",null)).StatusCode);
+        var website=new {revision=1,value=new {heroTitle="Updated hero",heroBody="Updated body",audienceTitle="Audience",
+            processTitle="Process",benefitsTitle="Benefits",ctaTitle="CTA",address="Address"}};
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync(root+"website",website)).StatusCode);
+        using(var old=await ReadAsync(anonymous,"/api/v1/public/platform"))
+        {
+            Assert.Equal("New platform",old.RootElement.GetProperty("name").GetString());
+            Assert.NotEqual("Updated hero",old.RootElement.GetProperty("website").GetProperty("heroTitle").GetString());
+        }
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(root+"website/publish",new {draftRevision=1,liveRevision=1})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"website/publish",new {draftRevision=2,liveRevision=1})).StatusCode);
+        using var published=await ReadAsync(anonymous,"/api/v1/public/platform");
+        Assert.Equal("Updated hero",published.RootElement.GetProperty("website").GetProperty("heroTitle").GetString());
+        await using var final=isolated.Factory.Services.CreateAsyncScope();
+        var finalDb=final.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+        Assert.Equal(0,await finalDb.CreditApplications.CountAsync());
+        Assert.Equal(0,await finalDb.ExternalTransactions.CountAsync());
+    }
+
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)
     {
         var id = Guid.NewGuid();

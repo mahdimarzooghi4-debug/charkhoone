@@ -1,3 +1,4 @@
+import {readSmsConfiguration} from "@/lib/adminSettings";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
@@ -10,8 +11,8 @@ const templates = [
   { id: "otp-login", name: "رمز یک‌بارمصرف ورود", use: "ورود و احراز هویت", sent: "امروز ۱۴:۳۲" }, { id: "case-status", name: "وضعیت پرونده", use: "تغییر مرحله / نیازمند اقدام", sent: "امروز ۱۳:۱۰" }, { id: "payment", name: "پرداخت", use: "موفق / ناموفق / در انتظار", sent: "دیروز ۱۸:۰۵" }, { id: "settlement", name: "تسویه", use: "ثبت یا تکمیل تسویه", sent: "۲ روز پیش" },
 ] as const;
 
-export default function AdminSmsSettingsPage() {
-  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/sms"/>;
+export default async function AdminSmsSettingsPage() {
+  if (!isAdminPreviewMode()) return <LiveSms/>;
 
   return <section className="admin-settings admin-sms" data-node-id="732:166" data-name="Admin / Settings / SMS">
     <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت اتصال سامانه پیامکی، قالب‌ها، سلامت ارسال و پیامک‌های آزمایشی</p></header>
@@ -26,4 +27,11 @@ export default function AdminSmsSettingsPage() {
 
     <section className="admin-settings__panel admin-sms__test"><div className="admin-settings__panel-heading"><h2>ارسال پیامک آزمایشی</h2><p>قبل از فعال‌سازی قالب یا تغییر ارائه‌دهنده، پیام آزمایشی ارسال و نتیجه تحویل را بررسی کنید.</p></div><div className="admin-sms__test-grid"><label><span>شماره مقصد آزمایشی</span><input disabled defaultValue="۰۹۱۲•••••۶۷" /></label><label><span>قالب</span><input disabled defaultValue="رمز یک‌بارمصرف ورود" /></label><label><span>متغیرهای نمونه</span><input disabled dir="ltr" defaultValue="code=482931 / ttl=2" /></label><button className="admin-settings__primary" type="button" disabled>ارسال آزمایشی</button></div><div className="admin-sms__test-result"><b className="admin-settings__badge admin-settings__badge--success">آخرین تست: تحویل‌شده</b><span>شناسه ارسال TEST-SMS-1405-231 • تحویل در ۳٫۲ ثانیه</span></div></section>
   </section>;
+}
+
+async function LiveSms(){
+ const sms=await readSmsConfiguration();if(!sms)return <UnavailableSettings path="/admin/settings/sms"/>;
+ return <section className="admin-settings admin-sms" dir="rtl"><header className="admin-settings__header"><h1>سامانه پیامکی</h1></header><SettingsTabs activePath="/admin/settings/sms"/>
+ <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>پیکربندی واقعی پیامک</h2><p>وجود پیکربندی به معنی تحویل موفق پیامک نیست.</p></div><div className="admin-settings__mini-grid"><article><span>ارائه‌دهنده</span><strong>{sms.configured?"SMS.ir":"در دسترس نیست"}</strong></article><article><span>شناسه قالب OTP</span><strong>{sms.templateId?.toLocaleString("fa-IR")??"نامشخص"}</strong></article><article><span>جریان ثبت‌نام</span><strong>{sms.registrationEnabled?"پیکربندی فعال":"غیرفعال"}</strong></article></div><form action="/admin/settings/sms" method="get"><button className="admin-settings__primary" type="submit">بررسی دوباره پیکربندی</button></form></section>
+ <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>آزمون ارسال با جریان امن OTP</h2><p>آزمون واقعی از همان ورود مستقل با موبایل انجام می‌شود؛ ادمین نمی‌تواند به شماره دلخواه پیامک خام بفرستد یا کلید محرمانه را از مرورگر تغییر دهد.</p></div><a className="admin-settings__primary" href="/login" target="_blank" rel="noopener noreferrer">باز کردن مسیر ورود و آزمون OTP</a></section></section>;
 }

@@ -36,3 +36,12 @@ export const readCatalogStatus=()=>readCatalog<{enabled:boolean}>("catalog-statu
 export const readCatalogLenders=()=>readCatalog<CatalogLender[]>("financial-products/lenders");
 export const readMembershipPlans=(page:number)=>readCatalog<MembershipPage>(`membership-plans?page=${page}`);
 export const readFinancialDraft=(id:string)=>/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?readCatalog<CatalogDraft>(`financial-products/draft/${id}`):Promise.resolve(null);
+
+export type GeneralSettings={name:string;supportEmail:string;supportPhone:string;acceptNewCases:boolean;acceptNewRegistration:boolean;maintenance:boolean;maintenanceMessage:string};
+export type WebsiteSettings={heroTitle:string;heroBody:string;audienceTitle:string;processTitle:string;benefitsTitle:string;ctaTitle:string;address:string};
+export type SettingsSnapshot<T>={revision:number;value:T};
+export type WebsiteSnapshots={draft:SettingsSnapshot<WebsiteSettings>;live:SettingsSnapshot<WebsiteSettings>};
+export type SmsConfiguration={configured:boolean;registrationEnabled:boolean;templateId:number|null};
+export const readGeneralSettings=()=>readCatalog<SettingsSnapshot<GeneralSettings>>("general");
+export const readWebsiteSettings=()=>readCatalog<WebsiteSnapshots>("website");
+export const readSmsConfiguration=()=>readCatalog<SmsConfiguration>("sms");

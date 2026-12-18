@@ -290,7 +290,7 @@ test("settings tabs, live read-only actions and all preview detail guards", asyn
   const finance = await source("financial-products/page.tsx");
   assert.ok(finance.includes('if (!isAdminPreviewMode()) return <LiveFinancialProducts'));
   assert.ok(finance.includes('readSettingsPlans(page)'));
-  for (const route of ["website/page.tsx","sms/page.tsx","integrations/page.tsx",
+  for (const route of [
     "calculator/rules/[id]/page.tsx","website/sections/[id]/page.tsx","sms/templates/[id]/page.tsx","integrations/[id]/page.tsx",
     "financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx"]) {
     assert.ok((await source(route)).includes("if (!isAdminPreviewMode()) return <UnavailableSettings"),route);
@@ -312,4 +312,21 @@ test("catalog mutations use exact origin, real admin endpoints and draft review"
   assert.ok(mutation.includes('request.headers.get("origin")!==origin.origin'));
   assert.ok(mutation.includes('if(isAdminPreviewMode())'));
   assert.ok(mutation.includes('pilotApiRequest('));
+});
+
+test("operational general, site and SMS surfaces separate real controls from providers",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=p=>readFile(new URL("../src/"+p,import.meta.url),"utf8");
+  const general=await source("app/admin/settings/page.tsx");
+  const website=await source("app/admin/settings/website/page.tsx");
+  const sms=await source("app/admin/settings/sms/page.tsx");
+  const integrations=await source("app/admin/settings/integrations/page.tsx");
+  assert.ok(general.includes("await readGeneralSettings()"));
+  assert.ok(general.includes('name="acceptNewCases"'));
+  assert.ok(website.includes("await readWebsiteSettings()"));
+  assert.ok(website.includes('name="draftRevision"'));
+  assert.ok(sms.includes("await readSmsConfiguration()"));
+  assert.ok(integrations.includes("readSettingsHealth()"));
+  const proxy=await source("app/admin/api/settings/route.ts");
+  assert.ok(proxy.includes('request.headers.get("origin")!==origin.origin'));
 });

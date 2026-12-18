@@ -21,6 +21,7 @@ public static class OtpRegistrationBridge
             if (request.ChallengeId == Guid.Empty || request.Flow is null) return Results.BadRequest();
             var evidence = await resolver.ResolveRegistrationAsync(request.Flow, ct);
             if (evidence is null || evidence.CreatedSubject is not null) return Results.StatusCode(403);
+            if (!await Charkhoone.Api.Endpoints.RuntimeIntakeGate.IsAllowedAsync(http,true,ct)) return Results.StatusCode(503);
             var subject = await registry.ReserveProvisioningAsync(request.ChallengeId, evidence.Binding, ct);
             return Results.Ok(new { subject });
         });

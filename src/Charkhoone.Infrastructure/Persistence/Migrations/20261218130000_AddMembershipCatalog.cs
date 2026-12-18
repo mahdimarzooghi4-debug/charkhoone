@@ -15,7 +15,7 @@ public sealed class AddMembershipCatalog : Migration
             "Uses" integer NOT NULL CHECK ("Uses" BETWEEN 1 AND 100),
             "CapRial" numeric(18,0) NOT NULL CHECK ("CapRial" > 0),
             "FeeRial" numeric(18,0) NOT NULL CHECK ("FeeRial" >= 0),
-            "Status" varchar(16) NOT NULL CHECK ("Status" IN ('Draft','Published','Suspended'))
+            "Status" varchar(16) NOT NULL CHECK ("Status"::text IN ('Draft','Published','Suspended'))
         );
         """);
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""

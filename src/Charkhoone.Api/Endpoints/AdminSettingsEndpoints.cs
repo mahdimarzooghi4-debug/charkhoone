@@ -18,6 +18,7 @@ internal static class AdminSettingsEndpoints
         settings.MapGet("/calculator", Calculate);
         settings.MapGet("/financial-products", ReadPlansAsync);
         AdminCatalogEndpoints.Map(settings);
+        RuntimeSettingsEndpoints.Map(settings);
     }
 
     private static async Task<IResult> ReadHealthAsync(HealthCheckService health, IHostEnvironment environment,
