@@ -144,7 +144,7 @@ test("general settings do not report fixture service status or support contacts 
   assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
   const tabs = await readFile(new URL("../src/app/admin/settings/SettingsTabs.tsx", import.meta.url), "utf8");
   assert.ok(tabs.includes('dir="rtl"'));
-  assert.ok(tabs.includes('aria-current={href === activePath'));
+  assert.ok(tabs.includes('aria-current={href === currentPath'));
   for (const part of ["calculator","website","sms","integrations","financial-products","membership-plans"]) {
     const page = await readFile(new URL("../src/app/admin/settings/" + part + "/page.tsx", import.meta.url), "utf8");
     assert.ok(page.includes('SettingsTabs activePath="/admin/settings/' + part + '"'));
@@ -391,4 +391,25 @@ test("revenue is independent, admin-only, and preserves negative amounts exactly
   assert.ok(page.includes("signedRevenueRial(item.amountRial)"));
   const old=await readFile(new URL("../src/app/admin/payments/revenue/page.tsx",import.meta.url),"utf8");
   assert.ok(old.includes('redirect("/admin/revenue"'));
+});
+
+test("admin navigation retains six shared settings tabs and a separate income tab", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = p => readFile(new URL("../src/" + p, import.meta.url), "utf8");
+  const sidebar = await source("components/admin/AdminSidebar.tsx");
+  assert.match(sidebar, /href: "\/admin\/revenue", label: "درآمدها"/);
+  assert.match(sidebar, /staffPaths\.includes\(item\.href\)/);
+  const tabs = await source("app/admin/settings/SettingsTabs.tsx");
+  assert.equal((tabs.match(/\["[^"]+", "\/admin\/settings(?:\/[^"]*)?"\]/g)??[]).length,6);
+  assert.match(tabs, /aria-current=/);
+  for(const path of ["calculator/rules/[id]","financial-products/[id]","financial-products/new","integrations/[id]","membership-plans/[id]","membership-plans/new","sms/templates/[id]","website/sections/[id]"]){
+    const page=await source("app/admin/settings/"+path+"/page.tsx");
+    assert.match(page, /<SettingsTabs activePath=/,path);
+    assert.doesNotMatch(page, /const tabs =/,path);
+  }
+  const revenue=await source("app/admin/revenue/page.tsx");
+  assert.ok(revenue.includes('href="/admin/partners?kind=banks"'));
+  assert.ok(revenue.includes('href="/admin/partners?kind=brokerages"'));
+  assert.ok(revenue.includes("href={url(1,code)}"));
+  assert.ok(revenue.includes("خالص درآمد همه منابع"));
 });

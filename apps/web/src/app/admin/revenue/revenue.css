@@ -28,3 +28,13 @@
 @media(max-width:1180px){.admin-revenue{padding-inline:24px}.admin-revenue__metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.admin-revenue{padding:20px 16px}.admin-revenue__ledger-header{align-items:flex-start}.admin-revenue__filter{width:100%}}
 @media(max-width:460px){.admin-revenue__metrics{grid-template-columns:1fr}}
+
+.admin-revenue__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-revenue__button { min-height: 44px; }
+.admin-revenue__metric { transition: border-color 120ms ease, background 120ms ease; }
+.admin-revenue__metric:hover,.admin-revenue__metric--selected { border-color: var(--ch-color-primary); background: #f5faf8; }
+.admin-revenue__metric--selected { box-shadow: inset 0 0 0 1px var(--ch-color-primary); }
+.admin-revenue__notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.admin-revenue__table td:nth-child(3) { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .admin-revenue__actions { width: 100%; } .admin-revenue__actions > a { flex: 1 1 140px; } }
+@media (prefers-reduced-motion: reduce) { .admin-revenue__metric { transition: none; } }

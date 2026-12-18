@@ -1,8 +1,7 @@
+import SettingsTabs from "@/app/admin/settings/SettingsTabs";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../../../UnavailableSettings";
-import Link from "next/link";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -14,7 +13,7 @@ export default async function AdminCalculatorRuleEditorPage({ params }: PageProp
   return (
     <section className="admin-settings admin-calculator" data-node-id="872:12" data-name="Admin / Settings / Calculator / Rule Editor">
       <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت Ruleها، پارامترها، تست، نسخه‌بندی و انتشار تنظیمات محاسباتی چارخونه</p></header>
-      <nav className="admin-settings__tabs" aria-label="بخش‌های تنظیمات">{tabs.map(([label, href]) => <Link className={`admin-settings__tab${href === "/admin/settings/calculator" ? " admin-settings__tab--active" : ""}`} href={href} key={href}>{label}</Link>)}</nav>
+      <SettingsTabs activePath="/admin/settings/calculator" />
 
       <section className="admin-settings__panel admin-calculator__editor admin-calculator__editor--focused">
         <div className="admin-settings__panel-heading"><h2>تنظیم Rule منتخب</h2><p>نمونه: {ruleId} — تغییرات قبل از انتشار به‌صورت پیش‌نویس ذخیره می‌شوند.</p></div>

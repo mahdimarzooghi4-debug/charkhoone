@@ -10,7 +10,8 @@ const tabs = [
 ] as const;
 
 export default function SettingsTabs({ activePath }: { activePath: string }) {
+  const currentPath = activePath.startsWith("/admin/settings/sms") ? "/admin/settings/integrations" : activePath;
   return <nav className="admin-settings__tabs" dir="rtl" aria-label="بخش‌های تنظیمات">
-    {tabs.map(([label, href]) => <Link className={`admin-settings__tab${href === activePath ? " admin-settings__tab--active" : ""}`} href={href} key={href} aria-current={href === activePath ? "page" : undefined}>{label}</Link>)}
+    {tabs.map(([label, href]) => <Link className={`admin-settings__tab${href === currentPath ? " admin-settings__tab--active" : ""}`} href={href} key={href} aria-current={href === currentPath ? "page" : undefined}>{label}</Link>)}
   </nav>;
 }

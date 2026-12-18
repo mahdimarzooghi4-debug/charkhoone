@@ -1,8 +1,7 @@
+import SettingsTabs from "@/app/admin/settings/SettingsTabs";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../../../UnavailableSettings";
-import Link from "next/link";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -14,7 +13,7 @@ export default async function AdminWebsiteSectionEditorPage({ params }: PageProp
   return (
     <section className="admin-settings admin-website" data-node-id="872:390" data-name="Admin / Settings / Website / Section Editor">
       <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت محتوای Landing، لینک‌های دانلود، صفحات حقوقی، پیش‌نویس و انتشار نسخه سایت</p></header>
-      <nav className="admin-settings__tabs" aria-label="بخش‌های تنظیمات">{tabs.map(([label,href]) => <Link className={`admin-settings__tab${href === "/admin/settings/website" ? " admin-settings__tab--active" : ""}`} href={href} key={href}>{label}</Link>)}</nav>
+      <SettingsTabs activePath="/admin/settings/website" />
 
       <div className="admin-website__editor-page">
         <section className="admin-settings__panel admin-website__editor admin-website__editor--focus"><div className="admin-settings__panel-heading"><h2>ویرایش بخش منتخب</h2><p>نمونه: {sectionName}</p></div><div className="admin-settings__fields"><label><span>عنوان</span><input disabled defaultValue="راه ساده‌تر برای مدیریت اجاره و تأمین مالی مسکن" /></label><label><span>زیرعنوان</span><input disabled defaultValue="متن معرفی کوتاه و ارزش پیشنهادی چارخونه" /></label><div className="admin-website__pair"><label><span>CTA اصلی</span><input disabled defaultValue="شروع با چارخونه" /></label><label><span>وضعیت انتشار</span><input disabled defaultValue="فعال" /></label></div></div><div className="admin-website__actions"><button className="admin-settings__secondary" type="button" disabled>ذخیره پیش‌نویس</button><button className="admin-settings__primary" type="button" disabled>ذخیره و انتشار</button></div></section>
