@@ -4,7 +4,6 @@ const tabs = [
   ["عمومی", "/admin/settings"],
   ["ماشین‌حساب", "/admin/settings/calculator"],
   ["سایت", "/admin/settings/website"],
-  ["پیامک", "/admin/settings/sms"],
   ["اتصال سرویس‌ها (API)", "/admin/settings/integrations"],
   ["طرح‌های مالی", "/admin/settings/financial-products"],
   ["طرح‌های عضویت", "/admin/settings/membership-plans"],
