@@ -330,3 +330,36 @@ test("operational general, site and SMS surfaces separate real controls from pro
   const proxy=await source("app/admin/api/settings/route.ts");
   assert.ok(proxy.includes('request.headers.get("origin")!==origin.origin'));
 });
+
+
+test("admin sample-data banner is gated by explicit preview mode", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/components/admin/AdminShell.tsx", import.meta.url), "utf8");
+  assert.match(source, /accessMode === "admin" && previewMode && !isOperationalRoute && <p className="admin-shell__preview-note"/);
+  assert.equal((source.match(/className="admin-shell__preview-note"/g) ?? []).length, 1);
+});
+
+
+test("SMS is no longer a settings navigation tab and integration health remains", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = p => readFile(new URL("../src/app/admin/settings/" + p, import.meta.url), "utf8");
+  for (const p of ["SettingsTabs.tsx","website/sections/[id]/page.tsx","calculator/rules/[id]/page.tsx","integrations/[id]/page.tsx","financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx","sms/templates/[id]/page.tsx"]) {
+    assert.doesNotMatch(await source(p), /\["پیامک",\s*"\/admin\/settings\/sms"\]/, p);
+  }
+  assert.match(await source("integrations/page.tsx"), /readSmsConfiguration\(\)/);
+  assert.match(await source("settings.css"), /admin-settings__tabs\{display:grid;grid-template-columns:repeat\(6,/);
+});
+
+
+test("manual payment uses real destination and issuing bank selection without changing evidence semantics", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("../src/app/admin/payments/manual/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /getPilotCases\(page, 25\)/);
+  assert.match(page, /listPartners\(kind,page\)/);
+  assert.match(page, /<select name="targetId" required/);
+  assert.match(page, /<select name="issuerBankId" required/);
+  assert.doesNotMatch(page, /<input name="(?:targetId|issuerBankId)"/);
+  assert.match(page, /hasSelection&&<form/);
+  assert.match(page, /در انتظار تطبیق و تأیید مالی/);
+  assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
+});

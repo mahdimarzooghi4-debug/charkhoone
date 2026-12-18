@@ -2,7 +2,7 @@ import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
+const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 const metrics = [{label:"طرح‌های فعال",value:"۵ طرح",note:"قابل انتخاب در تجربه کاربر"},{label:"پیش‌نویس",value:"۲ طرح",note:"هنوز منتشر نشده‌اند"},{label:"شرکای ارائه‌دهنده",value:"۴ شریک",note:"بانک، صندوق و سازمان"},{label:"نیازمند بازبینی",value:"۱ طرح",note:"شرایط مالی در انتظار تأیید"}] as const;
 const products = [
   ["deposit-housing","طرح ودیعه مسکن","بانک توسعه مسکن","۵۰۰ میلیون","۱٫۵٪","CAL-1405-02","فعال","success"],
