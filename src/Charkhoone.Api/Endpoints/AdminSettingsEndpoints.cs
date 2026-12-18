@@ -2,6 +2,7 @@ using System.Globalization;
 using Charkhoone.Api.Security;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -18,6 +19,7 @@ internal static class AdminSettingsEndpoints
         settings.MapGet("/calculator", Calculate);
         settings.MapGet("/financial-products", ReadPlansAsync);
         AdminCatalogEndpoints.Map(settings);
+        AdminRevenueEndpoints.Map(settings);
         RuntimeSettingsEndpoints.Map(settings);
     }
 
@@ -42,16 +44,23 @@ internal static class AdminSettingsEndpoints
         }
     }
 
-    private static IResult Calculate(string? cashDepositRial, string? monthlyRentRial)
+    private static async Task<IResult> Calculate(string? cashDepositRial, string? monthlyRentRial, RuntimePlatformSettings store, IConfiguration config, CancellationToken ct)
     {
         const decimal limit = 1000000000000000m;
         if (!decimal.TryParse(cashDepositRial, NumberStyles.None, CultureInfo.InvariantCulture, out var cash) ||
             !decimal.TryParse(monthlyRentRial, NumberStyles.None, CultureInfo.InvariantCulture, out var rent) ||
             cash < 0 || rent < 0 || cash > limit || rent > limit)
             return Results.BadRequest(new { code = "calculator_input_invalid" });
-        var total = FullDepositCalculator.Calculate(cash, rent);
+        var ratio=FullDepositCalculator.MonthlyRentToFullDepositRatio;
+        if(RuntimeSettingsEndpoints.Enabled(config))
+        {
+            var policy=(await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct)).Value;
+            if(!policy.IsValid()||!policy.Allows(cash,rent))return Results.BadRequest(new {code="calculator_outside_configured_limits"});
+            ratio=policy.ConversionRatio;
+        }
+        var total = decimal.Floor(cash+rent/ratio);
         return Results.Ok(new { fullDepositRial = total.ToString(CultureInfo.InvariantCulture),
-            conversionRatio = FullDepositCalculator.MonthlyRentToFullDepositRatio.ToString(CultureInfo.InvariantCulture) });
+            conversionRatio = ratio.ToString(CultureInfo.InvariantCulture) });
     }
 
     private static async Task<IResult> ReadPlansAsync(int? page, CharkhooneDbContext db, CancellationToken ct)

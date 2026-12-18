@@ -10,6 +10,8 @@ internal static class RuntimeSettingsEndpoints
 {
     internal static void Map(RouteGroupBuilder settings)
     {
+        settings.MapGet("/calculator-policy",ReadCalculatorAsync);
+        settings.MapPut("/calculator-policy",SaveCalculatorAsync);
         settings.MapGet("/general",ReadGeneralAsync);
         settings.MapPut("/general",SaveGeneralAsync);
         settings.MapGet("/website",ReadWebsiteAsync);
@@ -30,6 +32,18 @@ internal static class RuntimeSettingsEndpoints
     private static Task<Guid?> ResolveActor(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
         principal.FindFirstValue("sub") is {Length:>0} subject?users.FindInternalUserIdAsync(subject,ct):Task.FromResult<Guid?>(null);
 
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record CalculatorWrite(int Revision,CalculatorPlatformSettings? Value);
+    private static async Task<IResult> ReadCalculatorAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)=>
+        Enabled(config)?Results.Ok(await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct)):Results.NotFound();
+    private static async Task<IResult> SaveCalculatorAsync(CalculatorWrite input,RuntimePlatformSettings store,IConfiguration config,
+        ClaimsPrincipal principal,IUserIdentityLookup users,TimeProvider clock,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        if(await ResolveActor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(input.Revision<1||input.Value is null||!input.Value.IsValid())return Results.BadRequest();
+        return await store.WriteAsync("calculator",input.Revision,input.Value,actor,clock.GetUtcNow(),ct)?Results.NoContent():Results.Conflict();
+    }
     private static async Task<IResult> ReadGeneralAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)=>
         Enabled(config)?Results.Ok(await store.ReadAsync<GeneralPlatformSettings>("general",ct)):Results.NotFound();
 

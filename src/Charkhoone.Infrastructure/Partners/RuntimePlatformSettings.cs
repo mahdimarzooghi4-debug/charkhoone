@@ -25,6 +25,18 @@ public sealed record WebsiteContentSettings(string HeroTitle,string HeroBody,str
         RuntimePlatformSettings.ValidText(AudienceTitle,120)&&RuntimePlatformSettings.ValidText(ProcessTitle,120)&&
         RuntimePlatformSettings.ValidText(BenefitsTitle,120)&&RuntimePlatformSettings.ValidText(CtaTitle,120)&&RuntimePlatformSettings.ValidText(Address,400);
 }
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CalculatorPlatformSettings(
+    [property:JsonRequired] decimal MinDepositRial,[property:JsonRequired] decimal MaxDepositRial,
+    [property:JsonRequired] decimal MinRentRial,[property:JsonRequired] decimal MaxRentRial,
+    [property:JsonRequired] decimal ConversionRatio)
+{
+    public const decimal Limit=1000000000000000m;
+    public bool IsValid()=>Whole(MinDepositRial)&&Whole(MaxDepositRial)&&Whole(MinRentRial)&&Whole(MaxRentRial)
+        &&MinDepositRial<=MaxDepositRial&&MinRentRial<=MaxRentRial&&ConversionRatio>=0.000001m&&ConversionRatio<=1m;
+    private static bool Whole(decimal value)=>value>=0&&value<=Limit&&decimal.Truncate(value)==value;
+    public bool Allows(decimal cash,decimal rent)=>cash>=MinDepositRial&&cash<=MaxDepositRial&&rent>=MinRentRial&&rent<=MaxRentRial;
+}
 public sealed record SettingsSnapshot<T>(int Revision,T Value);
 public sealed class SettingsDocumentRow
 {

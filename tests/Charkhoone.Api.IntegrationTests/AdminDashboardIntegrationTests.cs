@@ -414,6 +414,16 @@ public sealed class AdminDashboardIntegrationTests
         client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
         using var anonymous=enabled.CreateClient();
         const string root="/api/v1/pilot/settings/";
+        var calculator=new {revision=1,value=new {minDepositRial=100m,maxDepositRial=1000m,minRentRial=10m,maxRentRial=100m,conversionRatio=0.05m}};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        using(var calculation=await ReadAsync(client,root+"calculator?cashDepositRial=100&monthlyRentRial=10"))
+            Assert.Equal("300",calculation.RootElement.GetProperty("fullDepositRial").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(root+"calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(root+"revenue")).StatusCode);
+        using(var revenue=await ReadAsync(client,root+"revenue"))
+            Assert.False(revenue.RootElement.GetProperty("classifiedAccountsExist").GetBoolean());
         var general=new {revision=1,value=new {name="New platform",supportEmail="support@example.org",supportPhone="+982112345678",
             acceptNewCases=false,acceptNewRegistration=true,maintenance=false,maintenanceMessage=""}};
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(root+"general",general)).StatusCode);
