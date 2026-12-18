@@ -68,7 +68,7 @@ export default async function AdminDashboardPage() {
             <Link href="/admin/payments/manual" className="admin-dashboard__button admin-dashboard__button--primary">ثبت پرداخت دستی</Link>
             <Link href={previewMode ? "/admin/partners/new" : canRegisterPartner ? "/admin/partners#register-partner" : "/admin/partners"} className="admin-dashboard__button">{previewMode || canRegisterPartner ? "افزودن همکار" : "مدیریت همکاران"}</Link>
           </div>
-          <small className="admin-dashboard__action-note">{previewMode ? "پیش‌نمایش؛ بدون ثبت واقعی" : "ثبت نهایی پرداخت دستی نیازمند مسیر تأیید مالی است"}</small>
+          <small className="admin-dashboard__action-note">{previewMode ? "پیش‌نمایش؛ بدون ثبت واقعی" : "ثبت دستی به صورت مستند در انتظار تطبیق و تأیید مالی"}</small>
         </div>
         <div className="admin-dashboard__heading" data-node-id="675:51">
           <h1>داشبورد</h1>
@@ -103,7 +103,7 @@ export default async function AdminDashboardPage() {
         <section className="admin-dashboard__panel">
           <SectionTitle title="عملکرد مالی امروز" note="ثبت دستی، مغایرت باز و تسویه‌های تکمیل‌شده امروز" />
           <MiniGrid items={[
-            {label: "پرداخت دستی", value: "غیرفعال", href: "/admin/payments/manual"},
+            {label: "پرداخت دستی", value: data?.manualToday === null ? "غیرفعال" : dashboardCount(data?.manualToday), href: "/admin/payments/manual"},
             {label: "مغایرت باز", value: dashboardCount(data?.openReconciliation), href: "/admin/payments?status=ReconciliationRequired"},
             {label: "تسویه انجام‌شده", value: dashboardCount(data?.completedToday), href: "/admin/payments"},
           ]} />

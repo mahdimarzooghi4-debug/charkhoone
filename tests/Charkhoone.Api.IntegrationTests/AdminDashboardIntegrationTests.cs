@@ -8,6 +8,7 @@ using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Charkhoone.Api.IntegrationTests;
@@ -93,6 +94,97 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(auditId, activity.GetProperty("id").GetGuid());
         Assert.False(activity.TryGetProperty("reason", out _));
         Assert.False(activity.TryGetProperty("actorId", out _));
+    }
+
+    [Fact]
+    public async Task ManualEvidence_IsPendingRepeatSafe_AndDoesNotMutateFinancialRecords()
+    {
+        const string admin = "dashboard-admin-evidence";
+        var now = DateTimeOffset.Parse("2026-12-18T01:00:00Z");
+        await using var isolated = new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var bank = Guid.NewGuid();
+        var application = Guid.NewGuid();
+        await using (var scope = isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var customer = new UserRow {Id = Guid.NewGuid(), OidcSubject = "evidence-test-customer", CreatedAtUtc = now};
+            db.Users.Add(customer);
+            db.CreditApplications.Add(new CreditApplicationRow {Id = application, ApplicantUserId = customer.Id,
+                Status = CreditApplicationStatus.IdentityPending, CreatedAtUtc = now, UpdatedAtUtc = now});
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},'manual-evidence-bank','Fixture bank')""");
+        }
+        using var enabled = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("PilotOperations:Enabled", "true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0", admin);
+            builder.UseSetting("PilotOperations:AllowedSubjects:1", "pilot-evidence-only");
+            builder.UseSetting("ManualPaymentEvidence:Enabled", "true");
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<TimeProvider>(new FixedClock(now));
+                services.AddTransient<IClaimsTransformation, DashboardRoles>();
+            });
+        });
+        using var client = enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject", admin);
+        using var other = enabled.CreateClient();
+        other.DefaultRequestHeaders.Add("X-Test-Subject", "pilot-evidence-only");
+        const string path = "/api/v1/pilot/manual-payments";
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(path)).StatusCode);
+
+        var id = Guid.NewGuid();
+        var receipt = Convert.ToBase64String("%PDF-1.4\n%%EOF"u8);
+        var payload = new { id, paymentType = "tenant", targetKind = "case", targetId = application,
+            issuerBankId = bank, bankReference = "TRACE-01", amountRial = "9000000000000000.25",
+            paidAtLocal = "2026-12-18T03:30", method = "transfer", reason = "receipt for reconciliation", receiptBase64 = receipt };
+        async Task<HttpResponseMessage> Submit(object body)
+        {
+            var json = JsonSerializer.Serialize(body);
+            using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            content.Headers.ContentLength = System.Text.Encoding.UTF8.GetByteCount(json);
+            return await client.PostAsync(path, content);
+        }
+        using (var invalid = await Submit(new { payload.id, payload.paymentType, payload.targetKind, payload.targetId,
+            payload.issuerBankId, payload.bankReference, payload.amountRial, payload.paidAtLocal, payload.method, payload.reason,
+            payload.receiptBase64, status = "Succeeded" }))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var first = await Submit(payload))
+        {
+            Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
+            using var json = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+            Assert.Equal("PendingReconciliation", json.RootElement.GetProperty("status").GetString());
+        }
+        using (var replay = await Submit(payload))
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        using (var duplicate = await Submit(new { id = Guid.NewGuid(), payload.paymentType, payload.targetKind,
+            payload.targetId, payload.issuerBankId, payload.bankReference, payload.amountRial, payload.paidAtLocal,
+            payload.method, payload.reason, payload.receiptBase64 }))
+            Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        using var list = await ReadAsync(client, path);
+        var row = Assert.Single(list.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(id, row.GetProperty("id").GetGuid());
+        Assert.Equal("PendingReconciliation", row.GetProperty("status").GetString());
+        Assert.Equal(9000000000000000.25m, decimal.Parse(row.GetProperty("amountRial").GetString()!,
+            System.Globalization.CultureInfo.InvariantCulture));
+        Assert.False(row.TryGetProperty("receipt", out _));
+        using var storedReceipt = await ReadAsync(client, path + "/" + id + "/receipt");
+        Assert.Equal(receipt, storedReceipt.RootElement.GetProperty("contentBase64").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(path + "/" + id + "/receipt")).StatusCode);
+
+        using var dashboard = await ReadAsync(client, "/api/v1/pilot/dashboard");
+        Assert.Equal(1, dashboard.RootElement.GetProperty("manualToday").GetInt32());
+        Assert.Equal(0, dashboard.RootElement.GetProperty("todayTransactions").GetInt32());
+        await using var finalScope = isolated.Factory.Services.CreateAsyncScope();
+        var finalDb = finalScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+        Assert.Equal(0, await finalDb.PaymentInstructions.CountAsync());
+        Assert.Equal(0, await finalDb.ExternalTransactions.CountAsync());
+        Assert.Equal(0, await finalDb.JournalEntries.CountAsync());
+        Assert.Equal(1, await finalDb.AuditEvents.CountAsync(x => x.AggregateType == "ManualPaymentEvidence" && x.AggregateId == id));
     }
 
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)

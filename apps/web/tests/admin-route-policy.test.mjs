@@ -211,3 +211,18 @@ test("dashboard distinguishes empty authoritative data from unavailable data and
   assert.equal(dashboardRial("9007199254740993.125"), "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳٫۱۲۵ ریال");
   assert.equal(dashboardRial(null), "نامشخص");
 });
+
+
+test("manual evidence form enters only a pending-evidence API, never a successful payment", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/payments/manual/page.tsx", import.meta.url), "utf8");
+  const route = await readFile(new URL("../src/app/admin/api/pilot/manual-payments/route.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('action="/admin/api/pilot/manual-payments"'));
+  assert.ok(source.includes('name="receipt"'));
+  assert.ok(source.includes("در انتظار تطبیق و تأیید مالی"));
+  assert.ok(!source.includes('name="status"'));
+  assert.ok(route.includes('request.headers.get("origin") !== origin.origin'));
+  assert.ok(route.includes('"/api/v1/pilot/manual-payments"'));
+  assert.ok(!route.includes('status:"Succeeded"'));
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadPaymentQueue:true}),"/admin/api/pilot/manual-payments","POST"),false);
+});

@@ -74,6 +74,10 @@ internal static class AdminDashboardEndpoint
             }
         }
 
+        int? manualToday = config.GetValue<bool>("ManualPaymentEvidence:Enabled")
+            ? await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM manual_payment_evidence WHERE "CreatedAtUtc" >= {start} AND "CreatedAtUtc" < {end}""").SingleAsync(ct)
+            : null;
+
         // Intentionally omit actor, reason, provider payload and customer details.
         var activities = await db.AuditEvents.OrderByDescending(x => x.OccurredAtUtc)
             .ThenByDescending(x => x.Id).Take(10)
@@ -94,7 +98,7 @@ internal static class AdminDashboardEndpoint
         {
             openCases, todayTransactions, openReconciliation, pendingPartnerReturns,
             pendingPartnerRial = pendingPartnerRial.ToString(CultureInfo.InvariantCulture),
-            completedToday, expiringContracts,
+            completedToday, expiringContracts, manualToday,
             registeredCustomers = identity?.RegisteredCustomers,
             unconfirmedOtpSends = identity?.UnconfirmedOtpSends,
             activities,

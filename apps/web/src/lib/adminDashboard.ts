@@ -7,7 +7,7 @@ export type DashboardActivity = {
 export type AdminDashboard = {
   openCases: number; todayTransactions: number; openReconciliation: number;
   pendingPartnerReturns: number; pendingPartnerRial: string;
-  completedToday: number; expiringContracts: number | null;
+  manualToday: number | null; completedToday: number; expiringContracts: number | null;
   registeredCustomers: number | null; unconfirmedOtpSends: number | null;
   activities: DashboardActivity[];
 };
