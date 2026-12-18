@@ -604,6 +604,85 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(750m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public async Task CustomerRevenue_SnapshotsMembershipAndVerifiesOwnerFee()
+    {
+        const string admin="dashboard-admin-customer-revenue";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var now=DateTimeOffset.Parse("2026-12-19T10:00:00Z");
+        var tenant=Guid.NewGuid();var owner=Guid.NewGuid();var plan=Guid.NewGuid();var contract=Guid.NewGuid();var purchaseId=Guid.NewGuid();
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var posting=scope.ServiceProvider.GetRequiredService<EfCustomerRevenuePostingService>();
+            db.Users.AddRange(new UserRow {Id=tenant,OidcSubject="test-membership-tenant",CreatedAtUtc=now},
+                new UserRow {Id=owner,OidcSubject="test-revenue-owner",CreatedAtUtc=now});
+            db.LeaseContracts.Add(new LeaseContractRow {Id=contract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
+                Status=Charkhoone.Domain.Contracts.LeaseContractStatus.Active,CreatedAtUtc=now,UpdatedAtUtc=now});
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO membership_plan_catalog ("Id","Revision","Name","Uses","CapRial","FeeRial","Status")
+                VALUES ({plan},2,'Test membership',2,100000,1000,'Published')
+                """);
+            Assert.Null(await posting.CapturePurchaseAsync(purchaseId,tenant,plan,1,now));
+            var captured=await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now);
+            Assert.NotNull(captured);
+            Assert.Equal(1000m,captured!.FeeRial);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE membership_plan_catalog SET "Status"='Suspended',"Revision"=3 WHERE "Id"={plan}
+                """);
+            Assert.Null(await posting.CapturePurchaseAsync(Guid.NewGuid(),tenant,plan,3,now));
+            Assert.Null(await posting.CapturePurchaseAsync(purchaseId,owner,plan,2,now));
+            Assert.Equal(1000m,(await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now))!.FeeRial);
+
+            ExternalTransactionRow Receipt(Guid aggregateId,string aggregate,string operation,decimal amount,string externalReference,
+                ExternalTransactionStatus status=ExternalTransactionStatus.Succeeded)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=aggregateId,AggregateType=aggregate,OperationType=operation,
+                    Provider="test-only",ExternalReference=externalReference,AmountRial=amount,Currency="IRR",Status=status,
+                    IdempotencyKey=$"customer-revenue-test-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var membership=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"member-1");
+            var second=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"member-2");
+            var pending=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"pending",ExternalTransactionStatus.Pending);
+            var wrongFee=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,999,"wrong-fee");
+            var ownerReceipt=Receipt(contract,EfCustomerRevenuePostingService.OwnerAggregate,EfCustomerRevenuePostingService.OwnerReceiptOperation,50,"owner-1");
+            var principal=Receipt(contract,EfCustomerRevenuePostingService.OwnerAggregate,"bank_principal_funding",50,"principal");
+            db.ExternalTransactions.AddRange(membership,second,pending,wrongFee,ownerReceipt,principal);
+            await db.SaveChangesAsync();
+
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(pending.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(wrongFee.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(membership.Id,purchaseId,owner,now)).Outcome);
+            var posted=await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,posted.Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,(await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await posting.PostMembershipAsync(second.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,tenant,10000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(principal.Id,contract,owner,10000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,20000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,10001m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,10001m,now)).Outcome);
+            Assert.Equal(2,await db.JournalEntries.CountAsync());
+            Assert.Equal(4,await db.JournalLines.CountAsync());
+        }
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        using var report=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(1000m,decimal.Parse(report.RootElement.GetProperty("membershipRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(50m,decimal.Parse(report.RootElement.GetProperty("ownerFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1050m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)
     {
         var id = Guid.NewGuid();

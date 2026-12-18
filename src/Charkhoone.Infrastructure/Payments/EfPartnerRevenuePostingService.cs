@@ -1,10 +1,7 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Persistence;
-using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.Payments;
@@ -22,7 +19,6 @@ public sealed class EfPartnerRevenuePostingService(CharkhooneDbContext db)
     public const string BrokerageReceiptOperation = "platform_brokerage_share_receipt";
     public const string EvidenceAggregate = "PartnerRevenueAgreement";
     private const string JournalReference = "PartnerRevenueReceipt";
-    private const string ClearingCode = "platform-revenue-receipts-clearing";
 
     public sealed class Agreement
     {
@@ -38,7 +34,6 @@ public sealed class EfPartnerRevenuePostingService(CharkhooneDbContext db)
         DateTimeOffset postedAtUtc, CancellationToken ct = default)
     {
         static PartnerRevenuePostingResult Invalid() => new(PartnerRevenuePostingOutcome.InvalidEvidence);
-        static PartnerRevenuePostingResult Conflict() => new(PartnerRevenuePostingOutcome.Conflict);
         if (evidence.ExternalTransactionId == Guid.Empty || evidence.AgreementId == Guid.Empty ||
             evidence.PartnerId == Guid.Empty || evidence.EligiblePaymentDate == default ||
             evidence.EligibleAmountRial <= 0m || evidence.EligibleAmountRial > 1000000000000000m ||
@@ -70,47 +65,7 @@ public sealed class EfPartnerRevenuePostingService(CharkhooneDbContext db)
             agreement.ContractReference, agreement.RatePercent, evidence.EligiblePaymentDate,
             evidence.EligibleAmountRial, FeeRial = expected, receipt.Provider, receipt.ExternalReference, receipt.OperationType });
 
-        // A receipt cannot be booked twice even if a provider confirmation is replayed with
-        // a different local transaction ID. Preserve the exact historic snapshot on retry.
-        var fingerprint = JsonSerializer.Serialize(new {receipt.Provider, receipt.ExternalReference, receipt.OperationType});
-        var key = "partner-revenue:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)));
-        var existing = await db.JournalEntries.AsNoTracking().SingleOrDefaultAsync(
-            x => x.ReferenceType == JournalReference && x.ReferenceId == receipt.Id, ct);
-        if (existing is not null)
-            return existing.IdempotencyKey == key && existing.Description == snapshot
-                ? new(PartnerRevenuePostingOutcome.Existing, existing.Id) : Conflict();
-
-        var journalId = Guid.NewGuid();
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO journal_entries ("Id","ReferenceType","ReferenceId","IdempotencyKey","Description","OccurredAtUtc","PostedAtUtc")
-            VALUES ({journalId},{JournalReference},{receipt.Id},{key},{snapshot},{receipt.UpdatedAtUtc},{postedAtUtc})
-            ON CONFLICT ("IdempotencyKey") DO NOTHING
-            """,ct);
-        if (inserted != 1) return Conflict();
-
-        var debitId = await EnsureAccountAsync(ClearingCode, "Confirmed platform revenue receipts clearing", postedAtUtc, ct);
-        var creditId = await EnsureAccountAsync(code, bank ? "Bank contractual fee revenue" : "Brokerage contractual share revenue", postedAtUtc, ct);
-        // Clearing is not a claim that the funds have landed in a particular cash account.
-        // Reconciliation of clearing to cash is a separately evidenced workflow.
-        var draft = JournalEntryDraft.Create([
-            JournalLineDraft.Create(debitId,expected,0m),
-            JournalLineDraft.Create(creditId,0m,expected)]);
-        foreach (var line in draft.Lines)
-            db.JournalLines.Add(new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = journalId,
-                LedgerAccountId = line.LedgerAccountId, DebitRial = line.Debit.Rial, CreditRial = line.Credit.Rial });
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return new(PartnerRevenuePostingOutcome.Posted,journalId);
-    }
-
-    private async Task<Guid> EnsureAccountAsync(string code,string name,DateTimeOffset now,CancellationToken ct)
-    {
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO ledger_accounts ("Id","Code","Name","Currency","CreatedAtUtc")
-            VALUES ({Guid.NewGuid()},{code},{name},'IRR',{now})
-            ON CONFLICT ("Code") DO NOTHING
-            """,ct);
-        return await db.LedgerAccounts.AsNoTracking().Where(a=>a.Code==code && a.Currency=="IRR" && a.ContractId==null)
-            .Select(a=>a.Id).SingleAsync(ct);
+        return await PlatformRevenueJournal.PostAsync(db,receipt,JournalReference,receipt.Id,code,
+            bank ? "Bank contractual fee revenue" : "Brokerage contractual share revenue",snapshot,expected,postedAtUtc,tx,ct);
     }
 }
