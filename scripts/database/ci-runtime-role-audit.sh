@@ -25,6 +25,7 @@ RESET ROLE;
 REVOKE TRUNCATE, TRIGGER ON TABLE public.journal_entries FROM $role;
 DROP TABLE IF EXISTS public.runtime_role_owner_fixture;
 DROP FUNCTION IF EXISTS public.charkhoone_runtime_role_owner_fixture();
+DROP OWNED BY $role;
 DROP ROLE IF EXISTS $role;
 SQL
 }
@@ -43,6 +44,27 @@ run_audit() {
 positive="$output_dir/restricted-role.tsv"
 run_audit "$positive"
 python3 scripts/database/verify-runtime-role.py "$positive"
+
+# Apply the exact financial admin grants to a disposable role on CI PostgreSQL.
+psql_admin -1 -f - -v "app_role=$role" < deploy/admin-financial-settings-grants.sql > "$output_dir/financial-grants.tsv"
+test -s "$output_dir/financial-grants.tsv"
+if grep -q $'\tf$' "$output_dir/financial-grants.tsv"; then
+  echo 'Missing financial admin privilege' >&2
+  exit 1
+fi
+
+psql_admin > "$output_dir/immutable-financial-grants.tsv" <<SQL
+SELECT tbl, privilege, has_table_privilege('$role', tbl, privilege)
+FROM unnest(ARRAY['partner_revenue_agreements','membership_purchase_snapshots','membership_usages']) AS t(tbl)
+CROSS JOIN unnest(ARRAY['UPDATE','DELETE','TRUNCATE','TRIGGER','REFERENCES']) AS p(privilege);
+SQL
+test "$(wc -l < "$output_dir/immutable-financial-grants.tsv")" -eq 15
+if grep -q $'\tt$' "$output_dir/immutable-financial-grants.tsv"; then
+  echo 'Immutable finance data received a forbidden runtime privilege' >&2
+  exit 1
+fi
+run_audit "$output_dir/financial-grants-role-audit.tsv"
+python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 
 psql_admin <<SQL
 GRANT TRUNCATE, TRIGGER ON TABLE public.journal_entries TO $role;
@@ -80,6 +102,8 @@ fi
 cat > "$output_dir/scope.txt" <<'EOF'
 scope=disposable-ci-postgres
 restricted_role_positive_audit=passed
+financial_admin_grant_check=passed
+immutable_financial_tables_negative_privileges=passed
 truncate_trigger_negative_audit=rejected
 application_object_owner_negative_audit=rejected
 staging_production_evidence=not-claimed

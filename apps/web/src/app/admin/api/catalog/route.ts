@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {isAdminPreviewMode,pilotApiRequest} from "@/lib/pilotOperations";
+import {readAdminPanelAccess} from "@/lib/adminPanelAccess";
 
 const schemas:Record<string,string[]> = {
   draft:["id","bankDirectoryId","title","interestTerms"],
@@ -15,6 +16,7 @@ export async function POST(request:NextRequest){
   try{origin=new URL(configured??"");}catch{return new NextResponse(null,{status:503});}
   if(origin.protocol!=="https:"||origin.origin!==configured||request.headers.get("origin")!==origin.origin)return new NextResponse(null,{status:403});
   if(isAdminPreviewMode())return new NextResponse(null,{status:404});
+  if((await readAdminPanelAccess()).mode!=="admin")return new NextResponse(null,{status:403});
   let form:FormData;
   try{form=await request.formData();}catch{return new NextResponse(null,{status:400});}
   const action=form.get("action");
