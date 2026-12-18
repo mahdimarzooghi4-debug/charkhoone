@@ -405,6 +405,13 @@ for token in ("/api/v1/public/calculator-policy","/api/v1/public/calculator?cash
 for prohibited in ("MockPreview","mockTenantData","calculator-result","financing-approved","membership-payment-success"):
     require(prohibited not in rent_estimate,f"real estimate cannot enter synthetic financial flow: {prohibited}")
 
+membership_status=read("apps/mobile/app/(tenant)/membership-status.tsx")
+require('router.push("/(tenant)/membership-status")' in home,"home must link actual membership status")
+for token in ("getMobileMembershipPlans","getMobileMembershipPurchases",'status!=="authenticated"',"Refunded","AwaitingPayment"):
+    require(token in membership_status,f"membership status route must remain authenticated and evidence-based: {token}")
+for prohibited in ("MockPreview","mockTenantData","membership-payment-success","contribution-payment-success"):
+    require(prohibited not in membership_status,f"membership status must not enter synthetic financial routes: {prohibited}")
+
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)

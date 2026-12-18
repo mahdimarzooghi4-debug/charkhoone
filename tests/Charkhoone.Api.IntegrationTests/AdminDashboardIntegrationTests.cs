@@ -652,6 +652,7 @@ public sealed class AdminDashboardIntegrationTests
         {
             var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             var posting=scope.ServiceProvider.GetRequiredService<EfCustomerRevenuePostingService>();
+            var membershipRead=scope.ServiceProvider.GetRequiredService<EfMembershipReadService>();
             db.Users.AddRange(new UserRow {Id=tenant,OidcSubject="test-membership-tenant",CreatedAtUtc=now},
                 new UserRow {Id=owner,OidcSubject="test-revenue-owner",CreatedAtUtc=now});
             db.LeaseContracts.Add(new LeaseContractRow {Id=contract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
@@ -665,10 +666,13 @@ public sealed class AdminDashboardIntegrationTests
             var captured=await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now);
             Assert.NotNull(captured);
             Assert.Equal(1000m,captured!.FeeRial);
+            Assert.Single(await membershipRead.PublishedAsync(1,default));
+            Assert.Equal("AwaitingPayment",Assert.Single(await membershipRead.PurchasesAsync(tenant,1,default)).Status);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE membership_plan_catalog SET "Status"='Suspended',"Revision"=3 WHERE "Id"={plan}
                 """);
             Assert.Null(await posting.CapturePurchaseAsync(Guid.NewGuid(),tenant,plan,3,now));
+            Assert.Empty(await membershipRead.PublishedAsync(1,default));
             Assert.Null(await posting.CapturePurchaseAsync(purchaseId,owner,plan,2,now));
             Assert.Equal(1000m,(await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now))!.FeeRial);
 
@@ -694,6 +698,8 @@ public sealed class AdminDashboardIntegrationTests
             Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(membership.Id,purchaseId,owner,now)).Outcome);
             var posted=await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now);
             Assert.Equal(PartnerRevenuePostingOutcome.Posted,posted.Outcome);
+            Assert.Equal("Active",Assert.Single(await membershipRead.PurchasesAsync(tenant,1,default)).Status);
+            Assert.Empty(await membershipRead.PurchasesAsync(owner,1,default));
             Assert.Equal(PartnerRevenuePostingOutcome.Existing,(await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now)).Outcome);
             Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await posting.PostMembershipAsync(second.Id,purchaseId,tenant,now)).Outcome);
             Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,tenant,10000m,now)).Outcome);
@@ -706,11 +712,25 @@ public sealed class AdminDashboardIntegrationTests
         }
         using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("AdminCatalog:Enabled","true");
             builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
             builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
         });
         using var client=enabled.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        const string purchasesPath="/api/v1/mobile/membership/purchases";
+        using(var anonymous=enabled.CreateClient())
+            Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(purchasesPath)).StatusCode);
+        using var tenantClient=enabled.CreateClient();
+        tenantClient.DefaultRequestHeaders.Add("X-Test-Subject","test-membership-tenant");
+        using var ownerClient=enabled.CreateClient();
+        ownerClient.DefaultRequestHeaders.Add("X-Test-Subject","test-revenue-owner");
+        using(var active=await ReadAsync(tenantClient,purchasesPath))
+            Assert.Equal("Active",Assert.Single(active.RootElement.GetProperty("items").EnumerateArray()).GetProperty("status").GetString());
+        using(var other=await ReadAsync(ownerClient,purchasesPath+"?tenantId="+tenant))
+            Assert.Empty(other.RootElement.GetProperty("items").EnumerateArray());
+        using(var plans=await ReadAsync(tenantClient,"/api/v1/mobile/membership/plans"))
+            Assert.Empty(plans.RootElement.GetProperty("items").EnumerateArray());
         using var report=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
         Assert.Equal(1000m,decimal.Parse(report.RootElement.GetProperty("membershipRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(50m,decimal.Parse(report.RootElement.GetProperty("ownerFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
@@ -750,6 +770,8 @@ public sealed class AdminDashboardIntegrationTests
             Assert.Equal(original.Id,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==reversed.JournalId)).ReversalOfJournalEntryId);
             Assert.Equal(original.Description,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==original.Id)).Description);
         }
+        using(var refunded=await ReadAsync(tenantClient,purchasesPath))
+            Assert.Equal("Refunded",Assert.Single(refunded.RootElement.GetProperty("items").EnumerateArray()).GetProperty("status").GetString());
         using var net=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
         Assert.Equal(0m,decimal.Parse(net.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Contains(net.RootElement.GetProperty("items").EnumerateArray(),item=>

@@ -1,0 +1,40 @@
+using System.Security.Claims;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Payments;
+
+namespace Charkhoone.Api.Endpoints;
+
+internal static class MembershipReadEndpoints
+{
+    internal static void Map(RouteGroupBuilder api)
+    {
+        var group=api.MapGroup("/mobile/membership").RequireAuthorization();
+        group.MapGet("/plans",PlansAsync);
+        group.MapGet("/purchases",PurchasesAsync);
+    }
+
+    private static Task<Guid?> ResolveAsync(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
+        principal.FindFirstValue("sub") is {Length:>0} subject?users.FindInternalUserIdAsync(subject,ct):Task.FromResult<Guid?>(null);
+
+    private static async Task<IResult> PlansAsync(int? page,ClaimsPrincipal principal,IUserIdentityLookup users,
+        IConfiguration config,EfMembershipReadService service,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="private, no-store";
+        if(!config.GetValue<bool>("AdminCatalog:Enabled"))return Results.NotFound();
+        if(await ResolveAsync(principal,users,ct) is null)return Results.Forbid();
+        var number=page??1;if(number is <1 or >10000)return Results.BadRequest();
+        var rows=await service.PublishedAsync(number,ct);
+        return Results.Ok(new {page=number,hasMore=rows.Count>25,items=rows.Take(25)});
+    }
+
+    private static async Task<IResult> PurchasesAsync(int? page,ClaimsPrincipal principal,IUserIdentityLookup users,
+        IConfiguration config,EfMembershipReadService service,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="private, no-store";
+        if(!config.GetValue<bool>("AdminCatalog:Enabled"))return Results.NotFound();
+        if(await ResolveAsync(principal,users,ct) is not {} tenant)return Results.Forbid();
+        var number=page??1;if(number is <1 or >10000)return Results.BadRequest();
+        var rows=await service.PurchasesAsync(tenant,number,ct);
+        return Results.Ok(new {page=number,hasMore=rows.Count>25,items=rows.Take(25)});
+    }
+}

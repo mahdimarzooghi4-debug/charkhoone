@@ -172,3 +172,11 @@ export function formatRial(value: string) {
     : `${sign}${grouped}.${fractionPart}`;
   return `${exact} ریال`;
 }
+
+export type MobileMembershipPlan={id:string;revision:number;name:string;uses:number;capRial:string;feeRial:string};
+export type MobileMembershipPurchase={id:string;planId:string;planRevision:number;name:string;uses:number;capRial:string;feeRial:string;capturedAtUtc:string;status:"Active"|"AwaitingPayment"|"Refunded"|"RequiresActivation";paidAtUtc:string|null};
+export type MobileMembershipPage<T>={page:number;hasMore:boolean;items:T[]};
+export const getMobileMembershipPlans=(request:ApiRequest,page:number,signal?:AbortSignal)=>
+  request<MobileMembershipPage<MobileMembershipPlan>>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal});
+export const getMobileMembershipPurchases=(request:ApiRequest,page:number,signal?:AbortSignal)=>
+  request<MobileMembershipPage<MobileMembershipPurchase>>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal});
