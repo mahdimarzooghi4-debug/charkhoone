@@ -21,7 +21,7 @@ export function AdminShell({ children, accessMode = "admin", staffPaths = [], st
     <div className="admin-shell" lang="fa" dir="rtl">
       <main className="admin-shell__main">
         <div className="admin-shell__frame">
-          {accessMode === "admin" && !isOperationalRoute && <p className="admin-shell__preview-note" role="note">پیش‌نمایش: داده‌ها نمونه‌اند. دکمه‌های غیرفعال به سرویس عملیاتی متصل نیستند و هیچ تغییری ثبت نمی‌کنند.</p>}
+          {accessMode === "admin" && previewMode && !isOperationalRoute && <p className="admin-shell__preview-note" role="note">پیش‌نمایش: داده‌ها نمونه‌اند. دکمه‌های غیرفعال به سرویس عملیاتی متصل نیستند و هیچ تغییری ثبت نمی‌کنند.</p>}
           {allowed ? children : <p role="alert">دسترسی به این بخش تأیید نشد.</p>}
         </div>
       </main>
