@@ -5,6 +5,8 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
+using Microsoft.Extensions.Configuration;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +14,8 @@ namespace Charkhoone.Infrastructure.TenantContributionFunding;
 
 public sealed class EfTenantContributionFundingService(
     CharkhooneDbContext dbContext,
-    IExternalFundAdapter fundAdapter) : ITenantContributionFundingService
+    IExternalFundAdapter fundAdapter,
+    IConfiguration? configuration=null) : ITenantContributionFundingService
 {
     private const string AggregateType = "CreditApplication";
     private const string OperationType = "tenant_contribution_funding";
@@ -120,6 +123,13 @@ public sealed class EfTenantContributionFundingService(
 
             if (funding is null)
             {
+                // Started contribution checks must still reconcile; enforce only before initiating a new one.
+                if(configuration?.GetValue<bool>("MembershipUsage:Enabled")==true &&
+                    !await EfMembershipUsageService.HasValidBindingAsync(dbContext,allocation,contract.TenantUserId,cancellationToken))
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return new ReconcileTenantContributionResult(ReconcileTenantContributionOutcome.InvalidState,null);
+                }
                 externalTransaction = new ExternalTransactionRow
                 {
                     Id = Guid.NewGuid(),

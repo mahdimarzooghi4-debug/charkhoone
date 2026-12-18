@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Text.Json.Serialization;
+using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Payments;
 
@@ -11,6 +13,7 @@ internal static class MembershipReadEndpoints
         var group=api.MapGroup("/mobile/membership").RequireAuthorization();
         group.MapGet("/plans",PlansAsync);
         group.MapGet("/purchases",PurchasesAsync);
+        group.MapPost("/purchases/{id:guid}/use",UseAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
     }
 
     private static Task<Guid?> ResolveAsync(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
@@ -35,6 +38,23 @@ internal static class MembershipReadEndpoints
         if(await ResolveAsync(principal,users,ct) is not {} tenant)return Results.Forbid();
         var number=page??1;if(number is <1 or >10000)return Results.BadRequest();
         var rows=await service.PurchasesAsync(tenant,number,ct);
-        return Results.Ok(new {page=number,hasMore=rows.Count>25,items=rows.Take(25)});
+        return Results.Ok(new {page=number,hasMore=rows.Count>25,usageEnabled=config.GetValue<bool>("MembershipUsage:Enabled"),items=rows.Take(25)});
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record UseWrite(Guid ApplicationId);
+    private static async Task<IResult> UseAsync(Guid id,UseWrite input,ClaimsPrincipal principal,IUserIdentityLookup users,
+        IConfiguration config,EfMembershipUsageService service,TimeProvider clock,CancellationToken ct)
+    {
+        if(!config.GetValue<bool>("AdminCatalog:Enabled")||!config.GetValue<bool>("MembershipUsage:Enabled"))return Results.NotFound();
+        if(await ResolveAsync(principal,users,ct) is not {} tenant)return Results.Forbid();
+        if(id==Guid.Empty||input.ApplicationId==Guid.Empty)return Results.BadRequest();
+        var result=await service.UseAsync(tenant,id,input.ApplicationId,clock.GetUtcNow(),ct);
+        return result.Outcome switch
+        {
+            MembershipUsageOutcome.Used or MembershipUsageOutcome.Existing=>Results.Ok(new {outcome=result.Outcome.ToString(),result.UsageId,result.RemainingUses}),
+            MembershipUsageOutcome.NotFound=>Results.NotFound(),
+            _=>Results.Conflict(new {code=result.Outcome.ToString()})
+        };
     }
 }

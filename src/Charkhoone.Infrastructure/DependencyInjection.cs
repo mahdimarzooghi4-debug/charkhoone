@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<EfCustomerRevenuePostingService>();
         services.AddScoped<EfRevenueReversalService>();
         services.AddScoped<EfMembershipReadService>();
+        services.AddScoped<EfMembershipUsageService>();
         services.AddScoped<IPaymentReconciliationService>(provider => provider.GetRequiredService<EfPaymentService>());
         services.AddScoped<IMonthlyObligationService>(provider => provider.GetRequiredService<EfPaymentService>());
         services.AddScoped<IMonthlyScheduleProvisioningService, EfMonthlyScheduleProvisioningService>();

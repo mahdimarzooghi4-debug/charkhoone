@@ -128,8 +128,8 @@ export const updateMobileAccountPhoto = (request: ApiRequest, dataUrl: string) =
 });
 export const removeMobileAccountPhoto = (request: ApiRequest) => request<MobileAccount>("/api/v1/mobile/account/photo", { method: "DELETE" });
 
-export function getMobileBootstrap(apiRequest: ApiRequest) {
-  return apiRequest<MobileBootstrapResponse>("/api/v1/mobile/bootstrap");
+export function getMobileBootstrap(apiRequest: ApiRequest, signal?:AbortSignal) {
+  return apiRequest<MobileBootstrapResponse>("/api/v1/mobile/bootstrap", {signal});
 }
 
 
@@ -174,9 +174,12 @@ export function formatRial(value: string) {
 }
 
 export type MobileMembershipPlan={id:string;revision:number;name:string;uses:number;capRial:string;feeRial:string};
-export type MobileMembershipPurchase={id:string;planId:string;planRevision:number;name:string;uses:number;capRial:string;feeRial:string;capturedAtUtc:string;status:"Active"|"AwaitingPayment"|"Refunded"|"RequiresActivation";paidAtUtc:string|null};
-export type MobileMembershipPage<T>={page:number;hasMore:boolean;items:T[]};
+export type MobileMembershipPurchase={id:string;planId:string;planRevision:number;name:string;uses:number;capRial:string;feeRial:string;capturedAtUtc:string;status:"Active"|"AwaitingPayment"|"Refunded"|"RequiresActivation";paidAtUtc:string|null;usedCount:number;remainingUses:number};
+export type MobileMembershipPage<T>={page:number;hasMore:boolean;usageEnabled?:boolean;items:T[]};
 export const getMobileMembershipPlans=(request:ApiRequest,page:number,signal?:AbortSignal)=>
   request<MobileMembershipPage<MobileMembershipPlan>>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal});
 export const getMobileMembershipPurchases=(request:ApiRequest,page:number,signal?:AbortSignal)=>
   request<MobileMembershipPage<MobileMembershipPurchase>>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal});
+
+export const useMobileMembership=(request:ApiRequest,purchaseId:string,applicationId:string)=>
+  request<{outcome:"Used"|"Existing";usageId:string;remainingUses:number}>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})});

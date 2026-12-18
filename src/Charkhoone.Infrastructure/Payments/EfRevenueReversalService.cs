@@ -37,6 +37,7 @@ public sealed class EfRevenueReversalService(CharkhooneDbContext db)
         var original=await db.JournalEntries.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==originalJournalId,ct);
         if(original is null||original.ReversalOfJournalEntryId is not null||refund.UpdatedAtUtc<original.OccurredAtUtc||
             original.PostedAtUtc>now)return Invalid();
+        if(original.ReferenceType=="MembershipRevenueReceipt")await EfMembershipUsageService.LockPurchaseAsync(db,original.ReferenceId,ct);
         var rows=await (from line in db.JournalLines.AsNoTracking()
             join account in db.LedgerAccounts.AsNoTracking() on line.LedgerAccountId equals account.Id
             where line.JournalEntryId==original.Id

@@ -27,6 +27,8 @@ public sealed class EfMembershipReadService(CharkhooneDbContext db)
         public string CapRial {get;set;}="";
         public string FeeRial {get;set;}="";
         public DateTimeOffset CapturedAtUtc {get;set;}
+        public int UsedCount {get;set;}
+        public int RemainingUses {get;set;}
         public string Status {get;set;}="";
         public DateTimeOffset? PaidAtUtc {get;set;}
     }
@@ -47,6 +49,9 @@ public sealed class EfMembershipReadService(CharkhooneDbContext db)
                      WHEN EXISTS (SELECT 1 FROM journal_entries r WHERE r."ReversalOfJournalEntryId"=paid."Id")
                        THEN 'Refunded'
                      ELSE 'Active' END AS "Status",
+                stats.used AS "UsedCount",
+                CASE WHEN paid."Id" IS NULL OR EXISTS (SELECT 1 FROM journal_entries r WHERE r."ReversalOfJournalEntryId"=paid."Id") THEN 0
+                     ELSE greatest(0,p."Uses"-stats.used) END AS "RemainingUses",
                 paid."PostedAtUtc" AS "PaidAtUtc"
             FROM membership_purchase_snapshots p
             LEFT JOIN LATERAL (
@@ -61,6 +66,7 @@ public sealed class EfMembershipReadService(CharkhooneDbContext db)
                       AND l."DebitRial"=p."FeeRial" AND l."CreditRial"=0)
                   AND (SELECT count(*) FROM journal_lines l WHERE l."JournalEntryId"=j."Id")=2
             ) paid ON true
+            CROSS JOIN LATERAL (SELECT count(*)::int AS used FROM membership_usages u WHERE u."PurchaseId"=p."Id") stats
             WHERE p."TenantUserId"={tenantId}
             ORDER BY p."CapturedAtUtc" DESC,p."Id" LIMIT 26 OFFSET {(page-1)*25}
             """).ToListAsync(ct);
