@@ -7,6 +7,7 @@ namespace Charkhoone.Infrastructure.Partners;
 public sealed class CentralBankDirectoryEntry
 {
     public Guid Id { get; set; }
+    public int PartnerCode { get; set; }
     public string BankId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
 }
@@ -14,6 +15,7 @@ public sealed class CentralBankDirectoryEntry
 public sealed class CentralOrganizationDirectoryEntry
 {
     public Guid Id { get; set; }
+    public int PartnerCode { get; set; }
     public string Name { get; set; } = string.Empty;
 }
 
@@ -25,16 +27,24 @@ public sealed class EfCentralPartnerDirectory(CharkhooneDbContext db)
     public async Task<IReadOnlyList<CentralBankDirectoryEntry>> ListBanksAsync(int offset, int limit, CancellationToken ct) =>
         await db.Database.SqlQuery<CentralBankDirectoryEntry>(
             $"""
-            SELECT "Id", "BankId", "Name" FROM central_bank_directory
-            ORDER BY "Id" LIMIT {limit} OFFSET {offset}
+            SELECT "Id", "BankId", "Name", "PartnerCode" FROM central_bank_directory
+            ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct);
 
     public async Task<IReadOnlyList<CentralOrganizationDirectoryEntry>> ListOrganizationsAsync(int offset, int limit, CancellationToken ct) =>
         await db.Database.SqlQuery<CentralOrganizationDirectoryEntry>(
             $"""
-            SELECT "Id", "Name" FROM central_organization_directory
-            ORDER BY "Id" LIMIT {limit} OFFSET {offset}
+            SELECT "Id", "Name", "PartnerCode" FROM central_organization_directory
+            ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct);
+
+    public Task<CentralBankDirectoryEntry?> ReadBankAsync(Guid id, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralBankDirectoryEntry>(
+            $"""SELECT "Id","Name","BankId","PartnerCode" FROM central_bank_directory WHERE "Id" = {id}""").SingleOrDefaultAsync(ct);
+
+    public Task<CentralOrganizationDirectoryEntry?> ReadOrganizationAsync(Guid id, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralOrganizationDirectoryEntry>(
+            $"""SELECT "Id","Name","PartnerCode" FROM central_organization_directory WHERE "Id" = {id}""").SingleOrDefaultAsync(ct);
 
     public async Task<PartnerDirectoryResult<CentralBankDirectoryEntry>> RegisterBankAsync(Guid id, string bankId,
         string name, Guid actor, DateTimeOffset now, CancellationToken ct)
@@ -47,7 +57,7 @@ public sealed class EfCentralPartnerDirectory(CharkhooneDbContext db)
             """, ct);
         var entry = await db.Database.SqlQuery<CentralBankDirectoryEntry>(
             $"""
-            SELECT "Id", "BankId", "Name" FROM central_bank_directory WHERE "Id" = {id} FOR UPDATE
+            SELECT "Id", "BankId", "Name", "PartnerCode" FROM central_bank_directory WHERE "Id" = {id} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (entry is null || !string.Equals(entry.BankId, bankId, StringComparison.Ordinal) ||
             !string.Equals(entry.Name, name, StringComparison.Ordinal))
@@ -73,7 +83,7 @@ public sealed class EfCentralPartnerDirectory(CharkhooneDbContext db)
             """, ct);
         var entry = await db.Database.SqlQuery<CentralOrganizationDirectoryEntry>(
             $"""
-            SELECT "Id", "Name" FROM central_organization_directory WHERE "Id" = {id} FOR UPDATE
+            SELECT "Id", "Name", "PartnerCode" FROM central_organization_directory WHERE "Id" = {id} FOR UPDATE
             """).SingleAsync(ct);
         if (!string.Equals(entry.Name, name, StringComparison.Ordinal))
             return new(PartnerDirectoryOutcome.Conflict);

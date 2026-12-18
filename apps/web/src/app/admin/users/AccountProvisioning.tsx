@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { listPartners, type PartnerPage } from "@/lib/adminPartnerDirectory";
+import { formatPartnerCode, listPartners, type PartnerPage } from "@/lib/adminPartnerDirectory";
 import { isProvisioningCategory, provisioningCategories, provisioningLabels, provisioningPartnerKind, readProvisioning, listProvisioning, provisioningStatus, type ProvisioningResult } from "@/lib/adminAccountProvisioning";
 
 type Query = Record<string,string|string[]|undefined>;
@@ -66,7 +66,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       <form className="admin-users__create-form" action="/admin/api/users/provisioning" method="post">
         <input type="hidden" name="id" value={randomUUID()}/><input type="hidden" name="category" value={category}/>
         {kind ? <label>مجموعه ثبت‌شده<select name="partnerId" required defaultValue=""><option value="" disabled>انتخاب مجموعه</option>
-          {partners?.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
+          {partners?.items.map(item=><option key={item.id} value={item.id}>{item.name} — {formatPartnerCode(item.partnerCode,kind)}</option>)}</select></label>:null}
         <label>نام کاربری (الزامی)<input name="username" required minLength={3} maxLength={120} autoComplete="off"/></label>
         <label>شماره موبایل شخص<input name="mobile" type="tel" inputMode="tel" dir="ltr" required minLength={11} maxLength={11} placeholder="09xxxxxxxxx" autoComplete="off"/></label>
         <label>ایمیل (اختیاری)<input name="email" type="email" maxLength={254}/></label>

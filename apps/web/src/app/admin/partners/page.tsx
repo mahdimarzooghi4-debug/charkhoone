@@ -2,7 +2,7 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { isAdminPreviewMode, PilotApiError, pilotApiRequest } from "@/lib/pilotOperations";
 import { readAdminPanelAccess, type StaffDirectoryPermissions } from "@/lib/adminPanelAccess";
-import { isPartnerKind, listPartners, partnerKinds, partnerLabels, partnerRegistrationEnabled, type PartnerPage } from "@/lib/adminPartnerDirectory";
+import { formatPartnerCode, isPartnerKind, listPartners, partnerKinds, partnerLabels, partnerRegistrationEnabled, type PartnerPage } from "@/lib/adminPartnerDirectory";
 import PreviewPartners from "./PreviewPartners";
 import { peopleWebEnabled } from "@/lib/adminPartnerPeople";
 import { brokeragePeopleEnabled } from "@/lib/adminBrokeragePeople";
@@ -41,7 +41,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
         {partnerKinds.map(item => <Link key={item} href={`/admin/partners?kind=${item}`} aria-current={item === kind ? "page" : undefined}>{partnerLabels[item]}</Link>)}
       </nav>
       {first(query.result) === "registered" ? <p className="admin-users__notice" role="status">اطلاعات پایه ثبت شد. این ثبت به معنای فعال‌سازی یا اعطای مجوز نیست.</p> : null}
-      {first(query.result) === "error" ? <p className="admin-users__notice admin-users__notice--error" role="alert">ثبت تأیید نشد. برای تلاش مجدد همان شناسه ثبت را نگه دارید.</p> : null}
+      {first(query.result) === "error" ? <p className="admin-users__notice admin-users__notice--error" role="alert">ثبت تأیید نشد. می‌توانید دوباره تلاش کنید.</p> : null}
       {error ? <section className="admin-users__state" role="alert">
         <strong>{status === 404 ? `فهرست ${partnerLabels[kind]} هنوز در محیط اجرا فعال نیست` : status === 401 || status === 403 ? "مجوز مشاهده همکاران تأیید نشد" : "فهرست همکاران در دسترس نیست"}</strong>
         <p>{status === 404 ? "پس از فعال‌سازی سرویس ثبت همکاران، فهرست و امکانات مجاز در همین صفحه قابل استفاده خواهند بود." : "ارتباط و دسترسی به سرویس را بررسی کنید و دوباره تلاش کنید."}</p>
@@ -51,22 +51,20 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
         <h2>افزودن {kindName}</h2>
         <form action="/admin/api/partners/register" method="post" className="admin-users__create-form">
           <input type="hidden" name="kind" value={kind} />
-          <label>شناسه ثبت<input name="id" value={registrationId} readOnly dir="ltr" /></label>
-          <label>نام همکار<input name="name" required maxLength={120} /></label>
-          {kind === "banks" ? <label>شناسه موجود بانک<input name="bankId" required maxLength={128} dir="ltr" /></label> : null}
-          <button type="submit">ثبت اطلاعات پایه</button>
+          <input type="hidden" name="id" value={registrationId} />
+          <label>نام {kindName}<input name="name" required maxLength={120} placeholder={`نام ${kindName} را وارد کنید`} /></label>
+          <button type="submit">ثبت {kindName}</button>
         </form>
-        <small>ثبت اطلاعات پایه مستقل از فعال‌سازی همکاری، قرارداد مالی و اعطای دسترسی است.</small>
+        <small>شناسه هفت‌رقمی همکار خودکار اختصاص داده می‌شود. ثبت اطلاعات پایه به معنای فعال‌سازی یا اعطای مجوز نیست.</small>
       </section> : null}
       {result ? <>
         <div className="admin-partner-directory__list-heading"><h2>فهرست {partnerLabels[kind]}</h2><small>{result.items.length.toLocaleString("fa-IR")} همکار در این صفحه</small></div>
         {!registration || !people ? <p className="admin-partner-directory__note">{!registration ? "ثبت همکار در حال حاضر فعال نیست. " : ""}{!people ? "مدیریت مدیران و کارکنان هنوز فعال نشده است." : ""}</p> : null}
         <div className="admin-users__table-wrap"><table className="admin-users__live-table">
-          <thead><tr><th>نام همکار</th><th>شناسه</th>{kind === "banks" ? <th>شناسه بانک</th> : null}{kind === "brokerages" ? <th>وضعیت</th> : null}{people ? <th>مدیران و کارکنان</th> : null}</tr></thead>
-          <tbody>{result.items.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td><bdi className="admin-partner-directory__id">{item.id}</bdi></td>
-            {kind === "banks" ? <td dir="ltr">{item.bankId}</td> : null}
+          <thead><tr><th>نام همکار</th><th>شناسه همکار</th>{kind === "brokerages" ? <th>وضعیت</th> : null}{people ? <th>مدیران و کارکنان</th> : null}</tr></thead>
+          <tbody>{result.items.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td><bdi className="admin-partner-directory__id">{formatPartnerCode(item.partnerCode, kind)}</bdi></td>
             {kind === "brokerages" ? <td>{item.isActive === true ? "فعال" : item.isActive === false ? "غیرفعال" : "نامشخص"}</td> : null}{people ? <td><Link href={`/admin/partners/${kind === "brokerages" ? "brokerage-people" : "people"}?kind=${kind}&partner=${encodeURIComponent(item.id)}`} className="admin-partner-directory__manage">مدیریت مدیران و کارکنان</Link></td> : null}</tr>)}
-            {result.items.length === 0 ? <tr><td colSpan={(kind === "organizations" ? 2 : 3) + (people ? 1 : 0)} className="admin-users__empty-cell">همکاری برای نمایش وجود ندارد.</td></tr> : null}
+            {result.items.length === 0 ? <tr><td colSpan={(kind === "brokerages" ? 3 : 2) + (people ? 1 : 0)} className="admin-users__empty-cell">همکاری برای نمایش وجود ندارد.</td></tr> : null}
           </tbody>
         </table></div>
         <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>
@@ -98,8 +96,8 @@ async function StaffPartnerDirectory({ query, permissions }: { query: Query; per
     </nav>
     {kind && result ? <>
       <div className="admin-users__table-wrap"><table className="admin-users__live-table">
-        <thead><tr><th>نام همکار</th><th>شناسه</th></tr></thead>
-        <tbody>{result.items.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td><bdi className="admin-partner-directory__id">{item.id}</bdi></td></tr>)}
+        <thead><tr><th>نام همکار</th><th>شناسه همکار</th></tr></thead>
+        <tbody>{result.items.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td><bdi className="admin-partner-directory__id">{formatPartnerCode(item.partnerCode, kind)}</bdi></td></tr>)}
           {result.items.length === 0 ? <tr><td colSpan={2} className="admin-users__empty-cell">همکاری برای نمایش وجود ندارد.</td></tr> : null}
         </tbody>
       </table></div>

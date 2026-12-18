@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPartnerCode, readPartner, type PartnerEntry } from "@/lib/adminPartnerDirectory";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
@@ -18,6 +19,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     return <section className="admin-users admin-users--staff-management" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
   const parsedPage = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1;
+  let selectedPartner: PartnerEntry | undefined;
+  try { selectedPartner = await readPartner(kind, partner); } catch { /* No UUID shown as partner code. */ }
   let manager: Nomination | undefined, staff: NominationPage | undefined, grant: Delegation | undefined;
   let managerError = false, grantError = false;
   try { manager = await currentManager(kind, partner); } catch (e) { managerError = !missing(e); }
@@ -47,7 +50,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
-      <p>شناسه مجموعه: <bdi>{partner}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
+      <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · شناسه همکار: <bdi>{formatPartnerCode(selectedPartner?.partnerCode,kind)}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
     <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
     <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">عملیات توسط سرویس تأیید شد.</p> : null}

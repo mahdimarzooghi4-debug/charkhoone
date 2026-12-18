@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPartnerCode } from "@/lib/adminPartnerDirectory";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { brokeragePeopleEnabled, readBrokeragePeople, readManagerPreflight, type BrokerageAction, type BrokeragePeople } from "@/lib/adminBrokeragePeople";
 import { isUuid } from "@/lib/adminPartnerPeople";
@@ -23,7 +24,7 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
     return {userId:row.userId,account:account?.accountState,role:role?.roleState};
   }));
   return <section className="admin-users admin-users--staff-management" dir="rtl">
-    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"}</p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"} · شناسه همکار: <bdi>{formatPartnerCode(data?.partner.partnerCode,"brokerages")}</bdi></p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
     {first(q.result)==="saved"?<p role="status">درخواست توسط سرویس تأیید شد؛ مجوز اولیه به معنی فعال‌سازی نیست.</p>:null}
     {first(q.result)==="error"?<p role="alert">درخواست تأیید نشد.</p>:null}
     {data?<><section className="admin-users__create"><h2>وضعیت مجموعه</h2><p>{data.partner.isActive?"فعال":"غیرفعال"}</p>

@@ -15,13 +15,15 @@ public static class CentralPartnerDirectoryEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("/banks", ListBanksAsync);
         route.MapPut("/banks/{id:guid}", RegisterBankAsync);
+        route.MapGet("/banks/{id:guid}", ReadBankAsync);
         route.MapGet("/organizations", ListOrganizationsAsync);
         route.MapPut("/organizations/{id:guid}", RegisterOrganizationAsync);
+        route.MapGet("/organizations/{id:guid}", ReadOrganizationAsync);
         return api;
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record BankRequest(string? BankId, string? Name);
+    public sealed record BankRequest(string? BankId = null, string? Name = null);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record OrganizationRequest(string? Name);
@@ -75,6 +77,24 @@ public static class CentralPartnerDirectoryEndpoints
         return Results.Ok(new { items = entries.Take(size), page = number, pageSize = size, hasMore = entries.Count > size });
     }
 
+    private static async Task<IResult> ReadBankAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfCentralPartnerDirectory directory, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralPartnerDirectory:BanksEnabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is null) return Results.Forbid();
+        var entry = await directory.ReadBankAsync(id, ct);
+        return entry is null ? Results.NotFound() : Results.Ok(entry);
+    }
+
+    private static async Task<IResult> ReadOrganizationAsync(Guid id, ClaimsPrincipal principal, IUserIdentityLookup users,
+        EfCentralPartnerDirectory directory, IConfiguration config, CancellationToken ct)
+    {
+        if (!config.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled")) return Results.NotFound();
+        if (await ResolveActorAsync(principal, users, ct) is null) return Results.Forbid();
+        var entry = await directory.ReadOrganizationAsync(id, ct);
+        return entry is null ? Results.NotFound() : Results.Ok(entry);
+    }
+
     private static async Task<IResult> RegisterBankAsync(Guid id, HttpRequest request, ClaimsPrincipal principal,
         IUserIdentityLookup users, EfCentralPartnerDirectory directory, IConfiguration config, TimeProvider time, CancellationToken ct)
     {
@@ -82,10 +102,14 @@ public static class CentralPartnerDirectoryEndpoints
         if (await ResolveActorAsync(principal, users, ct) is not { } actor) return Results.Forbid();
         var input = await ReadStrictAsync<BankRequest>(request, ct);
         var bankId = input?.BankId;
+        // Existing explicitly keyed registrations remain compatible. Name-only registration
+        // creates a reserved internal key, never a provider or inferred financial identity.
+        const string prefix = "central-directory:";
         var name = input?.Name?.Trim();
-        if (id == Guid.Empty || !ValidLabel(bankId, 128) || bankId != bankId?.Trim() || !ValidLabel(name, 120))
+        if (id == Guid.Empty || !ValidLabel(name, 120) || (bankId is not null &&
+            (!ValidLabel(bankId, 128) || bankId != bankId.Trim() || bankId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))))
             return Invalid();
-        return MutationResult(await directory.RegisterBankAsync(id, bankId!, name!, actor, time.GetUtcNow(), ct));
+        return MutationResult(await directory.RegisterBankAsync(id, bankId ?? prefix + id.ToString("D"), name!, actor, time.GetUtcNow(), ct));
     }
 
     private static async Task<IResult> RegisterOrganizationAsync(Guid id, HttpRequest request, ClaimsPrincipal principal,

@@ -465,3 +465,7 @@
 .admin-partner-directory__note { margin: 0; }
 .admin-partner-directory__id { direction: ltr; overflow-wrap: anywhere; font-size: 11px; }
 @media (max-width: 760px) { .admin-partner-directory .admin-users__header { flex-direction: column; } }
+
+.admin-partner-directory .admin-users__create-form { grid-template-columns: minmax(0, 420px) auto; justify-content: start; gap: 12px; }
+.admin-partner-directory .admin-partner-directory__id { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width:760px) { .admin-partner-directory .admin-users__create-form { grid-template-columns: minmax(0,1fr); } }

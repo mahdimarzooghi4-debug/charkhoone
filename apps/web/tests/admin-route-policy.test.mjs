@@ -262,3 +262,16 @@ test("live payment detail, settlement and reconciliation surfaces never render f
   for(const path of ["/admin/payments/settlements","/admin/payments/reconciliation","/admin/payments/manual","/admin/payments/123"])
     assert.equal(mayEnterAdminRoute(staffAccess,path,"GET"),false);
 });
+
+test("partner registration asks only for name and presents allocated codes rather than UUIDs", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const page=await readFile(new URL("../src/app/admin/partners/page.tsx",import.meta.url),"utf8");
+  const route=await readFile(new URL("../src/app/admin/api/partners/register/route.ts",import.meta.url),"utf8");
+  const lib=await readFile(new URL("../src/lib/adminPartnerDirectory.ts",import.meta.url),"utf8");
+  assert.ok(page.includes('type="hidden" name="id"'));
+  assert.ok(!page.includes('name="bankId"'));
+  assert.ok(page.includes("formatPartnerCode(item.partnerCode, kind)"));
+  assert.ok(!page.includes('>{item.id}</bdi>'));
+  assert.ok(route.includes('new Set(["kind", "id", "name"])'));
+  assert.ok(lib.includes('JSON.stringify({ name })'));
+});
