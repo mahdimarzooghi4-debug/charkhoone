@@ -74,11 +74,15 @@ test("Figma dashboard keeps unavailable data explicit and does not restore sampl
   for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
     assert.ok(source.includes(title), title);
   }
-  assert.ok(source.includes('const unavailable = "—"'));
+  assert.ok(source.includes("dashboardCount(data?.openCases)"));
+  assert.ok(source.includes("readAdminDashboard()"));
+  assert.ok(!source.includes('const unavailable = "—"'));
   for (const fixture of ["۱۲٬۸۴۰", "۴۲۳ پرونده", "۱۸۶ تراکنش", "۱.۸ میلیارد", "API-BANK-02", "STL-1405-431"]) {
     assert.ok(!source.includes(fixture), fixture);
   }
-  assert.ok(source.includes('disabled title="ثبت پرداخت دستی هنوز فعال نیست"'));
+  assert.ok(source.includes('href="/admin/payments/manual"'));
+  assert.ok(source.includes('/admin/partners#register-partner'));
+  assert.ok(source.includes('href="/admin/payments?status=ReconciliationRequired"'));
   assert.ok(source.includes('partnerRegistrationEnabled()'));
   assert.ok(source.indexOf('if (access.mode === "denied")') < source.indexOf('data-node-id="675:43"'));
   assert.ok(source.indexOf('if (access.mode === "staff")') < source.indexOf('data-node-id="675:43"'));
@@ -194,4 +198,16 @@ test("provisioned account handoff requires current enabled identity and exact ca
   const access = staff({}, {canReadUserDirectory:true});
   assert.equal(mayEnterAdminRoute(access,"/admin/api/users/provisioning","POST"),false);
   assert.equal(mayEnterAdminRoute(access,"/admin/users/internal-staff","GET"),false);
+});
+
+
+test("dashboard distinguishes empty authoritative data from unavailable data and preserves exact monetary text", async () => {
+  const { dashboardCount, dashboardRial } = await import("../src/lib/adminDashboardValues.ts");
+  assert.equal(dashboardCount(0), "۰");
+  assert.equal(dashboardCount(1250), "۱٬۲۵۰");
+  for (const invalid of [undefined, null, NaN, -1, "0", 1.25, Infinity])
+    assert.equal(dashboardCount(invalid), "نامشخص");
+  assert.equal(dashboardRial("0"), "۰ ریال");
+  assert.equal(dashboardRial("9007199254740993.125"), "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳٫۱۲۵ ریال");
+  assert.equal(dashboardRial(null), "نامشخص");
 });

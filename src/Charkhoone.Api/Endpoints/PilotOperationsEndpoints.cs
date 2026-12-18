@@ -17,6 +17,8 @@ public static class PilotOperationsEndpoints
         var pilot = api.MapGroup("/pilot")
             .RequireAuthorization(PilotOperationsOptions.AuthorizationPolicy);
 
+        pilot.MapGet("/dashboard", AdminDashboardEndpoint.ReadAsync)
+            .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
         pilot.MapGet("/payments", ListPaymentsAsync);
         pilot.MapGet("/cases", ListCasesAsync);
         pilot.MapGet("/cases/{applicationId:guid}", GetCaseAsync);

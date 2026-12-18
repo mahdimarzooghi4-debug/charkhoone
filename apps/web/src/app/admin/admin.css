@@ -764,3 +764,12 @@
 @media (max-width: 760px) {
   .admin-dashboard--figma .admin-dashboard__quick-actions { width: 100%; }
 }
+
+/* Interactive dashboard destinations retain the established card layout. */
+.admin-dashboard__pill--neutral { color: var(--ch-color-text-subtle); background: var(--ch-color-page); }
+.admin-dashboard__mini { color: inherit; text-decoration: none; }
+.admin-dashboard__mini strong { white-space: normal; overflow-wrap: anywhere; }
+.admin-dashboard a.admin-dashboard__mini:hover,
+.admin-dashboard a.admin-dashboard__metric:hover,
+.admin-dashboard a.admin-dashboard__list-row:hover { box-shadow: inset 0 0 0 1px var(--ch-color-text-subtle); }
+.admin-dashboard a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

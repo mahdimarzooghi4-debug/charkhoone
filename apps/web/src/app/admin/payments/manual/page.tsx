@@ -7,12 +7,13 @@ export default function AdminManualPaymentPage() {
         <Link className="admin-manual-payment__back" href="/admin/payments">بازگشت به پرداخت‌ها</Link>
         <div><h1>ثبت پرداخت دستی</h1><p>ثبت تراکنش خارج از مسیر خودکار و اتصال آن به پرونده یا شریک مالی</p></div>
       </header>
-      <section className="admin-manual-payment__card" aria-label="فرم نمایشی ثبت پرداخت دستی">
+      <p role="status">ثبت پرداخت دستی در حال حاضر مجاز نیست؛ تا تکمیل مسیر ثبت مستند، بررسی و تأیید مالی، از ثبت موفق یا تغییر مانده جلوگیری می‌شود. <Link href="/admin/payments">مشاهده تراکنش‌های ثبت‌شده</Link></p>
+      <section className="admin-manual-payment__card" aria-label="فرم غیرفعال ثبت پرداخت دستی">
         <div className="admin-manual-payment__intro"><h2>اطلاعات پرداخت</h2><p>برای ثبت دستی، شناسه بانکی و دلیل ثبت باید قابل پیگیری باشد.</p></div>
         <div className="admin-manual-payment__grid">
           <label><span>نوع پرداخت</span><select disabled defaultValue=""><option value="" disabled>پرداخت مستأجر / تسویه مالک / تسویه شریک</option><option>پرداخت مستأجر</option><option>تسویه مالک</option><option>تسویه شریک</option></select></label>
           <label><span>کاربر / پرونده</span><input disabled placeholder="مثلاً CS-1405-1182 — علی رضایی" /></label>
-          <label><span>تاریخ و زمان</span><input disabled defaultValue="۱۴۰۵/۰۶/۰۸ — ۱۴:۳۲" /></label>
+          <label><span>تاریخ و زمان</span><input disabled placeholder="تاریخ و زمان پرداخت" /></label>
           <label><span>مبلغ</span><input disabled inputMode="numeric" placeholder="مبلغ به تومان" /></label>
           <label><span>طرف مالی</span><select disabled defaultValue=""><option value="" disabled>بانک / شریک / مالک / کاربر</option><option>بانک</option><option>شریک</option><option>مالک</option><option>کاربر</option></select></label>
           <label><span>شناسه پیگیری بانکی</span><input disabled dir="ltr" placeholder="شماره مرجع یا Trace ID" /></label>

@@ -5,8 +5,33 @@ namespace Charkhoone.Infrastructure.IdentityMessaging;
 
 // Candidate issuer-only registry. Not registered in DI, no endpoint or migration.
 // A reservation is not an account, login permission or phone ownership proof.
+public sealed record DashboardIdentitySummary(long RegisteredCustomers, long UnconfirmedOtpSends);
+
 public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
 {
+    // Aggregate committed registration bindings and currently unconfirmed OTP sends.
+    // No mobile, subject, code or provider message identifier leaves the store.
+    public async Task<DashboardIdentitySummary> ReadDashboardSummaryAsync(string realm,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT
+              (SELECT count(DISTINCT subject) FROM identity_otp.mobile_bindings
+                WHERE realm = @realm AND state = 'Bound' AND binding_purpose = 'Registration'
+                  AND reserved_subject = subject),
+              (SELECT count(*) FROM identity_otp.challenges
+                WHERE realm = @realm AND state = 'SendUnconfirmed'
+                  AND issued_utc_ticks >= @start AND issued_utc_ticks < @end)
+            """, connection);
+        cmd.Parameters.AddWithValue("realm", realm);
+        cmd.Parameters.AddWithValue("start", start.UtcTicks);
+        cmd.Parameters.AddWithValue("end", end.UtcTicks);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) throw new InvalidOperationException("Dashboard aggregate missing.");
+        return new(row.GetInt64(0), row.GetInt64(1));
+    }
+
     // Only a freshly consumed Registration challenge can reserve a new number.
     // True means NEW reservation committed, never a replay authorization to create a user.
     // A caller losing the acknowledgement must not create another issuer account.

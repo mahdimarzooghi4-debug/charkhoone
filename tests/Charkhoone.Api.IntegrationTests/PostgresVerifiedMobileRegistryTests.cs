@@ -80,6 +80,13 @@ public sealed class PostgresVerifiedMobileRegistryTests
         var legacySubject = Guid.NewGuid().ToString("D");
         Assert.True(await registry.ReserveNewRegistrationAsync(legacyId, legacy));
         Assert.True(await registry.CompleteNewRegistrationAsync(legacyId, legacy, legacySubject));
+        var dashboardWindow = DateTimeOffset.UtcNow;
+        var dashboard = await registry.ReadDashboardSummaryAsync(staff.Realm, dashboardWindow.AddDays(-1), dashboardWindow.AddDays(1));
+        Assert.Equal(1L, dashboard.RegisteredCustomers); // excludes staff reservation and legacy bindings
+        Assert.Equal(0L, dashboard.UnconfirmedOtpSends);
+        var otherRealm = await registry.ReadDashboardSummaryAsync("not-the-realm", dashboardWindow.AddDays(-1), dashboardWindow.AddDays(1));
+        Assert.Equal(0L, otherRealm.RegisteredCustomers);
+        Assert.Equal(0L, otherRealm.UnconfirmedOtpSends);
         var existingIdentity = staff with { Subject = legacySubject, Mobile = "09120000005", AuthenticationSessionId = "legacy-collision" };
         Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(existingIdentity), existingIdentity));
         var legacyAgainstStaff = customer with { Mobile = "09120000006", AuthenticationSessionId = "legacy-against-staff" };
