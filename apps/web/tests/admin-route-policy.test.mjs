@@ -363,3 +363,13 @@ test("manual payment uses real destination and issuing bank selection without ch
   assert.match(page, /در انتظار تطبیق و تأیید مالی/);
   assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
 });
+
+
+test("revenue and contract administration stay restricted to platform administrators",()=>{
+ const reader=staff({canReadBanks:true,canReadBrokerages:true},{canReadPaymentQueue:true});
+ for(const path of ["/admin/payments/revenue","/admin/partners/revenue-agreements","/admin/api/partners/revenue-agreements"]){
+   for(const method of ["GET","POST"])assert.equal(mayEnterAdminRoute(reader,path,method),false);
+ }
+ assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/partners/revenue-agreements","GET"),true);
+ assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/api/partners/revenue-agreements","POST"),true);
+});

@@ -22,6 +22,13 @@ public sealed class AddPartnerRevenueAgreements : Migration
             UNIQUE ("BankDirectoryId","ContractReference"),
             UNIQUE ("BrokerageId","ContractReference")
         );
+        CREATE FUNCTION charkhoone_reject_revenue_agreement_mutation() RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN
+            RAISE EXCEPTION 'Registered revenue agreement is immutable; record a signed amendment instead' USING ERRCODE = '55000';
+        END;
+        $;
+        CREATE TRIGGER partner_revenue_agreements_immutable BEFORE UPDATE OR DELETE ON partner_revenue_agreements
+        FOR EACH ROW EXECUTE FUNCTION charkhoone_reject_revenue_agreement_mutation();
         """);
     protected override void Down(MigrationBuilder migrationBuilder)=>migrationBuilder.Sql("""
         DO $$ BEGIN
@@ -30,5 +37,6 @@ public sealed class AddPartnerRevenueAgreements : Migration
           END IF;
         END; $$;
         DROP TABLE partner_revenue_agreements;
+        DROP FUNCTION charkhoone_reject_revenue_agreement_mutation();
         """);
 }
