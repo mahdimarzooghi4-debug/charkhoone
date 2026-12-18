@@ -2,7 +2,7 @@ import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
-const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
+const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 const metrics=[{label:"طرح‌های فعال",value:"۳ طرح",note:"قابل انتخاب در مرحله عضویت مستأجر"},{label:"پیش‌نویس",value:"۰ طرح",note:"در حال حاضر پیش‌نویسی وجود ندارد"},{label:"تعداد استفاده",value:"۱ تا ۳ بار",note:"بر اساس تعداد دفعات استفاده"},{label:"نیازمند بازبینی",value:"۰ طرح",note:"همه طرح‌های فعال منتشر شده‌اند"}] as const;
 const plans=[{id:"MEM-01",slug:"mem-01",name:"طرح ۱ بار استفاده",uses:"۱ بار",ceiling:"۵۰۰ میلیون",price:"۲٬۵۰۰٬۰۰۰ تومان"},{id:"MEM-02",slug:"mem-02",name:"طرح ۲ بار استفاده",uses:"۲ بار",ceiling:"۷۵۰ میلیون",price:"۴٬۰۰۰٬۰۰۰ تومان"},{id:"MEM-03",slug:"mem-03",name:"طرح ۳ بار استفاده",uses:"۳ بار",ceiling:"۱٬۰۰۰ میلیون",price:"۵٬۵۰۰٬۰۰۰ تومان"}] as const;
 
