@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.source="https://github.com/mahdimarzooghi4-debug/
       org.opencontainers.image.title="Charkhoone Worker"
 
 WORKDIR /app
-COPY --from=build /app/publish ./
+COPY --from=build --chown=1654:1654 /app/publish ./
 
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080

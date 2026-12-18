@@ -356,10 +356,10 @@ test("manual payment uses real destination and issuing bank selection without ch
   const page = await readFile(new URL("../src/app/admin/payments/manual/page.tsx", import.meta.url), "utf8");
   assert.match(page, /getPilotCases\(page, 25\)/);
   assert.match(page, /listPartners\(kind,page\)/);
-  assert.match(page, /<select name="targetId" required/);
-  assert.match(page, /<select name="issuerBankId" required/);
+  assert.match(page, /<SearchableChoice name="targetId"/);
+  assert.match(page, /<SearchableChoice name="issuerBankId"/);
   assert.doesNotMatch(page, /<input name="(?:targetId|issuerBankId)"/);
-  assert.match(page, /hasSelection&&<form/);
+  assert.match(page, /disabled=\{!hasSelection\}/);
   assert.match(page, /در انتظار تطبیق و تأیید مالی/);
   assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
 });
@@ -412,4 +412,16 @@ test("admin navigation retains six shared settings tabs and a separate income ta
   assert.ok(revenue.includes('href="/admin/partners?kind=brokerages"'));
   assert.ok(revenue.includes("href={url(1,code)}"));
   assert.ok(revenue.includes("خالص درآمد همه منابع"));
+});
+
+test("Persian calendar converts valid dates and rejects invalid leap days",async()=>{
+ const {persianToIso,persianMonthDays}=await import("../src/lib/persianCalendar.ts");
+ assert.equal(persianToIso(1405,1,1),"2026-03-21");
+ assert.equal(persianToIso(1405,9,28),"2026-12-19");
+ assert.equal(persianToIso(1403,12,30),"2025-03-20");
+ assert.equal(persianToIso(1404,12,30),"");
+ assert.equal(persianToIso(1405,7,31),"");
+ assert.equal(persianToIso(1405,0,1),"");
+ assert.equal(persianMonthDays(1403,12),30);
+ assert.equal(persianMonthDays(1404,12),29);
 });

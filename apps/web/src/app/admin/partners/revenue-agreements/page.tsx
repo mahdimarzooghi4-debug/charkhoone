@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PersianDateField from "@/components/admin/PersianDateField";
 import { randomUUID } from "node:crypto";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
@@ -27,8 +28,8 @@ export default async function RevenueAgreementsPage({searchParams}:{searchParams
  <input type="hidden" name="kind" value={kind}/><input type="hidden" name="partnerId" value={partner}/><input type="hidden" name="id" value={randomUUID()}/>
  <label>شماره یا مرجع قرارداد<input name="contractReference" maxLength={120} required/></label>
  <label>درصد سهم چارخونه<input name="ratePercent" inputMode="decimal" maxLength={8} required placeholder={kind==="banks"?"۲":"۲٫۵"}/></label>
- <label>تاریخ شروع (میلادی)<input type="date" name="startsOn" required/></label>
- <label>تاریخ پایان (اختیاری، میلادی)<input type="date" name="endsOn"/></label>
+ <PersianDateField label="تاریخ شروع (شمسی)" name="startsOn" required/>
+ <PersianDateField label="تاریخ پایان (شمسی، اختیاری)" name="endsOn"/>
  <button type="submit">ثبت قرارداد</button></form>
  <small>هر قرارداد نرخ مستقل دارد. توافق ثبت‌شده تغییر نمی‌کند؛ الحاقیه با مرجع مستقل ثبت شود. این ثبت به معنای وصول درآمد نیست.</small></section>
  <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>مرجع قرارداد</th><th>سهم چارخونه</th><th>شروع</th><th>پایان</th></tr></thead><tbody>
