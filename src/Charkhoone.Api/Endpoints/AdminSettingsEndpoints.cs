@@ -20,6 +20,7 @@ internal static class AdminSettingsEndpoints
         settings.MapGet("/financial-products", ReadPlansAsync);
         AdminCatalogEndpoints.Map(settings);
         AdminRevenueEndpoints.Map(settings);
+        AdminRevenueAgreementEndpoints.Map(settings);
         RuntimeSettingsEndpoints.Map(settings);
     }
 

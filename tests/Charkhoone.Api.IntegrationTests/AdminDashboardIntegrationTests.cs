@@ -498,6 +498,51 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(4,root.GetProperty("sources").GetArrayLength());
     }
 
+    [Fact]
+    public async Task PartnerRevenueAgreements_SeparateRatesByPartnerAndContract()
+    {
+        const string admin="dashboard-admin-agreements";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var bank=Guid.NewGuid();
+        var broker=Guid.NewGuid();
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            db.Users.Add(new UserRow {Id=Guid.NewGuid(),OidcSubject=admin,CreatedAtUtc=DateTimeOffset.UtcNow});
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},'test-agreement-bank','Test bank')""");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO brokerage_partners ("Id","Name") VALUES ({broker},'Test brokerage')""");
+        }
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.UseSetting("AdminCatalog:Enabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        using var anonymous=enabled.CreateClient();
+        var bankPath=$"/api/v1/pilot/settings/revenue-agreements/banks/{bank}";
+        var brokerPath=$"/api/v1/pilot/settings/revenue-agreements/brokerages/{broker}";
+        object Agreement(string reference,string rate)=>new {id=Guid.NewGuid(),contractReference=reference,ratePercent=rate,startsOn="2026-12-18",endsOn="2027-12-18"};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PostAsJsonAsync(bankPath,Agreement("A","2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(bankPath,Agreement("A","2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(bankPath,Agreement("B","3"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(brokerPath,Agreement("A","2.5"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(bankPath,Agreement("A","4"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.PostAsJsonAsync(brokerPath,Agreement("C","101"))).StatusCode);
+        using var bankData=await ReadAsync(client,bankPath);
+        using var brokerData=await ReadAsync(client,brokerPath);
+        var bankItems=bankData.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2,bankItems.Length);
+        Assert.Equal("2.0000",bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="A").GetProperty("ratePercent").GetString());
+        var brokerageItem=Assert.Single(brokerData.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("2.5000",brokerageItem.GetProperty("ratePercent").GetString());
+    }
+
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)
     {
         var id = Guid.NewGuid();
