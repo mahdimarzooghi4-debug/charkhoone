@@ -368,6 +368,14 @@ public sealed class AdminDashboardIntegrationTests
             Assert.Equal("Published",plan.GetProperty("status").GetString());
             Assert.Equal("9007199254740993",plan.GetProperty("capRial").GetString());
         }
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=2,status="Deleted"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=2,status="Suspended"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=3,status="Published"})).StatusCode);
+        var draftId=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/save",new {id=draftId,revision=0,name="Unused draft",uses=1,capRial="1",feeRial="0"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id=draftId,revision=1,status="Deleted"})).StatusCode);
+        using(var listed=await ReadAsync(client,root+"membership-plans"))
+            Assert.Equal(id,Assert.Single(listed.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         var fid=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(root+"financial-products/draft",new {id=fid,bankDirectoryId=unlinked,title="Unlinked",interestTerms="Terms"})).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"financial-products/draft",new {id=fid,bankDirectoryId=bank,title="New",interestTerms="Old terms"})).StatusCode);

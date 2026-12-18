@@ -28,7 +28,7 @@ export async function POST(request:NextRequest){
   if(action==="member"||action==="status"){
     if(!/^[0-9]{1,9}$/.test(v.revision))return new NextResponse(null,{status:400});
     if(action==="member"&&(!/^[0-9]{1,3}$/.test(v.uses)||!/^\d{1,18}$/.test(v.capRial)||!/^\d{1,18}$/.test(v.feeRial)))return new NextResponse(null,{status:400});
-    if(action==="status"&&!["Published","Suspended"].includes(v.status))return new NextResponse(null,{status:400});
+    if(action==="status"&&!["Published","Suspended","Deleted"].includes(v.status))return new NextResponse(null,{status:400});
   }
   const redirect=new URL(action==="member"||action==="status"?"/admin/settings/membership-plans":"/admin/settings/financial-products",origin);
   let method="POST",path:string,body:unknown;
