@@ -3,11 +3,31 @@ import { randomUUID } from "node:crypto";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { listManualEvidence, type ManualEvidencePage } from "@/lib/adminManualPayment";
 import { dashboardRial } from "@/lib/adminDashboardValues";
+import { getPilotCases } from "@/lib/pilotOperations";
+import { isPartnerKind, listPartners, formatPartnerCode, type PartnerKind } from "@/lib/adminPartnerDirectory";
+import { formatCaseStatus } from "@/lib/adminCaseLabels";
 
 type Query = Record<string,string|string[]|undefined>;
 const first = (v:Query[string]) => Array.isArray(v)?v[0]:v;
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const typeLabels: Record<string,string> = {tenant:"پرداخت مستأجر",owner:"تسویه مالک",partner:"تسویه شریک"};
+type TargetKind = "case" | PartnerKind;
+type Choices = { items: { id: string; label: string }[]; hasMore: boolean };
+const targetLabels: Record<TargetKind,string> = {case:"پرونده",banks:"بانک",organizations:"سازمان",brokerages:"کارگزاری"};
+const safePage = (value: string | undefined) => {
+  const page = Number(value ?? "1");
+  return Number.isSafeInteger(page) && page >= 1 && page <= 10000 ? page : 1;
+};
+async function choices(kind: TargetKind, page: number): Promise<Choices | null> {
+  try {
+    if (kind === "case") {
+      const result = await getPilotCases(page, 25);
+      return {items:result.items.map(row=>({id:row.creditApplicationId,label:row.creditApplicationId+" — "+formatCaseStatus(row.applicationStatus)})),hasMore:result.hasMore===true};
+    }
+    const result = await listPartners(kind,page);
+    return {items:result.items.map(row=>({id:row.id,label:row.name+" — "+formatPartnerCode(row.partnerCode,kind)})),hasMore:result.hasMore===true};
+  } catch { return null; }
+}
 const formatDate = (time:string) => new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(time));
 
 export default async function AdminManualPaymentPage({searchParams}:{searchParams:Promise<Query>}) {
@@ -23,6 +43,13 @@ export default async function AdminManualPaymentPage({searchParams}:{searchParam
   const origin = process.env.CHARKHOONE_ADMIN_MANUAL_PAYMENT_ORIGIN;
   let canSubmit = false;
   try { const u = new URL(origin ?? ""); canSubmit = !!result && u.protocol === "https:" && u.origin === origin; } catch { /* Not configured */ }
+  const rawKind = first(query.targetKind);
+  const targetKind: TargetKind = isPartnerKind(rawKind) ? rawKind : "case";
+  const targetPage = safePage(first(query.targetPage));
+  const bankPage = safePage(first(query.bankPage));
+  const [targets, banks] = canSubmit ? await Promise.all([choices(targetKind,targetPage),choices("banks",bankPage)]) : [null,null];
+  const selectionUrl = (nextTargetPage:number,nextBankPage:number) => "/admin/payments/manual?" + new URLSearchParams({requestId,targetKind,targetPage:String(nextTargetPage),bankPage:String(nextBankPage),page:String(page)}).toString();
+  const hasSelection = !!targets?.items.length && !!banks?.items.length;
   return (
     <section className="admin-manual-payment" data-node-id="730:12" data-name="Admin / Manual Payment">
       <header className="admin-manual-payment__header">
@@ -31,15 +58,22 @@ export default async function AdminManualPaymentPage({searchParams}:{searchParam
       </header>
       {first(query.result) === "recorded" && result?.items.some(row=>row.id === first(query.recordedId)) ? <p role="status">مستند ثبت شد؛ در انتظار تطبیق و تأیید مالی است.</p> : null}
       {first(query.result) === "error" ? <p role="alert">ثبت تأیید نشد. شناسه‌ها و شماره مرجع را بررسی کنید؛ برای تلاش مجدد همان شناسه درخواست حفظ شده است.</p> : null}
-      {!canSubmit ? <section className="admin-manual-payment__card" role="status">مسیر ثبت مستند یا ارتباط امن هنوز فعال یا در دسترس نیست. <Link href="/admin/payments">مشاهده تراکنش‌ها</Link></section> :
-        <form className="admin-manual-payment__card" action="/admin/api/pilot/manual-payments" method="post" encType="multipart/form-data">
+      {!canSubmit ? <section className="admin-manual-payment__card" role="status">مسیر ثبت مستند یا ارتباط امن هنوز فعال یا در دسترس نیست. <Link href="/admin/payments">مشاهده تراکنش‌ها</Link></section> : <>
+        <section className="admin-manual-payment__card"><h2>انتخاب نوع مقصد و فهرست‌ها</h2>
+          <form method="get" action="/admin/payments/manual"><input type="hidden" name="requestId" value={requestId}/><input type="hidden" name="page" value={page}/><label><span>نوع مقصد</span><select name="targetKind" defaultValue={targetKind}>{Object.entries(targetLabels).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}</select></label> <button type="submit" className="admin-manual-payment__submit">نمایش مقصدها</button></form>
+          <p>ابتدا مقصد و صفحه فهرست را انتخاب کنید؛ تغییر صفحه قبل از تکمیل مستند انجام شود.</p>
+          <nav aria-label="صفحات مقصد">{targetPage>1?<Link href={selectionUrl(targetPage-1,bankPage)}>مقصدهای قبلی</Link>:null} <span>صفحه مقصد {targetPage.toLocaleString("fa-IR")}</span> {targets?.hasMore&&targetPage<10000?<Link href={selectionUrl(targetPage+1,bankPage)}>مقصدهای بعدی</Link>:null}</nav>
+          <nav aria-label="صفحات بانک صادرکننده">{bankPage>1?<Link href={selectionUrl(targetPage,bankPage-1)}>بانک‌های قبلی</Link>:null} <span>صفحه بانک {bankPage.toLocaleString("fa-IR")}</span> {banks?.hasMore&&bankPage<10000?<Link href={selectionUrl(targetPage,bankPage+1)}>بانک‌های بعدی</Link>:null}</nav>
+          {!targets||!banks?<p role="alert">فهرست مقصد یا بانک در دسترس نیست؛ ثبت مستند تا دریافت فهرست ممکن نیست.</p>:!hasSelection?<p role="status">برای ثبت مستند، مقصد و بانک صادرکننده رسید باید قبلاً در سامانه ثبت شده باشند.</p>:null}
+        </section>
+        {hasSelection&&<form className="admin-manual-payment__card" action="/admin/api/pilot/manual-payments" method="post" encType="multipart/form-data">
           <div className="admin-manual-payment__intro"><h2>اطلاعات و مستند پرداخت</h2><p>ثبت اطلاعات به معنای تأیید پرداخت نیست.</p></div>
           <input type="hidden" name="id" value={requestId}/>
           <div className="admin-manual-payment__grid">
-            <label><span>نوع پرداخت</span><select name="paymentType" required defaultValue="tenant"><option value="tenant">پرداخت مستأجر</option><option value="owner">تسویه مالک</option><option value="partner">تسویه شریک</option></select></label>
-            <label><span>نوع مقصد</span><select name="targetKind" required defaultValue="case"><option value="case">پرونده</option><option value="banks">بانک</option><option value="organizations">سازمان</option><option value="brokerages">کارگزاری</option></select></label>
-            <label><span>شناسه پرونده یا همکار</span><input name="targetId" dir="ltr" required maxLength={36} placeholder="UUID"/><small><Link href="/admin/cases">فهرست پرونده‌ها</Link> · <Link href="/admin/partners">فهرست همکاران</Link></small></label>
-            <label><span>شناسه بانک صادرکننده رسید</span><input name="issuerBankId" dir="ltr" required maxLength={36} placeholder="UUID بانک ثبت‌شده"/><small><Link href="/admin/partners?kind=banks">فهرست بانک‌ها</Link></small></label>
+            {targetKind==="case"?<label><span>نوع پرداخت</span><select name="paymentType" required defaultValue="tenant"><option value="tenant">پرداخت مستأجر</option><option value="owner">تسویه مالک</option></select></label>:<input type="hidden" name="paymentType" value="partner"/>}
+            <input type="hidden" name="targetKind" value={targetKind}/>
+            <label><span>مقصد ({targetLabels[targetKind]})</span><select name="targetId" required defaultValue=""><option value="" disabled>انتخاب مقصد واقعی</option>{targets?.items.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
+            <label><span>بانک صادرکننده رسید</span><select name="issuerBankId" required defaultValue=""><option value="" disabled>انتخاب بانک ثبت‌شده</option>{banks?.items.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
             <label><span>تاریخ و زمان پرداخت (به وقت تهران)</span><input name="paidAtLocal" type="datetime-local" required/></label>
             <label><span>مبلغ به ریال</span><input name="amountRial" dir="ltr" inputMode="decimal" required maxLength={25} placeholder="مبلغ دقیق رسید"/></label>
             <label><span>شماره مرجع بانکی</span><input name="bankReference" dir="ltr" required maxLength={120}/></label>
@@ -50,7 +84,7 @@ export default async function AdminManualPaymentPage({searchParams}:{searchParam
           <label className="admin-manual-payment__notes"><span>دلیل ثبت دستی</span><textarea name="reason" required maxLength={1000}/></label>
           <div className="admin-manual-payment__footer"><p>مبلغ و رسید فقط برای بررسی مالی ثبت می‌شوند؛ هیچ تراکنش موفق یا تغییر مانده‌ای ایجاد نمی‌شود.</p><div>
             <Link href="/admin/payments">انصراف</Link><button className="admin-manual-payment__submit" type="submit">ثبت مستند</button></div></div>
-        </form>}
+        </form>}</>}
       {result ? <section className="admin-manual-payment__card">
         <h2>مستندات ثبت‌شده در انتظار تطبیق</h2>
         {result.items.length ? <div className="admin-dashboard__table-wrap"><table className="admin-dashboard__activity-table"><thead><tr>{["شناسه ثبت","نوع","مبلغ","بانک و مرجع","تاریخ پرداخت","مقصد و دلیل","وضعیت","رسید"].map(v=><th key={v}>{v}</th>)}</tr></thead>
