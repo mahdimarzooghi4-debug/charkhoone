@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import { getPilotPayment, isAdminPreviewMode, PilotApiError, type PilotPaymentQueueItem } from "@/lib/pilotOperations";
+import { formatPaymentKind, formatPaymentStatus, paymentStatusTone } from "@/lib/adminPaymentLabels";
+import { dashboardRial } from "@/lib/adminDashboardValues";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 
 type PaymentTone = "success" | "warning" | "neutral" | "danger";
@@ -54,18 +56,41 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
 
 export default async function AdminPaymentDetailPage({ params }: PageProps) {
   if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
-  if (!isAdminPreviewMode()) return (
-    <section className="admin-payment-detail" data-name="Admin / Payment Detail">
-      <header className="admin-payment-detail__header">
-        <Link className="admin-payment-detail__back" href="/admin/payments">بازگشت به پرداخت‌ها</Link>
-        <div className="admin-payment-detail__heading"><h1>جزئیات پرداخت</h1><p>مشاهده اطلاعات ثبت‌شده تراکنش</p></div>
-      </header>
-      <section className="admin-payment-detail__panel" role="status">
-        <h2>جزئیات جداگانه پرداخت هنوز در دسترس نیست</h2>
-        <p>اطلاعات واقعی و وضعیت ثبت‌شده پرداخت از فهرست پرداخت‌ها قابل مشاهده است.</p>
-      </section>
-    </section>
-  );
+  if (!isAdminPreviewMode()) {
+    const {id} = await params;
+    let data: PilotPaymentQueueItem;
+    try { data = await getPilotPayment(id); }
+    catch (error) {
+      if (error instanceof PilotApiError && error.status===404) notFound();
+      return <section className="admin-payment-detail"><header className="admin-payment-detail__header"><Link href="/admin/payments">بازگشت به پرداخت‌ها</Link><h1>جزئیات پرداخت</h1></header><section className="admin-payment-detail__panel" role="alert">اطلاعات تراکنش در دسترس نیست؛ دوباره تلاش کنید.</section></section>;
+    }
+    const rows = [
+      ["شناسه پرداخت",data.paymentInstructionId], ["شناسه تعهد ماهانه",data.monthlyObligationId],
+      ["شناسه قرارداد",data.contractId], ["ذی‌نفع ثبت‌شده",data.beneficiaryId],
+      ["ارائه‌دهنده",data.provider], ["شناسه تراکنش خارجی",data.externalTransactionId],
+      ["شناسه پیگیری خارجی",data.externalReference], ["کد نتیجه بررسی",data.reasonCode],
+    ];
+    const formatDate = (value:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
+    return <section className="admin-payment-detail" data-name="Admin / Payment Detail">
+      <header className="admin-payment-detail__header"><Link className="admin-payment-detail__back" href="/admin/payments">بازگشت به پرداخت‌ها</Link><div className="admin-payment-detail__heading"><h1>جزئیات پرداخت</h1><p>مشاهده اطلاعات ثبت‌شده دستور پرداخت و نتیجه بررسی تراکنش</p></div></header>
+      <section className="admin-payment-detail__panel admin-payment-detail__summary">
+        <h2>خلاصه پرداخت</h2><div className="admin-payment-detail__summary-grid">
+          <article><span>وضعیت دستور پرداخت</span><strong><Badge tone={paymentStatusTone(data.paymentStatus)}>{formatPaymentStatus(data.paymentStatus)}</Badge></strong><small>{formatDate(data.updatedAtUtc)}</small></article>
+          <article><span>مبلغ دستور پرداخت</span><strong>{dashboardRial(data.amountRial)}</strong><small>مقدار ثبت‌شده</small></article>
+          <article><span>نوع پرداخت</span><strong>{formatPaymentKind(data.kind)}</strong><small>ماه {data.contractMonthNumber.toLocaleString("fa-IR")} قرارداد</small></article>
+          <article><span>نتیجه بررسی تراکنش خارجی</span><strong>{data.externalTransactionStatus ? formatPaymentStatus(data.externalTransactionStatus) : "ثبت نشده"}</strong><small>مستقل از وضعیت دستور پرداخت</small></article>
+        </div></section>
+      <section className="admin-payment-detail__panel admin-payment-detail__detail-panel"><h2>اطلاعات و شواهد ثبت‌شده</h2><div className="admin-payment-detail__detail-list">
+        {rows.map(([label,value])=><div key={label} className="admin-payment-detail__detail-row"><div><span>{label}</span><strong><bdi>{value || "ثبت نشده"}</bdi></strong></div></div>)}
+        <div className="admin-payment-detail__detail-row"><div><span>سررسید</span><strong>{formatDate(data.dueAtUtc)}</strong></div></div>
+      </div></section>
+      <section className="admin-payment-detail__management"><div className="admin-payment-detail__actions">
+        {data.creditApplicationId ? <Link className="admin-payment-detail__action" href={`/admin/cases/${data.creditApplicationId}`}>مشاهده پرونده</Link>:null}
+        <Link className="admin-payment-detail__action" href="/admin/payments/reconciliation">کارتابل بررسی مغایرت‌ها</Link>
+        <Link className="admin-payment-detail__action" href="/admin/payments/settlements">مشاهده تسویه‌ها</Link>
+      </div><div className="admin-payment-detail__management-copy"><h2>پیگیری مالی</h2><p>اطلاعات این صفحه صرفاً خواندنی است. نتیجه بررسی بیرونی به‌تنهایی مجوز تغییر وضعیت یا تسویه نیست.</p></div></section>
+    </section>;
+  }
   const { id } = await params;
   if (!Object.hasOwn(payments, id)) notFound();
   const item = payments[id];

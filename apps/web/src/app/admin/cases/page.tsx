@@ -19,7 +19,7 @@ function firstValue(value: string | string[] | undefined) {
 
 function parsePage(value: string | undefined) {
   const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 1_000_000 ? parsed : 1;
 }
 
 function parseStatus(value: string | undefined) {
@@ -126,7 +126,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
       item.fundFreezeStatus !== null ||
       item.tenantContributionStatus !== null,
   ).length;
-  const hasNextPage = items.length === response.pageSize;
+  const hasNextPage = response.hasMore === true && page < 1_000_000;
 
   return (
     <section className="admin-cases" data-name="Admin / Pilot Cases">

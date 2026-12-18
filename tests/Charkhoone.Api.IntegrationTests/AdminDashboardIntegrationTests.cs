@@ -187,6 +187,73 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(1, await finalDb.AuditEvents.CountAsync(x => x.AggregateType == "ManualPaymentEvidence" && x.AggregateId == id));
     }
 
+    [Fact]
+    public async Task AdminSettlementQueue_ReadsIndependentPersistedLegs_AndRequiresBothPolicies()
+    {
+        const string admin = "dashboard-admin-settlement";
+        const string pilotOnly = "settlement-pilot-only";
+        var now = DateTimeOffset.Parse("2026-12-18T01:00:00Z");
+        await using var isolated = new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var normalId = Guid.NewGuid();
+        var cancelledId = Guid.NewGuid();
+        await using (var scope = isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var tenant = Guid.NewGuid();
+            var owner = Guid.NewGuid();
+            var normalContract = Guid.NewGuid();
+            var cancelledContract = Guid.NewGuid();
+            db.Users.AddRange(new UserRow {Id=tenant, OidcSubject="settlement-test-tenant", CreatedAtUtc=now},
+                new UserRow {Id=owner, OidcSubject="settlement-test-owner", CreatedAtUtc=now});
+            db.LeaseContracts.AddRange(
+                new LeaseContractRow {Id=normalContract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
+                    Status=Charkhoone.Domain.Contracts.LeaseContractStatus.SettlementPending,CreatedAtUtc=now,UpdatedAtUtc=now},
+                new LeaseContractRow {Id=cancelledContract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
+                    Status=Charkhoone.Domain.Contracts.LeaseContractStatus.Cancelled,CreatedAtUtc=now,UpdatedAtUtc=now});
+            db.NormalSettlements.Add(new NormalSettlementRow {Id=normalId,ContractId=normalContract,TenantUserId=tenant,
+                BankId="fixture-bank",FundReference="fixture-fund",BankPrincipalAmountRial=9000000000000000.25m,
+                BankPrincipalStatus=NormalSettlementTransferStatus.Unknown,TenantResidualAmountRial=0m,
+                TenantResidualStatus=NormalSettlementTransferStatus.NotRequired,CreatedAtUtc=now,UpdatedAtUtc=now});
+            db.CancellationSettlements.Add(new CancellationSettlementRow {Id=cancelledId,ContractId=cancelledContract,
+                OwnerUserId=owner,AmountRial=250m,Status=CancellationSettlementStatus.Completed,
+                CreatedAtUtc=now,UpdatedAtUtc=now,CompletedAtUtc=now});
+            await db.SaveChangesAsync();
+        }
+        using var enabled = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.UseSetting("PilotOperations:AllowedSubjects:1",pilotOnly);
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client = enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        const string path = "/api/v1/pilot/settlements";
+        using var denied = enabled.CreateClient();
+        denied.DefaultRequestHeaders.Add("X-Test-Subject",pilotOnly);
+        Assert.Equal(HttpStatusCode.Forbidden,(await denied.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"?kind=unsupported")).StatusCode);
+        using var normal = await ReadAsync(client,path+"?kind=normal");
+        var first = Assert.Single(normal.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(normalId,first.GetProperty("id").GetGuid());
+        Assert.Equal("Unknown",first.GetProperty("bankStatus").GetString());
+        Assert.Equal("9000000000000000.25",first.GetProperty("bankAmountRial").GetString());
+        Assert.Equal("NotRequired",first.GetProperty("tenantStatus").GetString());
+        Assert.False(normal.RootElement.GetProperty("hasMore").GetBoolean());
+        using var cancellation = await ReadAsync(client,path+"?kind=cancellation");
+        var second = Assert.Single(cancellation.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(cancelledId,second.GetProperty("id").GetGuid());
+        Assert.Equal("Completed",second.GetProperty("ownerStatus").GetString());
+        Assert.Equal(JsonValueKind.Null,second.GetProperty("bankStatus").ValueKind);
+        await using var check = isolated.Factory.Services.CreateAsyncScope();
+        var finalDb = check.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+        Assert.Equal(0,await finalDb.ExternalTransactions.CountAsync());
+        Assert.Equal(0,await finalDb.JournalEntries.CountAsync());
+    }
+
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)
     {
         var id = Guid.NewGuid();

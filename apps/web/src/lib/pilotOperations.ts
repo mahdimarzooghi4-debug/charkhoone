@@ -33,6 +33,7 @@ export type PilotPaymentQueueItem = {
 export type PilotPaymentListResponse = {
   page: number;
   pageSize: number;
+  hasMore?: boolean;
   items: PilotPaymentQueueItem[];
 };
 
@@ -55,6 +56,7 @@ export type PilotCaseQueueItem = {
 export type PilotCaseListResponse = {
   page: number;
   pageSize: number;
+  hasMore?: boolean;
   items: PilotCaseQueueItem[];
 };
 
@@ -389,7 +391,7 @@ export async function pilotApiRequest<T>(
 export async function getPilotPayments(page: number, pageSize: number, status?: string) {
   if (isAdminPreviewMode()) {
     const filtered = status ? PREVIEW_PAYMENTS.filter((item) => item.paymentStatus === status) : PREVIEW_PAYMENTS;
-    return { page, pageSize, items: previewPage(filtered, page, pageSize) } satisfies PilotPaymentListResponse;
+    return { page, pageSize, hasMore: page * pageSize < filtered.length, items: previewPage(filtered, page, pageSize) } satisfies PilotPaymentListResponse;
   }
 
   const query = new URLSearchParams({
@@ -406,7 +408,7 @@ export async function getPilotPayments(page: number, pageSize: number, status?: 
 export async function getPilotCases(page: number, pageSize: number, status?: string) {
   if (isAdminPreviewMode()) {
     const filtered = status ? PREVIEW_CASES.filter((item) => item.applicationStatus === status) : PREVIEW_CASES;
-    return { page, pageSize, items: previewPage(filtered, page, pageSize) } satisfies PilotCaseListResponse;
+    return { page, pageSize, hasMore: page * pageSize < filtered.length, items: previewPage(filtered, page, pageSize) } satisfies PilotCaseListResponse;
   }
 
   const query = new URLSearchParams({
@@ -438,4 +440,20 @@ export async function getPlatformUsers(search: string, page: number, pageSize: n
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (search) query.set("search", search);
   return pilotApiRequest<PlatformUserListResponse>(`/api/v1/admin/users?${query.toString()}`);
+}
+
+export function getPilotPayment(id: string) {
+  if (isAdminPreviewMode() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    throw new PilotApiError(404, "pilot_payment_not_found", "Payment not found.");
+  return pilotApiRequest<PilotPaymentQueueItem>(`/api/v1/pilot/payments/${id}`);
+}
+
+export type SettlementLeg = { id:string; contractId:string; updatedAtUtc:string;
+  bankAmountRial:string|null; bankStatus:string|null; bankReference:string|null; bankJournalEntryId:string|null;
+  ownerUserId?:string; ownerAmountRial?:string; ownerStatus?:string; ownerReference?:string|null; ownerJournalEntryId?:string|null;
+  tenantUserId?:string; tenantAmountRial?:string; tenantStatus?:string; tenantReference?:string|null; tenantJournalEntryId?:string|null;
+  bankId?:string; completedAtUtc?:string|null };
+export function getPilotSettlements(kind: "normal"|"cancellation", page:number) {
+  if (isAdminPreviewMode()) throw new Error("Operational settlement data unavailable in preview");
+  return pilotApiRequest<{kind:string;page:number;hasMore:boolean;items:SettlementLeg[]}>(`/api/v1/pilot/settlements?kind=${kind}&page=${page}`);
 }

@@ -15,12 +15,14 @@ public enum PilotReconcileOperation
 public sealed record PilotCaseQueueQuery(
     CreditApplicationStatus? Status,
     int Page,
-    int PageSize);
+    int PageSize,
+    bool IncludeLookahead = false);
 
 public sealed record PilotPaymentQueueQuery(
     Charkhoone.Domain.Payments.PaymentInstructionStatus? Status,
     int Page,
-    int PageSize);
+    int PageSize,
+    bool IncludeLookahead = false);
 
 public sealed record PilotPaymentQueueItem(
     Guid PaymentInstructionId,
@@ -168,6 +170,8 @@ public interface IPilotOperationsService
     Task<IReadOnlyList<PilotPaymentQueueItem>> ListPaymentsAsync(
         PilotPaymentQueueQuery query,
         CancellationToken cancellationToken = default);
+
+    Task<PilotPaymentQueueItem?> GetPaymentAsync(Guid paymentId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PilotCaseQueueItem>> ListCasesAsync(
         PilotCaseQueueQuery query,

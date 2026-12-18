@@ -243,3 +243,22 @@ test("central user management follows the scoped onboarding contract and hides p
   assert.ok(!provisioning.includes('name="otp"'));
   assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users/provisioning","POST"),false);
 });
+
+test("live payment detail, settlement and reconciliation surfaces never render financial fixtures", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const read=(name)=>readFile(new URL("../src/app/admin/"+name,import.meta.url),"utf8");
+  const detail=await read("payments/[id]/page.tsx"), settlements=await read("payments/settlements/page.tsx"), reconciliation=await read("payments/reconciliation/page.tsx");
+  assert.ok(detail.includes("await getPilotPayment(id)"));
+  assert.ok(settlements.includes("await getPilotSettlements(kind,page)"));
+  assert.ok(reconciliation.includes("getPilotPayments(page,50,status)"));
+  assert.ok(reconciliation.includes("listManualEvidence(manualPage)"));
+  for (const page of [settlements,reconciliation]) {
+    assert.ok(!page.includes("usePreviewRows"));
+    assert.ok(!page.includes("method=\"post\""));
+    assert.ok(!page.includes("action=\""));
+  }
+  for(const name of ["payments/page.tsx","cases/page.tsx"]) assert.ok((await read(name)).includes("response.hasMore === true"));
+  const staffAccess=staff({}, {canReadPaymentQueue:true});
+  for(const path of ["/admin/payments/settlements","/admin/payments/reconciliation","/admin/payments/manual","/admin/payments/123"])
+    assert.equal(mayEnterAdminRoute(staffAccess,path,"GET"),false);
+});

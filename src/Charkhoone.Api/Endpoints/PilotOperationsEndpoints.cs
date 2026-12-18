@@ -21,6 +21,9 @@ public static class PilotOperationsEndpoints
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
         ManualPaymentEvidenceEndpoints.Map(pilot);
         pilot.MapGet("/payments", ListPaymentsAsync);
+        pilot.MapGet("/payments/{paymentId:guid}", GetPaymentAsync);
+        pilot.MapGet("/settlements", AdminSettlementEndpoints.ListAsync)
+            .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
         pilot.MapGet("/cases", ListCasesAsync);
         pilot.MapGet("/cases/{applicationId:guid}", GetCaseAsync);
         pilot.MapPost("/cases/{applicationId:guid}/reconcile", ReconcileAsync)
@@ -69,7 +72,7 @@ public static class PilotOperationsEndpoints
         PaymentInstructionStatus? parsedStatus = null;
         if (!string.IsNullOrWhiteSpace(status))
         {
-            if (!Enum.TryParse<PaymentInstructionStatus>(status.Trim(), true, out var value))
+            if (!Enum.TryParse<PaymentInstructionStatus>(status.Trim(), true, out var value) || !Enum.IsDefined(value))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status400BadRequest,
@@ -85,7 +88,7 @@ public static class PilotOperationsEndpoints
 
         var normalizedPage = page is null or <= 0 ? 1 : page.Value;
         var normalizedPageSize = pageSize is null or <= 0 ? 50 : pageSize.Value;
-        if (normalizedPageSize > 200)
+        if (normalizedPageSize > 200 || normalizedPage > 1_000_000)
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status400BadRequest,
@@ -97,14 +100,15 @@ public static class PilotOperationsEndpoints
         }
 
         var items = await service.ListPaymentsAsync(
-            new PilotPaymentQueueQuery(parsedStatus, normalizedPage, normalizedPageSize),
+            new PilotPaymentQueueQuery(parsedStatus, normalizedPage, normalizedPageSize, IncludeLookahead: true),
             cancellationToken);
 
         return Results.Ok(new
         {
             page = normalizedPage,
             pageSize = normalizedPageSize,
-            items = items.Select(ToPaymentQueueResponse).ToArray(),
+            hasMore = items.Count > normalizedPageSize,
+            items = items.Take(normalizedPageSize).Select(ToPaymentQueueResponse).ToArray(),
         });
     }
 
@@ -118,7 +122,7 @@ public static class PilotOperationsEndpoints
         CreditApplicationStatus? parsedStatus = null;
         if (!string.IsNullOrWhiteSpace(status))
         {
-            if (!Enum.TryParse<CreditApplicationStatus>(status.Trim(), true, out var value))
+            if (!Enum.TryParse<CreditApplicationStatus>(status.Trim(), true, out var value) || !Enum.IsDefined(value))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status400BadRequest,
@@ -134,7 +138,7 @@ public static class PilotOperationsEndpoints
 
         var normalizedPage = page is null or <= 0 ? 1 : page.Value;
         var normalizedPageSize = pageSize is null or <= 0 ? 50 : pageSize.Value;
-        if (normalizedPageSize > 200)
+        if (normalizedPageSize > 200 || normalizedPage > 1_000_000)
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status400BadRequest,
@@ -146,15 +150,25 @@ public static class PilotOperationsEndpoints
         }
 
         var items = await service.ListCasesAsync(
-            new PilotCaseQueueQuery(parsedStatus, normalizedPage, normalizedPageSize),
+            new PilotCaseQueueQuery(parsedStatus, normalizedPage, normalizedPageSize, IncludeLookahead: true),
             cancellationToken);
 
         return Results.Ok(new
         {
             page = normalizedPage,
             pageSize = normalizedPageSize,
-            items = items.Select(ToQueueResponse).ToArray(),
+            hasMore = items.Count > normalizedPageSize,
+            items = items.Take(normalizedPageSize).Select(ToQueueResponse).ToArray(),
         });
+    }
+
+    private static async Task<IResult> GetPaymentAsync(Guid paymentId, IPilotOperationsService service,
+        HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"] = "no-store";
+        var payment = await service.GetPaymentAsync(paymentId, ct);
+        return payment is null ? Results.NotFound(new { code = "pilot_payment_not_found" }) :
+            Results.Ok(ToPaymentQueueResponse(payment));
     }
 
     private static async Task<IResult> GetCaseAsync(
