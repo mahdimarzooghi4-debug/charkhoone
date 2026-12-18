@@ -12,7 +12,7 @@ concurrency:
   group: charkhoone-dedicated-server-release-bundle
   cancel-in-progress: false
 env:
-  RELEASE_SHA: e69ed26ccedc4d2873047f37b55cdabd89e73eee
+  RELEASE_SHA: 2ab10ae35c6a67ddcf40bcd23f1bfa1856196d97
 jobs:
   bundle:
     if: github.repository == 'mahdimarzooghi4-debug/charkhoone' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/charkhoone-release-bundle-e69ed26')
@@ -21,10 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e69ed26ccedc4d2873047f37b55cdabd89e73eee
+          ref: 2ab10ae35c6a67ddcf40bcd23f1bfa1856196d97
           fetch-depth: 0
           persist-credentials: false
-      - name: Confirm exact release and five successful push workflows
+      - name: Confirm exact main release and wait for five successful push workflows
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,44 +32,43 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           git merge-base --is-ancestor "$RELEASE_SHA" origin/main
-          for record in "ci:50303280670" "container-images:50303280676" "mobile-export-build:50303280572" "repository-governance:50303280762" "supply-chain-evidence:50303280858"; do
-            name="${record%:*}"
-            id="${record#*:}"
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$RELEASE_SHA" --arg name "$name" '.head_sha == $sha and .name == $name and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success"' >/dev/null
+          for attempt in $(seq 1 60); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$RELEASE_SHA&event=push&per_page=100" > "$RUNNER_TEMP/charkhoone-runs.json"
+            if jq -e --arg sha "$RELEASE_SHA" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success")] as $passed |
+              ["ci","container-images","mobile-export-build","repository-governance","supply-chain-evidence"] | all(. as $name | $passed | any(.name == $name))
+            ' "$RUNNER_TEMP/charkhoone-runs.json" >/dev/null; then
+              echo "All five exact-main workflows succeeded."
+              exit 0
+            fi
+            sleep 20
           done
-      - name: Build exact API, Worker and Web images
+          echo "Exact main release checks did not all succeed within the wait window." >&2
+          exit 1
+      - name: Build exact Web image only
         shell: bash
         run: |
           set -euo pipefail
-          docker build --build-arg VCS_REF="$RELEASE_SHA" -f src/Charkhoone.Api/Dockerfile -t "charkhoone-api:$RELEASE_SHA" .
-          docker build --build-arg VCS_REF="$RELEASE_SHA" -f src/Charkhoone.Worker/Dockerfile -t "charkhoone-worker:$RELEASE_SHA" .
           docker build --build-arg VCS_REF="$RELEASE_SHA" -f apps/web/Dockerfile -t "charkhoone-web:$RELEASE_SHA" apps/web
-          for service in api worker web; do
-            image="charkhoone-$service:$RELEASE_SHA"
-            test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$RELEASE_SHA"
-            user="$(docker image inspect "$image" --format '{{.Config.User}}')"
-            test -n "$user" && test "$user" != root && test "$user" != 0
-          done
-      - name: Package images and verified CI evidence
+          image="charkhoone-web:$RELEASE_SHA"
+          test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$RELEASE_SHA"
+          user="$(docker image inspect "$image" --format '{{.Config.User}}')"
+          test -n "$user" && test "$user" != root && test "$user" != 0
+      - name: Package Web image and exact CI evidence
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
-          out="$RUNNER_TEMP/charkhoone-release"
+          out="$RUNNER_TEMP/charkhoone-web-release"
           mkdir -m 700 "$out"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17229912649" | jq -e --arg sha "$RELEASE_SHA" '.id == 17229912649 and .workflow_run.id == 50303280670 and .workflow_run.head_sha == $sha and .expired == false and .digest == "sha256:20a15ac769b1909a6cf02c1211f1a9e6eb1cdbf1a8490abd54fa819c5c30d229"' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17229912649/zip" > "$out/release-ci-evidence.zip"
-          printf '%s  %s\n' 20a15ac769b1909a6cf02c1211f1a9e6eb1cdbf1a8490abd54fa819c5c30d229 "$out/release-ci-evidence.zip" | sha256sum -c -
-          docker save "charkhoone-api:$RELEASE_SHA" "charkhoone-worker:$RELEASE_SHA" "charkhoone-web:$RELEASE_SHA" | gzip -1 > "$out/charkhoone-images-$RELEASE_SHA.tar.gz"
-          gzip -t "$out/charkhoone-images-$RELEASE_SHA.tar.gz"
-          printf 'release_sha=%s\nci_run=50303280670\ncontainer_run=50303280676\nmobile_run=50303280572\ngovernance_run=50303280762\nsupply_chain_run=50303280858\ndeployment_action=none\n' "$RELEASE_SHA" > "$out/release-manifest.txt"
-          (cd "$out" && sha256sum "charkhoone-images-$RELEASE_SHA.tar.gz" release-ci-evidence.zip release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+          jq --arg sha "$RELEASE_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success") | {name,id,head_sha,html_url,conclusion}]' "$RUNNER_TEMP/charkhoone-runs.json" > "$out/release-ci-evidence.json"
+          docker save "charkhoone-web:$RELEASE_SHA" | gzip -1 > "$out/charkhoone-web-$RELEASE_SHA.tar.gz"
+          gzip -t "$out/charkhoone-web-$RELEASE_SHA.tar.gz"
+          printf 'release_sha=%s\nservice=web\napi_worker_action=none\ndeployment_action=none\n' "$RELEASE_SHA" > "$out/release-manifest.txt"
+          (cd "$out" && sha256sum "charkhoone-web-$RELEASE_SHA.tar.gz" release-ci-evidence.json release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: charkhoone-dedicated-release-e69ed26ccedc4d2873047f37b55cdabd89e73eee
-          path: ${{ runner.temp }}/charkhoone-release/
+          name: charkhoone-web-release-2ab10ae35c6a67ddcf40bcd23f1bfa1856196d97
+          path: ${{ runner.temp }}/charkhoone-web-release/
           if-no-files-found: error
           retention-days: 7
-
