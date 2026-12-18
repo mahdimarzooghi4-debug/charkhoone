@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "پنل مدیریت | چارخونه",
-  description: "مدیریت کاربران، پرونده‌ها، پرداخت‌ها، همکاران و سرویس‌های چارخونه",
+  description: "مدیریت کاربران، پرونده‌ها، پرداخت‌ها، درآمدها، همکاران و سرویس‌های چارخونه",
 };
 
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {

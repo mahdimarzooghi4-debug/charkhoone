@@ -373,3 +373,22 @@ test("revenue and contract administration stay restricted to platform administra
  assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/partners/revenue-agreements","GET"),true);
  assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/api/partners/revenue-agreements","POST"),true);
 });
+
+test("revenue is independent, admin-only, and preserves negative amounts exactly", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { signedRevenueRial } = await import("../src/lib/adminDashboardValues.ts");
+  assert.equal(signedRevenueRial("-9007199254740993"),"−۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳ ریال");
+  assert.equal(signedRevenueRial("0"),"۰ ریال");
+  assert.equal(signedRevenueRial("bad"),"نامشخص");
+  const a=staff({}, {canReadPaymentQueue:true});
+  assert.equal(mayEnterAdminRoute(a,"/admin/revenue","GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/payments/revenue","GET"),false);
+  assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/revenue","GET"),true);
+  const sidebar=await readFile(new URL("../src/components/admin/AdminSidebar.tsx",import.meta.url),"utf8");
+  assert.ok(sidebar.includes('href: "/admin/revenue"'));
+  const page=await readFile(new URL("../src/app/admin/revenue/page.tsx",import.meta.url),"utf8");
+  assert.ok(page.includes('access.mode!=="admin"'));
+  assert.ok(page.includes("signedRevenueRial(item.amountRial)"));
+  const old=await readFile(new URL("../src/app/admin/payments/revenue/page.tsx",import.meta.url),"utf8");
+  assert.ok(old.includes('redirect("/admin/revenue"'));
+});

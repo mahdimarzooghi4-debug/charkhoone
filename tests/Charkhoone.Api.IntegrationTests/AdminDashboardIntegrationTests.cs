@@ -513,6 +513,12 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal("950",root.GetProperty("totalRial").GetString());
         Assert.Equal(5,root.GetProperty("items").GetArrayLength());
         Assert.Equal(4,root.GetProperty("sources").GetArrayLength());
+        using var filtered=await ReadAsync(client,path+"?source=platform-revenue-bank-fee");
+        Assert.Equal(2,filtered.RootElement.GetProperty("items").GetArrayLength());
+        Assert.All(filtered.RootElement.GetProperty("items").EnumerateArray(),item=>Assert.Equal("platform-revenue-bank-fee",item.GetProperty("code").GetString()));
+        Assert.Equal("950",filtered.RootElement.GetProperty("totalRial").GetString());
+        Assert.Contains(filtered.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("amountRial").GetString()=="-50");
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"?source=test-frozen-principal")).StatusCode);
     }
 
     [Fact]
@@ -602,6 +608,8 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(500m,decimal.Parse(report.RootElement.GetProperty("bankFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(250m,decimal.Parse(report.RootElement.GetProperty("brokerageShareRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(750m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(report.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("detail").GetString()=="B");
+
     }
 
     [Fact]

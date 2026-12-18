@@ -10,3 +10,9 @@ export function dashboardRial(value: unknown): string {
   const display = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "٬") + (fraction ? "٫" + fraction : "");
   return display.replace(/\d/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]) + " ریال";
 }
+
+// Revenue is net of reversals. Preserve the sign and every rial digit.
+export function signedRevenueRial(value: unknown): string {
+  if(typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value))return "نامشخص";
+  return value.startsWith("-") ? "−"+dashboardRial(value.slice(1)) : dashboardRial(value);
+}
