@@ -289,11 +289,27 @@ test("settings tabs, live read-only actions and all preview detail guards", asyn
   assert.ok(calc.includes('method="get" action="/admin/settings/calculator"'));
   const finance = await source("financial-products/page.tsx");
   assert.ok(finance.includes('if (!isAdminPreviewMode()) return <LiveFinancialProducts'));
-  assert.ok(finance.includes('await readSettingsPlans(page)'));
-  for (const route of ["website/page.tsx","sms/page.tsx","integrations/page.tsx","membership-plans/page.tsx",
+  assert.ok(finance.includes('readSettingsPlans(page)'));
+  for (const route of ["website/page.tsx","sms/page.tsx","integrations/page.tsx",
     "calculator/rules/[id]/page.tsx","website/sections/[id]/page.tsx","sms/templates/[id]/page.tsx","integrations/[id]/page.tsx",
     "financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx"]) {
     assert.ok((await source(route)).includes("if (!isAdminPreviewMode()) return <UnavailableSettings"),route);
   }
   assert.ok((await source("layout.tsx")).includes('readAdminPanelAccess()).mode !== "admin"'));
+});
+
+test("catalog mutations use exact origin, real admin endpoints and draft review", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const read=p=>readFile(new URL("../src/"+p,import.meta.url),"utf8");
+  const finance=await read("app/admin/settings/financial-products/page.tsx");
+  const members=await read("app/admin/settings/membership-plans/page.tsx");
+  const mutation=await read("app/admin/api/catalog/route.ts");
+  assert.ok(finance.includes("await readFinancialDraft(query.review)"));
+  assert.ok(finance.includes('name="approvalReference"'));
+  assert.ok(finance.includes('name="expectedTerms"'));
+  assert.ok(members.includes("await readMembershipPlans(page)"));
+  assert.ok(members.includes('name="revision"'));
+  assert.ok(mutation.includes('request.headers.get("origin")!==origin.origin'));
+  assert.ok(mutation.includes('if(isAdminPreviewMode())'));
+  assert.ok(mutation.includes('pilotApiRequest('));
 });

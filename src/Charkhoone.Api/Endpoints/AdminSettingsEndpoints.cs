@@ -17,6 +17,7 @@ internal static class AdminSettingsEndpoints
         settings.MapGet("/health", ReadHealthAsync);
         settings.MapGet("/calculator", Calculate);
         settings.MapGet("/financial-products", ReadPlansAsync);
+        AdminCatalogEndpoints.Map(settings);
     }
 
     private static async Task<IResult> ReadHealthAsync(HealthCheckService health, IHostEnvironment environment,
@@ -59,9 +60,9 @@ internal static class AdminSettingsEndpoints
         if (number is < 1 or > 10000) return Results.BadRequest();
         var rows = await db.BankLoanPlanVersions.AsNoTracking().OrderBy(x => x.Title)
             .ThenBy(x => x.PlanId).ThenBy(x => x.Version).Skip((number - 1) * size).Take(size + 1)
-            .Select(x => new { x.PlanId, x.Version, x.Title, x.Scope, x.Status, x.TermMonths }).ToListAsync(ct);
+            .Select(x => new { x.Id, x.PlanId, x.Version, x.Title, x.Scope, x.Status, x.TermMonths }).ToListAsync(ct);
         return Results.Ok(new { page = number, hasMore = rows.Count > size,
-            items = rows.Take(size).Select(x => new { x.PlanId, x.Version, x.Title, scope = x.Scope.ToString(),
+            items = rows.Take(size).Select(x => new { x.Id, x.PlanId, x.Version, x.Title, scope = x.Scope.ToString(),
                 status = x.Status.ToString(), x.TermMonths }) });
     }
 }
