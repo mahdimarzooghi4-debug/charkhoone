@@ -18,6 +18,7 @@ services:
       ManualPaymentEvidence__Enabled: ${CHARKHOONE_MANUAL_PAYMENT_EVIDENCE_ENABLED:-false}
       PlatformSettings__Enabled: ${CHARKHOONE_PLATFORM_SETTINGS_ENABLED:-false}
       AdminCatalog__Enabled: ${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}
+      MembershipUsage__Enabled: ${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}
       PilotOperations__Enabled: ${CHARKHOONE_PILOT_OPERATIONS_ENABLED:-false}
       PilotOperations__AllowedSubjects__0: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_0:-}
       PilotOperations__AllowedSubjects__1: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_1:-}
@@ -62,6 +63,8 @@ services:
       ExternalAdapters__NormalSettlementNotification__Mode: "Unavailable"
       ExternalAdapters__ArrearsRepayment__Mode: "Unavailable"
       FinancialReconciliation__Enabled: ${CHARKHOONE_FINANCIAL_RECONCILIATION_ENABLED:-false}
+      AdminCatalog__Enabled: ${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}
+      MembershipUsage__Enabled: ${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}
     depends_on:
       - api
     networks:
@@ -74,6 +77,7 @@ services:
     environment:
       CHARKHOONE_API_BASE_URL: http://api:8080
       CHARKHOONE_ADMIN_MANUAL_PAYMENT_ORIGIN: ${CHARKHOONE_ADMIN_MANUAL_PAYMENT_ORIGIN:-}
+      CHARKHOONE_ADMIN_PARTNER_ORIGIN: ${CHARKHOONE_ADMIN_PARTNER_ORIGIN:-}
       CHARKHOONE_ADMIN_OIDC_LOGIN_URL: ${CHARKHOONE_ADMIN_OIDC_LOGIN_URL:?set the HTTPS admin OIDC login URL}
     expose:
       - "3000"

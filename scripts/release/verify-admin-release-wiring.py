@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "compose.release.yaml"
+FINANCIAL_OVERRIDE = ROOT / "deploy" / "compose.central-admin-financial-settings.yaml"
 NGINX = ROOT / "deploy" / "nginx" / "charkhoone.conf"
 RELEASE_ENV = ROOT / "deploy" / "release.env.example"
 WEB_ENV = ROOT / "apps" / "web" / ".env.example"
@@ -28,6 +29,7 @@ def read(path: Path) -> str:
 
 compose = read(COMPOSE)
 nginx = read(NGINX)
+financial_override = read(FINANCIAL_OVERRIDE)
 release_env = read(RELEASE_ENV)
 web_env = read(WEB_ENV)
 
@@ -61,6 +63,22 @@ require(
     "CHARKHOONE_API_BASE_URL: http://api:8080" in compose,
     "admin web must use the internal API service origin",
 )
+
+# A single default-off value must reach both financial execution processes.
+for name, source in [("release", compose), ("existing VPS override", financial_override)]:
+    for service in ("api", "worker"):
+        block = re.search(rf"(?ms)^  {service}:\n(.*?)(?=^  [a-z][a-z-]+:|^[a-z][a-z-]+:|\Z)", source)
+        require(block is not None, f"{name}: missing {service} service")
+        if block:
+            for setting, variable in [
+                ("MembershipUsage__Enabled", "CHARKHOONE_MEMBERSHIP_USAGE_ENABLED"),
+                ("AdminCatalog__Enabled", "CHARKHOONE_ADMIN_CATALOG_ENABLED"),
+            ]:
+                require(f"{setting}:" in block[1] and "$" + "{" + variable + ":-false}" in block[1],
+                        f"{name}: {service} must receive default-off {variable}")
+    require("CHARKHOONE_ADMIN_PARTNER_ORIGIN: " in source, f"{name}: exact admin form origin missing")
+require("CHARKHOONE_MEMBERSHIP_USAGE_ENABLED=false" in release_env,
+        "membership usage must remain default-off in release environment example")
 
 authorization_forward = "proxy_set_header Authorization $http_authorization;"
 require(

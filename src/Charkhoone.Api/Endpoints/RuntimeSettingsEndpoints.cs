@@ -10,6 +10,8 @@ internal static class RuntimeSettingsEndpoints
 {
     internal static void Map(RouteGroupBuilder settings)
     {
+        settings.MapGet("/calculator-policy",ReadCalculatorAsync);
+        settings.MapPut("/calculator-policy",SaveCalculatorAsync);
         settings.MapGet("/general",ReadGeneralAsync);
         settings.MapPut("/general",SaveGeneralAsync);
         settings.MapGet("/website",ReadWebsiteAsync);
@@ -17,7 +19,28 @@ internal static class RuntimeSettingsEndpoints
         settings.MapPost("/website/publish",PublishWebsiteAsync);
         settings.MapGet("/sms",ReadSmsConfiguration);
     }
-    internal static void MapPublic(RouteGroupBuilder api)=>api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
+    internal static void MapPublic(RouteGroupBuilder api)
+    {
+        api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
+        api.MapGet("/public/calculator-policy",ReadPublicCalculatorAsync).AllowAnonymous();
+        api.MapGet("/public/calculator",CalculatePublicAsync).AllowAnonymous();
+    }
+
+    private static async Task<IResult> ReadPublicCalculatorAsync(RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!Enabled(config))return Results.NotFound();
+        var snapshot=await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct);
+        return snapshot.Value.IsValid()?Results.Ok(snapshot):Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static async Task<IResult> CalculatePublicAsync(string? cashDepositRial,string? monthlyRentRial,
+        RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!Enabled(config))return Results.NotFound();
+        return await AdminSettingsEndpoints.Calculate(cashDepositRial,monthlyRentRial,store,config,ct);
+    }
     internal static bool Enabled(IConfiguration configuration)=>configuration.GetValue<bool>("PlatformSettings:Enabled");
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -30,6 +53,18 @@ internal static class RuntimeSettingsEndpoints
     private static Task<Guid?> ResolveActor(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
         principal.FindFirstValue("sub") is {Length:>0} subject?users.FindInternalUserIdAsync(subject,ct):Task.FromResult<Guid?>(null);
 
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record CalculatorWrite(int Revision,CalculatorPlatformSettings? Value);
+    private static async Task<IResult> ReadCalculatorAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)=>
+        Enabled(config)?Results.Ok(await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct)):Results.NotFound();
+    private static async Task<IResult> SaveCalculatorAsync(CalculatorWrite input,RuntimePlatformSettings store,IConfiguration config,
+        ClaimsPrincipal principal,IUserIdentityLookup users,TimeProvider clock,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        if(await ResolveActor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(input.Revision<1||input.Value is null||!input.Value.IsValid())return Results.BadRequest();
+        return await store.WriteAsync("calculator",input.Revision,input.Value,actor,clock.GetUtcNow(),ct)?Results.NoContent():Results.Conflict();
+    }
     private static async Task<IResult> ReadGeneralAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)=>
         Enabled(config)?Results.Ok(await store.ReadAsync<GeneralPlatformSettings>("general",ct)):Results.NotFound();
 

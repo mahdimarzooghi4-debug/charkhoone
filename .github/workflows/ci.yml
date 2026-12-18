@@ -233,6 +233,8 @@ jobs:
         run: npm run typecheck
       - name: Verify the offline contract PDF bridge
         run: node --experimental-strip-types --test tests/contract-pdf-message.test.mjs
+      - name: Verify configured rent estimate
+        run: node --experimental-strip-types --test tests/rent-estimate.test.mjs
 
   release-evidence:
     name: release-ci-gate

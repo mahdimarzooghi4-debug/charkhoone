@@ -17,6 +17,7 @@ const navItems: AdminNavItem[] = [
   { href: "/admin/users", label: "کاربران", icon: "personnel" },
   { href: "/admin/cases", label: "پرونده‌ها", icon: "plans" },
   { href: "/admin/payments", label: "پرداخت‌ها", icon: "cases" },
+  { href: "/admin/revenue", label: "درآمدها", icon: "revenue" },
   { href: "/admin/partners", label: "همکاران", icon: "personnel" },
   { href: "/admin/settings", label: "تنظیمات", icon: "settings" },
 ];

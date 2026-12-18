@@ -1,7 +1,7 @@
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
-import { testSettingsCalculator } from "@/lib/adminSettings";
+import { testSettingsCalculator, readCalculatorPolicy } from "@/lib/adminSettings";
 import { dashboardRial } from "@/lib/adminDashboardValues";
 
 const metrics = [
@@ -60,6 +60,7 @@ function normalizeRial(value: string | string[] | undefined) {
   return typeof value === "string" ? value.replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c))) : "";
 }
 async function LiveCalculator({query}: {query: Record<string,string|string[]|undefined>}) {
+  const policy=await readCalculatorPolicy();
   const submitted = query.cash !== undefined || query.rent !== undefined;
   const cash = normalizeRial(query.cash), rent = normalizeRial(query.rent);
   const result = submitted ? await testSettingsCalculator(cash,rent) : null;
@@ -75,6 +76,15 @@ async function LiveCalculator({query}: {query: Record<string,string|string[]|und
         <button type="submit" className="admin-settings__primary">اجرای تست</button>
       </form>
     </section>
-    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>قواعد، نسخه‌بندی و انتشار</h2><p>رجیستری قواعد قابل‌ویرایش هنوز متصل نیست؛ این آزمون، انتشار یا تغییر قاعده محسوب نمی‌شود.</p></div><button disabled type="button" className="admin-settings__primary">ذخیره و انتشار</button></section>
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>محدوده و ضریب تبدیل</h2><p>مبالغ به ریال و ضریب به صورت اعشاری (۰٫۰۳ یعنی ۳ درصد). این تنظیمات فعلاً فقط در آزمون مدیریتی اعمال می‌شوند؛ قراردادهای موجود تغییر نمی‌کنند.</p></div>
+      {query.result==="saved"?<p role="status">تنظیمات ذخیره شد.</p>:query.result==="error"?<p role="alert">ذخیره تأیید نشد.</p>:null}
+      {policy?<form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="calculator"/><input type="hidden" name="revision" value={policy.revision}/><div className="admin-settings__fields">
+        <label><span>حداقل ودیعه (ریال)</span><input name="minDepositRial" type="number" min={0} max={1e15} required defaultValue={policy.value.minDepositRial}/></label>
+        <label><span>حداکثر ودیعه (ریال)</span><input name="maxDepositRial" type="number" min={0} max={1e15} required defaultValue={policy.value.maxDepositRial}/></label>
+        <label><span>حداقل اجاره (ریال)</span><input name="minRentRial" type="number" min={0} max={1e15} required defaultValue={policy.value.minRentRial}/></label>
+        <label><span>حداکثر اجاره (ریال)</span><input name="maxRentRial" type="number" min={0} max={1e15} required defaultValue={policy.value.maxRentRial}/></label>
+        <label><span>ضریب تبدیل</span><input name="conversionRatio" type="number" min={0.000001} max={1} step={0.000001} required defaultValue={policy.value.conversionRatio}/></label>
+        </div><button className="admin-settings__primary" type="submit">ذخیره تنظیمات</button></form>:<p role="alert">تنظیمات در دسترس نیست.</p>}
+    </section>
   </section>;
 }

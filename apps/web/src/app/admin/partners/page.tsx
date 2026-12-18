@@ -61,10 +61,10 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
         <div className="admin-partner-directory__list-heading"><h2>فهرست {partnerLabels[kind]}</h2><small>{result.items.length.toLocaleString("fa-IR")} همکار در این صفحه</small></div>
         {!registration || !people ? <p className="admin-partner-directory__note">{!registration ? "ثبت همکار در حال حاضر فعال نیست. " : ""}{!people ? "مدیریت مدیران و کارکنان هنوز فعال نشده است." : ""}</p> : null}
         <div className="admin-users__table-wrap"><table className="admin-users__live-table">
-          <thead><tr><th>نام همکار</th><th>شناسه همکار</th>{kind === "brokerages" ? <th>وضعیت</th> : null}{people ? <th>مدیران و کارکنان</th> : null}</tr></thead>
+          <thead><tr><th>نام همکار</th><th>شناسه همکار</th>{kind === "brokerages" ? <th>وضعیت</th> : null}{people ? <th>مدیران و کارکنان</th> : null}{kind!=="organizations"&&<th>قراردادهای مالی</th>}</tr></thead>
           <tbody>{result.items.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td><bdi className="admin-partner-directory__id">{formatPartnerCode(item.partnerCode, kind)}</bdi></td>
-            {kind === "brokerages" ? <td>{item.isActive === true ? "فعال" : item.isActive === false ? "غیرفعال" : "نامشخص"}</td> : null}{people ? <td><Link href={`/admin/partners/${kind === "brokerages" ? "brokerage-people" : "people"}?kind=${kind}&partner=${encodeURIComponent(item.id)}`} className="admin-partner-directory__manage">مدیریت مدیران و کارکنان</Link></td> : null}</tr>)}
-            {result.items.length === 0 ? <tr><td colSpan={(kind === "brokerages" ? 3 : 2) + (people ? 1 : 0)} className="admin-users__empty-cell">همکاری برای نمایش وجود ندارد.</td></tr> : null}
+            {kind === "brokerages" ? <td>{item.isActive === true ? "فعال" : item.isActive === false ? "غیرفعال" : "نامشخص"}</td> : null}{people ? <td><Link href={`/admin/partners/${kind === "brokerages" ? "brokerage-people" : "people"}?kind=${kind}&partner=${encodeURIComponent(item.id)}`} className="admin-partner-directory__manage">مدیریت مدیران و کارکنان</Link></td> : null}{kind!=="organizations"&&<td><Link href={`/admin/partners/revenue-agreements?kind=${kind}&partner=${encodeURIComponent(item.id)}`}>قراردادهای مالی</Link></td>}</tr>)}
+            {result.items.length === 0 ? <tr><td colSpan={(kind === "brokerages" ? 3 : 2) + (people ? 1 : 0) + (kind!=="organizations"?1:0)} className="admin-users__empty-cell">همکاری برای نمایش وجود ندارد.</td></tr> : null}
           </tbody>
         </table></div>
         <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>

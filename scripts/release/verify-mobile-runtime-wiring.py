@@ -395,6 +395,23 @@ require(
     "only persisted owner contracts may link to owner contract details",
 )
 
+rent_estimate = read("apps/mobile/app/(tenant)/rent-estimate.tsx")
+rent_api = read("apps/mobile/src/api/rentEstimate.ts")
+require('router.push("/(tenant)/rent-estimate")' in home,"home must link the real configured estimate")
+for token in ("useMobileAuth", 'status!=="authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","getRentQuote"):
+    require(token in rent_estimate,f"real estimate is missing authenticated API boundary: {token}")
+for token in ("/api/v1/public/calculator-policy","/api/v1/public/calculator?cashDepositRial"):
+    require(token in rent_api,f"real estimate must use central calculator API: {token}")
+for prohibited in ("MockPreview","mockTenantData","calculator-result","financing-approved","membership-payment-success"):
+    require(prohibited not in rent_estimate,f"real estimate cannot enter synthetic financial flow: {prohibited}")
+
+membership_status=read("apps/mobile/app/(tenant)/membership-status.tsx")
+require('router.push("/(tenant)/membership-status")' in home,"home must link actual membership status")
+for token in ("getMobileMembershipPlans","getMobileMembershipPurchases",'status!=="authenticated"',"Refunded","AwaitingPayment"):
+    require(token in membership_status,f"membership status route must remain authenticated and evidence-based: {token}")
+for prohibited in ("MockPreview","mockTenantData","membership-payment-success","contribution-payment-success"):
+    require(prohibited not in membership_status,f"membership status must not enter synthetic financial routes: {prohibited}")
+
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)

@@ -144,7 +144,7 @@ test("general settings do not report fixture service status or support contacts 
   assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
   const tabs = await readFile(new URL("../src/app/admin/settings/SettingsTabs.tsx", import.meta.url), "utf8");
   assert.ok(tabs.includes('dir="rtl"'));
-  assert.ok(tabs.includes('aria-current={href === activePath'));
+  assert.ok(tabs.includes('aria-current={href === currentPath'));
   for (const part of ["calculator","website","sms","integrations","financial-products","membership-plans"]) {
     const page = await readFile(new URL("../src/app/admin/settings/" + part + "/page.tsx", import.meta.url), "utf8");
     assert.ok(page.includes('SettingsTabs activePath="/admin/settings/' + part + '"'));
@@ -362,4 +362,54 @@ test("manual payment uses real destination and issuing bank selection without ch
   assert.match(page, /hasSelection&&<form/);
   assert.match(page, /در انتظار تطبیق و تأیید مالی/);
   assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
+});
+
+
+test("revenue and contract administration stay restricted to platform administrators",()=>{
+ const reader=staff({canReadBanks:true,canReadBrokerages:true},{canReadPaymentQueue:true});
+ for(const path of ["/admin/payments/revenue","/admin/partners/revenue-agreements","/admin/api/partners/revenue-agreements"]){
+   for(const method of ["GET","POST"])assert.equal(mayEnterAdminRoute(reader,path,method),false);
+ }
+ assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/partners/revenue-agreements","GET"),true);
+ assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/api/partners/revenue-agreements","POST"),true);
+});
+
+test("revenue is independent, admin-only, and preserves negative amounts exactly", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { signedRevenueRial } = await import("../src/lib/adminDashboardValues.ts");
+  assert.equal(signedRevenueRial("-9007199254740993"),"−۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳ ریال");
+  assert.equal(signedRevenueRial("0"),"۰ ریال");
+  assert.equal(signedRevenueRial("bad"),"نامشخص");
+  const a=staff({}, {canReadPaymentQueue:true});
+  assert.equal(mayEnterAdminRoute(a,"/admin/revenue","GET"),false);
+  assert.equal(mayEnterAdminRoute(a,"/admin/payments/revenue","GET"),false);
+  assert.equal(mayEnterAdminRoute({mode:"admin"},"/admin/revenue","GET"),true);
+  const sidebar=await readFile(new URL("../src/components/admin/AdminSidebar.tsx",import.meta.url),"utf8");
+  assert.ok(sidebar.includes('href: "/admin/revenue"'));
+  const page=await readFile(new URL("../src/app/admin/revenue/page.tsx",import.meta.url),"utf8");
+  assert.ok(page.includes('access.mode!=="admin"'));
+  assert.ok(page.includes("signedRevenueRial(item.amountRial)"));
+  const old=await readFile(new URL("../src/app/admin/payments/revenue/page.tsx",import.meta.url),"utf8");
+  assert.ok(old.includes('redirect("/admin/revenue"'));
+});
+
+test("admin navigation retains six shared settings tabs and a separate income tab", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = p => readFile(new URL("../src/" + p, import.meta.url), "utf8");
+  const sidebar = await source("components/admin/AdminSidebar.tsx");
+  assert.match(sidebar, /href: "\/admin\/revenue", label: "درآمدها"/);
+  assert.match(sidebar, /staffPaths\.includes\(item\.href\)/);
+  const tabs = await source("app/admin/settings/SettingsTabs.tsx");
+  assert.equal((tabs.match(/\["[^"]+", "\/admin\/settings(?:\/[^"]*)?"\]/g)??[]).length,6);
+  assert.match(tabs, /aria-current=/);
+  for(const path of ["calculator/rules/[id]","financial-products/[id]","financial-products/new","integrations/[id]","membership-plans/[id]","membership-plans/new","sms/templates/[id]","website/sections/[id]"]){
+    const page=await source("app/admin/settings/"+path+"/page.tsx");
+    assert.match(page, /<SettingsTabs activePath=/,path);
+    assert.doesNotMatch(page, /const tabs =/,path);
+  }
+  const revenue=await source("app/admin/revenue/page.tsx");
+  assert.ok(revenue.includes('href="/admin/partners?kind=banks"'));
+  assert.ok(revenue.includes('href="/admin/partners?kind=brokerages"'));
+  assert.ok(revenue.includes("href={url(1,code)}"));
+  assert.ok(revenue.includes("خالص درآمد همه منابع"));
 });

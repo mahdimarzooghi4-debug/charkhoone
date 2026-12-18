@@ -52,6 +52,11 @@ public static class DependencyInjection
         bool allowDevelopmentMocks = false,
         string databasePoolName = "Charkhoone.Postgres")
     {
+        // Both API and Worker share this registration. A binding requirement without a
+        // working catalog would prevent every new membership-required lease from progressing.
+        if (configuration.GetValue<bool>("MembershipUsage:Enabled") &&
+            !configuration.GetValue<bool>("AdminCatalog:Enabled"))
+            throw new InvalidOperationException("MembershipUsage requires AdminCatalog:Enabled.");
         ValidateExternalAdapterModes(configuration, allowDevelopmentMocks);
         services.AddSingleton<IOtpSmsTransport>(_ => SmsIrOtpTransport.FromConfiguration(configuration));
 
@@ -101,6 +106,11 @@ public static class DependencyInjection
         services.AddScoped<IBankFundingService, EfBankFundingService>();
         services.AddScoped<ITenantContributionFundingService, EfTenantContributionFundingService>();
         services.AddScoped<EfPaymentService>();
+        services.AddScoped<EfPartnerRevenuePostingService>();
+        services.AddScoped<EfCustomerRevenuePostingService>();
+        services.AddScoped<EfRevenueReversalService>();
+        services.AddScoped<EfMembershipReadService>();
+        services.AddScoped<EfMembershipUsageService>();
         services.AddScoped<IPaymentReconciliationService>(provider => provider.GetRequiredService<EfPaymentService>());
         services.AddScoped<IMonthlyObligationService>(provider => provider.GetRequiredService<EfPaymentService>());
         services.AddScoped<IMonthlyScheduleProvisioningService, EfMonthlyScheduleProvisioningService>();

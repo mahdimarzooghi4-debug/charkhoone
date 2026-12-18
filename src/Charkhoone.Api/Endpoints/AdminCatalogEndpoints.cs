@@ -184,13 +184,19 @@ internal static class AdminCatalogEndpoints
     {
         if(!Enabled(config))return Results.NotFound();
         if(await ResolveActor(principal,users,ct) is not { } actor)return Results.Forbid();
-        if(input.Id==Guid.Empty||input.Revision<1||input.Status is not ("Published" or "Suspended"))return Results.BadRequest();
-        var prior=input.Status=="Published"?"Draft":"Published";
+        if(input.Id==Guid.Empty||input.Revision<1||input.Status is not ("Published" or "Suspended" or "Deleted"))return Results.BadRequest();
+        
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        var count=await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE membership_plan_catalog SET "Status"={input.Status},"Revision"="Revision"+1
-            WHERE "Id"={input.Id} AND "Revision"={input.Revision} AND "Status"={prior}
-            """,ct);
+        var count=input.Status=="Deleted"
+            ?await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM membership_plan_catalog WHERE "Id"={input.Id} AND "Revision"={input.Revision} AND "Status"='Draft'
+                """,ct)
+            :await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE membership_plan_catalog SET "Status"={input.Status},"Revision"="Revision"+1
+                WHERE "Id"={input.Id} AND "Revision"={input.Revision}
+                  AND (({input.Status}='Published' AND "Status" IN ('Draft','Suspended'))
+                       OR ({input.Status}='Suspended' AND "Status"='Published'))
+                """,ct);
         if(count!=1)return Results.Conflict();
         Audit(db,actor,input.Id,clock.GetUtcNow(),"membership_catalog_status_changed","catalog_only:"+input.Status);
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);

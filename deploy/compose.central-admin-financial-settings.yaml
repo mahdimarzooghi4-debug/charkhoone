@@ -1,0 +1,15 @@
+# Apply to the EXISTING Charkhoone VPS compose after reviewed migration and grants.
+# Default-off: does not enable provider integrations or authorize deployment.
+services:
+  api:
+    environment:
+      PlatformSettings__Enabled: "${CHARKHOONE_PLATFORM_SETTINGS_ENABLED:-false}"
+      AdminCatalog__Enabled: "${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}"
+      MembershipUsage__Enabled: "${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}"
+  worker:
+    environment:
+      AdminCatalog__Enabled: "${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}"
+      MembershipUsage__Enabled: "${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_PARTNER_ORIGIN: "${CHARKHOONE_ADMIN_PARTNER_ORIGIN:-}"

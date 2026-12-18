@@ -45,3 +45,6 @@ export type SmsConfiguration={configured:boolean;registrationEnabled:boolean;tem
 export const readGeneralSettings=()=>readCatalog<SettingsSnapshot<GeneralSettings>>("general");
 export const readWebsiteSettings=()=>readCatalog<WebsiteSnapshots>("website");
 export const readSmsConfiguration=()=>readCatalog<SmsConfiguration>("sms");
+
+export type CalculatorPolicy={minDepositRial:number;maxDepositRial:number;minRentRial:number;maxRentRial:number;conversionRatio:number};
+export const readCalculatorPolicy=()=>readCatalog<SettingsSnapshot<CalculatorPolicy>>("calculator-policy");

@@ -6,6 +6,7 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -368,6 +369,14 @@ public sealed class AdminDashboardIntegrationTests
             Assert.Equal("Published",plan.GetProperty("status").GetString());
             Assert.Equal("9007199254740993",plan.GetProperty("capRial").GetString());
         }
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=2,status="Deleted"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=2,status="Suspended"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id,revision=3,status="Published"})).StatusCode);
+        var draftId=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/save",new {id=draftId,revision=0,name="Unused draft",uses=1,capRial="1",feeRial="0"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"membership-plans/status",new {id=draftId,revision=1,status="Deleted"})).StatusCode);
+        using(var listed=await ReadAsync(client,root+"membership-plans"))
+            Assert.Equal(id,Assert.Single(listed.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         var fid=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(root+"financial-products/draft",new {id=fid,bankDirectoryId=unlinked,title="Unlinked",interestTerms="Terms"})).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(root+"financial-products/draft",new {id=fid,bankDirectoryId=bank,title="New",interestTerms="Old terms"})).StatusCode);
@@ -406,6 +415,32 @@ public sealed class AdminDashboardIntegrationTests
         client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
         using var anonymous=enabled.CreateClient();
         const string root="/api/v1/pilot/settings/";
+        var calculator=new {revision=1,value=new {minDepositRial=100m,maxDepositRial=1000m,minRentRial=10m,maxRentRial=100m,conversionRatio=0.05m}};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PutAsJsonAsync(root+"calculator-policy",calculator)).StatusCode);
+        using(var calculation=await ReadAsync(client,root+"calculator?cashDepositRial=100&monthlyRentRial=10"))
+            Assert.Equal("300",calculation.RootElement.GetProperty("fullDepositRial").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(root+"calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
+        using(var response=await anonymous.GetAsync("/api/v1/public/calculator-policy"))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore == true);
+            using var policy=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(2,policy.RootElement.GetProperty("revision").GetInt32());
+            Assert.Equal(0.05m,policy.RootElement.GetProperty("value").GetProperty("conversionRatio").GetDecimal());
+        }
+        using(var calculation=await ReadAsync(anonymous,"/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=10"))
+            Assert.Equal("300",calculation.RootElement.GetProperty("fullDepositRial").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=101")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100.5&monthlyRentRial=10")).StatusCode);
+        using(var disabledFactory=isolated.Factory.WithWebHostBuilder(builder=>builder.UseSetting("PlatformSettings:Enabled","false")))
+        using(var disabled=disabledFactory.CreateClient())
+            Assert.Equal(HttpStatusCode.NotFound,(await disabled.GetAsync("/api/v1/public/calculator-policy")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(root+"revenue")).StatusCode);
+        using(var revenue=await ReadAsync(client,root+"revenue"))
+            Assert.False(revenue.RootElement.GetProperty("classifiedAccountsExist").GetBoolean());
         var general=new {revision=1,value=new {name="New platform",supportEmail="support@example.org",supportPhone="+982112345678",
             acceptNewCases=false,acceptNewRegistration=true,maintenance=false,maintenanceMessage=""}};
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(root+"general",general)).StatusCode);
@@ -428,6 +463,321 @@ public sealed class AdminDashboardIntegrationTests
         var finalDb=final.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
         Assert.Equal(0,await finalDb.CreditApplications.CountAsync());
         Assert.Equal(0,await finalDb.ExternalTransactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task RevenueReport_IncludesFourExplicitRevenueSources_ExcludesPrincipal_AndPreservesReversals()
+    {
+        const string admin="dashboard-admin-revenue";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        const string path="/api/v1/pilot/settings/revenue";
+        var codes=new[]{"platform-revenue-membership","platform-revenue-owner-fee","platform-revenue-bank-fee","platform-revenue-brokerage-share","test-frozen-principal","test-cash"};
+        var now=DateTimeOffset.UtcNow;
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var accounts=codes.Select(code=>new LedgerAccountRow {Id=Guid.NewGuid(),Code=code,Name=code,CreatedAtUtc=now}).ToArray();
+            db.LedgerAccounts.AddRange(accounts);
+            await db.SaveChangesAsync();
+            var journal=new JournalEntryRow {Id=Guid.NewGuid(),ReferenceId=Guid.NewGuid(),ReferenceType="Test",IdempotencyKey="test-revenue:"+Guid.NewGuid(),Description="Test balanced receipt",OccurredAtUtc=now,PostedAtUtc=now};
+            db.JournalEntries.Add(journal);
+            decimal[] credits=[100m,200m,300m,400m,10000m];
+            for(var i=0;i<credits.Length;i++)
+                db.JournalLines.Add(new JournalLineRow {Id=Guid.NewGuid(),JournalEntryId=journal.Id,LedgerAccountId=accounts[i].Id,CreditRial=credits[i]});
+            db.JournalLines.Add(new JournalLineRow {Id=Guid.NewGuid(),JournalEntryId=journal.Id,LedgerAccountId=accounts[5].Id,DebitRial=credits.Sum()});
+            await db.SaveChangesAsync();
+            var correction=new JournalEntryRow {Id=Guid.NewGuid(),ReferenceId=journal.ReferenceId,ReferenceType="Test",IdempotencyKey="test-correction:"+Guid.NewGuid(),Description="Test adjustment",OccurredAtUtc=now,PostedAtUtc=now};
+            db.JournalEntries.Add(correction);
+            db.JournalLines.AddRange(
+                new JournalLineRow {Id=Guid.NewGuid(),JournalEntryId=correction.Id,LedgerAccountId=accounts[2].Id,DebitRial=50m},
+                new JournalLineRow {Id=Guid.NewGuid(),JournalEntryId=correction.Id,LedgerAccountId=accounts[5].Id,CreditRial=50m});
+            await db.SaveChangesAsync();
+        }
+        using var report=await ReadAsync(client,path);
+        var root=report.RootElement;
+        Assert.True(root.GetProperty("allSourcesConfigured").GetBoolean());
+        Assert.Equal("100",root.GetProperty("membershipRial").GetString());
+        Assert.Equal("200",root.GetProperty("ownerFeeRial").GetString());
+        Assert.Equal("250",root.GetProperty("bankFeeRial").GetString());
+        Assert.Equal("400",root.GetProperty("brokerageShareRial").GetString());
+        Assert.Equal("950",root.GetProperty("totalRial").GetString());
+        Assert.Equal(5,root.GetProperty("items").GetArrayLength());
+        Assert.Equal(4,root.GetProperty("sources").GetArrayLength());
+        using var filtered=await ReadAsync(client,path+"?source=platform-revenue-bank-fee");
+        Assert.Equal(2,filtered.RootElement.GetProperty("items").GetArrayLength());
+        Assert.All(filtered.RootElement.GetProperty("items").EnumerateArray(),item=>Assert.Equal("platform-revenue-bank-fee",item.GetProperty("code").GetString()));
+        Assert.Equal("950",filtered.RootElement.GetProperty("totalRial").GetString());
+        Assert.Contains(filtered.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("amountRial").GetString()=="-50");
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"?source=test-frozen-principal")).StatusCode);
+    }
+
+    [Fact]
+    public async Task PartnerRevenueAgreements_SeparateRatesByPartnerAndContract()
+    {
+        const string admin="dashboard-admin-agreements";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var bank=Guid.NewGuid();
+        var broker=Guid.NewGuid();
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            db.Users.Add(new UserRow {Id=Guid.NewGuid(),OidcSubject=admin,CreatedAtUtc=DateTimeOffset.UtcNow});
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},'test-agreement-bank','Test bank')""");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO brokerage_partners ("Id","Name") VALUES ({broker},'Test brokerage')""");
+        }
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.UseSetting("AdminCatalog:Enabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        using var anonymous=enabled.CreateClient();
+        var bankPath=$"/api/v1/pilot/settings/revenue-agreements/banks/{bank}";
+        var brokerPath=$"/api/v1/pilot/settings/revenue-agreements/brokerages/{broker}";
+        object Agreement(string reference,string rate)=>new {id=Guid.NewGuid(),contractReference=reference,ratePercent=rate,startsOn="2026-12-18",endsOn="2027-12-18"};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PostAsJsonAsync(bankPath,Agreement("A","2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(bankPath,Agreement("A","2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(bankPath,Agreement("B","3"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(brokerPath,Agreement("A","2.5"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(bankPath,Agreement("A","4"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.PostAsJsonAsync(brokerPath,Agreement("C","101"))).StatusCode);
+        using var bankData=await ReadAsync(client,bankPath);
+        using var brokerData=await ReadAsync(client,brokerPath);
+        var bankItems=bankData.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2,bankItems.Length);
+        Assert.Equal("2.0000",bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="A").GetProperty("ratePercent").GetString());
+        var brokerageItem=Assert.Single(brokerData.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("2.5000",brokerageItem.GetProperty("ratePercent").GetString());
+        var bankA=bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="A").GetProperty("id").GetGuid();
+        var bankB=bankItems.Single(x=>x.GetProperty("contractReference").GetString()=="B").GetProperty("id").GetGuid();
+        var brokerageAgreement=brokerageItem.GetProperty("id").GetGuid();
+        var now=DateTimeOffset.Parse("2026-12-19T10:00:00Z");
+        var day=new DateOnly(2026,12,19);
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var posting=scope.ServiceProvider.GetRequiredService<EfPartnerRevenuePostingService>();
+            ExternalTransactionRow Receipt(Guid agreement,string operation,decimal amount,string reference)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=agreement,AggregateType=EfPartnerRevenuePostingService.EvidenceAggregate,
+                    OperationType=operation,Provider="test-only",ExternalReference=reference,AmountRial=amount,Currency="IRR",
+                    Status=ExternalTransactionStatus.Succeeded,IdempotencyKey=$"test-receipt-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var first=Receipt(bankA,EfPartnerRevenuePostingService.BankReceiptOperation,200,"fee-A");
+            var second=Receipt(bankB,EfPartnerRevenuePostingService.BankReceiptOperation,300,"fee-B");
+            var third=Receipt(brokerageAgreement,EfPartnerRevenuePostingService.BrokerageReceiptOperation,250,"fee-C");
+            var replay=Receipt(bankA,EfPartnerRevenuePostingService.BankReceiptOperation,200,"fee-A");
+            var principal=Receipt(bankA,"bank_principal_funding",10000,"principal");
+            db.ExternalTransactions.AddRange(first,second,third,replay,principal);
+            await db.SaveChangesAsync();
+            var evidence=new PartnerRevenueEvidence(first.Id,bankA,bank,day,10000m);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {AgreementId=bankB},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {PartnerId=broker},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {EligibleAmountRial=5000m},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {EligiblePaymentDate=day.AddYears(-1)},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostAsync(evidence with {ExternalTransactionId=principal.Id},now)).Outcome);
+            var posted=await posting.PostAsync(evidence,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,posted.Outcome);
+            var repeated=await posting.PostAsync(evidence,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,repeated.Outcome);
+            Assert.Equal(posted.JournalId,repeated.JournalId);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await posting.PostAsync(evidence with {ExternalTransactionId=replay.Id},now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostAsync(new(second.Id,bankB,bank,day,10000m),now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostAsync(new(third.Id,brokerageAgreement,broker,day,10000m),now)).Outcome);
+            Assert.Equal(3,await db.JournalEntries.CountAsync());
+            Assert.Equal(6,await db.JournalLines.CountAsync());
+        }
+        using var report=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(500m,decimal.Parse(report.RootElement.GetProperty("bankFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(250m,decimal.Parse(report.RootElement.GetProperty("brokerageShareRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(750m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(report.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("detail").GetString()=="B");
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var reversal=scope.ServiceProvider.GetRequiredService<EfRevenueReversalService>();
+            var originals=await (from j in db.JournalEntries.AsNoTracking()
+                join line in db.JournalLines.AsNoTracking() on j.Id equals line.JournalEntryId
+                join account in db.LedgerAccounts.AsNoTracking() on line.LedgerAccountId equals account.Id
+                where j.ReferenceType=="PartnerRevenueReceipt" && line.CreditRial>0 &&
+                    (account.Code=="platform-revenue-bank-fee"||account.Code=="platform-revenue-brokerage-share")
+                select new {j.Id,line.CreditRial}).ToListAsync();
+            Assert.Equal(3,originals.Count);
+            foreach(var entry in originals)
+            {
+                var id=Guid.NewGuid();
+                db.ExternalTransactions.Add(new ExternalTransactionRow {Id=id,AggregateId=entry.Id,
+                    AggregateType=EfRevenueReversalService.RefundAggregate,OperationType=EfRevenueReversalService.RefundOperation,
+                    Provider="test-only",ExternalReference=$"refund-{id:D}",AmountRial=entry.CreditRial,Currency="IRR",
+                    Status=ExternalTransactionStatus.Succeeded,IdempotencyKey=$"partner-refund-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now});
+                await db.SaveChangesAsync();
+                Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await reversal.ReverseAsync(entry.Id,id,now)).Outcome);
+            }
+            Assert.Equal(6,await db.JournalEntries.CountAsync());
+        }
+        using var net=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(0m,decimal.Parse(net.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+
+
+    }
+
+    [Fact]
+    public async Task CustomerRevenue_SnapshotsMembershipAndVerifiesOwnerFee()
+    {
+        const string admin="dashboard-admin-customer-revenue";
+        await using var isolated=new IsolatedQueueDatabase(
+            Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres");
+        await isolated.Factory.MigrateAsync();
+        var now=DateTimeOffset.Parse("2026-12-19T10:00:00Z");
+        var tenant=Guid.NewGuid();var owner=Guid.NewGuid();var plan=Guid.NewGuid();var contract=Guid.NewGuid();var purchaseId=Guid.NewGuid();
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var posting=scope.ServiceProvider.GetRequiredService<EfCustomerRevenuePostingService>();
+            var membershipRead=scope.ServiceProvider.GetRequiredService<EfMembershipReadService>();
+            db.Users.AddRange(new UserRow {Id=tenant,OidcSubject="test-membership-tenant",CreatedAtUtc=now},
+                new UserRow {Id=owner,OidcSubject="test-revenue-owner",CreatedAtUtc=now});
+            db.LeaseContracts.Add(new LeaseContractRow {Id=contract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
+                Status=Charkhoone.Domain.Contracts.LeaseContractStatus.Active,CreatedAtUtc=now,UpdatedAtUtc=now});
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO membership_plan_catalog ("Id","Revision","Name","Uses","CapRial","FeeRial","Status")
+                VALUES ({plan},2,'Test membership',2,100000,1000,'Published')
+                """);
+            Assert.Null(await posting.CapturePurchaseAsync(purchaseId,tenant,plan,1,now));
+            var captured=await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now);
+            Assert.NotNull(captured);
+            Assert.Equal(1000m,captured!.FeeRial);
+            Assert.Single(await membershipRead.PublishedAsync(1,default));
+            Assert.Equal("AwaitingPayment",Assert.Single(await membershipRead.PurchasesAsync(tenant,1,default)).Status);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE membership_plan_catalog SET "Status"='Suspended',"Revision"=3 WHERE "Id"={plan}
+                """);
+            Assert.Null(await posting.CapturePurchaseAsync(Guid.NewGuid(),tenant,plan,3,now));
+            Assert.Empty(await membershipRead.PublishedAsync(1,default));
+            Assert.Null(await posting.CapturePurchaseAsync(purchaseId,owner,plan,2,now));
+            Assert.Equal(1000m,(await posting.CapturePurchaseAsync(purchaseId,tenant,plan,2,now))!.FeeRial);
+
+            ExternalTransactionRow Receipt(Guid aggregateId,string aggregate,string operation,decimal amount,string externalReference,
+                ExternalTransactionStatus status=ExternalTransactionStatus.Succeeded)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=aggregateId,AggregateType=aggregate,OperationType=operation,
+                    Provider="test-only",ExternalReference=externalReference,AmountRial=amount,Currency="IRR",Status=status,
+                    IdempotencyKey=$"customer-revenue-test-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var membership=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"member-1");
+            var second=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"member-2");
+            var pending=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,1000,"pending",ExternalTransactionStatus.Pending);
+            var wrongFee=Receipt(purchaseId,EfCustomerRevenuePostingService.MembershipAggregate,EfCustomerRevenuePostingService.MembershipReceiptOperation,999,"wrong-fee");
+            var ownerReceipt=Receipt(contract,EfCustomerRevenuePostingService.OwnerAggregate,EfCustomerRevenuePostingService.OwnerReceiptOperation,50,"owner-1");
+            var principal=Receipt(contract,EfCustomerRevenuePostingService.OwnerAggregate,"bank_principal_funding",50,"principal");
+            db.ExternalTransactions.AddRange(membership,second,pending,wrongFee,ownerReceipt,principal);
+            await db.SaveChangesAsync();
+
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(pending.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(wrongFee.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostMembershipAsync(membership.Id,purchaseId,owner,now)).Outcome);
+            var posted=await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,posted.Outcome);
+            Assert.Equal("Active",Assert.Single(await membershipRead.PurchasesAsync(tenant,1,default)).Status);
+            Assert.Empty(await membershipRead.PurchasesAsync(owner,1,default));
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,(await posting.PostMembershipAsync(membership.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await posting.PostMembershipAsync(second.Id,purchaseId,tenant,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,tenant,10000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(principal.Id,contract,owner,10000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,20000m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,10001m,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,(await posting.PostOwnerAsync(ownerReceipt.Id,contract,owner,10001m,now)).Outcome);
+            Assert.Equal(2,await db.JournalEntries.CountAsync());
+            Assert.Equal(4,await db.JournalLines.CountAsync());
+        }
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("AdminCatalog:Enabled","true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0",admin);
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,DashboardRoles>());
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",admin);
+        const string purchasesPath="/api/v1/mobile/membership/purchases";
+        using(var anonymous=enabled.CreateClient())
+            Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(purchasesPath)).StatusCode);
+        using var tenantClient=enabled.CreateClient();
+        tenantClient.DefaultRequestHeaders.Add("X-Test-Subject","test-membership-tenant");
+        using var ownerClient=enabled.CreateClient();
+        ownerClient.DefaultRequestHeaders.Add("X-Test-Subject","test-revenue-owner");
+        using(var active=await ReadAsync(tenantClient,purchasesPath))
+            Assert.Equal("Active",Assert.Single(active.RootElement.GetProperty("items").EnumerateArray()).GetProperty("status").GetString());
+        using(var other=await ReadAsync(ownerClient,purchasesPath+"?tenantId="+tenant))
+            Assert.Empty(other.RootElement.GetProperty("items").EnumerateArray());
+        using(var plans=await ReadAsync(tenantClient,"/api/v1/mobile/membership/plans"))
+            Assert.Empty(plans.RootElement.GetProperty("items").EnumerateArray());
+        using var report=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(1000m,decimal.Parse(report.RootElement.GetProperty("membershipRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(50m,decimal.Parse(report.RootElement.GetProperty("ownerFeeRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1050m,decimal.Parse(report.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        await using(var scope=isolated.Factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            var reversal=scope.ServiceProvider.GetRequiredService<EfRevenueReversalService>();
+            var original=await db.JournalEntries.AsNoTracking().SingleAsync(j=>j.ReferenceType=="MembershipRevenueReceipt");
+            var ownerJournal=await db.JournalEntries.AsNoTracking().SingleAsync(j=>j.ReferenceType=="OwnerRevenueReceipt");
+            ExternalTransactionRow Refund(Guid journal,decimal amount,string reference,ExternalTransactionStatus status=ExternalTransactionStatus.Succeeded)
+            {
+                var id=Guid.NewGuid();
+                return new ExternalTransactionRow {Id=id,AggregateId=journal,AggregateType=EfRevenueReversalService.RefundAggregate,
+                    OperationType=EfRevenueReversalService.RefundOperation,Provider="test-only",ExternalReference=reference,AmountRial=amount,
+                    Currency="IRR",Status=status,IdempotencyKey=$"revenue-refund-test-{id:D}",CreatedAtUtc=now,UpdatedAtUtc=now};
+            }
+            var unconfirmed=Refund(original.Id,1000,"waiting",ExternalTransactionStatus.Pending);
+            var partial=Refund(original.Id,999,"partial");
+            var confirmed=Refund(original.Id,1000,"confirmed");
+            var repeat=Refund(original.Id,1000,"different-confirmation");
+            var ownerRefund=Refund(ownerJournal.Id,50,"owner-refund");
+            db.ExternalTransactions.AddRange(unconfirmed,partial,confirmed,repeat,ownerRefund);
+            await db.SaveChangesAsync();
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(original.Id,unconfirmed.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(original.Id,partial.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.InvalidEvidence,(await reversal.ReverseAsync(ownerJournal.Id,confirmed.Id,now)).Outcome);
+            var reversed=await reversal.ReverseAsync(original.Id,confirmed.Id,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,reversed.Outcome);
+            var replayed=await reversal.ReverseAsync(original.Id,confirmed.Id,now);
+            Assert.Equal(PartnerRevenuePostingOutcome.Existing,replayed.Outcome);
+            Assert.Equal(reversed.JournalId,replayed.JournalId);
+            Assert.Equal(PartnerRevenuePostingOutcome.Conflict,(await reversal.ReverseAsync(original.Id,repeat.Id,now)).Outcome);
+            Assert.Equal(PartnerRevenuePostingOutcome.Posted,(await reversal.ReverseAsync(ownerJournal.Id,ownerRefund.Id,now)).Outcome);
+            Assert.Equal(4,await db.JournalEntries.CountAsync());
+            Assert.Equal(8,await db.JournalLines.CountAsync());
+            Assert.Equal(original.Id,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==reversed.JournalId)).ReversalOfJournalEntryId);
+            Assert.Equal(original.Description,(await db.JournalEntries.AsNoTracking().SingleAsync(x=>x.Id==original.Id)).Description);
+        }
+        using(var refunded=await ReadAsync(tenantClient,purchasesPath))
+            Assert.Equal("Refunded",Assert.Single(refunded.RootElement.GetProperty("items").EnumerateArray()).GetProperty("status").GetString());
+        using var net=await ReadAsync(client,"/api/v1/pilot/settings/revenue");
+        Assert.Equal(0m,decimal.Parse(net.RootElement.GetProperty("totalRial").GetString()!,System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(net.RootElement.GetProperty("items").EnumerateArray(),item=>
+            item.GetProperty("referenceType").GetString()=="RevenueReceiptReversal"&&item.GetProperty("detail").GetString()=="Test membership"&&
+            item.GetProperty("reversalOfJournalEntryId").ValueKind==JsonValueKind.String);
+
     }
 
     private static ExternalTransactionRow Payment(DateTimeOffset date, ExternalTransactionStatus status)

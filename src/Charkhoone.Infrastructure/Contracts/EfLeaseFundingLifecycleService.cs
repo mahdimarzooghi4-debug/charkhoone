@@ -5,12 +5,14 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
+using Microsoft.Extensions.Configuration;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.Contracts;
 
-public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext)
+public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext,IConfiguration? configuration=null)
     : ILeaseFundingLifecycleService
 {
     private const string ActorId = "system:lease-funding-lifecycle";
@@ -207,6 +209,13 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
             {
                 await CommitAsync(cancellationToken);
                 return AdvancedOrNotReady(contract, appliedTransitions);
+            }
+
+            if(configuration?.GetValue<bool>("MembershipUsage:Enabled")==true &&
+                !await EfMembershipUsageService.HasValidBindingAsync(dbContext,allocation,contract.TenantUserId,cancellationToken))
+            {
+                await CommitAsync(cancellationToken);
+                return AdvancedOrNotReady(contract,appliedTransitions);
             }
 
             ApplyTransition(

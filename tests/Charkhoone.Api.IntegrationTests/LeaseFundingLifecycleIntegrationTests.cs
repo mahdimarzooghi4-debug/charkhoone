@@ -4,6 +4,8 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Contracts;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
+using Microsoft.Extensions.Configuration;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -202,16 +204,97 @@ public sealed class LeaseFundingLifecycleIntegrationTests(CharkhooneApiFactory f
                 && x.Action == "contract_activated"));
     }
 
+    [Fact]
+    public async Task PaidMembership_EnforcesCapAndCountBeforeActivation()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            ["MembershipUsage:Enabled"] = "true"
+        }).Build();
+        var first = await SeedFundingAsync(now, 0m, false);
+        Guid tenantId, applicationId;
+        await using(var db=CreateDbContext())
+        {
+            var contract=await db.LeaseContracts.SingleAsync(x=>x.Id==first.ContractId);
+            tenantId=contract.TenantUserId;
+            applicationId=contract.CreditApplicationId!.Value;
+            var result=await new EfLeaseFundingLifecycleService(db,config).AdvanceAsync(first.ContractId,now);
+            Assert.Equal(LeaseContractStatus.AwaitingCompletion,result.Status);
+        }
+        var second=await SeedFundingAsync(now,0m,false,existingTenantId:tenantId);
+        Guid secondApplicationId;
+        var lowPurchase=Guid.NewGuid();
+        var validPurchase=Guid.NewGuid();
+        var lowPlan=Guid.NewGuid();
+        var validPlan=Guid.NewGuid();
+        await using(var db=CreateDbContext())
+        {
+            secondApplicationId=(await db.LeaseContracts.SingleAsync(x=>x.Id==second.ContractId)).CreditApplicationId!.Value;
+            foreach(var appId in new[]{applicationId,secondApplicationId})
+                db.BankApprovals.Add(new BankApprovalRow{Id=Guid.NewGuid(),CreditApplicationId=appId,Provider="membership-bank",
+                    Status="Approved",MaximumEligibleLoanRial=700_000_000m,ApprovedLoanRial=700_000_000m,
+                    IdempotencyKey=$"membership-bank:{appId:D}",ExternalReference=$"approved:{appId:D}",
+                    CreatedAtUtc=now,UpdatedAtUtc=now});
+            await db.SaveChangesAsync();
+            foreach(var (plan,cap) in new[]{(lowPlan,600_000_000m),(validPlan,700_000_000m)})
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO membership_plan_catalog ("Id","Revision","Name","Uses","CapRial","FeeRial","Status")
+                    VALUES ({plan},1,'Membership fixture',1,{cap},1000,'Published')
+                    """);
+            var posting=new EfCustomerRevenuePostingService(db);
+            Assert.NotNull(await posting.CapturePurchaseAsync(lowPurchase,tenantId,lowPlan,1,now));
+            Assert.NotNull(await posting.CapturePurchaseAsync(validPurchase,tenantId,validPlan,1,now));
+            Assert.Equal(MembershipUsageOutcome.NotActive,(await new EfMembershipUsageService(db).UseAsync(tenantId,validPurchase,applicationId,now)).Outcome);
+            foreach(var purchase in new[]{lowPurchase,validPurchase})
+            {
+                var receiptId=Guid.NewGuid();
+                db.ExternalTransactions.Add(new ExternalTransactionRow{Id=receiptId,Provider="membership-receipt",
+                    OperationType=EfCustomerRevenuePostingService.MembershipReceiptOperation,
+                    AggregateType=EfCustomerRevenuePostingService.MembershipAggregate,AggregateId=purchase,
+                    Status=ExternalTransactionStatus.Succeeded,AmountRial=1000m,Currency="IRR",
+                    IdempotencyKey=$"membership-receipt:{receiptId:D}",ExternalReference=$"receipt:{receiptId:D}",
+                    CreatedAtUtc=now,UpdatedAtUtc=now});
+                await db.SaveChangesAsync();
+                await posting.PostMembershipAsync(receiptId,purchase,tenantId,now);
+            }
+        }
+        await using(var db=CreateDbContext())
+        {
+            var usage=new EfMembershipUsageService(db);
+            Assert.Equal(MembershipUsageOutcome.NotFound,(await usage.UseAsync(Guid.NewGuid(),validPurchase,applicationId,now)).Outcome);
+            Assert.Equal(MembershipUsageOutcome.OverCap,(await usage.UseAsync(tenantId,lowPurchase,applicationId,now)).Outcome);
+            var used=await usage.UseAsync(tenantId,validPurchase,applicationId,now);
+            Assert.Equal(MembershipUsageOutcome.Used,used.Outcome);
+            Assert.Equal(0,used.RemainingUses);
+            var replay=await usage.UseAsync(tenantId,validPurchase,applicationId,now);
+            Assert.Equal(MembershipUsageOutcome.Existing,replay.Outcome);
+            Assert.Equal(used.UsageId,replay.UsageId);
+            Assert.Equal(MembershipUsageOutcome.Conflict,(await usage.UseAsync(tenantId,lowPurchase,applicationId,now)).Outcome);
+            Assert.Equal(MembershipUsageOutcome.Exhausted,(await usage.UseAsync(tenantId,validPurchase,secondApplicationId,now)).Outcome);
+            var rows=await new EfMembershipReadService(db).PurchasesAsync(tenantId,1,default);
+            var status=Assert.Single(rows,x=>x.Id==validPurchase);
+            Assert.Equal(1,status.UsedCount);
+            Assert.Equal(0,status.RemainingUses);
+        }
+        await using(var db=CreateDbContext())
+        {
+            var result=await new EfLeaseFundingLifecycleService(db,config).AdvanceAsync(first.ContractId,now);
+            Assert.Equal(LeaseContractStatus.Active,result.Status);
+        }
+    }
+
     private async Task<Fixture> SeedFundingAsync(
         DateTimeOffset now,
         decimal tenantContributionRial,
         bool includeTenantEvidence,
         CreditApplicationStatus applicationStatus = CreditApplicationStatus.ApprovedFunded,
         bool includePrincipalEvidence = true,
-        bool includeTermsSnapshot = true)
+        bool includeTermsSnapshot = true,
+        Guid? existingTenantId = null)
     {
         var contractId = Guid.NewGuid();
-        var tenantId = Guid.NewGuid();
+        var tenantId = existingTenantId ?? Guid.NewGuid();
         var ownerId = Guid.NewGuid();
         var applicationId = Guid.NewGuid();
         var allocationId = Guid.NewGuid();
@@ -224,14 +307,14 @@ public sealed class LeaseFundingLifecycleIntegrationTests(CharkhooneApiFactory f
 
         await using var db = CreateDbContext();
 
-        db.Users.AddRange(
+        if(existingTenantId is null) db.Users.Add(
             new UserRow
             {
                 Id = tenantId,
                 OidcSubject = $"lease-funding-tenant-{tenantId:D}",
                 CreatedAtUtc = now.AddMonths(-1),
-            },
-            new UserRow
+            });
+        db.Users.Add(new UserRow
             {
                 Id = ownerId,
                 OidcSubject = $"lease-funding-owner-{ownerId:D}",

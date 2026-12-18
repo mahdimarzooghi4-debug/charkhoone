@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
 
-export type SidebarIconName = "home" | "personnel" | "plans" | "cases" | "payments" | "settings" | "logout";
+export type SidebarIconName = "home" | "personnel" | "plans" | "cases" | "payments" | "settings" | "revenue" | "logout";
 
 type NavItem = {
   href: string;
@@ -72,6 +72,10 @@ export function SidebarIcon({ name }: { name: SidebarIconName }) {
         <path d="M3 10h18" />
       </svg>
     );
+  }
+
+  if (name === "revenue") {
+    return <svg {...common}><path d="M4 19V5M4 19h16M8 16v-4M13 16V9M18 16V5" /></svg>;
   }
 
   if (name === "settings") {
