@@ -1,3 +1,4 @@
+import { readPublicPlatform } from "@/lib/publicPlatform";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
 import { ButtonLink } from "@/components/marketing/ButtonLink";
 
@@ -90,9 +91,12 @@ function EcosystemCard({ title, body, emphasized = false }: { title: string; bod
   );
 }
 
-export default function HomePage() {
+export default async function HomePage() {
+  const platform=await readPublicPlatform();
+  const website=platform?.website;
   return (
     <main className="ch-landing" data-node-id="631:474">
+      {platform?.maintenance && <p role="status">{platform.maintenanceMessage}</p>}
       <header className="ch-site-header" data-node-id="631:475">
         <BrandLogo className="ch-site-header__logo" />
 
@@ -114,9 +118,9 @@ export default function HomePage() {
           <span className="ch-eyebrow" data-node-id="631:524">
             پلتفرم یکپارچه خدمات مالی مسکن
           </span>
-          <h1 data-node-id="631:526">همراه مالک، حامی مستأجر</h1>
+          <h1 data-node-id="631:526">{website?.heroTitle??"همراه مالک، حامی مستأجر"}</h1>
           <p data-node-id="631:527">
-            چارخونه، مسیر تأمین اعتبار ودیعه، مدیریت پرداخت و ارتباط میان مستأجر، مالک و شرکای مالی را در یک بستر شفاف و یکپارچه ساده‌تر می‌کند.
+            {website?.heroBody??"چارخونه، مسیر تأمین اعتبار ودیعه، مدیریت پرداخت و ارتباط میان مستأجر، مالک و شرکای مالی را در یک بستر شفاف و یکپارچه ساده‌تر می‌کند."}
           </p>
           <div className="ch-hero__buttons" data-node-id="631:528">
             <ButtonLink variant="accent" href="/login" data-node-id="631:531">
@@ -149,7 +153,7 @@ export default function HomePage() {
 
       <section className="ch-dark-section" id="audiences" data-node-id="631:534">
         <div className="ch-section-heading ch-section-heading--light">
-          <h2 data-node-id="631:536">چارخونه برای چه کسانی است؟</h2>
+          <h2 data-node-id="631:536">{website?.audienceTitle??"چارخونه برای چه کسانی است؟"}</h2>
           <p data-node-id="631:537">یک زیرساخت مشترک برای بازیگران اصلی زنجیره مالی مسکن.</p>
         </div>
         <div className="ch-audience-grid" data-node-id="631:538">
@@ -167,7 +171,7 @@ export default function HomePage() {
 
       <section className="ch-light-section" id="how-it-works" data-node-id="631:551">
         <div className="ch-section-heading">
-          <h2 data-node-id="631:553">چارخونه چطور کار می‌کند؟</h2>
+          <h2 data-node-id="631:553">{website?.processTitle??"چارخونه چطور کار می‌کند؟"}</h2>
           <p data-node-id="631:554">از ثبت درخواست تا مدیریت منابع و پرداخت، همه‌چیز در یک مسیر یکپارچه انجام می‌شود.</p>
         </div>
         <div className="ch-step-grid" data-node-id="631:555">
@@ -188,7 +192,7 @@ export default function HomePage() {
       </section>
 
       <section className="ch-dark-section ch-why" data-node-id="631:584">
-        <h2 data-node-id="631:585">چرا چارخونه؟</h2>
+        <h2 data-node-id="631:585">{website?.benefitsTitle??"چرا چارخونه؟"}</h2>
         <div className="ch-benefit-grid" data-node-id="631:586">
           {benefits.map((benefit) => (
             <article className="ch-benefit-card" key={benefit.title}>
@@ -203,7 +207,7 @@ export default function HomePage() {
       </section>
 
       <section className="ch-final-cta" data-node-id="631:608">
-        <h2 data-node-id="631:609">خانه، با یک مسیر مالی مطمئن‌تر</h2>
+        <h2 data-node-id="631:609">{website?.ctaTitle??"خانه، با یک مسیر مالی مطمئن‌تر"}</h2>
         <p data-node-id="631:610">برای شروع، وارد حساب چارخونه شوید یا با شماره موبایل ثبت‌نام کنید.</p>
         <ButtonLink variant="accent" href="/login" data-node-id="631:612">
           ورود / ثبت‌نام
@@ -218,7 +222,7 @@ export default function HomePage() {
           </div>
 
           <div className="ch-footer-column" data-node-id="643:20">
-            <h3>چارخونه</h3>
+            <h3>{platform?.name??"چارخونه"}</h3>
             <a href="/terms">قوانین و مقررات</a>
             <a href="/privacy">حریم خصوصی</a>
           </div>
@@ -239,9 +243,9 @@ export default function HomePage() {
 
           <div className="ch-footer-column ch-footer-contact" data-node-id="685:10">
             <h3>تماس با ما</h3>
-            <span><img src={footerIcons.map} alt="" width={16} height={16} />تهران، خیابان انقلاب، خیابان رازی، کوچه شهبازیان، پلاک ۲۲</span>
-            <span><img src={footerIcons.phone} alt="" width={16} height={16} /><a href="tel:+982166485374" dir="ltr">۰۲۱۶۶۴۸۵۳۷۴</a></span>
-            <span><img src={footerIcons.mail} alt="" width={16} height={16} /><a href="mailto:info@char-khoone.ir" dir="ltr">info@char-khoone.ir</a></span>
+            <span><img src={footerIcons.map} alt="" width={16} height={16} />{website?.address??"تهران، خیابان انقلاب، خیابان رازی، کوچه شهبازیان، پلاک ۲۲"}</span>
+            <span><img src={footerIcons.phone} alt="" width={16} height={16} /><a href={`tel:${platform?.supportPhone??"+982166485374"}`} dir="ltr">{platform?.supportPhone??"۰۲۱۶۶۴۸۵۳۷۴"}</a></span>
+            <span><img src={footerIcons.mail} alt="" width={16} height={16} /><a href={`mailto:${platform?.supportEmail??"info@char-khoone.ir"}`} dir="ltr">{platform?.supportEmail??"info@char-khoone.ir"}</a></span>
             <div className="ch-footer-social" aria-label="شبکه‌های اجتماعی">
               <a href="#" aria-label="لینکدین"><img src={footerIcons.linkedin} alt="" width={16} height={16} /></a>
               <a href="#" aria-label="اینستاگرام"><img src={footerIcons.instagram} alt="" width={16} height={16} /></a>

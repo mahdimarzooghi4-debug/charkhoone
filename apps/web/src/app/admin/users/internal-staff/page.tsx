@@ -21,7 +21,9 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
   let staff: InternalStaffPage | undefined;
   let loadStatus: number | undefined;
   try { staff = await listInternalStaff(page); } catch (error) { loadStatus = error instanceof PilotApiError ? error.status : undefined; }
-  const account = staff ? await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage)) : undefined;
+  const scopedId = first(q.provisioningId);
+  const account = staff ? await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
+    scopedId !== undefined ? {id:scopedId,kind:"internal",partner:""} : undefined) : undefined;
   const grants = await Promise.all((staff?.items ?? []).map(async row => {
     try { return { id: row.id, grant: await readDirectoryGrant(row.id), unavailable: false }; }
     catch (error) { return { id: row.id, grant: undefined, unavailable: !(error instanceof PilotApiError && error.status === 404) }; }
@@ -83,11 +85,12 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
               operationKeys.map(key => {
                 const current = operationRows.find(entry => entry.id === row.id)?.items?.find(item => item.capability === key);
                 const allowed = current?.allowed ?? false;
+                if (key === "users.account.create" && !allowed) return <p key={key}>ایجاد حساب عمومی: غیرفعال</p>;
                 return <form key={key} action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">
                   <input type="hidden" name="action" value="operation"/><input type="hidden" name="id" value={row.id}/>
                   <input type="hidden" name="capability" value={key}/><input type="hidden" name="expectedRevision" value={current?.revision ?? 0}/>
                   <input type="hidden" name="allowed" value={String(!allowed)}/>
-                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : key === "users.account.create" ? "ایجاد حساب کاربر" : "مشاهده جزئیات پرونده"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
+                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : key === "users.account.create" ? "مجوز قدیمی ایجاد حساب عمومی (غیرفعال در اجرا)" : "مشاهده جزئیات پرونده"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
                   <button type="submit">{allowed ? "لغو اختیار" : "اعطای اختیار"}</button>
                 </form>;
               })}

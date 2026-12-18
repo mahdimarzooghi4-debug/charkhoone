@@ -56,8 +56,37 @@ public static class OtpRegistrationRuntime
         services.AddSingleton<IOtpIssuerOperations, OtpIssuerOperations>();
         services.AddSingleton(sp => new KeycloakOtpLoginFlowResolver(settings, evidenceClient, evidenceSecret,
             customerRole, allowedRoles, sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+        if (config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+        {
+            if (!config.GetValue<bool>("CentralAccountProvisioning:Enabled"))
+                throw new InvalidOperationException("Staff initial password requires central provisioning.");
+            // Explicit empty role list means no effective roles are permitted.
+            var roleSetting = config["IdentityOtp:StaffInitialPasswordAllowedRoleIds"];
+            if (roleSetting is null) throw new InvalidOperationException("Missing staff initial-password role policy.");
+            var admission = new StaffInitialPasswordAdmission(settings, List("IdentityOtp:StaffInitialPasswordClients"),
+                roleSetting.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), customerRole);
+            services.AddSingleton<IStaffInitialPasswordFlowResolver>(sp => new KeycloakStaffInitialPasswordFlowResolver(
+                settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+        }
+        if (config.GetValue<bool>("IdentityOtp:PartnerPhoneClaimsEnabled") && !config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+            throw new InvalidOperationException("Partner phone claims require verified onboarding.");
+        if (config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled") && !config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
+            throw new InvalidOperationException("Staff recovery requires staff login configuration.");
+        if (config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))
+        {
+            if (!config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+                throw new InvalidOperationException("Staff OTP login requires verified onboarding.");
+            services.AddSingleton(sp => new KeycloakStaffLoginFlowResolver(settings, evidenceClient, evidenceSecret,
+                List("IdentityOtp:StaffInitialPasswordClients"),
+                (config["IdentityOtp:StaffInitialPasswordAllowedRoleIds"] ?? "").Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), customerRole,
+                sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<PostgresVerifiedMobileRegistry>(),
+                config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled")));
+        }
         services.AddSingleton(sp => new KeycloakOtpRegistrationFlowResolver(settings, evidenceClient, evidenceSecret,
-            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>()));
+            sp.GetRequiredService<KeycloakOtpLoginFlowResolver>(), sp.GetService<IStaffInitialPasswordFlowResolver>(),
+            sp.GetService<KeycloakStaffLoginFlowResolver>()));
         services.AddSingleton<IOtpIssuerFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         services.AddSingleton<IOtpRegistrationFlowResolver>(sp => sp.GetRequiredService<KeycloakOtpRegistrationFlowResolver>());
         return true;
@@ -68,6 +97,18 @@ public static class OtpRegistrationRuntime
         endpoints.MapOtpIssuerBridgeCandidate();
         endpoints.MapOtpMobileLookupCandidate();
         endpoints.MapOtpRegistrationCandidate();
+        if (endpoints.ServiceProvider.GetService<IStaffInitialPasswordFlowResolver>() is not null)
+        {
+            endpoints.MapStaffInitialPasswordCandidate();
+            var config = endpoints.ServiceProvider.GetRequiredService<IConfiguration>();
+            var staffClients = (config["IdentityOtp:StaffInitialPasswordClients"] ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            endpoints.MapStaffPhoneClaimCandidate(staffClients);
+            if (config.GetValue<bool>("IdentityOtp:PartnerPhoneClaimsEnabled"))
+                endpoints.MapPartnerPhoneClaimCandidate(staffClients);
+            if (endpoints.ServiceProvider.GetService<KeycloakStaffLoginFlowResolver>() is not null)
+                endpoints.MapStaffLoginLookupCandidate(staffClients);
+        }
     }
 
     private sealed class OtpDatabase(NpgsqlDataSource source) : IDisposable, IAsyncDisposable

@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
 const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
@@ -11,6 +13,8 @@ const productMap = {
 type PageProps={params:Promise<{id:string}>};
 
 export default async function AdminFinancialProductManagePage({params}:PageProps){
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/financial-products" detail/>;
+
  const {id}=await params; const product=productMap[id as keyof typeof productMap]??productMap["deposit-housing"];
  return <section className="admin-settings admin-financial-products" data-node-id="872:899" data-name="Admin / Settings / Financial Products / Manage">
   <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت طرح‌ها و محصولات مالی، شرایط هر طرح، شریک ارائه‌دهنده و وضعیت انتشار</p></header>

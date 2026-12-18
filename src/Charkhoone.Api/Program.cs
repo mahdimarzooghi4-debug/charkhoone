@@ -77,10 +77,13 @@ builder.Services.AddSingleton(pilotOperationsOptions);
 builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Brokerages.EfCentralBrokerageRegistry>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralPartnerDirectory>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.RuntimePlatformSettings>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNominations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralAccountProvisioning>();
+builder.Services.AddScoped<Charkhoone.Api.Identity.ScopedStaffPhoneEvidence>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffPermissions>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffOperations>();
 builder.Services.AddAuthorization(options =>
@@ -191,7 +194,9 @@ api.MapMobileBootstrapEndpoints();
 api.MapMobileAccountEndpoints();
 api.MapContractEndpoints();
 api.MapPilotOperationsEndpoints();
+RuntimeSettingsEndpoints.MapPublic(api);
 api.MapPlatformUserEndpoints();
+api.MapCentralAccountProvisioningEndpoints();
 if (otpRegistrationEnabled) app.MapOtpRegistrationRuntime();
 
 app.Run();

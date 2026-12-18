@@ -88,7 +88,7 @@ final class OtpBridgeClient {
         body.put("flow", Map.of("realm", realm, "clientId", clientId, "sessionId", handle, "purpose", purpose));
         if (id != null) {
             body.put("challengeId", id.toString());
-            if (!"reserve".equals(operation) && !"complete".equals(operation))
+            if (!"reserve".equals(operation) && !"complete".equals(operation) && !"staff-initial-password/reserve".equals(operation) && !"staff-initial-password/claim-write".equals(operation) && !"staff-initial-password/confirm-password".equals(operation))
                 body.put("expectedRevision", revision);
         }
         if ("verify".equals(operation)) body.put("code", code);
@@ -98,14 +98,46 @@ final class OtpBridgeClient {
     }
 
     String identify(String realm, String clientId, String mobile) throws IOException, InterruptedException {
+        return identify("identify", realm, clientId, mobile);
+    }
+
+    String identifyStaff(String realm, String clientId, String mobile) throws IOException, InterruptedException {
+        return identify("staff-identify", realm, clientId, mobile);
+    }
+
+    private String identify(String operation, String realm, String clientId, String mobile) throws IOException, InterruptedException {
         var accessToken = token();
         if (accessToken == null) return null;
-        var body = read(HttpRequest.newBuilder(bridge.resolve("identify")).timeout(Duration.ofSeconds(15))
+        var body = read(HttpRequest.newBuilder(bridge.resolve(operation)).timeout(Duration.ofSeconds(15))
                 .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
                         Map.of("realm", realm, "clientId", clientId, "mobile", mobile)))).build());
         if (body == null || !(body.get("subject") instanceof String subject) || subject.isBlank()) return null;
         return subject;
+    }
+
+    String staffPhoneClaim(String realm, String clientId, String subject) throws IOException, InterruptedException {
+        var accessToken = token();
+        if (accessToken == null) return null;
+        var body = read(HttpRequest.newBuilder(bridge.resolve("staff-phone-claim")).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
+                        Map.of("realm", realm, "clientId", clientId, "subject", subject)))).build());
+        if (body == null || !subject.equals(body.get("subject")) ||
+                !(body.get("mobile") instanceof String mobile) || !mobile.matches("09[0-9]{9}")) return null;
+        return mobile;
+    }
+
+    String partnerPhoneClaim(String realm, String clientId, String subject, String category) throws IOException, InterruptedException {
+        var accessToken = token();
+        if (accessToken == null) return null;
+        var body = read(HttpRequest.newBuilder(bridge.resolve("partner-phone-claim")).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonSerialization.writeValueAsString(
+                        Map.of("realm", realm, "clientId", clientId, "subject", subject, "category", category)))).build());
+        if (body == null || !subject.equals(body.get("subject")) ||
+                !(body.get("mobile") instanceof String mobile) || !mobile.matches("09[0-9]{9}")) return null;
+        return mobile;
     }
 
     record Receipt(String status, UUID challengeId, long revision) {}
@@ -137,6 +169,33 @@ final class OtpBridgeClient {
             throws IOException, InterruptedException {
         return receipt(call(id == null ? "issue" : "resend", h.realm(), h.clientId(), h.value(),
                 "Registration", id, revision, null), id);
+    }
+
+    Receipt sendStaffInitialPassword(RegistrationSession.Handle h, UUID id, long revision)
+            throws IOException, InterruptedException {
+        return receipt(call(id == null ? "issue" : "resend", h.realm(), h.clientId(), h.value(),
+                "InitialPassword", id, revision, null), id);
+    }
+
+    String verifyStaffInitialPassword(RegistrationSession.Handle h, UUID id, long revision, String code)
+            throws IOException, InterruptedException {
+        var body = call("verify", h.realm(), h.clientId(), h.value(), "InitialPassword", id, revision, code);
+        return body != null && body.get("result") instanceof String result ? result : null;
+    }
+
+    boolean reserveStaffInitialPassword(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("staff-initial-password/reserve", h.realm(), h.clientId(), h.value(), "InitialPassword", id, 0, null);
+        return body != null && Boolean.TRUE.equals(body.get("reserved"));
+    }
+
+    boolean claimStaffPasswordWrite(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("staff-initial-password/claim-write", h.realm(), h.clientId(), h.value(), "InitialPassword", id, 0, null);
+        return body != null && Boolean.TRUE.equals(body.get("claimed"));
+    }
+
+    boolean confirmStaffPassword(RegistrationSession.Handle h, UUID id) throws IOException, InterruptedException {
+        var body = call("staff-initial-password/confirm-password", h.realm(), h.clientId(), h.value(), "InitialPassword", id, 0, null);
+        return body != null && Boolean.TRUE.equals(body.get("confirmed"));
     }
 
     String verifyRegistration(RegistrationSession.Handle h, UUID id, long revision, String code)

@@ -1,3 +1,4 @@
+using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,7 @@ namespace Charkhoone.Infrastructure.Brokerages;
 
 public sealed class CentralBrokerageEntry
 {
+    public int PartnerCode { get; set; }
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public bool IsActive { get; set; }
@@ -34,8 +36,8 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
     public async Task<IReadOnlyList<CentralBrokerageEntry>> ListAsync(int offset, int limit, CancellationToken ct) =>
         await db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
-            ORDER BY "Id" LIMIT {limit} OFFSET {offset}
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners
+            ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct);
 
     public async Task<CentralBrokeragePeoplePage?> ReadPeopleAsync(Guid brokerage, int offset, int limit, CancellationToken ct)
@@ -67,7 +69,7 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
 
         var entry = await db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners WHERE "Id" = {id} FOR UPDATE
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners WHERE "Id" = {id} FOR UPDATE
             """).SingleAsync(ct);
 
         if (!string.Equals(entry.Name, name, StringComparison.Ordinal))
@@ -95,7 +97,7 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         // Share the lock order with the existing delegated staff service.
         var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners
             WHERE "Id" = {brokerage} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (partner is null)
@@ -108,6 +110,9 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
                 AND length(trim("OidcSubject")) > 0) AS "Value"
             """).SingleAsync(ct);
         if (!exists) return new(CentralBrokerageMembershipOutcome.NotFound);
+        if (!await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db, target,
+            initialManager ? "brokerage-manager" : "partner-staff", brokerage, ct))
+            return new(CentralBrokerageMembershipOutcome.Conflict);
 
         var existing = await db.Database.SqlQuery<BrokerageStaffEntry>(
             $"""
@@ -173,7 +178,7 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
     private Task<CentralBrokerageEntry?> LockPartnerAsync(Guid brokerage, CancellationToken ct) =>
         db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners WHERE "Id" = {brokerage} FOR UPDATE
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners WHERE "Id" = {brokerage} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
 
     private Task<InitialActivationRecord?> ReadInitialActivationAsync(Guid brokerage, CancellationToken ct) =>
@@ -292,7 +297,7 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners
             WHERE "Id" = {brokerage} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (partner is null) return false;
@@ -333,7 +338,7 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var partner = await db.Database.SqlQuery<CentralBrokerageEntry>(
             $"""
-            SELECT "Id", "Name", "IsActive" FROM brokerage_partners
+            SELECT "Id", "Name", "IsActive", "PartnerCode" FROM brokerage_partners
             WHERE "Id" = {brokerage} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (partner is null) return false;

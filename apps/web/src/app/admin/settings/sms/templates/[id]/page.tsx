@@ -1,9 +1,13 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../../../UnavailableSettings";
 import Link from "next/link";
 
 const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function AdminSmsTemplateEditorPage({ params }: PageProps) {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/sms" detail/>;
+
   const { id } = await params;
   const title = id === "otp-login" ? "OTP ورود" : decodeURIComponent(id).replaceAll("-", " ");
   return <section className="admin-settings admin-sms" data-node-id="872:560" data-name="Admin / Settings / SMS / Template Editor">

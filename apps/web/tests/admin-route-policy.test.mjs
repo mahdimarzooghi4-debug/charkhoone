@@ -29,7 +29,7 @@ test("independent queue and directory grants, revocation and admin compatibility
   assert.equal(mayEnterAdminRoute(a,"/admin/payments/manual","GET"),false);
   assert.equal(mayEnterAdminRoute(a,"/admin/partners/people","GET"),false);
   assert.equal(mayEnterAdminRoute(staff({canReadBanks:true}),"/admin/payments","GET"),false);
-  assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),true);
+  assert.equal(mayEnterAdminRoute(parseAdminPanelAccess({mode:"admin"}),"/admin/api/users","POST"),false);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login","GET"),true);
   assert.equal(mayEnterAdminRoute({mode:"denied"},"/admin/login/anything","GET"),false);
 });
@@ -43,13 +43,17 @@ test("user directory read opens only the list, not account mutations or staff ma
   assert.equal(mayEnterAdminRoute(a,"/admin/users","POST"),false);
 });
 
-test("account create grant opens only explicit create form and action, not other mutations", () => {
+test("legacy account create grant cannot open unscoped provisioning", () => {
   const a = staff({}, {canCreateUser:true});
-  assert.deepEqual(staffPanelPaths(a), ["/admin","/admin/users"]);
-  assert.equal(mayEnterAdminRoute(a,"/admin/api/users","POST"),true);
-  assert.equal(mayEnterAdminRoute(a,"/admin/api/users/123/enabled","POST"),false);
-  assert.equal(mayEnterAdminRoute(a,"/admin/users/internal-staff","GET"),false);
-  assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users","POST"),false);
+  assert.deepEqual(a, {mode:"denied"});
+  assert.deepEqual(staffPanelPaths(a), []);
+  assert.equal(mayEnterAdminRoute(a,"/admin/api/users","POST"),false);
+  const reader = staff({}, {canCreateUser:true,canReadUserDirectory:true});
+  assert.equal(reader.operations.canCreateUser,false);
+  assert.deepEqual(staffPanelPaths(reader), ["/admin","/admin/users"]);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/api/users","POST"),false);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/api/users/123/enabled","POST"),false);
+  assert.equal(mayEnterAdminRoute(reader,"/admin/users/internal-staff","GET"),false);
 });
 
 test("case detail grant is separate from case queue and never opens reconciliation", () => {
@@ -70,11 +74,15 @@ test("Figma dashboard keeps unavailable data explicit and does not restore sampl
   for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
     assert.ok(source.includes(title), title);
   }
-  assert.ok(source.includes('const unavailable = "—"'));
+  assert.ok(source.includes("dashboardCount(data?.openCases)"));
+  assert.ok(source.includes("readAdminDashboard()"));
+  assert.ok(!source.includes('const unavailable = "—"'));
   for (const fixture of ["۱۲٬۸۴۰", "۴۲۳ پرونده", "۱۸۶ تراکنش", "۱.۸ میلیارد", "API-BANK-02", "STL-1405-431"]) {
     assert.ok(!source.includes(fixture), fixture);
   }
-  assert.ok(source.includes('disabled title="ثبت پرداخت دستی هنوز فعال نیست"'));
+  assert.ok(source.includes('href="/admin/payments/manual"'));
+  assert.ok(source.includes('/admin/partners#register-partner'));
+  assert.ok(source.includes('href="/admin/payments?status=ReconciliationRequired"'));
   assert.ok(source.includes('partnerRegistrationEnabled()'));
   assert.ok(source.indexOf('if (access.mode === "denied")') < source.indexOf('data-node-id="675:43"'));
   assert.ok(source.indexOf('if (access.mode === "staff")') < source.indexOf('data-node-id="675:43"'));
@@ -130,7 +138,7 @@ test("real partner management routes do not show historical preview fixtures", a
 test("general settings do not report fixture service status or support contacts as live", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../src/app/admin/settings/page.tsx", import.meta.url), "utf8");
-  assert.ok(source.includes('previewMode ? item.value : unavailable'));
+  assert.ok(source.includes('previewMode ? item.value : liveMetrics?.[index] ?? unavailable'));
   assert.ok(source.includes('previewMode ? item.status : "نامشخص"'));
   assert.ok(source.includes('previewMode ? "support@charkhooneh.ir" : ""'));
   assert.ok(source.includes('previewMode ? "مجاز" : unavailable'));
@@ -167,4 +175,158 @@ test("self identity activation is explicit, default-off, and cannot select anoth
   const route = await readFile(new URL("../src/app/admin/api/users/self-identity/route.ts", import.meta.url), "utf8");
   assert.ok(route.includes('pilotApiRequest<void>("/api/v1/mobile/account/activate", {method:"POST"})'));
   assert.ok(!route.includes("form.get("));
+});
+
+
+test("provisioned account handoff requires current enabled identity and exact category and partner", async () => {
+  const { scopedAppointmentTarget } = await import("../src/lib/adminProvisioningScope.ts");
+  const subject = "a136c6d2-667f-4b13-9864-b64f8b595f01";
+  const user = "b136c6d2-667f-4b13-9864-b64f8b595f02";
+  const partner = "c136c6d2-667f-4b13-9864-b64f8b595f03";
+  const other = "d136c6d2-667f-4b13-9864-b64f8b595f04";
+  for (const [category, kind, partnerId] of [["internal-staff","internal",null],["bank-manager","banks",partner],
+      ["organization-manager","organizations",partner],["brokerage-manager","brokerages",partner]]) {
+    const row = {category,partnerId,state:"created",activationState:"activated",accountState:"enabled",subject,internalUserId:user};
+    assert.equal(scopedAppointmentTarget(row,kind,partnerId??""),user);
+    for(const wrong of ["internal","banks","organizations","brokerages"].filter(x=>x!==kind))
+      assert.equal(scopedAppointmentTarget(row,wrong,partnerId??""),undefined);
+    assert.equal(scopedAppointmentTarget(row,kind,other),undefined);
+    for(const change of [{state:"unknown"},{activationState:"pending"},{activationState:"unknown"},
+      {accountState:"disabled"},{accountState:"unavailable"},{internalUserId:null},{subject:null},{category:"owner"}])
+      assert.equal(scopedAppointmentTarget({...row,...change},kind,partnerId??""),undefined);
+  }
+  const access = staff({}, {canReadUserDirectory:true});
+  assert.equal(mayEnterAdminRoute(access,"/admin/api/users/provisioning","POST"),false);
+  assert.equal(mayEnterAdminRoute(access,"/admin/users/internal-staff","GET"),false);
+});
+
+
+test("dashboard distinguishes empty authoritative data from unavailable data and preserves exact monetary text", async () => {
+  const { dashboardCount, dashboardRial } = await import("../src/lib/adminDashboardValues.ts");
+  assert.equal(dashboardCount(0), "۰");
+  assert.equal(dashboardCount(1250), "۱٬۲۵۰");
+  for (const invalid of [undefined, null, NaN, -1, "0", 1.25, Infinity])
+    assert.equal(dashboardCount(invalid), "نامشخص");
+  assert.equal(dashboardRial("0"), "۰ ریال");
+  assert.equal(dashboardRial("9007199254740993.125"), "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹۹۳٫۱۲۵ ریال");
+  assert.equal(dashboardRial(null), "نامشخص");
+});
+
+
+test("manual evidence form enters only a pending-evidence API, never a successful payment", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/app/admin/payments/manual/page.tsx", import.meta.url), "utf8");
+  const route = await readFile(new URL("../src/app/admin/api/pilot/manual-payments/route.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('action="/admin/api/pilot/manual-payments"'));
+  assert.ok(source.includes('name="receipt"'));
+  assert.ok(source.includes("در انتظار تطبیق و تأیید مالی"));
+  assert.ok(!source.includes('name="status"'));
+  assert.ok(route.includes('request.headers.get("origin") !== origin.origin'));
+  assert.ok(route.includes('"/api/v1/pilot/manual-payments"'));
+  assert.ok(!route.includes('status:"Succeeded"'));
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadPaymentQueue:true}),"/admin/api/pilot/manual-payments","POST"),false);
+});
+
+test("central user management follows the scoped onboarding contract and hides protected mutations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const directory = await readFile(new URL("../src/app/admin/users/page.tsx", import.meta.url), "utf8");
+  const provisioning = await readFile(new URL("../src/app/admin/users/AccountProvisioning.tsx", import.meta.url), "utf8");
+  assert.ok(directory.includes("/api/v1/admin/users/directory"));
+  assert.ok(directory.includes("/api/v1/internal-staff/operations/users"));
+  assert.ok(directory.includes('user.enabledAction === "enable" || user.enabledAction === "disable"'));
+  assert.ok(directory.includes('user.enabledAction === "onboarding"'));
+  assert.ok(directory.includes("user.isCurrent"));
+  assert.ok(provisioning.includes("listProvisioning(page)"));
+  assert.ok(provisioning.includes('record?.activationAvailable === true'));
+  assert.ok(provisioning.includes('record?.bindingAvailable === true'));
+  assert.ok(!provisioning.includes('name="password"'));
+  assert.ok(!provisioning.includes('name="otp"'));
+  assert.equal(mayEnterAdminRoute(staff({}, {canReadUserDirectory:true}),"/admin/api/users/provisioning","POST"),false);
+});
+
+test("live payment detail, settlement and reconciliation surfaces never render financial fixtures", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const read=(name)=>readFile(new URL("../src/app/admin/"+name,import.meta.url),"utf8");
+  const detail=await read("payments/[id]/page.tsx"), settlements=await read("payments/settlements/page.tsx"), reconciliation=await read("payments/reconciliation/page.tsx");
+  assert.ok(detail.includes("await getPilotPayment(id)"));
+  assert.ok(settlements.includes("await getPilotSettlements(kind,page)"));
+  assert.ok(reconciliation.includes("getPilotPayments(page,50,status)"));
+  assert.ok(reconciliation.includes("listManualEvidence(manualPage)"));
+  for (const page of [settlements,reconciliation]) {
+    assert.ok(!page.includes("usePreviewRows"));
+    assert.ok(!page.includes("method=\"post\""));
+    assert.ok(!page.includes("action=\""));
+  }
+  for(const name of ["payments/page.tsx","cases/page.tsx"]) assert.ok((await read(name)).includes("response.hasMore === true"));
+  const staffAccess=staff({}, {canReadPaymentQueue:true});
+  for(const path of ["/admin/payments/settlements","/admin/payments/reconciliation","/admin/payments/manual","/admin/payments/123"])
+    assert.equal(mayEnterAdminRoute(staffAccess,path,"GET"),false);
+});
+
+test("partner registration asks only for name and presents allocated codes rather than UUIDs", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const page=await readFile(new URL("../src/app/admin/partners/page.tsx",import.meta.url),"utf8");
+  const route=await readFile(new URL("../src/app/admin/api/partners/register/route.ts",import.meta.url),"utf8");
+  const lib=await readFile(new URL("../src/lib/adminPartnerDirectory.ts",import.meta.url),"utf8");
+  assert.ok(page.includes('type="hidden" name="id"'));
+  assert.ok(!page.includes('name="bankId"'));
+  assert.ok(page.includes("formatPartnerCode(item.partnerCode, kind)"));
+  assert.ok(!page.includes('>{item.id}</bdi>'));
+  assert.ok(route.includes('new Set(["kind", "id", "name"])'));
+  assert.ok(lib.includes('JSON.stringify({ name })'));
+});
+
+test("settings tabs, live read-only actions and all preview detail guards", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = path => readFile(new URL("../src/app/admin/settings/" + path, import.meta.url), "utf8");
+  const general = await source("page.tsx");
+  assert.ok(general.includes("await readSettingsHealth()"));
+  assert.ok(general.includes('<form action="/admin/settings" method="get">'));
+  assert.ok(general.includes('type="button" disabled>ذخیره اطلاعات'));
+  const calc = await source("calculator/page.tsx");
+  assert.ok(calc.includes('if (!isAdminPreviewMode()) return <LiveCalculator'));
+  assert.ok(calc.includes('await testSettingsCalculator(cash,rent)'));
+  assert.ok(calc.includes('method="get" action="/admin/settings/calculator"'));
+  const finance = await source("financial-products/page.tsx");
+  assert.ok(finance.includes('if (!isAdminPreviewMode()) return <LiveFinancialProducts'));
+  assert.ok(finance.includes('readSettingsPlans(page)'));
+  for (const route of [
+    "calculator/rules/[id]/page.tsx","website/sections/[id]/page.tsx","sms/templates/[id]/page.tsx","integrations/[id]/page.tsx",
+    "financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx"]) {
+    assert.ok((await source(route)).includes("if (!isAdminPreviewMode()) return <UnavailableSettings"),route);
+  }
+  assert.ok((await source("layout.tsx")).includes('readAdminPanelAccess()).mode !== "admin"'));
+});
+
+test("catalog mutations use exact origin, real admin endpoints and draft review", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const read=p=>readFile(new URL("../src/"+p,import.meta.url),"utf8");
+  const finance=await read("app/admin/settings/financial-products/page.tsx");
+  const members=await read("app/admin/settings/membership-plans/page.tsx");
+  const mutation=await read("app/admin/api/catalog/route.ts");
+  assert.ok(finance.includes("await readFinancialDraft(query.review)"));
+  assert.ok(finance.includes('name="approvalReference"'));
+  assert.ok(finance.includes('name="expectedTerms"'));
+  assert.ok(members.includes("await readMembershipPlans(page)"));
+  assert.ok(members.includes('name="revision"'));
+  assert.ok(mutation.includes('request.headers.get("origin")!==origin.origin'));
+  assert.ok(mutation.includes('if(isAdminPreviewMode())'));
+  assert.ok(mutation.includes('pilotApiRequest('));
+});
+
+test("operational general, site and SMS surfaces separate real controls from providers",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=p=>readFile(new URL("../src/"+p,import.meta.url),"utf8");
+  const general=await source("app/admin/settings/page.tsx");
+  const website=await source("app/admin/settings/website/page.tsx");
+  const sms=await source("app/admin/settings/sms/page.tsx");
+  const integrations=await source("app/admin/settings/integrations/page.tsx");
+  assert.ok(general.includes("await readGeneralSettings()"));
+  assert.ok(general.includes('name="acceptNewCases"'));
+  assert.ok(website.includes("await readWebsiteSettings()"));
+  assert.ok(website.includes('name="draftRevision"'));
+  assert.ok(sms.includes("await readSmsConfiguration()"));
+  assert.ok(integrations.includes("readSettingsHealth()"));
+  const proxy=await source("app/admin/api/settings/route.ts");
+  assert.ok(proxy.includes('request.headers.get("origin")!==origin.origin'));
 });

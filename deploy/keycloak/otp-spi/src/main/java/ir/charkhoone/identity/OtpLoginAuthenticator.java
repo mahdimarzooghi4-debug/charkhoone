@@ -32,6 +32,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     static final String PHONE_MODE = "charkhoone.otp.phone-mode";
     static final String IDENTIFIED_MOBILE = "charkhoone.otp.identified-mobile";
     static final String RECOVERY_MODE = "charkhoone.otp.recovery-mode";
+    static final String STAFF_LOGIN = "charkhoone.otp.staff-login";
+    static final String STAFF_RECOVERY_PROVEN = "charkhoone.otp.staff-recovery-proven";
     static final String RECOVERY_PROVEN_SUBJECT = "charkhoone.otp.recovery-proven-subject";
     static final String RECOVERY_PROVEN_MOBILE = "charkhoone.otp.recovery-proven-mobile";
 
@@ -72,19 +74,51 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 roles.stream().allMatch(r -> allowed.contains(r.getId()));
     }
 
+    static boolean staffLoginEnabled(RealmModel realm, String clientId) {
+        var clients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
+        return realm != null && "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_LOGIN_ENABLED")) &&
+                "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED")) &&
+                clients != null && Arrays.asList(clients.split(",")).contains(clientId) &&
+                OtpBridgeClient.configured(realm.getName()) != null;
+    }
+
+    static boolean staffRecoveryEnabled(RealmModel realm, String clientId) {
+        return staffLoginEnabled(realm, clientId) && recoveryEnabled(realm) &&
+                "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED"));
+    }
+
+    static boolean permittedStaff(RealmModel realm, UserModel user) {
+        var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
+        var roleIds = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS");
+        if (appId == null || roleIds == null || user == null || !user.isEnabled() ||
+                user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent()) return false;
+        var app = realm.getClientByClientId(appId);
+        if (app == null) return false;
+        var roles = Arrays.asList(roleIds.split(","));
+        return RoleUtils.getDeepUserRoleMappings(user).stream().allMatch(r ->
+                roles.contains(r.getId()) && !app.getId().equals(r.getContainerId()) &&
+                !"platform-admin".equals(r.getName()));
+    }
+
     private ActiveOtpSession.Evidence eligible(AuthenticationFlowContext context) {
         var e = ActiveOtpSession.capture(context);
         if (e == null || OtpBridgeClient.configured(e.realm()) == null) return null;
         var clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
-        if (clients == null || !Arrays.asList(clients.split(",")).contains(e.clientId()) ||
-                !permittedUser(context.getRealm(), context.getUser(),
-                        "true".equals(context.getAuthenticationSession().getAuthNote(PHONE_MODE)))) return null;
+        if (clients == null || !Arrays.asList(clients.split(",")).contains(e.clientId())) return null;
+        var auth = context.getAuthenticationSession();
+        if ("true".equals(auth.getAuthNote(STAFF_LOGIN))) {
+            if (!staffLoginEnabled(context.getRealm(), e.clientId()) ||
+                    !"true".equals(auth.getAuthNote(PHONE_MODE)) ||
+                    ("true".equals(auth.getAuthNote(RECOVERY_MODE)) && !staffRecoveryEnabled(context.getRealm(), e.clientId())) ||
+                    !permittedStaff(context.getRealm(), context.getUser())) return null;
+        } else if (!permittedUser(context.getRealm(), context.getUser(),
+                        "true".equals(auth.getAuthNote(PHONE_MODE)))) return null;
         return e;
     }
 
     private void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
-        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, PHONE_BLOCKED, PHONE_VERIFY_CLOSED, RECOVERY_MODE,
+        for (String note : List.of(OWNER, HANDLE, ID, REV, PHASE, PHONE_MODE, IDENTIFIED_MOBILE, UNRESOLVED, PHONE_BLOCKED, PHONE_VERIFY_CLOSED, RECOVERY_MODE, STAFF_LOGIN,
                 OtpSessionEvidenceResource.PURPOSE_NOTE))
             s.removeAuthNote(note);
     }
@@ -99,6 +133,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
                 .setAttribute("registrationEnabled", "phone".equals(phase) &&
                         RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
+                .setAttribute("staffInitialPasswordEnabled", "phone".equals(phase) &&
+                        StaffInitialPasswordFlow.enabled(c.getRealm(), c.getAuthenticationSession()))
                 .createForm("charkhoone-otp-login.ftl"));
     }
 
@@ -125,6 +161,10 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     @Override public void action(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
+        if (StaffInitialPasswordFlow.active(c)) {
+            StaffInitialPasswordFlow.action(c);
+            return;
+        }
         if (RegistrationFlow.active(c)) {
             RegistrationFlow.action(c, () -> clear(c));
             return;
@@ -133,6 +173,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             if (!phoneEnabled(c)) { deny(c); return; }
             if ("phone".equals(s.getAuthNote(PHASE))) {
                 var operations = c.getHttpRequest().getDecodedFormParameters().get("operation");
+                if (operations != null && operations.size() == 1 && "staff-initial-password".equals(operations.getFirst())) {
+                    StaffInitialPasswordFlow.begin(c); return;
+                }
                 if (operations != null && operations.size() == 1 && "register".equals(operations.getFirst())) {
                     RegistrationFlow.begin(c); return;
                 }
@@ -229,17 +272,25 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         boolean recovery = "recover".equals(fields.getFirst("operation"));
         if (recovery) s.setAuthNote(RECOVERY_MODE, "true");
         UserModel user = null;
+        boolean staff = false;
         try {
             var bridge = OtpBridgeClient.configured(c.getRealm().getName());
             var subject = bridge == null ? null : bridge.identify(c.getRealm().getName(),
                     s.getClient().getClientId(), mobile);
+            if (subject == null && bridge != null &&
+                    (recovery ? staffRecoveryEnabled(c.getRealm(), s.getClient().getClientId()) :
+                        staffLoginEnabled(c.getRealm(), s.getClient().getClientId()))) {
+                subject = bridge.identifyStaff(c.getRealm().getName(), s.getClient().getClientId(), mobile);
+                staff = subject != null;
+            }
             if (subject != null) user = c.getSession().users().getUserById(c.getRealm(), subject);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch (IOException | RuntimeException ex) {
             // Generic response, never log the number or reveal account existence.
         }
-        if (permittedUser(c.getRealm(), user, true)) {
+        if (staff ? permittedStaff(c.getRealm(), user) : permittedUser(c.getRealm(), user, true)) {
+            if (staff) s.setAuthNote(STAFF_LOGIN, "true");
             // Server-owned, normalized identifier for this authentication session only.
             // Never expose it to the browser or logs; clear it with the other OTP notes.
             s.setAuthNote(IDENTIFIED_MOBILE, mobile);
@@ -316,15 +367,19 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                     var originalMobile = s.getAuthNote(IDENTIFIED_MOBILE);
                     if (!e.equals(current) || originalMobile == null ||
                             !originalMobile.matches("09[0-9]{9}") ||
-                            !e.subject().equals(bridge.identify(e.realm(), e.clientId(), originalMobile))) {
+                            !e.subject().equals("true".equals(s.getAuthNote(STAFF_LOGIN))
+                                ? bridge.identifyStaff(e.realm(), e.clientId(), originalMobile)
+                                : bridge.identify(e.realm(), e.clientId(), originalMobile))) {
                         blockPhone(c, message); return;
                     }
+                    boolean staffRecovery = recovery && "true".equals(s.getAuthNote(STAFF_LOGIN));
                     clear(c);
                     if (recovery) {
                         var action = c.getRealm().getRequiredActionProviderByAlias("UPDATE_PASSWORD");
                         if (!recoveryEnabled(c.getRealm()) || action == null || !action.isEnabled()) { deny(c); return; }
                         s.setAuthNote(RECOVERY_PROVEN_SUBJECT, e.subject());
                         s.setAuthNote(RECOVERY_PROVEN_MOBILE, originalMobile);
+                        if (staffRecovery) s.setAuthNote(STAFF_RECOVERY_PROVEN, "true");
                         s.addRequiredAction("UPDATE_PASSWORD");
                         s.setAuthNote(org.keycloak.services.managers.AuthenticationManager.END_AFTER_REQUIRED_ACTIONS, "true");
                     }

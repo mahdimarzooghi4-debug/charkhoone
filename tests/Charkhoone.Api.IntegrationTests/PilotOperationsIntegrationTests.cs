@@ -194,6 +194,9 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
     [Fact]
     public async Task AllowlistedOperator_PaginatesRealPostgresQueue_ForAdminWeb()
     {
+        await using var isolated = new IsolatedQueueDatabase(_factory.ConnectionString);
+        var isolatedFactory = isolated.Factory;
+        await isolatedFactory.MigrateAsync();
         var now = DateTimeOffset.Parse("2199-09-18T23:45:00+00:00");
         var operatorSubject = $"pilot-web-operator-{Guid.NewGuid():D}";
         var newestApplicantId = Guid.NewGuid();
@@ -201,7 +204,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
         var newestApplicationId = Guid.NewGuid();
         var olderApplicationId = Guid.NewGuid();
 
-        await using (var seedScope = _factory.Services.CreateAsyncScope())
+        await using (var seedScope = isolatedFactory.Services.CreateAsyncScope())
         {
             var db = seedScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             db.Users.AddRange(
@@ -239,7 +242,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
 
         try
         {
-            using var pilotFactory = _factory.WithWebHostBuilder(builder =>
+            using var pilotFactory = isolatedFactory.WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("PilotOperations:Enabled", "true");
                 builder.UseSetting("PilotOperations:AllowedSubjects:0", operatorSubject);
@@ -257,6 +260,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
             {
                 Assert.Equal(1, firstDocument.RootElement.GetProperty("page").GetInt32());
                 Assert.Equal(1, firstDocument.RootElement.GetProperty("pageSize").GetInt32());
+                Assert.True(firstDocument.RootElement.GetProperty("hasMore").GetBoolean());
                 var items = firstDocument.RootElement.GetProperty("items");
                 Assert.Equal(1, items.GetArrayLength());
                 Assert.Equal(
@@ -281,6 +285,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
                 await secondPage.Content.ReadAsStringAsync()))
             {
                 Assert.Equal(2, secondDocument.RootElement.GetProperty("page").GetInt32());
+                Assert.False(secondDocument.RootElement.GetProperty("hasMore").GetBoolean());
                 var items = secondDocument.RootElement.GetProperty("items");
                 Assert.Equal(1, items.GetArrayLength());
                 Assert.Equal(
@@ -294,7 +299,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
         }
         finally
         {
-            await using var cleanupScope = _factory.Services.CreateAsyncScope();
+            await using var cleanupScope = isolatedFactory.Services.CreateAsyncScope();
             var db = cleanupScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             await db.CreditApplications
                 .Where(x => x.Id == newestApplicationId || x.Id == olderApplicationId)
@@ -539,6 +544,18 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
             Assert.Equal("pilot-payment-reference", item.GetProperty("externalReference").GetString());
             Assert.Equal("provider_timeout", item.GetProperty("reasonCode").GetString());
 
+            using var exactPage = JsonDocument.Parse(await client.GetStringAsync("/api/v1/pilot/payments?pageSize=1"));
+            Assert.Single(exactPage.RootElement.GetProperty("items").EnumerateArray());
+            Assert.False(exactPage.RootElement.GetProperty("hasMore").GetBoolean());
+            using var detail = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}"));
+            Assert.Equal(paymentInstructionId, detail.RootElement.GetProperty("paymentInstructionId").GetGuid());
+            Assert.Equal("1234567890123456.78", detail.RootElement.GetProperty("amountRial").GetString());
+            Assert.Equal("Unknown", detail.RootElement.GetProperty("externalTransactionStatus").GetString());
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/pilot/payments/{Guid.NewGuid():D}")).StatusCode);
+            using var outsider = pilotFactory.CreateClient();
+            outsider.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject + "-outsider");
+            Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/pilot/payments?page=2147483647")).StatusCode);
             var invalidStatus = await client.GetAsync(
                 "/api/v1/pilot/payments?status=DefinitelyNotAStatus");
             Assert.Equal(HttpStatusCode.BadRequest, invalidStatus.StatusCode);

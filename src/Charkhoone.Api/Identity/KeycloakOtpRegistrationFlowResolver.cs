@@ -16,19 +16,27 @@ public sealed class KeycloakOtpRegistrationFlowResolver : IOtpRegistrationFlowRe
     private readonly KeycloakOtpEvidenceClient evidenceClient;
     private readonly IOtpIssuerFlowResolver login;
     private readonly OtpIssuerBridgeOptions settings;
+    private readonly IStaffInitialPasswordFlowResolver? staff;
+    private readonly KeycloakStaffLoginFlowResolver? staffLogin;
 
     public KeycloakOtpRegistrationFlowResolver(OtpIssuerBridgeOptions settings, string evidenceClientId,
-        string evidenceClientSecret, IOtpIssuerFlowResolver login)
+        string evidenceClientSecret, IOtpIssuerFlowResolver login, IStaffInitialPasswordFlowResolver? staff = null,
+        KeycloakStaffLoginFlowResolver? staffLogin = null)
     {
         this.settings = settings;
         this.login = login;
+        this.staff = staff;
+        this.staffLogin = staffLogin;
         evidenceClient = new KeycloakOtpEvidenceClient(settings, evidenceClientId, evidenceClientSecret);
     }
 
     public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct) =>
         flow.Purpose == nameof(OtpPurpose.Registration)
             ? (await ResolveRegistrationAsync(flow, ct)) is { CreatedSubject: null } evidence ? evidence.Binding : null
-            : await login.ResolveAsync(flow, ct);
+            : flow.Purpose == nameof(OtpPurpose.InitialPassword)
+                ? staff is null ? null : await staff.ResolveAsync(flow, ct)
+                : (await login.ResolveAsync(flow, ct)) ??
+                    (staffLogin is null ? null : await staffLogin.ResolveAsync(flow, ct));
 
     public async Task<RegistrationFlowEvidence?> ResolveRegistrationAsync(OtpIssuerFlow flow, CancellationToken ct)
     {

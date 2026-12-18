@@ -1,3 +1,5 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../../../UnavailableSettings";
 import Link from "next/link";
 
 const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
@@ -5,6 +7,8 @@ const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/
 type PageProps = { params: Promise<{ id: string }> };
 
 export default async function AdminWebsiteSectionEditorPage({ params }: PageProps) {
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/website" detail/>;
+
   const { id } = await params;
   const sectionName = id === "hero" ? "Hero صفحه اصلی" : decodeURIComponent(id).replaceAll("-", " ");
   return (

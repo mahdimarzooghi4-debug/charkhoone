@@ -52,12 +52,15 @@ public static class InternalStaffRegistryEndpoints
     }
 
     private static async Task<IResult> BindAsync(Guid subject, HttpRequest request, ClaimsPrincipal principal,
-        IUserIdentityLookup users, EfInternalStaffRegistry registry, KeycloakAdminUsersClient keycloak,
+        IUserIdentityLookup users, EfInternalStaffRegistry registry, KeycloakAdminUsersClient keycloak, EfCentralAccountProvisioning provisioning,
         IConfiguration config, TimeProvider time, CancellationToken ct)
     {
         if (!config.GetValue<bool>("InternalStaffRegistry:IdentityBindingEnabled")) return Results.NotFound();
         if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
         if (subject == Guid.Empty || !Empty(request)) return Results.BadRequest();
+        if (await provisioning.IsProvisionedSubjectAsync(subject, ct) &&
+            !await provisioning.IsActivatedSubjectAsync(subject, ct))
+            return Results.Conflict(new { code = "verified_staff_onboarding_required" });
         var canonical = subject.ToString("D");
         // Bind only against the same explicitly configured HTTPS issuer realm.
         if (!Uri.TryCreate(config["Authentication:Authority"], UriKind.Absolute, out var authority) ||

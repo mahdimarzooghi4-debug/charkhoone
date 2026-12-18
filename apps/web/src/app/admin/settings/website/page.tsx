@@ -1,3 +1,6 @@
+import {readWebsiteSettings,type WebsiteSettings} from "@/lib/adminSettings";
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../UnavailableSettings";
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
 
@@ -11,7 +14,9 @@ const sections = [
   { id: "hero", name: "بخش آغازین", changed: "امروز ۱۰:۴۲" }, { id: "audiences", name: "مخاطبان", changed: "دیروز" }, { id: "how-it-works", name: "نحوه کار", changed: "۲ روز پیش" }, { id: "why-charkhoone", name: "چرا چارخونه", changed: "۴ روز پیش" }, { id: "download", name: "دانلود اپ", changed: "امروز ۰۹:۱۰" }, { id: "final-cta", name: "دعوت به اقدام نهایی", changed: "۵ روز پیش" }, { id: "footer", name: "پاورقی", changed: "هفته قبل" },
 ] as const;
 
-export default function AdminWebsiteSettingsPage() {
+export default async function AdminWebsiteSettingsPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
+  if (!isAdminPreviewMode()) return <LiveWebsite result={(await searchParams).result}/>;
+
   return (
     <section className="admin-settings admin-website" data-node-id="732:89" data-name="Admin / Settings / Website">
       <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت محتوای صفحه اصلی، لینک‌های دانلود، صفحات حقوقی، پیش‌نویس و انتشار نسخه سایت</p></header>
@@ -32,4 +37,14 @@ export default function AdminWebsiteSettingsPage() {
       <section className="admin-settings__panel admin-website__publish"><div className="admin-settings__panel-heading"><h2>انتشار سایت</h2><p>تغییرات ابتدا به‌صورت پیش‌نویس ذخیره می‌شوند و فقط با انتشار ادمین روی سایت اصلی اعمال خواهند شد.</p></div><div className="admin-website__publish-row"><b className="admin-settings__badge admin-settings__badge--success">نسخه ۱۴۰۵.۱۸</b><b className="admin-settings__badge admin-settings__badge--warning">۶ تغییر منتشرنشده</b><span>آخرین انتشار: امروز ۱۱:۱۵</span><button className="admin-settings__primary" type="button" disabled>انتشار تغییرات سایت</button></div><small>انتشار، نسخه جدید سایت را ثبت می‌کند و امکان برگشت به نسخه قبل باید در پیاده‌سازی حفظ شود.</small></section>
     </section>
   );
+}
+
+const editableFields:[keyof WebsiteSettings,string][]=[["heroTitle","عنوان اصلی"],["heroBody","متن معرفی"],["audienceTitle","عنوان مخاطبان"],["processTitle","عنوان مراحل"],["benefitsTitle","عنوان مزایا"],["ctaTitle","عنوان دعوت به اقدام"],["address","نشانی پاورقی"]];
+async function LiveWebsite({result}:{result:unknown}){
+  const settings=await readWebsiteSettings();if(!settings)return <UnavailableSettings path="/admin/settings/website"/>;
+  return <section className="admin-settings admin-website" dir="rtl"><header className="admin-settings__header"><h1>مدیریت سایت</h1></header><SettingsTabs activePath="/admin/settings/website"/>
+    {result==="saved"?<p role="status">عملیات ثبت شد.</p>:result==="error"?<p role="alert">عملیات تأیید نشد؛ نسخه را دوباره بررسی کنید.</p>:null}
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>پیش‌نویس محتوای سایت</h2><p>ذخیره پیش‌نویس سایت عمومی را تغییر نمی‌دهد.</p></div><form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="website"/><input type="hidden" name="revision" value={settings.draft.revision}/><div className="admin-settings__fields">{editableFields.map(([key,label])=><label key={key}><span>{label}</span><input name={key} maxLength={key==="heroBody"?600:key==="address"?400:120} required defaultValue={settings.draft.value[key]}/></label>)}</div><button className="admin-settings__primary" type="submit">ذخیره پیش‌نویس</button></form></section>
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>انتشار سایت</h2><p>نسخه منتشرشده: {settings.live.revision.toLocaleString("fa-IR")}</p></div><p>{settings.draft.value.heroTitle} — {settings.draft.value.heroBody}</p><form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="publish"/><input type="hidden" name="draftRevision" value={settings.draft.revision}/><input type="hidden" name="liveRevision" value={settings.live.revision}/><button type="submit" className="admin-settings__primary">انتشار پیش‌نویس ذخیره‌شده</button></form><a href="/" className="admin-settings__secondary">مشاهده سایت</a></section>
+  </section>;
 }

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
+using Charkhoone.Api.Identity;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
 using Microsoft.AspNetCore.Http.Features;
@@ -31,8 +32,8 @@ public static class InternalStaffPermissionEndpoints
 
     private static void Map(RouteGroupBuilder route, string path, InternalDirectory directory) =>
         route.MapGet(path, (int? page, int? pageSize, ClaimsPrincipal principal, IUserIdentityLookup users,
-            EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct) =>
-            ListAsync(directory, page, pageSize, principal, users, service, config, ct));
+            EfInternalStaffPermissions service, IConfiguration config, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
+            ListAsync(directory, page, pageSize, principal, users, service, config, phoneEvidence, ct));
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record PermissionRequest(bool? CanReadBanks, bool? CanReadOrganizations, bool? CanReadBrokerages);
@@ -120,15 +121,9 @@ public static class InternalStaffPermissionEndpoints
         _ => false
     };
 
-    private static string? VerifiedSubject(ClaimsPrincipal principal) =>
-        principal.Identity?.IsAuthenticated == true &&
-        string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) &&
-        !string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) &&
-        principal.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
-
     private static async Task<IResult> PanelAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
         EfInternalStaffPermissions service, EfInternalStaffOperations operations, IConfiguration config,
-        PilotOperationsOptions pilot, CancellationToken ct)
+        PilotOperationsOptions pilot, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct)
     {
         if (principal.Identity?.IsAuthenticated != true) return Results.Forbid();
         // This is a presentation context, not a grant or replacement for endpoint authorization.
@@ -139,7 +134,7 @@ public static class InternalStaffPermissionEndpoints
         var userDirectoryEnabled = InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config);
         var userCreateEnabled = InternalStaffOperationEndpoints.UserCreateRuntimeEnabled(config);
         if (!directoryEnabled && !operationsEnabled && !userDirectoryEnabled && !userCreateEnabled) return Results.NotFound();
-        if (VerifiedSubject(principal) is not { } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var effective = directoryEnabled ? await ReadAvailableAsync(actor, subject, service, config, ct) : null;
         IReadOnlyList<string> keys = operationsEnabled || userDirectoryEnabled || userCreateEnabled ? await operations.ReadEffectiveKeysAsync(actor, subject, ct) : [];
@@ -177,10 +172,10 @@ public static class InternalStaffPermissionEndpoints
     }
 
     private static async Task<IResult> EffectiveAccessAsync(ClaimsPrincipal principal, IUserIdentityLookup users,
-        EfInternalStaffPermissions service, IConfiguration config, CancellationToken ct)
+        EfInternalStaffPermissions service, IConfiguration config, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct)
     {
         if (!RuntimeEnabled(config)) return Results.NotFound();
-        if (VerifiedSubject(principal) is not { } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var effective = await ReadAvailableAsync(actor, subject, service, config, ct);
         return effective is null ? Results.NotFound() : Results.Ok(effective);
@@ -188,10 +183,10 @@ public static class InternalStaffPermissionEndpoints
 
     private static async Task<IResult> ListAsync(InternalDirectory directory, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup users, EfInternalStaffPermissions service,
-        IConfiguration config, CancellationToken ct)
+        IConfiguration config, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct)
     {
         if (!RuntimeEnabled(config) || !SourceEnabled(directory, config)) return Results.NotFound();
-        if (VerifiedSubject(principal) is not { } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var number = page ?? 1;
         var size = pageSize ?? 25;

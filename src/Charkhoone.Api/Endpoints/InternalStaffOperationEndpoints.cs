@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
+using Charkhoone.Api.Identity;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
 
@@ -32,8 +33,9 @@ public static class InternalStaffOperationEndpoints
     internal static bool UserDirectoryRuntimeEnabled(IConfiguration config) =>
         Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserDirectoryRuntimeEnabled");
 
-    internal static bool UserCreateRuntimeEnabled(IConfiguration config) =>
-        Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserCreateRuntimeEnabled");
+    // A legacy generic grant is not admission to the new scoped provisioning contract.
+    // Keep existing grant history; no configuration flag can reopen generic creation.
+    internal static bool UserCreateRuntimeEnabled(IConfiguration config) => false;
 
     private static async Task<Guid?> Actor(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
@@ -41,13 +43,10 @@ public static class InternalStaffOperationEndpoints
 
     internal static async Task<IResult> AuthorizeReadAsync(string capability, ClaimsPrincipal principal,
         IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config,
-        PilotOperationsOptions pilot, Func<Task<IResult>> read, CancellationToken ct)
+        PilotOperationsOptions pilot, ScopedStaffPhoneEvidence phoneEvidence, Func<Task<IResult>> read, CancellationToken ct)
     {
         if (!RuntimeEnabled(config, pilot)) return Results.NotFound();
-        if (principal.Identity?.IsAuthenticated != true ||
-            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
-            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         return await permissions.WithReadAccessAsync(actor, subject, capability, read, ct) ?? Results.NotFound();
     }

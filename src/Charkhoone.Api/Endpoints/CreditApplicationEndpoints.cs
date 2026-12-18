@@ -18,6 +18,7 @@ public static class CreditApplicationEndpoints
     public static RouteGroupBuilder MapCreditApplicationEndpoints(this RouteGroupBuilder api)
     {
         api.MapPost("/credit-applications", CreateCreditApplicationAsync)
+            .AddEndpointFilter(RuntimeIntakeGate.NewCaseFilter)
             .RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
             .WithName("CreateCreditApplication")

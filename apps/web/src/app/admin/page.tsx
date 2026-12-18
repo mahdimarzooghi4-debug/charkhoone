@@ -2,39 +2,17 @@ import Link from "next/link";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { partnerRegistrationEnabled } from "@/lib/adminPartnerDirectory";
+import { readAdminDashboard } from "@/lib/adminDashboard";
+import { dashboardCount, dashboardRial } from "@/lib/adminDashboardValues";
 
 export const dynamic = "force-dynamic";
-
-// The Figma values are illustration fixtures, not a live operational read model.
-// Preserve each metric slot without inventing a count, amount, warning or healthy status.
-const unavailable = "—";
-const metrics = [
-  { title: "در انتظار تسویه شرکا", note: "تسویه‌نشده با شرکای مالی" },
-  { title: "تراکنش‌های امروز", note: "پرداخت و تسویه ثبت‌شده", href: "/admin/payments" },
-  { title: "پرونده‌های در جریان", note: "تمام پرونده‌های باز پلتفرم", href: "/admin/cases" },
-  { title: "کاربران ثبت‌شده", note: "مالک و مستأجر", href: "/admin/users" },
-] as const;
-
-const actionRows = [
-  { title: "مغایرت مالی باز", note: "مشاهده صف پرداخت‌های نیازمند تطبیق", badge: "مالی", tone: "warning", href: "/admin/payments?status=ReconciliationRequired" },
-  { title: "اتصال API نیازمند بررسی", note: "وضعیت اتصال هنوز به داشبورد متصل نیست", badge: "API", tone: "danger" },
-  { title: "پیامک ناموفق", note: "وضعیت ارسال هنوز به داشبورد متصل نیست", badge: "SMS", tone: "warning" },
-] as const;
-
-const partnerRows = [
-  { title: "مانده در انتظار تسویه", note: "اطلاعات تسویه در دسترس نیست", badge: "مالی", tone: "warning" },
-  { title: "قراردادهای نزدیک انقضا", note: "اطلاعات انقضا در دسترس نیست", badge: "قرارداد", tone: "danger" },
-] as const;
 
 function SectionTitle({ title, note }: { title: string; note: string }) {
   return <div className="admin-dashboard__section-title"><h2>{title}</h2><p>{note}</p></div>;
 }
 
-function SummaryMetric({ title, note, href }: { title: string; note: string; href?: string }) {
-  const content = <><span>{title}</span><strong aria-label="داده در دسترس نیست">{unavailable}</strong><small>{note}</small></>;
-  return href
-    ? <Link className="admin-dashboard__metric" href={href}>{content}</Link>
-    : <article className="admin-dashboard__metric">{content}</article>;
+function SummaryMetric({ title, note, href, value }: { title: string; note: string; href: string; value: string }) {
+  return <Link className="admin-dashboard__metric" href={href}><span>{title}</span><strong>{value}</strong><small>{note}</small></Link>;
 }
 
 function ActionRow({ title, note, badge, tone, href, tall = false }: {
@@ -48,12 +26,19 @@ function ActionRow({ title, note, badge, tone, href, tall = false }: {
   return href ? <Link className={className} href={href}>{content}</Link> : <div className={className}>{content}</div>;
 }
 
-function MiniGrid({ labels }: { labels: readonly string[] }) {
-  return <div className={"admin-dashboard__mini-grid admin-dashboard__mini-grid--" + (labels.length === 4 ? "four" : "three")}>
-    {labels.map(label => <div className="admin-dashboard__mini" key={label}>
-      <small>{label}</small><strong aria-label="داده در دسترس نیست">{unavailable}</strong>
-    </div>)}
+function MiniGrid({ items }: { items: readonly { label: string; value: string; href: string }[] }) {
+  return <div className={"admin-dashboard__mini-grid admin-dashboard__mini-grid--" + (items.length === 4 ? "four" : "three")}>
+    {items.map(item => <Link className="admin-dashboard__mini" key={item.label} href={item.href}>
+      <small>{item.label}</small><strong>{item.value}</strong>
+    </Link>)}
   </div>;
+}
+
+function activityTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "نامشخص" : new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tehran",
+  }).format(date);
 }
 
 export default async function AdminDashboardPage() {
@@ -68,21 +53,22 @@ export default async function AdminDashboardPage() {
   </section>;
   const previewMode = isAdminPreviewMode();
   const canRegisterPartner = partnerRegistrationEnabled();
+  const data = await readAdminDashboard();
+  const metrics = [
+    { title: "در انتظار تسویه شرکا", note: "بازگشت اصل بانک ثبت‌شده و تکمیل‌نشده", value: dashboardCount(data?.pendingPartnerReturns), href: "#partner-settlement" },
+    { title: "تراکنش‌های امروز", note: "تراکنش خارجی ثبت‌شده امروز", value: dashboardCount(data?.todayTransactions), href: "/admin/payments" },
+    { title: "پرونده‌های در جریان", note: "پرونده‌های غیرنهایی پلتفرم", value: dashboardCount(data?.openCases), href: "/admin/cases" },
+    { title: "کاربران ثبت‌شده", note: "مالک و مستأجر با ثبت‌نام مستقل تأییدشده", value: dashboardCount(data?.registeredCustomers), href: "/admin/users" },
+  ];
   return (
     <section className="admin-dashboard admin-dashboard--figma" data-node-id="675:43" data-name="Admin / Dashboard">
       <header className="admin-dashboard__header" data-node-id="675:45">
         <div className="admin-dashboard__quick-actions" data-node-id="675:46">
           <div className="admin-dashboard__quick-buttons">
-            {previewMode
-              ? <Link href="/admin/payments/manual" className="admin-dashboard__button admin-dashboard__button--primary" aria-label="پیش‌نمایش ثبت پرداخت دستی">ثبت پرداخت دستی</Link>
-              : <button type="button" className="admin-dashboard__button admin-dashboard__button--primary" disabled title="ثبت پرداخت دستی هنوز فعال نیست">ثبت پرداخت دستی</button>}
-            {previewMode
-              ? <Link href="/admin/partners/new" className="admin-dashboard__button" aria-label="پیش‌نمایش افزودن همکار">افزودن همکار</Link>
-              : canRegisterPartner
-                ? <Link href="/admin/partners" className="admin-dashboard__button">افزودن همکار</Link>
-                : <button type="button" className="admin-dashboard__button" disabled title="ثبت همکار هنوز فعال نیست">افزودن همکار</button>}
+            <Link href="/admin/payments/manual" className="admin-dashboard__button admin-dashboard__button--primary">ثبت پرداخت دستی</Link>
+            <Link href={previewMode ? "/admin/partners/new" : canRegisterPartner ? "/admin/partners#register-partner" : "/admin/partners"} className="admin-dashboard__button">{previewMode || canRegisterPartner ? "افزودن همکار" : "مدیریت همکاران"}</Link>
           </div>
-          <small className="admin-dashboard__action-note">{previewMode ? "فرم‌های نمایشی؛ بدون ثبت واقعی" : canRegisterPartner ? "ثبت پرداخت دستی غیرفعال است" : "ثبت دستی و افزودن همکار فعلاً غیرفعال‌اند"}</small>
+          <small className="admin-dashboard__action-note">{previewMode ? "پیش‌نمایش؛ بدون ثبت واقعی" : "ثبت دستی به صورت مستند در انتظار تطبیق و تأیید مالی"}</small>
         </div>
         <div className="admin-dashboard__heading" data-node-id="675:51">
           <h1>داشبورد</h1>
@@ -90,46 +76,61 @@ export default async function AdminDashboardPage() {
         </div>
       </header>
 
+      {!data ? <p className="admin-dashboard__data-note" role="alert">{previewMode ? "پیش‌نمایش طراحی؛ داده عملیاتی خوانده نمی‌شود." : "داده‌های داشبورد در دسترس نیستند. اتصال یا مجوز سرویس را بررسی کنید."} <a href="/admin">تلاش مجدد</a></p> : null}
       <section className="admin-dashboard__metrics" data-node-id="675:54" aria-label="شاخص‌های مدیریتی">
         {metrics.map(metric => <SummaryMetric key={metric.title} {...metric} />)}
       </section>
 
       <div className="admin-dashboard__two-column" data-node-id="675:71">
-        <section className="admin-dashboard__panel">
+        <section className="admin-dashboard__panel" id="partner-settlement">
           <SectionTitle title="وضعیت مالی و قراردادی شرکا" note="مانده تسویه و قراردادهای نزدیک انقضا" />
           <div className="admin-dashboard__list admin-dashboard__list--partner">
-            {partnerRows.map(row => <ActionRow key={row.title} {...row} tall />)}
+            <ActionRow title="مانده در انتظار تسویه" note={dashboardRial(data?.pendingPartnerRial) + " · اصل بانک ثبت‌شده و تکمیل‌نشده"} badge="مالی" tone={data?.pendingPartnerReturns ? "warning" : "neutral"} tall href="/admin/payments" />
+            <ActionRow title="قراردادهای نزدیک انقضا" note={dashboardCount(data?.expiringContracts) + " · قرارداد فعال در ۳۰ روز آینده"} badge="قرارداد" tone={data?.expiringContracts ? "warning" : "neutral"} tall href="/admin/cases" />
           </div>
         </section>
         <section className="admin-dashboard__panel" data-node-id="675:72">
           <SectionTitle title="نیازمند اقدام" note="هشدارهای مالی و زیرساختی که تیم چارخونه باید پیگیری کند" />
           <div className="admin-dashboard__list">
-            {actionRows.map(row => <ActionRow key={row.title} {...row} />)}
+            <ActionRow title="مغایرت مالی باز" note={dashboardCount(data?.openReconciliation) + " · پرداخت نیازمند تطبیق"} badge="مالی" tone={data?.openReconciliation ? "warning" : "neutral"} href="/admin/payments?status=ReconciliationRequired" />
+            <ActionRow title="اتصال API" note={data ? "پاسخ داشبورد دریافت شد؛ سلامت شرکای بیرونی تأیید نشده است" : "اتصال یا مجوز نیازمند بررسی"} badge="API" tone={data ? "neutral" : "danger"} href="/admin/settings/integrations" />
+            <ActionRow title="پیامک ناموفق" note={dashboardCount(data?.unconfirmedOtpSends) + " · ارسال OTP با وضعیت عدم تأیید امروز"} badge="SMS" tone={data?.unconfirmedOtpSends ? "warning" : "neutral"} href="/admin/settings/sms" />
           </div>
         </section>
       </div>
 
       <div className="admin-dashboard__two-column admin-dashboard__two-column--compact">
         <section className="admin-dashboard__panel">
-          <SectionTitle title="عملکرد مالی امروز" note="خلاصه تسویه، مغایرت و ثبت‌های دستی امروز" />
-          <MiniGrid labels={["پرداخت دستی", "مغایرت باز", "تسویه انجام‌شده"]} />
+          <SectionTitle title="عملکرد مالی امروز" note="ثبت دستی، مغایرت باز و تسویه‌های تکمیل‌شده امروز" />
+          <MiniGrid items={[
+            {label: "پرداخت دستی", value: data?.manualToday === null ? "غیرفعال" : dashboardCount(data?.manualToday), href: "/admin/payments/manual"},
+            {label: "مغایرت باز", value: dashboardCount(data?.openReconciliation), href: "/admin/payments?status=ReconciliationRequired"},
+            {label: "تسویه انجام‌شده", value: dashboardCount(data?.completedToday), href: "/admin/payments"},
+          ]} />
         </section>
         <section className="admin-dashboard__panel">
-          <SectionTitle title="سلامت سرویس‌ها" note="وضعیت API، پیامک، سایت و ماشین‌حساب" />
-          <MiniGrid labels={["ماشین‌حساب", "سایت", "پیامک", "API"]} />
+          <SectionTitle title="سلامت سرویس‌ها" note="وضعیت مشاهده‌شده؛ پاسخ API یا ارسال تأییدنشده به‌تنهایی تضمین سلامت نیست" />
+          <MiniGrid items={[
+            {label: "ماشین‌حساب", value: "نامشخص", href: "/admin/settings/calculator"},
+            {label: "سایت", value: "مشاهده", href: "/"},
+            {label: "پیامک تأییدنشده", value: dashboardCount(data?.unconfirmedOtpSends), href: "/admin/settings/sms"},
+            {label: "API", value: data ? "پاسخ‌گو" : "نامشخص", href: "/admin/settings/integrations"},
+          ]} />
         </section>
       </div>
 
       <section className="admin-dashboard__panel admin-dashboard__activity-panel">
-        <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="آخرین رویدادهای مالی و زیرساختی ثبت‌شده در پلتفرم" />
+        <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="۱۰ رویداد آخر ثبت‌شده در تاریخچه ممیزی" />
         <div className="admin-dashboard__table-wrap">
           <table className="admin-dashboard__activity-table" aria-label="آخرین فعالیت‌های عملیاتی">
             <thead><tr>{["رویداد", "شناسه", "بخش", "زمان", "وضعیت"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-            <tbody><tr><td colSpan={5} className="admin-dashboard__empty-activity">منبع رویدادهای عملیاتی هنوز به داشبورد متصل نیست.</td></tr></tbody>
+            <tbody>{data && Array.isArray(data.activities) ? data.activities.length ? data.activities.map(item => <tr key={item.id}>
+              <td>{item.action}</td><td dir="ltr"><bdi>{item.aggregateId}</bdi></td><td>{item.aggregateType}</td><td>{activityTime(item.occurredAtUtc)}</td><td>ثبت‌شده</td>
+            </tr>) : <tr><td colSpan={5} className="admin-dashboard__empty-activity">هنوز رویدادی ثبت نشده است.</td></tr> : <tr><td colSpan={5} className="admin-dashboard__empty-activity">منبع رویدادهای عملیاتی در دسترس نیست.</td></tr>}</tbody>
           </table>
         </div>
       </section>
-      <p className="admin-dashboard__data-note">{previewMode ? "پیش‌نمایش طراحی؛ " : ""}علامت «—» به معنای در دسترس نبودن داده تأییدشده است، نه مقدار صفر یا سلامت سرویس.</p>
+      <p className="admin-dashboard__data-note">صفر یعنی منبع داده با موفقیت خوانده شده و رکوردی مطابق شاخص یافت نشده است. «نامشخص» یعنی داده یا وضعیت قابل تأیید نیست.</p>
     </section>
   );
 }

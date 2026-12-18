@@ -1,10 +1,14 @@
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import UnavailableSettings from "../../UnavailableSettings";
 import Link from "next/link";
 
 const tabs = [["عمومی","/admin/settings"],["ماشین‌حساب","/admin/settings/calculator"],["سایت","/admin/settings/website"],["پیامک","/admin/settings/sms"],["API","/admin/settings/integrations"],["طرح‌های مالی","/admin/settings/financial-products"],["طرح‌های عضویت","/admin/settings/membership-plans"]] as const;
 const metrics=[{label:"طرح‌های فعال",value:"۳ طرح",note:"قابل انتخاب در مرحله عضویت مستأجر"},{label:"پیش‌نویس",value:"۰ طرح",note:"در حال حاضر پیش‌نویسی وجود ندارد"},{label:"تعداد استفاده",value:"۱ تا ۳ بار",note:"بر اساس تعداد دفعات استفاده"},{label:"نیازمند بازبینی",value:"۰ طرح",note:"همه طرح‌های فعال منتشر شده‌اند"}] as const;
 const plans=[{id:"MEM-01",slug:"mem-01",name:"طرح ۱ بار استفاده",uses:"۱ بار",ceiling:"۵۰۰ میلیون",price:"۲٬۵۰۰٬۰۰۰ تومان"},{id:"MEM-02",slug:"mem-02",name:"طرح ۲ بار استفاده",uses:"۲ بار",ceiling:"۷۵۰ میلیون",price:"۴٬۰۰۰٬۰۰۰ تومان"},{id:"MEM-03",slug:"mem-03",name:"طرح ۳ بار استفاده",uses:"۳ بار",ceiling:"۱٬۰۰۰ میلیون",price:"۵٬۵۰۰٬۰۰۰ تومان"}] as const;
 
-export default function AdminMembershipPlanAddPage(){return <section className="admin-settings admin-membership" data-node-id="945:346" data-name="Admin / Settings / Membership Plans / Add">
+export default function AdminMembershipPlanAddPage(){
+  if (!isAdminPreviewMode()) return <UnavailableSettings path="/admin/settings/membership-plans" detail/>;
+return <section className="admin-settings admin-membership" data-node-id="945:346" data-name="Admin / Settings / Membership Plans / Add">
  <header className="admin-settings__header"><h1>تنظیمات</h1><p>تعریف طرح عضویت جدید، سقف تأمین مالی، تعداد استفاده و مبلغ حق عضویت</p></header>
  <nav className="admin-settings__tabs">{tabs.map(([label,href])=><Link className={`admin-settings__tab${href==="/admin/settings/membership-plans"?" admin-settings__tab--active":""}`} href={href} key={href}>{label}</Link>)}</nav>
  <section className="admin-settings__metrics">{metrics.map(item=><article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}</section>

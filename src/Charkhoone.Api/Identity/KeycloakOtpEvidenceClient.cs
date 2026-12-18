@@ -30,7 +30,7 @@ internal sealed class KeycloakOtpEvidenceClient : IDisposable
         evidenceUri = new Uri(settings.Authority + "/charkhoone-otp-evidence/");
     }
 
-    public async Task<T?> ReadAsync<T>(OtpIssuerFlow flow, string resource, CancellationToken ct) where T : class
+    public async Task<T?> ReadAsync<T>(object flow, string resource, CancellationToken ct) where T : class
     {
         try
         {

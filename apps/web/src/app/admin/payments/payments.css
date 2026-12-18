@@ -626,3 +626,17 @@
 .admin-payments__empty-state--compact { min-height: 0; padding: 42px 16px; gap: 8px; }
 .admin-payments__empty-state--compact h2 { font-size: 16px; }
 .admin-payments__empty-state--compact p { line-height: 1.6; }
+
+/* Operational payment sections reuse the existing central panel palette. */
+.admin-payments__real-table { width:100%; min-width:850px; border-collapse:collapse; direction:rtl; text-align:right; }
+.admin-payments__real-table th,.admin-payments__real-table td { border-bottom:1px solid var(--ch-color-border); padding:14px; vertical-align:top; font-size:12px; overflow-wrap:anywhere; }
+.admin-payments__real-table th { background:var(--ch-color-page); color:var(--ch-color-text-subtle); }
+.admin-payments__real-table small { display:block; margin-top:5px; color:var(--ch-color-text-subtle); }
+.admin-payments__real-table .admin-payments__real-empty { text-align:center; min-height:110px; height:110px; vertical-align:middle; }
+.admin-payments__leg { display:grid; gap:5px; justify-items:start; }
+.admin-payments__queue-heading { margin:12px 14px; font-size:14px; }
+.admin-payments__payment-link { color:var(--ch-color-primary); text-decoration:underline; text-underline-offset:3px; }
+.admin-payments__tabs { display:flex; flex-wrap:wrap; direction:rtl; width:100%; height:auto; min-height:42px; overflow:visible; align-items:center; gap:4px; padding:4px; }
+.admin-payments__tabs > a { flex: 0 1 152px; min-width:0; max-width:100%; padding-inline:8px; text-align:center; }
+.admin-payments__tabs > .admin-payments__manual { margin-inline-start:auto; }
+@media(max-width:760px){.admin-payments__tabs{display:flex;flex-wrap:wrap;}.admin-payments__tabs>a{min-width:0;flex:1 1 125px;}}

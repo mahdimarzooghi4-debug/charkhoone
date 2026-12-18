@@ -6,6 +6,9 @@ using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -93,6 +96,78 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.NotNull(page);
         Assert.Single(page.Items);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(organizations)).StatusCode);
+    }
+
+    [Fact]
+    public async Task PartnerCodes_BackfillExistingKeys_AndAllocateNameOnlyWithoutReuse()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        var before = "20261218110000_AddManualPaymentEvidence";
+        var legacy = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var subject = $"partner-directory-admin-{actor:D}";
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        await db.GetService<IMigrator>().MigrateAsync(before);
+        db.Users.Add(new UserRow {Id=actor,OidcSubject=subject,CreatedAtUtc=DateTimeOffset.UtcNow});
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({legacy},'legacy-provider-bank','Legacy bank');
+            INSERT INTO central_organization_directory ("Id","Name") VALUES ({legacy},'Legacy organization');
+            INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({legacy},'Legacy brokerage',true);
+            """);
+        await db.GetService<IMigrator>().MigrateAsync();
+        Assert.Equal("legacy-provider-bank",await db.Database.SqlQuery<string>(
+            $"""SELECT "BankId" AS "Value" FROM central_bank_directory WHERE "Id" = {legacy}""").SingleAsync());
+        using var enabled = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled","true");
+            builder.UseSetting("CentralBrokerageRegistry:Enabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,FixtureRole>());
+        });
+        using var admin = enabled.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject",subject);
+        foreach (var (kind,prefix) in new[] {("banks",1),("brokerages",2),("organizations",3)})
+        {
+            var path = $"/api/v1/admin/{kind}";
+            using var list = JsonDocument.Parse(await admin.GetStringAsync(path));
+            var previous = Assert.Single(list.RootElement.GetProperty("items").EnumerateArray(),x=>x.GetProperty("id").GetGuid()==legacy);
+            int oldCode = previous.GetProperty("partnerCode").GetInt32();
+            Assert.InRange(oldCode,prefix*1000000+1,(prefix+1)*1000000-1);
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            var name = new {name="Name-only partner"};
+            var pair = await Task.WhenAll(admin.PutAsJsonAsync($"{path}/{first:D}",name),admin.PutAsJsonAsync($"{path}/{first:D}",name));
+            Assert.Single(pair,x=>x.StatusCode==HttpStatusCode.Created);
+            Assert.Single(pair,x=>x.StatusCode==HttpStatusCode.OK);
+            var firstCodes = new List<int>();
+            foreach (var response in pair)
+            {
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                firstCodes.Add(json.RootElement.GetProperty("partnerCode").GetInt32());
+                if (kind=="banks") Assert.Equal($"central-directory:{first:D}",json.RootElement.GetProperty("bankId").GetString());
+            }
+            Assert.Equal(firstCodes[0],firstCodes[1]);
+            Assert.True(firstCodes[0]>oldCode);
+            using var another = await admin.PutAsJsonAsync($"{path}/{second:D}",new {name="Second name-only partner"});
+            Assert.Equal(HttpStatusCode.Created,another.StatusCode);
+            using var doc = JsonDocument.Parse(await another.Content.ReadAsStringAsync());
+            var code = doc.RootElement.GetProperty("partnerCode").GetInt32();
+            Assert.InRange(code,prefix*1000000+1,(prefix+1)*1000000-1);
+            Assert.True(code>firstCodes[0]);
+            Assert.Equal(HttpStatusCode.BadRequest,(await admin.PutAsJsonAsync($"{path}/{Guid.NewGuid():D}",new {name="Injected",partnerCode=code})).StatusCode);
+        }
+        var deletedCode = await db.Database.SqlQuery<int>($"""SELECT max("PartnerCode") AS "Value" FROM central_bank_directory""").SingleAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM central_bank_directory WHERE "PartnerCode" = {deletedCode}""");
+        using var afterDelete = await admin.PutAsJsonAsync($"/api/v1/admin/banks/{Guid.NewGuid():D}",new {name="After deletion"});
+        Assert.Equal(HttpStatusCode.Created, afterDelete.StatusCode);
+        using var afterDeleteJson = JsonDocument.Parse(await afterDelete.Content.ReadAsStringAsync());
+        Assert.True(afterDeleteJson.RootElement.GetProperty("partnerCode").GetInt32()>deletedCode);
+        // PostgreSQL protects code changes; the business key and relationships survive.
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(async () =>
+            await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE central_bank_directory SET "PartnerCode" = 1999999 WHERE "Id" = {legacy}"""));
+        Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM bank_loan_plan_versions WHERE "BankId" LIKE 'central-directory:%'""").SingleAsync());
     }
 
     [Fact]

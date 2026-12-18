@@ -97,7 +97,8 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
             if (root == null) return deny(403);
             var auth = root.getAuthenticationSession(client, tabId);
             if (auth == null || !input.get("purpose").equals(auth.getAuthNote(PURPOSE_NOTE)) ||
-                    auth.getAuthenticatedUser() == null) return deny(403);
+                    auth.getAuthenticatedUser() == null ||
+                    "true".equals(auth.getAuthNote(OtpLoginAuthenticator.STAFF_LOGIN))) return deny(403);
             boolean recovery = "PasswordRecovery".equals(input.get("purpose"));
             if (recovery != "true".equals(auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_MODE)) ||
                     (recovery && !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE)))) return deny(403);
@@ -125,6 +126,41 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         } catch (IllegalArgumentException ex) {
             return deny(403);
         }
+    }
+
+    @POST @Path("staff-login") @Consumes("application/json") @Produces("application/json")
+    public Response staffLogin(Map<String, Object> input) { return staffSession(input, false); }
+
+    @POST @Path("staff-recovery") @Consumes("application/json") @Produces("application/json")
+    public Response staffRecovery(Map<String, Object> input) { return staffSession(input, true); }
+
+    private Response staffSession(Map<String, Object> input, boolean recovery) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
+        var purpose = recovery ? "PasswordRecovery" : "Login";
+        if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
+                !realm.getName().equals(input.get("realm")) || !purpose.equals(input.get("purpose")) ||
+                !(input.get("clientId") instanceof String clientId) ||
+                !Arrays.asList(allowed.split(",")).contains(clientId) ||
+                !(recovery ? OtpLoginAuthenticator.staffRecoveryEnabled(realm, clientId) : OtpLoginAuthenticator.staffLoginEnabled(realm, clientId)) ||
+                !(input.get("sessionId") instanceof String handle)) return deny(403);
+        var auth = RegistrationSession.resolve(session, realm, clientId, handle);
+        if (auth == null || !purpose.equals(auth.getAuthNote(PURPOSE_NOTE)) ||
+                !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.STAFF_LOGIN)) ||
+                !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE)) ||
+                recovery != "true".equals(auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_MODE)) ||
+                auth.getAuthenticatedUser() == null) return deny(403);
+        var subject = auth.getAuthenticatedUser().getId();
+        var current = session.users().getUserById(realm, subject);
+        var mobile = auth.getAuthNote(OtpLoginAuthenticator.IDENTIFIED_MOBILE);
+        if (!OtpLoginAuthenticator.permittedStaff(realm, current) ||
+                mobile == null || !mobile.matches("09[0-9]{9}")) return deny(403);
+        var roles = RoleUtils.getDeepUserRoleMappings(current).stream().map(r -> r.getId()).distinct().sorted().toList();
+        return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
+                "purpose", purpose, "subject", subject, "mobile", mobile, "roleIds", roles))
+                .header("Cache-Control", "no-store").build();
     }
 
     @POST @Path("registration") @Consumes("application/json") @Produces("application/json")
@@ -161,6 +197,92 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
         } else if (auth.getAuthenticatedUser() != null ||
                 auth.getAuthNote(RegistrationSession.SUBJECT) != null) return deny(403);
         return Response.ok(evidence).header("Cache-Control", "no-store").build();
+    }
+
+    // Separate purpose; never accepts ordinary customer login/registration notes.
+    // The staff browser authenticator owns these notes. No endpoint writes them.
+    static final String STAFF_SUBJECT = "charkhoone.staff.initial.subject";
+    static final String STAFF_MOBILE = "charkhoone.staff.initial.mobile";
+    static final String STAFF_PHASE = "charkhoone.staff.initial.phase";
+
+    @POST @Path("staff-initial-password") @Consumes("application/json") @Produces("application/json")
+    public Response staffInitialPassword(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, 0);
+    }
+
+    @POST @Path("staff-initial-password-write") @Consumes("application/json") @Produces("application/json")
+    public Response staffInitialPasswordWrite(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, 1);
+    }
+
+    @POST @Path("staff-initial-password-confirm") @Consumes("application/json") @Produces("application/json")
+    public Response staffInitialPasswordConfirm(Map<String, Object> input) {
+        return staffInitialPasswordEvidence(input, 2);
+    }
+
+    private Response staffInitialPasswordEvidence(Map<String, Object> input, int phase) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        var clients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
+        var allowed = System.getenv("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS");
+        var rolePolicy = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS");
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED")) ||
+                clients == null || rolePolicy == null) return deny(404);
+        if (input == null || !input.keySet().equals(Set.of("realm", "clientId", "sessionId", "purpose")) ||
+                !realm.getName().equals(input.get("realm")) || !"InitialPassword".equals(input.get("purpose")) ||
+                !(input.get("clientId") instanceof String clientId) ||
+                !Arrays.asList(clients.split(",")).contains(clientId) ||
+                !Arrays.asList(allowed.split(",")).contains(clientId) ||
+                !(input.get("sessionId") instanceof String handle)) return deny(403);
+        var auth = RegistrationSession.resolve(session, realm, clientId, handle);
+        if (auth == null || auth.getAuthenticatedUser() != null ||
+                !"InitialPassword".equals(auth.getAuthNote(PURPOSE_NOTE)) ||
+                !(phase == 2 ? Set.of("password-written") : phase == 1 ? Set.of("verified") : Set.of("start", "code", "resend"))
+                    .contains(java.util.Objects.toString(auth.getAuthNote(STAFF_PHASE), "")))
+            return deny(403);
+        var subject = auth.getAuthNote(STAFF_SUBJECT);
+        var mobile = auth.getAuthNote(STAFF_MOBILE);
+        if (subject == null || mobile == null || !mobile.matches("09[0-9]{9}")) return deny(403);
+        try {
+            if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
+        } catch (IllegalArgumentException ex) { return deny(403); }
+        var user = session.users().getUserById(realm, subject);
+        if (!StaffInitialPasswordFlow.eligible(realm, user, phase == 2)) return deny(403);
+        var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
+        return Response.ok(Map.of("realm", realm.getName(), "clientId", clientId, "sessionId", handle,
+                "purpose", "InitialPassword", "subject", subject, "mobile", mobile, "disabled", true,
+                "roleIds", roles)).header("Cache-Control", "no-store").build();
+    }
+
+    // Fresh read-only preflight for an explicitly admitted central activation.
+    // No browser session, credential data or account mutation is exposed.
+    @POST @Path("staff-activation") @Consumes("application/json") @Produces("application/json")
+    public Response staffActivation(Map<String, Object> input) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED")) ||
+                !"true".equals(System.getenv("CHARKHOONE_STAFF_ACTIVATION_ENABLED"))) return deny(404);
+        if (input == null || !input.keySet().equals(Set.of("realm", "subject")) ||
+                !realm.getName().equals(input.get("realm")) ||
+                !(input.get("subject") instanceof String subject)) return deny(403);
+        try {
+            if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
+        } catch (IllegalArgumentException ex) { return deny(403); }
+        var user = session.users().getUserById(realm, subject);
+        if (!StaffInitialPasswordFlow.eligible(realm, user, true)) return deny(403);
+        var app = realm.getClientByClientId(System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT"));
+        var effective = RoleUtils.getDeepUserRoleMappings(user);
+        // Initial account activation is not a role grant. Never admit an
+        // account already carrying application roles or realm platform-admin.
+        if (app == null || effective.stream().anyMatch(r ->
+                app.getId().equals(r.getContainerId()) || "platform-admin".equals(r.getName())))
+            return deny(403);
+        return Response.ok(Map.of("realm", realm.getName(), "subject", subject,
+                "username", user.getUsername(), "disabled", true,
+                "roleIds", effective.stream().map(r -> r.getId()).distinct().sorted().toList()))
+                .header("Cache-Control", "no-store").build();
     }
 
     public static final class Factory implements RealmResourceProviderFactory {

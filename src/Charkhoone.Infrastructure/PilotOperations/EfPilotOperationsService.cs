@@ -48,9 +48,24 @@ public sealed class EfPilotOperationsService(
             .OrderByDescending(x => x.UpdatedAtUtc)
             .ThenBy(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+            .Take(query.PageSize + (query.IncludeLookahead ? 1 : 0))
             .ToListAsync(cancellationToken);
 
+        return await ProjectPaymentsAsync(payments, cancellationToken);
+    }
+
+    public async Task<PilotPaymentQueueItem?> GetPaymentAsync(Guid paymentId, CancellationToken cancellationToken = default)
+    {
+        if (paymentId == Guid.Empty) return null;
+        var payment = await dbContext.PaymentInstructions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == paymentId, cancellationToken);
+        if (payment is null) return null;
+        return (await ProjectPaymentsAsync([payment], cancellationToken)).Single();
+    }
+
+    private async Task<IReadOnlyList<PilotPaymentQueueItem>> ProjectPaymentsAsync(
+        List<PaymentInstructionRow> payments, CancellationToken cancellationToken)
+    {
         if (payments.Count == 0)
         {
             return Array.Empty<PilotPaymentQueueItem>();
@@ -150,7 +165,7 @@ public sealed class EfPilotOperationsService(
             .OrderByDescending(x => x.UpdatedAtUtc)
             .ThenBy(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+            .Take(query.PageSize + (query.IncludeLookahead ? 1 : 0))
             .ToListAsync(cancellationToken);
 
         if (applications.Count == 0)

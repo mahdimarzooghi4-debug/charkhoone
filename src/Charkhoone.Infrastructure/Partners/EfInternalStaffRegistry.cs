@@ -54,6 +54,8 @@ public sealed class EfInternalStaffRegistry(CharkhooneDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var subject = await LockUserAsync(target, ct);
         if (string.IsNullOrWhiteSpace(subject)) return new(NominationOutcome.NotFound);
+        if (!await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db, target, "internal-staff", null, ct))
+            return new(NominationOutcome.Conflict);
         var prior = await ReadAsync(id, ct);
         if (prior is not null)
             return prior.UserId == target && prior.CancelledAtUtc is null

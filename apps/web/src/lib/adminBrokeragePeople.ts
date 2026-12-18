@@ -1,7 +1,7 @@
 import { pilotApiRequest, isAdminPreviewMode } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
 export type BrokeragePerson = {userId:string;name:string|null;role:string|null;isActive:boolean};
-export type BrokeragePeople = {partner:{id:string;name:string;isActive:boolean};items:BrokeragePerson[];page:number;pageSize:number;hasMore:boolean;activationUserId:string|null;activationState:string|null};
+export type BrokeragePeople = {partner:{id:string;name:string;isActive:boolean;partnerCode?:number};items:BrokeragePerson[];page:number;pageSize:number;hasMore:boolean;activationUserId:string|null;activationState:string|null};
 export type BrokerageAction = "prepare-manager"|"preclear"|"authorize"|"revoke"|"suspend";
 export function brokeragePeopleEnabled() { return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_BROKERAGE_PEOPLE_ENABLED === "true"; }
 function base(id:string) { if (!brokeragePeopleEnabled() || !isUuid(id)) throw new Error("Unavailable"); return `/api/v1/admin/brokerages/${id}`; }

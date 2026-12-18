@@ -1,9 +1,7 @@
-using System.ComponentModel.DataAnnotations;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
@@ -11,78 +9,27 @@ using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Api.Endpoints;
 
-public static partial class PlatformUserEndpoints
+public static class PlatformUserEndpoints
 {
     public static RouteGroupBuilder MapPlatformUserEndpoints(this RouteGroupBuilder api)
     {
         var users = api.MapGroup("/admin/users")
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
 
-        users.MapGet("", SearchAsync);
+        users.MapGet("", LegacySearchAsync);
+        users.MapGet("/directory", DirectoryAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapGet("/{userId:guid}/protection-evidence", ReadProtectionEvidenceAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
-        users.MapPost("", CreateAsync)
+        users.MapPost("", () => Results.Conflict(new { code = "scoped_account_provisioning_required" }))
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPatch("/{userId:guid}/enabled", SetEnabledAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
 
         api.MapGet("/internal-staff/operations/users", StaffSearchAsync)
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
-        api.MapPost("/internal-staff/operations/users/create", StaffCreateAsync)
+        api.MapPost("/internal-staff/operations/users/create", () => Results.NotFound())
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
-    }
-
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record StaffCreateRequest(string? Username, string? Email, string? FirstName, string? LastName);
-
-    private static async Task<IResult> StaffCreateAsync(HttpRequest request, ClaimsPrincipal principal,
-        IUserIdentityLookup identity, EfInternalStaffOperations permissions, IConfiguration config,
-        KeycloakAdminUsersClient users, ILoggerFactory loggerFactory, TimeProvider time, CancellationToken ct)
-    {
-        if (!InternalStaffOperationEndpoints.UserCreateRuntimeEnabled(config)) return Results.NotFound();
-        if (principal.Identity?.IsAuthenticated != true ||
-            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
-            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
-            await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
-        if (!request.HasJsonContentType()) return Results.BadRequest();
-        StaffCreateRequest? input;
-        try { input = await request.ReadFromJsonAsync<StaffCreateRequest>(ct); }
-        catch (JsonException) { return Results.BadRequest(); }
-        catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
-        if (input is null) return Results.BadRequest();
-        var username = input.Username?.Trim();
-        var email = input.Email?.Trim();
-        var firstName = input.FirstName?.Trim();
-        var lastName = input.LastName?.Trim();
-        if (username is null || !ValidUsername().IsMatch(username)) return Results.BadRequest(new { code = "user_username_invalid" });
-        if (!string.IsNullOrEmpty(email) && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
-            return Results.BadRequest(new { code = "user_email_invalid" });
-        if (firstName?.Length > 100 || lastName?.Length > 100)
-            return Results.BadRequest(new { code = "user_name_too_long" });
-
-        var attempt = await permissions.AdmitUserCreateAsync(actor, subject, time.GetUtcNow(), ct);
-        if (attempt is null) return Results.NotFound();
-        // An admitted call may finish after revocation. Never retry or claim rollback on an uncertain provider result.
-        var outcome = "unknown";
-        try
-        {
-            var result = await CreateAsync(new CreatePlatformUserRequest(username, email, firstName, lastName),
-                principal, users, loggerFactory, ct);
-            outcome = result is IStatusCodeHttpResult status ? status.StatusCode switch
-            {
-                201 => "created",
-                409 => "conflict",
-                _ => "unknown"
-            } : "unknown";
-            return result;
-        }
-        finally
-        {
-            // Persist the result even if the browser disconnects; a missing result remains indeterminate.
-            await permissions.RecordUserCreateOutcomeAsync(attempt.Value, actor, outcome, time.GetUtcNow(), CancellationToken.None);
-        }
     }
 
     private static async Task<IResult> ReadProtectionEvidenceAsync(Guid userId, IConfiguration config,
@@ -104,13 +51,10 @@ public static partial class PlatformUserEndpoints
 
     private static async Task<IResult> StaffSearchAsync(string? search, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup identity, EfInternalStaffOperations permissions,
-        IConfiguration config, KeycloakAdminUsersClient users, CancellationToken ct)
+        IConfiguration config, KeycloakAdminUsersClient users, ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct)
     {
         if (!InternalStaffOperationEndpoints.UserDirectoryRuntimeEnabled(config)) return Results.NotFound();
-        if (principal.Identity?.IsAuthenticated != true ||
-            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
-            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+        if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await identity.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         var admission = await permissions.ReadAdmissionAsync(actor, subject, InternalStaffOperation.UserDirectoryRead, ct);
         if (admission is null) return Results.NotFound();
@@ -121,12 +65,24 @@ public static partial class PlatformUserEndpoints
         return result;
     }
 
+    private static Task<IResult> LegacySearchAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users, CancellationToken ct) =>
+        SearchAsync(search, page, pageSize, users, ct);
+
+    private static Task<IResult> DirectoryAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users,
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, HttpContext http, CancellationToken ct)
+    {
+        if (pageSize is > 25) return Task.FromResult<IResult>(Results.BadRequest());
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning);
+    }
+
     private static async Task<IResult> SearchAsync(
         string? search,
         int? page,
         int? pageSize,
         KeycloakAdminUsersClient users,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ClaimsPrincipal? principal = null,
+        IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null)
     {
         var term = search?.Trim();
         if (term?.Length > 120)
@@ -159,6 +115,27 @@ public static partial class PlatformUserEndpoints
             return IdentityUnavailable();
         }
 
+        if (result is not null && principal is not null && identity is not null && provisioning is not null)
+        {
+            var subject = principal.FindFirstValue("sub");
+            if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
+            var actor = await identity.FindInternalUserIdAsync(subject, cancellationToken);
+            var items = new List<object>();
+            foreach (var user in result.Items)
+            {
+                var valid = Guid.TryParse(user.Id, out var id) && id != Guid.Empty;
+                var current = string.Equals(subject, user.Id, StringComparison.OrdinalIgnoreCase);
+                var record = valid ? await provisioning.FindForSubjectAsync(id, cancellationToken) : null;
+                var restricted = !user.Enabled && (record is not null ||
+                    await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
+                items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName,
+                    user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
+                    provisioningCategory = record?.State == "created" ? record.Category : null,
+                    provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,
+                    enabledAction = !valid || current ? "none" : restricted ? "onboarding" : user.Enabled ? "disable" : "enable" });
+            }
+            return Results.Ok(new { items, result.Page, result.PageSize, result.HasMore });
+        }
         return result is null
             ? Results.Problem(
                 statusCode: StatusCodes.Status503ServiceUnavailable,
@@ -167,76 +144,12 @@ public static partial class PlatformUserEndpoints
             : Results.Ok(result);
     }
 
-    private static async Task<IResult> CreateAsync(
-        CreatePlatformUserRequest request,
-        ClaimsPrincipal principal,
-        KeycloakAdminUsersClient users,
-        ILoggerFactory loggerFactory,
-        CancellationToken cancellationToken)
-    {
-        var username = request.Username?.Trim();
-        var email = request.Email?.Trim();
-        var firstName = request.FirstName?.Trim();
-        var lastName = request.LastName?.Trim();
-
-        if (username is null || !ValidUsername().IsMatch(username))
-        {
-            return Results.BadRequest(new { code = "user_username_invalid" });
-        }
-
-        if (!string.IsNullOrEmpty(email) &&
-            (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
-        {
-            return Results.BadRequest(new { code = "user_email_invalid" });
-        }
-
-        if (firstName?.Length > 100 || lastName?.Length > 100)
-        {
-            return Results.BadRequest(new { code = "user_name_too_long" });
-        }
-
-        KeycloakUserMutationResult result;
-        try
-        {
-            result = await users.CreateAsync(
-                new CreateKeycloakUserRequest(username, email, firstName, lastName),
-                cancellationToken);
-        }
-        catch (HttpRequestException)
-        {
-            return IdentityUnavailable();
-        }
-        catch (JsonException)
-        {
-            return IdentityUnavailable();
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return IdentityUnavailable();
-        }
-        var actor = principal.FindFirst("sub")?.Value ?? "unknown";
-        loggerFactory.CreateLogger("PlatformUserAdministration").LogInformation(
-            "User administration create action by {ActorSubject} for {Username} returned {Outcome}",
-            actor,
-            username,
-            result);
-
-        return result switch
-        {
-            KeycloakUserMutationResult.Succeeded => Results.Json(
-                new { username, requiresPasswordSetup = true },
-                statusCode: StatusCodes.Status201Created),
-            KeycloakUserMutationResult.Conflict => Results.Conflict(new { code = "user_username_conflict" }),
-            KeycloakUserMutationResult.NotConfigured => IdentityUnavailable(),
-            _ => IdentityUnavailable(),
-        };
-    }
-
     private static async Task<IResult> SetEnabledAsync(
         Guid userId,
         HttpRequest request,
         ClaimsPrincipal principal,
         KeycloakAdminUsersClient users,
+        EfCentralAccountProvisioning provisioning,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -258,10 +171,13 @@ public static partial class PlatformUserEndpoints
             return Results.Conflict(new { code = "cannot_disable_current_operator" });
         }
 
+        if (enabled && await provisioning.IsProvisionedSubjectAsync(userId, cancellationToken))
+            return Results.Conflict(new { code = "verified_staff_onboarding_required" });
+
         KeycloakUserMutationResult result;
         try
         {
-            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken);
+            result = await users.SetEnabledAsync(userId.ToString("D"), enabled, cancellationToken, provisioning.IsReservedUsernameAsync);
         }
         catch (HttpRequestException)
         {
@@ -286,6 +202,7 @@ public static partial class PlatformUserEndpoints
         {
             KeycloakUserMutationResult.Succeeded => Results.NoContent(),
             KeycloakUserMutationResult.NotFound => Results.NotFound(new { code = "identity_user_not_found" }),
+            KeycloakUserMutationResult.Conflict => Results.Conflict(new { code = "verified_staff_onboarding_required" }),
             _ => IdentityUnavailable(),
         };
     }
@@ -295,15 +212,7 @@ public static partial class PlatformUserEndpoints
         title: "Keycloak user administration is not configured or available.",
         extensions: new Dictionary<string, object?> { ["code"] = "identity_admin_unavailable" });
 
-    [GeneratedRegex("^[A-Za-z0-9._@+\\-]{3,120}$", RegexOptions.CultureInvariant)]
-    private static partial Regex ValidUsername();
 }
-
-public sealed record CreatePlatformUserRequest(
-    string? Username,
-    string? Email,
-    string? FirstName,
-    string? LastName);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetPlatformUserEnabledRequest(bool? Enabled);

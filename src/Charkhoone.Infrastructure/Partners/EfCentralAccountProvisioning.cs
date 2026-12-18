@@ -1,0 +1,243 @@
+using System.Security.Cryptography;
+using System.Text;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Charkhoone.Infrastructure.Partners;
+
+public sealed class CentralAccountProvisioningEntry
+{
+    public Guid Id { get; set; }
+    public string Category { get; set; } = "";
+    public Guid? BankId { get; set; }
+    public Guid? OrganizationId { get; set; }
+    public Guid? BrokerageId { get; set; }
+    public Guid ActorId { get; set; }
+    public string PayloadHash { get; set; } = "";
+    public string UsernameHash { get; set; } = "";
+    public string ExpectedMobile { get; set; } = "";
+    public string State { get; set; } = "";
+    public Guid? Subject { get; set; }
+    public string ActivationState { get; set; } = "not_started";
+}
+
+public sealed class CentralProvisioningSummary
+{
+    public Guid Id { get; set; }
+    public string Category { get; set; } = "";
+    public string? PartnerName { get; set; }
+    public string State { get; set; } = "";
+    public Guid? Subject { get; set; }
+    public string ActivationState { get; set; } = "";
+    public DateTimeOffset RequestedAtUtc { get; set; }
+}
+
+public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
+{
+    public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralAccountProvisioningEntry>(
+            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState" FROM central_account_provisioning WHERE "Id" = {id}""")
+            .SingleOrDefaultAsync(ct);
+
+    // Only the requesting operator's records; no credential, mobile, or hash projection.
+    public Task<List<CentralProvisioningSummary>> ListForActorAsync(Guid actor, int page, int size, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralProvisioningSummary>($"""
+            SELECT p."Id", p."Category", COALESCE(b."Name", o."Name", r."Name") AS "PartnerName",
+                p."State", CASE WHEN p."State" = 'created' THEN p."Subject" ELSE NULL END AS "Subject",
+                p."ActivationState", p."RequestedAtUtc"
+            FROM central_account_provisioning p
+            LEFT JOIN central_bank_directory b ON b."Id" = p."BankId"
+            LEFT JOIN central_organization_directory o ON o."Id" = p."OrganizationId"
+            LEFT JOIN brokerage_partners r ON r."Id" = p."BrokerageId"
+            WHERE p."ActorId" = {actor}
+            ORDER BY p."RequestedAtUtc" DESC, p."Id" DESC
+            LIMIT {size + 1} OFFSET {(page - 1) * size}
+            """).ToListAsync(ct);
+
+    // Used for display only. Reservation without an exact subject never establishes a category.
+    public Task<CentralAccountProvisioningEntry?> FindForSubjectAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<CentralAccountProvisioningEntry>($"""
+            SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState"
+            FROM central_account_provisioning WHERE "Subject" = {subject}
+            ORDER BY CASE WHEN "State" = 'unknown' THEN 0 ELSE 1 END, "RequestedAtUtc" DESC LIMIT 1
+            """).FirstOrDefaultAsync(ct);
+
+    public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
+        Guid id, string category, Guid? partner, Guid actor, string hash, string username, string expectedMobile, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        Guid? bank = category == "bank-manager" ? partner : null;
+        Guid? organization = category == "organization-manager" ? partner : null;
+        Guid? brokerage = category == "brokerage-manager" ? partner : null;
+        // Exact registered entity, never a name match. FK constraints preserve scope.
+        var exists = category switch
+        {
+            "internal-staff" => partner is null,
+            "bank-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_bank_directory WHERE "Id" = {bank}) AS "Value" """).SingleAsync(ct),
+            "organization-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_organization_directory WHERE "Id" = {organization}) AS "Value" """).SingleAsync(ct),
+            "brokerage-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM brokerage_partners WHERE "Id" = {brokerage}) AS "Value" """).SingleAsync(ct),
+            _ => false
+        };
+        if (!exists) return ("missing", null);
+        var usernameHash = HashUsername(username);
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","RequestedAtUtc")
+            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},{expectedMobile},'pending',{now})
+            ON CONFLICT DO NOTHING
+            """, ct);
+        var row = await ReadAsync(id, ct);
+        if (row is null || row.ActorId != actor || row.Category != category || row.BankId != bank ||
+            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash || row.ExpectedMobile != expectedMobile)
+            return ("conflict", null);
+        if (inserted == 1)
+        {
+            Audit(id, actor, "central_account_provisioning_admitted", category, now);
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return (inserted == 1 ? "admitted" : "existing", row);
+    }
+
+    public async Task CompleteAsync(Guid id, Guid actor, string state, Guid? subject, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE central_account_provisioning SET "State" = {state}, "Subject" = {subject}, "CompletedAtUtc" = {now}
+            WHERE "Id" = {id} AND "ActorId" = {actor} AND "State" = 'pending'
+            """, ct);
+        if (changed != 1) throw new InvalidOperationException("Provisioning completion not recorded.");
+        Audit(id, actor, "central_account_provisioning_completed", state, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public Task<bool> IsProvisionedSubjectAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning WHERE "Subject" = {subject}) AS "Value" """).SingleAsync(ct);
+
+    // Internal lookup only: a match identifies the intended account, never
+    // verified phone ownership, an application identity, or login authority.
+    public Task<Guid?> FindInitialPasswordRequestAsync(Guid subject, string mobile, CancellationToken ct) =>
+        subject == Guid.Empty || string.IsNullOrEmpty(mobile) || mobile.Length != 11 ||
+        !mobile.StartsWith("09", StringComparison.Ordinal) || !mobile.All(char.IsAsciiDigit)
+            ? Task.FromResult<Guid?>(null)
+            : db.Database.SqlQuery<Guid?>(
+                $"""
+                SELECT p."Id" AS "Value" FROM central_account_provisioning p
+                WHERE p."State" = 'created' AND p."Subject" = {subject} AND p."ExpectedMobile" = {mobile}
+                  AND NOT EXISTS (SELECT 1 FROM central_account_provisioning uncertain
+                    WHERE uncertain."Subject" = p."Subject" AND uncertain."State" = 'unknown')
+                """).SingleOrDefaultAsync(ct);
+
+    public async Task<bool> AdmitActivationAsync(Guid id, Guid subject, Guid actor, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE central_account_provisioning p
+            SET "ActivationState" = 'pending', "ActivationActorId" = {actor}, "ActivationRequestedAtUtc" = {now}
+            WHERE p."Id" = {id} AND p."ActorId" = {actor} AND p."Subject" = {subject}
+              AND p."State" = 'created' AND p."ActivationState" = 'not_started'
+              AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
+                WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')
+            """, ct);
+        if (changed != 1) return false;
+        Audit(id, actor, "central_account_activation_admitted", "explicit_scoped_activation", now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task CompleteActivationAsync(Guid id, Guid actor, bool confirmed, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var state = confirmed ? "activated" : "unknown";
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE central_account_provisioning SET "ActivationState" = {state}, "ActivationCompletedAtUtc" = {now}
+            WHERE "Id" = {id} AND "ActivationActorId" = {actor} AND "ActivationState" = 'pending'
+            """, ct);
+        if (changed != 1) throw new InvalidOperationException("Activation completion not recorded.");
+        Audit(id, actor, "central_account_activation_completed", state, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public Task<bool> IsActivatedSubjectAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM central_account_provisioning p
+              WHERE p."Subject" = {subject} AND p."State" = 'created' AND p."ActivationState" = 'activated'
+                AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
+                    WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')) AS "Value"
+            """).SingleAsync(ct);
+
+    // Read-only claim source for the issuer's existing authenticated user session.
+    // The account must have completed explicit activation and internal mapping.
+    public Task<string?> FindActivatedInternalStaffMobileAsync(Guid subject, CancellationToken ct) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p
+            JOIN users u ON u."OidcSubject" = p."Subject"::text
+            WHERE p."Subject" = {subject} AND p."Category" = 'internal-staff'
+              AND p."State" = 'created' AND p."ActivationState" = 'activated'
+              AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x
+                WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
+            """).SingleOrDefaultAsync(ct);
+
+    // Phone evidence for the existing password-authenticated partner manager.
+    // The category must come from the separately verified issuer role contract.
+    public Task<string?> FindActivatedPartnerManagerMobileAsync(Guid subject, string category, CancellationToken ct) =>
+        category is not ("bank-manager" or "organization-manager" or "brokerage-manager")
+            ? Task.FromResult<string?>(null)
+            : db.Database.SqlQuery<string>($"""
+                SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p
+                JOIN users u ON u."OidcSubject" = p."Subject"::text
+                WHERE p."Subject" = {subject} AND p."Category" = {category}
+                  AND p."State" = 'created' AND p."ActivationState" = 'activated'
+                  AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x
+                    WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
+                """).SingleOrDefaultAsync(ct);
+
+    public Task<Guid?> FindActivatedInternalStaffSubjectAsync(string mobile, CancellationToken ct) =>
+        db.Database.SqlQuery<Guid?>($"""
+            SELECT p."Subject" AS "Value" FROM central_account_provisioning p
+            JOIN users u ON u."OidcSubject" = p."Subject"::text
+            WHERE p."ExpectedMobile" = {mobile} AND p."Category" = 'internal-staff'
+              AND p."State" = 'created' AND p."ActivationState" = 'activated'
+              AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x
+                WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
+            """).SingleOrDefaultAsync(ct);
+
+    public static string HashUsername(string username) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant())));
+
+    // Check the independently read provider username, not browser input. Even a
+    // lost create response with no subject must not reopen the generic enable path.
+    public Task<bool> IsReservedUsernameAsync(string username, CancellationToken ct)
+    {
+        var hash = HashUsername(username);
+        return db.Database.SqlQuery<bool>(
+            $"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning WHERE "UsernameHash" = {hash} AND "State" IN ('pending','created','unknown')) AS "Value" """).SingleAsync(ct);
+    }
+
+    // Existing identities retain their existing contract. Newly provisioned identities
+    // are constrained by their durable category and exact registered partner.
+    // Unknown evidence can only deny, never authorize an appointment.
+    internal static Task<bool> MatchesAppointmentScopeAsync(CharkhooneDbContext db, Guid target,
+        string category, Guid? partner, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>(
+            $"""
+            SELECT NOT EXISTS (
+                SELECT 1 FROM central_account_provisioning p JOIN users u ON p."Subject"::text = u."OidcSubject"
+                WHERE u."Id" = {target} AND (
+                    p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> {category}
+                    OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner}
+                )
+            ) AS "Value"
+            """).SingleAsync(ct);
+
+    private void Audit(Guid id, Guid actor, string action, string reason, DateTimeOffset now) =>
+        db.AuditEvents.Add(new AuditEventRow { Id = Guid.NewGuid(), AggregateType = "CentralAccountProvisioning",
+            AggregateId = id, ActorId = $"user:{actor:D}", Action = action, Reason = reason, OccurredAtUtc = now });
+}

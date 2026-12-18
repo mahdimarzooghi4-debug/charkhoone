@@ -19,6 +19,7 @@ public sealed class InternalDirectoryGrant
 }
 public sealed class InternalDirectoryItem
 {
+    public int PartnerCode { get; set; }
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
 }
@@ -174,9 +175,9 @@ public sealed class EfInternalStaffPermissions(CharkhooneDbContext db)
         // The authorization and data read share the same lock as nomination cancellation and grant revocation.
         return await db.Database.SqlQuery<InternalDirectoryItem>(directory switch
         {
-            InternalDirectory.Banks => $"""SELECT "Id", "Name" FROM central_bank_directory ORDER BY "Id" LIMIT {limit} OFFSET {offset}""",
-            InternalDirectory.Organizations => $"""SELECT "Id", "Name" FROM central_organization_directory ORDER BY "Id" LIMIT {limit} OFFSET {offset}""",
-            InternalDirectory.Brokerages => $"""SELECT "Id", "Name" FROM brokerage_partners ORDER BY "Id" LIMIT {limit} OFFSET {offset}""",
+            InternalDirectory.Banks => $"""SELECT "Id", "Name", "PartnerCode" FROM central_bank_directory ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}""",
+            InternalDirectory.Organizations => $"""SELECT "Id", "Name", "PartnerCode" FROM central_organization_directory ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}""",
+            InternalDirectory.Brokerages => $"""SELECT "Id", "Name", "PartnerCode" FROM brokerage_partners ORDER BY "PartnerCode" LIMIT {limit} OFFSET {offset}""",
             _ => throw new ArgumentOutOfRangeException(nameof(directory))
         }).ToListAsync(ct);
     }

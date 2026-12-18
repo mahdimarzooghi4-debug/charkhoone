@@ -1,43 +1,54 @@
-"use client";
-
 import Link from "next/link";
-import { usePreviewRows } from "@/lib/usePreviewRows";
+import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import { getPilotPayments, isAdminPreviewMode } from "@/lib/pilotOperations";
+import { listManualEvidence } from "@/lib/adminManualPayment";
+import { formatPaymentKind, formatPaymentStatus } from "@/lib/adminPaymentLabels";
+import { dashboardRial } from "@/lib/adminDashboardValues";
+import PaymentSectionNav from "../PaymentSectionNav";
 
-const filters = [
-  { label: "همه", tone: "active" },
-  { label: "باز", tone: "warning" },
-  { label: "حل‌شده", tone: "neutral" },
-  { label: "اولویت بالا", tone: "neutral" },
-] as const;
+type Query=Record<string,string|string[]|undefined>;
+const first=(v:Query[string])=>Array.isArray(v)?v[0]:v;
+const statuses=["ReconciliationRequired","Unknown","Pending"] as const;
+const safePage=(value:Query[string])=>{const n=Number(first(value)??"1");return Number.isSafeInteger(n)&&n>=1&&n<=10000?n:1;};
+const date=(value:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
+const typeLabels:Record<string,string>={tenant:"پرداخت مستأجر",owner:"تسویه مالک",partner:"تسویه شریک"};
 
-const rows = [
-  { description: "مبلغ واریزی کمتر از ثبت سیستم", reference: "REC-24081", source: "بانک توسعه مسکن", difference: "۲٬۴۰۰٬۰۰۰ تومان", status: "باز", tone: "warning", time: "امروز ۱۴:۲۰", action: "بررسی", actionTone: "primary" },
-  { description: "تراکنش موفق بدون تطبیق پرونده", reference: "REC-24079", source: "درگاه پرداخت", difference: "۱۸٬۰۰۰٬۰۰۰ تومان", status: "باز", tone: "warning", time: "امروز ۱۳:۵۵", action: "بررسی", actionTone: "secondary" },
-  { description: "شناسه پیگیری اصلاح شد", reference: "REC-24074", source: "بانک شهر نمونه", difference: "۰ تومان", status: "حل‌شده", tone: "success", time: "امروز ۱۲:۴۰", action: "مشاهده", actionTone: "secondary" },
-  { description: "تسویه شریک در فایل بانکی نیست", reference: "REC-24070", source: "صندوق مسکن آتیه", difference: "۴۵٬۰۰۰٬۰۰۰ تومان", status: "اولویت بالا", tone: "danger", time: "امروز ۱۱:۳۲", action: "بررسی", actionTone: "secondary" },
-  { description: "تراکنش تکراری حذف شد", reference: "REC-24066", source: "درگاه پرداخت", difference: "۰ تومان", status: "حل‌شده", tone: "success", time: "امروز ۱۰:۴۸", action: "مشاهده", actionTone: "primary" },
-  { description: "اختلاف کارمزد شریک", reference: "REC-24059", source: "بانک تعاون نمونه", difference: "۶٬۵۰۰٬۰۰۰ تومان", status: "باز", tone: "warning", time: "دیروز", action: "بررسی", actionTone: "secondary" },
-  { description: "ثبت دیرهنگام Webhook", reference: "REC-24052", source: "کارگزاری سرمایه ایرانیان", difference: "۰ تومان", status: "حل‌شده", tone: "success", time: "دیروز", action: "مشاهده", actionTone: "primary" },
-  { description: "شبا مقصد با پرونده همخوان نیست", reference: "REC-24041", source: "تسویه مالکان", difference: "۱۲٬۰۰۰٬۰۰۰ تومان", status: "باز", tone: "warning", time: "۲ روز پیش", action: "بررسی", actionTone: "secondary" },
-  { description: "تاریخ ارزش اصلاح شد", reference: "REC-24036", source: "بانک توسعه مسکن", difference: "۰ تومان", status: "حل‌شده", tone: "success", time: "۲ روز پیش", action: "مشاهده", actionTone: "secondary" },
-  { description: "تعدیل دستی نیازمند مستندات", reference: "REC-24025", source: "سامانه داخلی", difference: "۳٬۸۰۰٬۰۰۰ تومان", status: "باز", tone: "warning", time: "۳ روز پیش", action: "بررسی", actionTone: "primary" },
-] as const;
-
-export default function AdminReconciliationPage() {
-  const { status, setStatus, search, setSearch, visibleRows } = usePreviewRows(rows, (item) => item.status, (item) => [item.reference, item.source, item.description].join(" "));
-
-  return (
-    <section className="admin-payments" data-node-id="730:383" data-name="Admin / Payments / Reconciliation">
-      <header className="admin-payments__header">
-        <div className="admin-payments__header-actions"><button className="admin-payments__export" type="button" disabled>خروجی</button><Link className="admin-payments__manual" href="/admin/payments/manual">ثبت پرداخت دستی</Link></div>
-        <div className="admin-payments__heading"><h1>پرداخت‌ها</h1><p>مدیریت تراکنش‌ها، تسویه‌ها، مغایرت‌های مالی و ثبت پرداخت دستی در چارخونه</p></div>
-      </header>
-      <nav className="admin-payments__tabs" aria-label="بخش‌های پرداخت"><Link className="admin-payments__tab" href="/admin/payments">تراکنش‌ها</Link><Link className="admin-payments__tab" href="/admin/payments/settlements">تسویه‌ها</Link><Link className="admin-payments__tab admin-payments__tab--active" href="/admin/payments/reconciliation" aria-current="page">مغایرت‌ها</Link></nav>
-      <section className="admin-payments__controls" aria-label="جستجو و فیلتر مغایرت‌ها"><div className="admin-payments__filters">{filters.map((item) => <button className={`admin-payments__filter admin-payments__filter--${status === item.label ? "active" : item.tone === "active" ? "neutral" : item.tone}`} type="button" key={item.label} aria-pressed={status === item.label} onClick={() => setStatus(item.label)}>{item.label}</button>)}</div><label className="admin-payments__search"><span className="admin-payments__sr-only">جستجوی مغایرت‌ها</span><input type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="جستجو با شناسه مرجع، منبع یا شرح مغایرت" /></label></section>
-      <section className="admin-payments__table-card"><div className="admin-payments__table-wrap"><div className="admin-payments__table" role="table" aria-label="فهرست مغایرت‌ها">
-        <div className="admin-payments__row admin-payments__row--head" role="row"><span role="columnheader">اقدام</span><span role="columnheader">به‌روزرسانی</span><span role="columnheader">وضعیت</span><span role="columnheader">اختلاف</span><span role="columnheader">منبع</span><span role="columnheader">شناسه مرجع</span><span role="columnheader">شرح مغایرت</span></div>
-        {visibleRows.map((item) => <div className="admin-payments__row" role="row" key={item.reference}><span role="cell"><button className={`admin-payments__action admin-payments__action--${item.actionTone}`} type="button" disabled>{item.action}</button></span><span className="admin-payments__muted" role="cell">{item.time}</span><span role="cell"><span className={`admin-payments__badge admin-payments__badge--${item.tone}`}>{item.status}</span></span><strong role="cell">{item.difference}</strong><span role="cell">{item.source}</span><strong role="cell">{item.reference}</strong><strong role="cell">{item.description}</strong></div>)}
-      </div></div><footer className="admin-payments__footer"><p role="status">{visibleRows.length ? `نمایش ${visibleRows.length.toLocaleString("fa-IR")} مغایرت نمونه` : "نتیجه‌ای برای فیلتر انتخاب‌شده وجود ندارد."}</p></footer></section>
+export default async function AdminReconciliationPage({searchParams}:{searchParams:Promise<Query>}) {
+  if ((await readAdminPanelAccess()).mode!=="admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  const query=await searchParams;
+  const status=statuses.find(x=>x===first(query.status))??"ReconciliationRequired";
+  const page=safePage(query.page),manualPage=safePage(query.manualPage);
+  const [queue,manual]=await Promise.all([
+    isAdminPreviewMode()?Promise.resolve(undefined):getPilotPayments(page,50,status).catch(()=>undefined),
+    listManualEvidence(manualPage).catch(()=>undefined),
+  ]);
+  const href=(p:number,m:number,s:string=status)=>`/admin/payments/reconciliation?status=${s}&page=${p}&manualPage=${m}`;
+  return <section className="admin-payments" data-name="Admin / Payments / Reconciliation">
+    <header className="admin-payments__header"><div className="admin-payments__heading"><h1>کارتابل بررسی مغایرت‌ها</h1><p>پیگیری وضعیت دستورهای پرداخت و مستندات ثبت‌شده، بدون تأیید یا تغییر مانده مالی</p></div></header>
+    <PaymentSectionNav active="reconciliation"/>
+    <section className="admin-payments__controls"><nav className="admin-payments__filters" aria-label="وضعیت پیگیری پرداخت">
+      {statuses.map(key=><Link key={key} aria-current={status===key?"page":undefined} className={`admin-payments__filter admin-payments__filter--${status===key?"active":"neutral"}`} href={href(1,manualPage,key)}>{formatPaymentStatus(key)}</Link>)}
+    </nav><p className="admin-payments__source-note">مبلغ‌ها، مبالغ دستور پرداخت هستند؛ نه مبلغ اختلاف محاسبه‌شده.</p></section>
+    <section className="admin-payments__table-card"><h2 className="admin-payments__queue-heading">دستورهای پرداخت نیازمند پیگیری</h2>
+      {!queue?<p role="alert" className="admin-payments__queue-heading">صف پرداخت‌ها در دسترس نیست.</p>:<>
+      <div className="admin-payments__table-wrap"><table className="admin-payments__real-table"><thead><tr><th>شناسه پرداخت</th><th>مبلغ دستور</th><th>وضعیت فعلی</th><th>نتیجه بیرونی / مرجع</th><th>آخرین به‌روزرسانی</th><th>پیگیری</th></tr></thead><tbody>
+        {queue.items.map(item=><tr key={item.paymentInstructionId}><td><bdi>{item.paymentInstructionId}</bdi><small>{formatPaymentKind(item.kind)}</small></td><td>{dashboardRial(item.amountRial)}</td><td>{formatPaymentStatus(item.paymentStatus)}</td><td>{item.externalTransactionStatus?formatPaymentStatus(item.externalTransactionStatus):"ثبت نشده"}<small><bdi>{item.externalReference??item.reasonCode??"بدون مرجع"}</bdi></small></td><td>{date(item.updatedAtUtc)}</td><td><Link className="admin-payments__payment-link" href={`/admin/payments/${item.paymentInstructionId}`}>مشاهده جزئیات</Link></td></tr>)}
+        {queue.items.length===0?<tr><td colSpan={6} className="admin-payments__real-empty">۰ پرداخت در وضعیت انتخاب‌شده</td></tr>:null}</tbody></table></div>
+        <footer className="admin-payments__footer"><nav className="admin-payments__pagination">
+          {page>1?<Link href={href(page-1,manualPage)}>قبلی</Link>:<span>قبلی</span>}<strong>{page.toLocaleString("fa-IR")}</strong>{queue.hasMore&&page<10000?<Link href={href(page+1,manualPage)}>بعدی</Link>:<span>بعدی</span>}
+        </nav><p>{queue.items.length.toLocaleString("fa-IR")} پرداخت در این صفحه</p></footer>
+      </>}
     </section>
-  );
+    <section className="admin-payments__table-card" id="manual-evidence"><h2 className="admin-payments__queue-heading">مستندات پرداخت دستی در انتظار بررسی</h2>
+      <p className="admin-payments__queue-heading">ثبت رسید به معنی تأیید پرداخت نیست. نتیجه تطبیق باید از مسیر مصوب مالی به دست آید.</p>
+      {!manual?<p role="alert" className="admin-payments__queue-heading">مستندات دستی در دسترس نیست یا قابلیت ثبت مستند فعال نشده است.</p>:<>
+        <div className="admin-payments__table-wrap"><table className="admin-payments__real-table"><thead><tr><th>نوع / شناسه هدف</th><th>مبلغ رسید</th><th>بانک و مرجع</th><th>تاریخ پرداخت</th><th>وضعیت مستند</th><th>عملیات</th></tr></thead><tbody>
+          {manual.items.map(item=><tr key={item.id}><td>{typeLabels[item.paymentType]??item.paymentType}<small><bdi>{item.targetId}</bdi></small>{item.targetKind==="case"?<Link className="admin-payments__payment-link" href={`/admin/cases/${item.targetId}`}>مشاهده پرونده</Link>:null}</td><td>{dashboardRial(item.amountRial)}</td><td>{item.issuerName}<small><bdi>{item.bankReference}</bdi></small></td><td>{date(item.paidAtUtc)}</td><td>{item.status==="PendingReconciliation"?"در انتظار تطبیق و تأیید مالی":item.status}<small>{item.reason}</small></td><td><a className="admin-payments__payment-link" href={`/admin/api/pilot/manual-payments/${item.id}/receipt`}>دریافت مستند</a></td></tr>)}
+          {manual.items.length===0?<tr><td colSpan={6} className="admin-payments__real-empty">۰ مستند در این صفحه</td></tr>:null}</tbody></table></div>
+          <footer className="admin-payments__footer"><nav className="admin-payments__pagination">
+            {manualPage>1?<Link href={href(page,manualPage-1)+"#manual-evidence"}>قبلی</Link>:<span>قبلی</span>}<strong>{manualPage.toLocaleString("fa-IR")}</strong>{manual.hasMore&&manualPage<10000?<Link href={href(page,manualPage+1)+"#manual-evidence"}>بعدی</Link>:<span>بعدی</span>}
+          </nav><p>{manual.items.length.toLocaleString("fa-IR")} مستند در این صفحه</p></footer>
+      </>}
+    </section>
+  </section>;
 }

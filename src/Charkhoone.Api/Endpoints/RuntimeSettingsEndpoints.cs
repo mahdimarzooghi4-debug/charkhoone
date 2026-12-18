@@ -1,0 +1,76 @@
+using System.Security.Claims;
+using System.Text.Json.Serialization;
+using Charkhoone.Application.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+
+namespace Charkhoone.Api.Endpoints;
+internal static class RuntimeSettingsEndpoints
+{
+    internal static void Map(RouteGroupBuilder settings)
+    {
+        settings.MapGet("/general",ReadGeneralAsync);
+        settings.MapPut("/general",SaveGeneralAsync);
+        settings.MapGet("/website",ReadWebsiteAsync);
+        settings.MapPut("/website",SaveWebsiteAsync);
+        settings.MapPost("/website/publish",PublishWebsiteAsync);
+        settings.MapGet("/sms",ReadSmsConfiguration);
+    }
+    internal static void MapPublic(RouteGroupBuilder api)=>api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
+    internal static bool Enabled(IConfiguration configuration)=>configuration.GetValue<bool>("PlatformSettings:Enabled");
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record GeneralWrite(int Revision,GeneralPlatformSettings? Value);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record WebsiteWrite(int Revision,WebsiteContentSettings? Value);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record PublishWrite(int DraftRevision,int LiveRevision);
+
+    private static Task<Guid?> ResolveActor(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
+        principal.FindFirstValue("sub") is {Length:>0} subject?users.FindInternalUserIdAsync(subject,ct):Task.FromResult<Guid?>(null);
+
+    private static async Task<IResult> ReadGeneralAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)=>
+        Enabled(config)?Results.Ok(await store.ReadAsync<GeneralPlatformSettings>("general",ct)):Results.NotFound();
+
+    private static async Task<IResult> SaveGeneralAsync(GeneralWrite input,RuntimePlatformSettings store,IConfiguration config,
+        ClaimsPrincipal principal,IUserIdentityLookup users,TimeProvider clock,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        if(await ResolveActor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(input.Revision<1||input.Value is null||!input.Value.IsValid())return Results.BadRequest();
+        return await store.WriteAsync("general",input.Revision,input.Value,actor,clock.GetUtcNow(),ct)?Results.NoContent():Results.Conflict();
+    }
+    private static async Task<IResult> ReadWebsiteAsync(RuntimePlatformSettings store,IConfiguration config,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        return Results.Ok(new {draft=await store.ReadAsync<WebsiteContentSettings>("website-draft",ct),live=await store.ReadAsync<WebsiteContentSettings>("website-live",ct)});
+    }
+    private static async Task<IResult> SaveWebsiteAsync(WebsiteWrite input,RuntimePlatformSettings store,IConfiguration config,
+        ClaimsPrincipal principal,IUserIdentityLookup users,TimeProvider clock,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        if(await ResolveActor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(input.Revision<1||input.Value is null||!input.Value.IsValid())return Results.BadRequest();
+        return await store.WriteAsync("website-draft",input.Revision,input.Value,actor,clock.GetUtcNow(),ct)?Results.NoContent():Results.Conflict();
+    }
+    private static async Task<IResult> PublishWebsiteAsync(PublishWrite input,RuntimePlatformSettings store,IConfiguration config,
+        ClaimsPrincipal principal,IUserIdentityLookup users,TimeProvider clock,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        if(await ResolveActor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(input.DraftRevision<1||input.LiveRevision<1)return Results.BadRequest();
+        return await store.PublishWebsiteAsync(input.DraftRevision,input.LiveRevision,actor,clock.GetUtcNow(),ct)?Results.NoContent():Results.Conflict();
+    }
+    private static async Task<IResult> ReadPublicAsync(RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        if(!Enabled(config))return Results.NotFound();
+        http.Response.Headers["Cache-Control"]="no-store";
+        var general=(await store.ReadAsync<GeneralPlatformSettings>("general",ct)).Value;
+        var website=(await store.ReadAsync<WebsiteContentSettings>("website-live",ct)).Value;
+        return Results.Ok(new {general.Name,general.SupportEmail,general.SupportPhone,general.Maintenance,general.MaintenanceMessage,website});
+    }
+    private static IResult ReadSmsConfiguration(IConfiguration configuration,IOtpSmsTransport transport)=>
+        Results.Ok(new {configured=transport is SmsIrOtpTransport,registrationEnabled=configuration.GetValue<bool>("IdentityOtp:Enabled"),
+            templateId=transport is SmsIrOtpTransport&&int.TryParse(configuration["IdentityMessaging:SmsIr:TemplateId"],out var template)?(int?)template:null});
+}

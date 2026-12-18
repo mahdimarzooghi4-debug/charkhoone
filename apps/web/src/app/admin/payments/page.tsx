@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PaymentSectionNav from "./PaymentSectionNav";
 import { paymentStatusFilters as statusFilters, formatPaymentStatus, formatPaymentKind, paymentStatusTone as statusTone } from "@/lib/adminPaymentLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
@@ -30,7 +31,7 @@ function firstValue(value: string | string[] | undefined) {
 
 function parsePage(value: string | undefined) {
   const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 1_000_000 ? parsed : 1;
 }
 
 function parseStatus(value: string | undefined) {
@@ -132,7 +133,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
   const blockedOrFailedCount = items.filter(
     (item) => item.paymentStatus === "Failed" || item.paymentStatus === "ArrearsBlocked",
   ).length;
-  const hasNextPage = items.length === response.pageSize;
+  const hasNextPage = response.hasMore === true && page < 1_000_000;
 
   return (
     <section className="admin-payments" data-name="Admin / Pilot Payments">
@@ -144,6 +145,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
         </div>
       </header>
 
+      {!staffRead ? <PaymentSectionNav active="payments"/> : null}
       <section className="admin-payments__metrics" aria-label="آمار صفحه جاری">
         <article className="admin-payments__metric">
           <span>پرداخت‌های این صفحه</span>
@@ -243,7 +245,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                   {formatPaymentKind(item.kind)} • ماه {item.contractMonthNumber.toLocaleString("fa-IR")}
                 </span>
                 <strong role="cell" title={item.paymentInstructionId}>
-                  <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>
+                  {!staffRead && !previewMode ? <Link className="admin-payments__identifier admin-payments__payment-link" href={`/admin/payments/${item.paymentInstructionId}`}><bdi>{formatPaymentId(item.paymentInstructionId)}</bdi></Link> : <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>}
                 </strong>
               </div>
             ))}

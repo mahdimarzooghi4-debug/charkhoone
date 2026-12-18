@@ -1,5 +1,8 @@
 import Link from "next/link";
 import SettingsTabs from "../SettingsTabs";
+import { isAdminPreviewMode } from "@/lib/pilotOperations";
+import { testSettingsCalculator } from "@/lib/adminSettings";
+import { dashboardRial } from "@/lib/adminDashboardValues";
 
 const metrics = [
   { label: "نسخه فعال", value: "۱۴۰۵.۲", note: "منتشرشده برای کاربران" },
@@ -15,7 +18,8 @@ const rules = [
 ] as const;
 
 
-export default function AdminCalculatorPage() {
+export default async function AdminCalculatorPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if (!isAdminPreviewMode()) return <LiveCalculator query={await searchParams}/>;
   return (
     <section className="admin-settings admin-calculator" data-node-id="732:12" data-name="Admin / Settings / Calculator">
       <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت Ruleها، پارامترها، تست، نسخه‌بندی و انتشار تنظیمات محاسباتی چارخونه</p></header>
@@ -50,4 +54,27 @@ export default function AdminCalculatorPage() {
       <section className="admin-settings__panel admin-calculator__versions"><div className="admin-settings__panel-heading"><h2>نسخه‌بندی و انتشار</h2><p>هر انتشار نسخه جدید می‌سازد و نسخه قبلی برای بازگشت اضطراری حفظ می‌شود.</p></div><div className="admin-calculator__version-grid"><article><strong>۱۴۰۵.۲</strong><b className="admin-settings__badge admin-settings__badge--success">فعال</b><span>امروز ۱۰:۳۰</span></article><article><strong>۱۴۰۵.۳</strong><b className="admin-settings__badge admin-settings__badge--warning">پیش‌نویس</b><span>۳ تغییر</span></article><button className="admin-settings__secondary" type="button" disabled>بازگشت به نسخه قبل</button><button className="admin-settings__primary" type="button" disabled>انتشار نسخه جدید</button></div></section>
     </section>
   );
+}
+
+function normalizeRial(value: string | string[] | undefined) {
+  return typeof value === "string" ? value.replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c))) : "";
+}
+async function LiveCalculator({query}: {query: Record<string,string|string[]|undefined>}) {
+  const submitted = query.cash !== undefined || query.rent !== undefined;
+  const cash = normalizeRial(query.cash), rent = normalizeRial(query.rent);
+  const result = submitted ? await testSettingsCalculator(cash,rent) : null;
+  return <section className="admin-settings admin-calculator" dir="rtl">
+    <header className="admin-settings__header"><h1>تنظیمات ماشین‌حساب</h1><p>آزمون محاسبه سمت سرور و مدیریت قواعد</p></header>
+    <SettingsTabs activePath="/admin/settings/calculator"/>
+    <section className="admin-settings__panel admin-calculator__test">
+      <div className="admin-settings__panel-heading"><h2>آزمون محاسبه تبدیل به رهن کامل</h2><p>فقط محاسبه واقعی دامنه انجام می‌شود؛ بدون ایجاد پرونده، پرداخت یا تغییر قاعده. مبالغ به ریال وارد شوند.</p></div>
+      <form method="get" action="/admin/settings/calculator" className="admin-calculator__test-grid">
+        <label><span>ودیعه نمونه (ریال)</span><input name="cash" inputMode="numeric" required maxLength={16} defaultValue={cash.slice(0,16)}/></label>
+        <label><span>اجاره ماهانه نمونه (ریال)</span><input name="rent" inputMode="numeric" required maxLength={16} defaultValue={rent.slice(0,16)}/></label>
+        <article aria-live="polite"><span>نتیجه محاسبه رهن کامل</span><strong>{result ? dashboardRial(result.fullDepositRial) : submitted ? "محاسبه تأیید نشد؛ ورودی یا اتصال را بررسی کنید." : "هنوز آزمون اجرا نشده است"}</strong></article>
+        <button type="submit" className="admin-settings__primary">اجرای تست</button>
+      </form>
+    </section>
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>قواعد، نسخه‌بندی و انتشار</h2><p>رجیستری قواعد قابل‌ویرایش هنوز متصل نیست؛ این آزمون، انتشار یا تغییر قاعده محسوب نمی‌شود.</p></div><button disabled type="button" className="admin-settings__primary">ذخیره و انتشار</button></section>
+  </section>;
 }
