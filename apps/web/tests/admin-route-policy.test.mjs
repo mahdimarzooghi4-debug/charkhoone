@@ -338,3 +338,14 @@ test("admin sample-data banner is gated by explicit preview mode", async () => {
   assert.match(source, /accessMode === "admin" && previewMode && !isOperationalRoute && <p className="admin-shell__preview-note"/);
   assert.equal((source.match(/className="admin-shell__preview-note"/g) ?? []).length, 1);
 });
+
+
+test("SMS is no longer a settings navigation tab and integration health remains", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = p => readFile(new URL("../src/app/admin/settings/" + p, import.meta.url), "utf8");
+  for (const p of ["SettingsTabs.tsx","website/sections/[id]/page.tsx","calculator/rules/[id]/page.tsx","integrations/[id]/page.tsx","financial-products/new/page.tsx","financial-products/[id]/page.tsx","membership-plans/new/page.tsx","membership-plans/[id]/page.tsx","sms/templates/[id]/page.tsx"]) {
+    assert.doesNotMatch(await source(p), /\["پیامک",\s*"\/admin\/settings\/sms"\]/, p);
+  }
+  assert.match(await source("integrations/page.tsx"), /readSmsConfiguration\(\)/);
+  assert.match(await source("settings.css"), /admin-settings__tabs\{display:grid;grid-template-columns:repeat\(6,/);
+});
