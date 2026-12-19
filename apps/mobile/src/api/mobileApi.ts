@@ -1,3 +1,5 @@
+import { parseMembershipPlans, parseMembershipPurchases, parseMembershipUsage, type MembershipPlan, type MembershipPurchase, type MembershipPage } from "./membershipData";
+
 export type MobileSelectedPlanSummary = {
   planId: string;
   version: string;
@@ -173,16 +175,24 @@ export function formatRial(value: string) {
   return `${exact} ریال`;
 }
 
-export type MobileMembershipPlan={id:string;revision:number;name:string;uses:number;capRial:string;feeRial:string};
-export type MobileMembershipPurchase={id:string;planId:string;planRevision:number;name:string;uses:number;capRial:string;feeRial:string;capturedAtUtc:string;status:"Active"|"AwaitingPayment"|"Refunded"|"RequiresActivation";paidAtUtc:string|null;usedCount:number;remainingUses:number};
-export type MobileMembershipPage<T>={page:number;hasMore:boolean;usageEnabled?:boolean;items:T[]};
-export const getMobileMembershipPlans=(request:ApiRequest,page:number,signal?:AbortSignal)=>
-  request<MobileMembershipPage<MobileMembershipPlan>>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal});
-export const getMobileMembershipPurchases=(request:ApiRequest,page:number,signal?:AbortSignal)=>
-  request<MobileMembershipPage<MobileMembershipPurchase>>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal});
-
-export const useMobileMembership=(request:ApiRequest,purchaseId:string,applicationId:string)=>
-  request<{outcome:"Used"|"Existing";usageId:string;remainingUses:number}>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})});
+export type MobileMembershipPlan=MembershipPlan;
+export type MobileMembershipPurchase=MembershipPurchase;
+export type MobileMembershipPage<T>=MembershipPage<T> & {usageEnabled?:boolean};
+export async function getMobileMembershipPlans(request:ApiRequest,page:number,signal?:AbortSignal) {
+  const result=parseMembershipPlans(await request<unknown>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal}),page);
+  if(!result)throw new Error("membership_plans_invalid");
+  return result;
+}
+export async function getMobileMembershipPurchases(request:ApiRequest,page:number,signal?:AbortSignal) {
+  const result=parseMembershipPurchases(await request<unknown>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal}),page);
+  if(!result)throw new Error("membership_purchases_invalid");
+  return result;
+}
+export async function useMobileMembership(request:ApiRequest,purchaseId:string,applicationId:string) {
+  const result=parseMembershipUsage(await request<unknown>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})}));
+  if(!result)throw new Error("membership_usage_unconfirmed");
+  return result;
+}
 
 // Credit bureau OTP is independent of the login OTP. This is a read-only
 // capability check until the actual provider protocol and billing are approved.

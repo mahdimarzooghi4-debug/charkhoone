@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { customerApi, readCustomerDashboard, readFinancialActivity, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
 import { LiveRegisterContract } from "./LiveRegisterContract";
@@ -93,21 +94,24 @@ async function Account() {
     </div>
   </div>;
 }
-export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[] }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
-  const rawPage = (await searchParams).page;
+  const query = await searchParams;
+  const rawPage = query.page;
+  const rawPlansPage = query.plansPage;
+  const plansPage = typeof rawPlansPage === "string" && /^[1-9]\d{0,4}$/.test(rawPlansPage) && Number(rawPlansPage) <= 10000 ? Number(rawPlansPage) : 1;
   const page = typeof rawPage === "string" && /^[1-9]\d{0,4}$/.test(rawPage) && Number(rawPage) <= 10000 ? Number(rawPage) : 1;
-  if (section !== "contracts" && section !== "register" && section !== "plans" && section !== "credit-verification" && section !== "receive-pay" && section !== "account") notFound();
+  if (section !== "contracts" && section !== "register" && section !== "plans" && section !== "membership" && section !== "credit-verification" && section !== "receive-pay" && section !== "account") notFound();
   const dashboardResult = await readCustomerDashboard();
   if (dashboardResult.unauthorized) redirect("/login");
   if (dashboardResult.needsActivation) redirect("/user/home");
-  const s = section === "contracts" || section === "register" || section === "plans" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
-  const title = section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
+  const s = section === "contracts" || section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
+  const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
-  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "credit-verification" ? "contracts" : section} /></main>;
+  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;
 }

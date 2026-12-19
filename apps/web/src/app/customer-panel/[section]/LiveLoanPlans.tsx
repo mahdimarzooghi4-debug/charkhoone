@@ -13,6 +13,7 @@ export async function LiveLoanPlans({ registration, selectedPlan }: {
   if (result?.unauthorized) redirect("/login");
   return <>
     <a href="/user/contracts/register">بازگشت به ثبت قرارداد</a>
+    <a href="/user/contracts/register/plans/membership">مشاهده طرح‌های عضویت</a>
     {selectedPlan ? <section className={styles.contractCard}>
       <h2>طرح ثبت‌شده در درخواست شما</h2>
       <LoanPlanDetails plan={selectedPlan} />

@@ -28,6 +28,8 @@ export async function LiveCustomerHome() {
               <strong className={styles.primaryValue}>{faCount(dashboard.contracts.length)}</strong></article>
             <article className={styles.overviewCard}><p className={styles.cardLabel}>دستورهای باز مرتبط با قرارداد مستأجر</p>
               <strong className={styles.primaryValue}>{faCount(dashboard.payments.length)}</strong></article>
+            <article className={styles.overviewCard}><p className={styles.cardLabel}>عضویت چارخونه</p>
+              <a className={styles.actionButton} href="/user/contracts/register/plans/membership">مشاهده عضویت‌ها</a></article>
           </section>
         ) : needsActivation ? (
           <article className={styles.overviewCard}>

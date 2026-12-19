@@ -429,6 +429,10 @@ membership_status=read("apps/mobile/app/(tenant)/membership-status.tsx")
 require('router.push("/(tenant)/membership-status")' in home,"home must link actual membership status")
 for token in ("getMobileMembershipPlans","getMobileMembershipPurchases",'status!=="authenticated"',"Refunded","AwaitingPayment"):
     require(token in membership_status,f"membership status route must remain authenticated and evidence-based: {token}")
+require("canUseMembership" in membership_status and "parseMembershipUsage" in api and
+        'getMobileMembershipPurchases(apiRequest,purchasePage)' in membership_status and
+        'fundingAllocation?.bankApprovedLoanRial??"0"' not in membership_status,
+        "mobile membership must re-read applicant funding, validate usage result and not invent zero funding")
 for prohibited in ("MockPreview","mockTenantData","membership-payment-success","contribution-payment-success"):
     require(prohibited not in membership_status,f"membership status must not enter synthetic financial routes: {prohibited}")
 

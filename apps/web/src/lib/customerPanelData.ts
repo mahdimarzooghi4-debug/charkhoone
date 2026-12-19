@@ -138,3 +138,11 @@ export function parseCreditVerificationStatus(v: unknown, applicationId: string)
       v.availability !== "ProviderUnavailable" || v.canStart !== false || v.canVerify !== false) return null;
   return { applicationStatus: v.applicationStatus, availability: v.availability };
 }
+
+export function parseApprovedFunding(v: unknown): { applicationId: string; approvedLoanRial: string } | null {
+  if (!record(v) || !record(v.latestCreditApplication)) return null;
+  const app = v.latestCreditApplication;
+  if (app.status !== "ApprovedFunded" || !isId(app.creditApplicationId) || !record(app.fundingAllocation) ||
+      !isMoney(app.fundingAllocation.bankApprovedLoanRial)) return null;
+  return { applicationId: app.creditApplicationId, approvedLoanRial: app.fundingAllocation.bankApprovedLoanRial };
+}

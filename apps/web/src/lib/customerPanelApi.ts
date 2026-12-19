@@ -1,12 +1,15 @@
 import { headers } from "next/headers";
-import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
+import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
+import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData";
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
 type CustomerEndpoint = "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
-  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}`;
+  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}` |
+  `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
+  `/api/v1/mobile/membership/purchases/${string}/use`;
 
 export async function customerApi(path: CustomerEndpoint, method = "GET", body?: unknown): Promise<Response | null> {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return null;
@@ -29,6 +32,7 @@ export async function readCustomerDashboard() {
   const payload: unknown = await response?.json().catch(() => null);
   return { dashboard: response?.ok ? parseCustomerDashboard(payload) : null,
     registration: response?.ok ? parseRegistrationState(payload) : null,
+    approvedFunding: response?.ok ? parseApprovedFunding(payload) : null,
     selectedPlan: response?.ok ? parseSelectedLoanPlan(payload) : null,
     unauthorized: response?.status === 401, needsActivation: response?.status === 403 &&
       record(payload) && payload.code === "local_user_not_found" };
@@ -56,4 +60,15 @@ export async function readCreditVerificationStatus(applicationId: string) {
   const response = await customerApi(`/api/v1/credit-applications/${applicationId}/credit-verification/status`);
   const payload: unknown = await response?.json().catch(() => null);
   return { state: response?.ok ? parseCreditVerificationStatus(payload, applicationId) : null, unauthorized: response?.status === 401 };
+}
+
+export async function readMembershipPlans(page: number) {
+  const response = await customerApi(`/api/v1/mobile/membership/plans?page=${page}`);
+  const payload: unknown = await response?.json().catch(() => null);
+  return { data: response?.ok ? parseMembershipPlans(payload, page) : null, unauthorized: response?.status === 401 };
+}
+export async function readMembershipPurchases(page: number) {
+  const response = await customerApi(`/api/v1/mobile/membership/purchases?page=${page}`);
+  const payload: unknown = await response?.json().catch(() => null);
+  return { data: response?.ok ? parseMembershipPurchases(payload, page) : null, unauthorized: response?.status === 401 };
 }

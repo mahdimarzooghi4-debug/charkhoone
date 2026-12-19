@@ -66,3 +66,35 @@ assert.equal(parseCreditVerificationStatus({ ...creditStatus, canVerify: true },
 assert.equal(parseCreditVerificationStatus({ ...creditStatus, availability: "Ready" }, tenantId), null);
 assert.equal(parseCreditVerificationStatus(null, tenantId), null);
 console.log("Shared credit verification gate: PASS");
+
+import * as webMembership from "../../apps/web/src/lib/membershipData.ts";
+import * as mobileMembership from "../../apps/mobile/src/api/membershipData.ts";
+import { parseApprovedFunding } from "../../apps/web/src/lib/customerPanelData.ts";
+const membershipPlan = { id: ownerId, revision: 1, name: "طرح آزمایشی", uses: 2, capRial: "90071992547409930", feeRial: "100000" };
+const purchase = { id: tenantId, planId: ownerId, planRevision: 1, name: membershipPlan.name, uses: 2, capRial: membershipPlan.capRial, feeRial: membershipPlan.feeRial,
+  status: "Active", capturedAtUtc: contract.updatedAtUtc, paidAtUtc: contract.updatedAtUtc, usedCount: 1, remainingUses: 1 };
+for (const m of [webMembership,mobileMembership]) {
+  const page = { page: 1, hasMore: false, items: [membershipPlan] };
+  const purchases = { page: 1, hasMore: false, usageEnabled: true, items: [purchase] };
+  assert.deepEqual(m.parseMembershipPlans(page, 1).items, [membershipPlan]);
+  assert.equal(m.parseMembershipPlans(page, 2), null);
+  assert.equal(m.parseMembershipPlans({ ...page, items: [membershipPlan,membershipPlan] }, 1), null);
+  assert.equal(m.parseMembershipPlans({ ...page, items: [{ ...membershipPlan, feeRial: 100 }] }, 1), null);
+  assert.equal(m.parseMembershipPlans({ ...page, hasMore: true }, 1), null);
+  assert.deepEqual(m.parseMembershipPurchases(purchases, 1).items, [purchase]);
+  assert.equal(m.parseMembershipPurchases({ ...purchases, items: [{ ...purchase, remainingUses: 2 }] }, 1), null);
+  assert.equal(m.parseMembershipPurchases({ ...purchases, items: [{ ...purchase, status: "Refunded" }] }, 1), null);
+  assert.equal(m.parseMembershipPurchases({ ...purchases, items: [{ ...purchase, status: "Active", paidAtUtc: null }] }, 1), null);
+  assert.equal(m.canUseMembership(purchase, true, "ApprovedFunded", "90071992547409930.00"), true);
+  assert.equal(m.canUseMembership(purchase, true, "ApprovedFunded", "90071992547409931"), false);
+  assert.equal(m.canUseMembership(purchase, true, "ApprovedFunded", "0"), false);
+  assert.equal(m.canUseMembership(purchase, true, "ApprovedFunded", null), false);
+  assert.equal(m.canUseMembership(purchase, false, "ApprovedFunded", "1"), false);
+  assert.equal(m.canUseMembership(purchase, true, "Draft", "1"), false);
+  assert.equal(m.canUseMembership({ ...purchase, status: "Refunded", remainingUses: 0 }, true, "ApprovedFunded", "1"), false);
+  assert.equal(m.parseMembershipUsage({ outcome: "Used", usageId: tenantId, remainingUses: 0 }).remainingUses, 0);
+  assert.equal(m.parseMembershipUsage({ outcome: "Success", usageId: tenantId, remainingUses: 0 }), null);
+}
+assert.deepEqual(parseApprovedFunding({ latestCreditApplication: { creditApplicationId: tenantId, status: "ApprovedFunded", fundingAllocation: { bankApprovedLoanRial: "123" } } }), { applicationId: tenantId, approvedLoanRial: "123" });
+assert.equal(parseApprovedFunding({ latestCreditApplication: { creditApplicationId: tenantId, status: "Draft", fundingAllocation: { bankApprovedLoanRial: "123" } } }), null);
+console.log("Shared membership catalog, snapshots and usage gates: PASS");

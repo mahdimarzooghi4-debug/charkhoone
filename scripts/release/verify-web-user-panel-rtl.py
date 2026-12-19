@@ -89,6 +89,14 @@ require('path === "/user/contracts/register/plans" ? "plans"' in route_guard and
 require('ReadPublishedPublicAsync' in plan_reader and 'BankLoanPlanStatus.Published' in plan_reader and
         'BankLoanPlanScope.Public' in plan_reader and 'x.ApplicantUserId == applicantUserId' in plan_reader,
         "public catalog must share published public filter with subject-bound selection")
+live_membership = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveMembership.tsx")
+live_membership_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/MembershipUseForm.tsx")
+require('path === "/user/contracts/register/plans/membership" ? "membership"' in route_guard and
+        '<LiveMembership' in live_tabs and 'readMembershipPlans' in live_membership and
+        'readMembershipPurchases' in live_membership and 'canUseMembership' in live_membership and
+        'confirmUse' in live_membership_form and 'parseMembershipUsage' in live_actions and
+        'membership-payment-success' not in live_membership,
+        "real membership screen must bypass fixture plans and only register evidenced usage")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and

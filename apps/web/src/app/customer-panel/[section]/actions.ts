@@ -1,6 +1,7 @@
 "use server";
 import { parseCreatedDraft, parsePlanChoice, matchesPlanSelection } from "@/lib/customerPanelData";
-import { customerApi, readCustomerDashboard, readCustomerLoanPlans } from "@/lib/customerPanelApi";
+import { membershipId, canUseMembership, parseMembershipUsage } from "@/lib/membershipData";
+import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases } from "@/lib/customerPanelApi";
 import { revalidatePath } from "next/cache";
 
 export async function saveAccountName(_previous: { message: string; ok: boolean }, form: FormData) {
@@ -52,4 +53,24 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
   if (!response?.ok || !matchesPlanSelection(payload, application.creditApplicationId, choice))
     return { ok: false, message: "انتخاب طرح تأیید نشد. وضعیت درخواست را قبل از تلاش دوباره بررسی کنید." };
   return { ok: true, message: "نسخه طرح در درخواست ثبت شد؛ تأیید وام و ثبت قرارداد هنوز انجام نشده است." };
+}
+
+export async function useCustomerMembership(_previous: { message: string; ok: boolean }, form: FormData) {
+  const purchaseId = form.get("purchaseId"), applicationId = form.get("applicationId"), rawPage = form.get("purchasePage");
+  if (form.get("confirmUse") !== "yes" || !membershipId(purchaseId) || !membershipId(applicationId) ||
+      typeof rawPage !== "string" || !/^[1-9]\d{0,4}$/.test(rawPage) || Number(rawPage) > 10000)
+    return { ok: false, message: "درخواست استفاده معتبر نیست." };
+  const page = Number(rawPage);
+  const [dashboard, purchases] = await Promise.all([readCustomerDashboard(), readMembershipPurchases(page)]);
+  const funding = dashboard.approvedFunding;
+  const item = purchases.data?.items.find(p => p.id === purchaseId);
+  if (!funding || funding.applicationId !== applicationId || !item || !purchases.data ||
+      !canUseMembership(item, purchases.data.usageEnabled, dashboard.registration?.application?.status, funding.approvedLoanRial))
+    return { ok: false, message: "شرایط پرونده یا اعتبار عضویت تغییر کرده است. اطلاعات را دوباره بررسی کنید." };
+  const response = await customerApi(`/api/v1/mobile/membership/purchases/${purchaseId}/use`, "POST", { applicationId });
+  const result = response?.ok ? parseMembershipUsage(await response.json().catch(() => null)) : null;
+  revalidatePath("/user/contracts/register/plans/membership");
+  revalidatePath("/customer-panel/membership");
+  if (!result) return { ok: false, message: "ثبت استفاده تأیید نشد. وضعیت پرونده و عضویت را قبل از تلاش دوباره بررسی کنید." };
+  return { ok: true, message: result.outcome === "Existing" ? "این عضویت قبلاً برای همین پرونده ثبت شده است." : "استفاده عضویت برای پرونده ثبت شد." };
 }

@@ -25,6 +25,7 @@ export async function proxy(request: NextRequest) {
     const section = path === "/user/contracts" ? "contracts" :
       path === "/user/contracts/register" ? "register" :
       path === "/user/contracts/register/plans" ? "plans" :
+      path === "/user/contracts/register/plans/membership" ? "membership" :
       path === "/user/contracts/register/credit-verification" ? "credit-verification" :
       path === "/user/receive-pay" ? "receive-pay" : path === "/user/account" ? "account" : null;
     if (section) {
@@ -32,8 +33,11 @@ export async function proxy(request: NextRequest) {
       url.pathname = "/customer-panel/" + section;
       const page = request.nextUrl.searchParams.get("page");
       url.search = "";
-      if (section === "receive-pay" && page && /^[1-9]\d{0,4}$/.test(page) && Number(page) <= 10000)
+      if ((section === "receive-pay" || section === "membership") && page && /^[1-9]\d{0,4}$/.test(page) && Number(page) <= 10000)
         url.searchParams.set("page", page);
+      const plansPage = request.nextUrl.searchParams.get("plansPage");
+      if (section === "membership" && plansPage && /^[1-9]\d{0,4}$/.test(plansPage) && Number(plansPage) <= 10000)
+        url.searchParams.set("plansPage", plansPage);
       const response = NextResponse.rewrite(url);
       response.headers.set("cache-control", "private, no-store");
       return response;
