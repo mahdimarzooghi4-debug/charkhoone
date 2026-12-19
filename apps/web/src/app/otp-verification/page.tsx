@@ -25,7 +25,7 @@ export default function OtpVerificationPage() {
             چارخونه
           </p>
           <h1 className={styles.tagline} data-node-id="167:179">
-            همراه مستأجر، حامی مالک
+            همراه مالک، حامی مستأجر
           </h1>
           <p className={styles.description} data-node-id="167:180">
             چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.
