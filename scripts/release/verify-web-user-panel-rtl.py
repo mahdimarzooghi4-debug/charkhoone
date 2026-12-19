@@ -862,6 +862,17 @@ require('"use client";' in calculator_page and
         "calculator must use Persian editable digits and explicit mock external grade and bank rate without self-selected grade")
 
 
+# The public login must not offer a demo account or simulated OTP.
+login = read(ROOT / "apps/web/src/app/login/page.tsx")
+require("همراه مالک، حامی مستأجر" in login and
+        "همراه مستأجر، حامی مالک" not in login and
+        "پیش‌نمایش" not in login and "نمایشی" not in login and
+        "demo=tenant" not in login and 'action="/otp-verification"' not in login and
+        'href="/customer-auth/start?rd=%2Fuser%2Fhome"' in login and
+        'CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true"' in login and
+        '<Button type="button" disabled' in login,
+        "public login must use the approved slogan and real OTP entry only")
+
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))
     raise SystemExit(1)
