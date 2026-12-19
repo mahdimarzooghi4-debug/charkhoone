@@ -1,7 +1,5 @@
-import Link from "next/link";
 import { connection } from "next/server";
 import { Button } from "@/components/ui/Button";
-import { TextField } from "@/components/ui/TextField";
 import styles from "./page.module.css";
 
 // Exact original Figma login-card logo, stored locally to avoid expiring asset URLs.
@@ -18,7 +16,7 @@ export default async function LoginPage() {
             چارخونه
           </p>
           <h1 className={styles.tagline} data-node-id="142:1469">
-            همراه مستأجر، حامی مالک
+            همراه مالک، حامی مستأجر
           </h1>
           <p className={styles.description} data-node-id="163:173">
             چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.
@@ -41,43 +39,20 @@ export default async function LoginPage() {
 
           <div className={styles.headers} data-node-id="163:184" data-name="Card Headers">
             <h2 data-node-id="163:185">به چارخونه خوش آمدید</h2>
-            <p data-node-id="163:186">{live ? "با شماره موبایل خود وارد شوید یا حساب کاربری جدید بسازید." : "ورود واقعی با موبایل هنوز در این محیط فعال نشده است."}</p>
+            <p data-node-id="163:186">{live ? "با شماره موبایل خود وارد شوید یا حساب کاربری جدید بسازید." : "ورود با شماره موبایل موقتاً در دسترس نیست."}</p>
           </div>
 
-          {live ? (
-            <a href="/customer-auth/start?rd=%2Fuser%2Fhome" className={styles.demoEntry}>ورود یا ثبت‌نام با رمز یک‌بارمصرف</a>
-          ) : (<>
-          <form
-            className={styles.form}
-            action="/otp-verification"
-            method="get"
-            data-node-id="163:187"
-            data-name="Input Section"
-          >
-            <TextField
-              id="mobile"
-              name="mobile"
-              disabled
-              aria-describedby="mock-login-warning"
-              label="شماره موبایل"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel"
-              placeholder="۰۹۱۲۱۲۳۴۵۶۷"
-              className={styles.mobileInput}
-            />
-
-            <div className={styles.action} data-node-id="163:188" data-name="Action Wrapper">
-              <Button type="submit" className={styles.submit} data-node-id="163:189">
-                مشاهده پیش‌نمایش کد تأیید
+          <div className={styles.action} data-node-id="163:188" data-name="Action Wrapper">
+            {live ? (
+              <a href="/customer-auth/start?rd=%2Fuser%2Fhome" className={`ch-button ${styles.submit} ${styles.loginEntry}`} data-node-id="163:189">
+                ورود یا ثبت‌نام
+              </a>
+            ) : (
+              <Button type="button" disabled className={styles.submit} data-node-id="163:189">
+                ورود یا ثبت‌نام
               </Button>
-            </div>
-          </form>
-
-          <Link href="/user/home?demo=tenant" className={styles.demoEntry}>
-            ورود نمایشی به پنل مستأجر
-          </Link>
-          </>)}
+            )}
+          </div>
 
           <div className={styles.divider} data-node-id="163:192" data-name="Divider Wrapper" />
 
