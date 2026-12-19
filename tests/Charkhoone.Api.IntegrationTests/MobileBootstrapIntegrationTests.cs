@@ -43,6 +43,8 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
         var paymentId = Guid.NewGuid();
         var unrelatedObligationId = Guid.NewGuid();
         var unrelatedPaymentId = Guid.NewGuid();
+        var bankPaymentId = Guid.NewGuid();
+        var reversedBankPaymentId = Guid.NewGuid();
         var tenantSubject = $"mobile-tenant-{tenantId:D}";
         const decimal amountRial = 1234567890123456.78m;
 
@@ -300,6 +302,37 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                     UpdatedAtUtc = now.AddMinutes(-5),
                 });
 
+            // Terminal interest instructions are absent from mobile bootstrap,
+            // but must be present in the subject-scoped financial history.
+            db.PaymentInstructions.AddRange(
+                new PaymentInstructionRow
+                {
+                    Id = bankPaymentId, ObligationId = obligationId, DueAtUtc = now.AddDays(4),
+                    BeneficiaryId = "private-bank-beneficiary", AmountRial = amountRial,
+                    IdempotencyKey = $"customer-history-{bankPaymentId:D}",
+                    Status = PaymentInstructionStatus.Succeeded, CreatedAtUtc = now.AddHours(-1),
+                    UpdatedAtUtc = now.AddMinutes(-3),
+                },
+                new PaymentInstructionRow
+                {
+                    Id = reversedBankPaymentId, ObligationId = unrelatedObligationId, DueAtUtc = now.AddDays(1),
+                    BeneficiaryId = "unrelated-private-bank", AmountRial = 5000m,
+                    IdempotencyKey = $"customer-history-{reversedBankPaymentId:D}",
+                    Status = PaymentInstructionStatus.Reversed, CreatedAtUtc = now.AddHours(-1),
+                    UpdatedAtUtc = now.AddMinutes(-2),
+                });
+            db.MonthlyObligationComponents.AddRange(
+                new MonthlyObligationComponentRow
+                {
+                    PaymentInstructionId = bankPaymentId, MonthlyObligationId = obligationId,
+                    Kind = MonthlyObligationComponentKind.BankInterest,
+                },
+                new MonthlyObligationComponentRow
+                {
+                    PaymentInstructionId = reversedBankPaymentId, MonthlyObligationId = unrelatedObligationId,
+                    Kind = MonthlyObligationComponentKind.BankInterest,
+                });
+
             db.MonthlyObligationComponents.AddRange(
                 new MonthlyObligationComponentRow
                 {
@@ -437,16 +470,63 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             using var unknown = _factory.CreateAuthenticatedClient($"mobile-unknown-{Guid.NewGuid():D}");
             var forbidden = await unknown.GetAsync("/api/v1/mobile/bootstrap");
             Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+            // One shared account: role is derived from the contract join rather
+            // than a caller-supplied tenant/owner selector.
+            var tenantHistoryResponse = await client.GetAsync("/api/v1/customer/financial-activity");
+            Assert.Equal(HttpStatusCode.OK, tenantHistoryResponse.StatusCode);
+            using var tenantHistory = JsonDocument.Parse(await tenantHistoryResponse.Content.ReadAsStringAsync());
+            var bankItem = Assert.Single(tenantHistory.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(bankPaymentId, bankItem.GetProperty("paymentInstructionId").GetGuid());
+            Assert.Equal("Tenant", bankItem.GetProperty("role").GetString());
+            Assert.Equal("BankInterest", bankItem.GetProperty("kind").GetString());
+            Assert.Equal("Succeeded", bankItem.GetProperty("status").GetString());
+            Assert.Equal("1234567890123456.78", bankItem.GetProperty("amountRial").GetString());
+            Assert.DoesNotContain("private-bank-beneficiary", tenantHistory.RootElement.GetRawText());
+            Assert.DoesNotContain(paymentId.ToString(), tenantHistory.RootElement.GetRawText());
+
+            var ownerHistoryResponse = await ownerClient.GetAsync("/api/v1/customer/financial-activity?page=1&pageSize=1");
+            Assert.Equal(HttpStatusCode.OK, ownerHistoryResponse.StatusCode);
+            using var ownerHistory = JsonDocument.Parse(await ownerHistoryResponse.Content.ReadAsStringAsync());
+            Assert.True(ownerHistory.RootElement.GetProperty("hasMore").GetBoolean());
+            var firstReceipt = Assert.Single(ownerHistory.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(unrelatedPaymentId, firstReceipt.GetProperty("paymentInstructionId").GetGuid());
+            Assert.Equal("Owner", firstReceipt.GetProperty("role").GetString());
+            Assert.Equal("OwnerPayment", firstReceipt.GetProperty("kind").GetString());
+            var secondPage = await ownerClient.GetAsync("/api/v1/customer/financial-activity?page=2&pageSize=1");
+            Assert.Equal(HttpStatusCode.OK, secondPage.StatusCode);
+            using var secondHistory = JsonDocument.Parse(await secondPage.Content.ReadAsStringAsync());
+            Assert.False(secondHistory.RootElement.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(paymentId, Assert.Single(secondHistory.RootElement.GetProperty("items").EnumerateArray())
+                .GetProperty("paymentInstructionId").GetGuid());
+            Assert.DoesNotContain(bankPaymentId.ToString(), secondHistory.RootElement.GetRawText());
+
+            using var unrelatedTenant = _factory.CreateAuthenticatedClient($"mobile-unrelated-{unrelatedTenantId:D}");
+            var reversedResponse = await unrelatedTenant.GetAsync("/api/v1/customer/financial-activity");
+            Assert.Equal(HttpStatusCode.OK, reversedResponse.StatusCode);
+            using var reversedHistory = JsonDocument.Parse(await reversedResponse.Content.ReadAsStringAsync());
+            var reversedItem = Assert.Single(reversedHistory.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(reversedBankPaymentId, reversedItem.GetProperty("paymentInstructionId").GetGuid());
+            Assert.Equal("Reversed", reversedItem.GetProperty("status").GetString());
+
+            var emptyResponse = await otherOwner.GetAsync("/api/v1/customer/financial-activity");
+            Assert.Equal(HttpStatusCode.OK, emptyResponse.StatusCode);
+            using var emptyHistory = JsonDocument.Parse(await emptyResponse.Content.ReadAsStringAsync());
+            Assert.Empty(emptyHistory.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/v1/customer/financial-activity")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?page=0")).StatusCode);
         }
         finally
         {
             await using var cleanupScope = _factory.Services.CreateAsyncScope();
             var db = cleanupScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
             await db.MonthlyObligationComponents
-                .Where(x => x.PaymentInstructionId == paymentId || x.PaymentInstructionId == unrelatedPaymentId)
+                .Where(x => x.PaymentInstructionId == paymentId || x.PaymentInstructionId == unrelatedPaymentId
+                    || x.PaymentInstructionId == bankPaymentId || x.PaymentInstructionId == reversedBankPaymentId)
                 .ExecuteDeleteAsync();
             await db.PaymentInstructions
-                .Where(x => x.Id == paymentId || x.Id == unrelatedPaymentId)
+                .Where(x => x.Id == paymentId || x.Id == unrelatedPaymentId
+                    || x.Id == bankPaymentId || x.Id == reversedBankPaymentId)
                 .ExecuteDeleteAsync();
             await db.MonthlyObligations
                 .Where(x => x.Id == obligationId || x.Id == unrelatedObligationId)
