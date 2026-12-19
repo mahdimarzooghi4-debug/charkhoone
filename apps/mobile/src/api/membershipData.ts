@@ -14,7 +14,7 @@ export function membershipRial(v: unknown): bigint | null {
   if (typeof v !== "string" || !/^\d{1,40}(\.0{1,28})?$/.test(v)) return null;
   return BigInt(v.split(".")[0]);
 }
-function base(v: unknown): v is Omit<MembershipPlan, "revision"> {
+function base(v: unknown): v is Record<string, unknown> & Omit<MembershipPlan, "revision"> {
   return record(v) && membershipId(v.id) && typeof v.name === "string" && v.name.trim().length > 0 && v.name.length <= 120 &&
     int(v.uses) && v.uses >= 1 && v.uses <= 100 && (membershipRial(v.capRial) ?? BigInt(0)) > BigInt(0) && membershipRial(v.feeRial) !== null;
 }
