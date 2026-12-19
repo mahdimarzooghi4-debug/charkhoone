@@ -191,6 +191,7 @@ api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
+api.MapCustomerFinancialActivityEndpoints();
 api.MapMobileAccountEndpoints();
 MembershipReadEndpoints.Map(api);
 api.MapContractEndpoints();
