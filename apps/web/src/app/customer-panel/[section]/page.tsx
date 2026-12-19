@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, faCount, faDate, toman } from "@/lib/customerPanelApi";
 import { AccountNameForm } from "./AccountNameForm";
 import type { CustomerDashboard } from "@/lib/customerPanelApi";
 import contractStyles from "@/app/user/contracts/page.module.css";
@@ -11,6 +11,7 @@ const emptyMessage = "اطلاعات در حال حاضر در دسترس نیس
 const statusLabels: Record<string, string> = {
   Draft: "پیش‌نویس", Active: "فعال", Cancelled: "لغوشده", Terminated: "فسخ‌شده",
   Completed: "تکمیل‌شده", Pending: "در انتظار", Failed: "ناموفق",
+  Created: "ایجادشده", Unknown: "نامشخص", ReconciliationRequired: "در انتظار تطبیق مالی", ArrearsBlocked: "مسدود به علت معوقه",
   Succeeded: "موفق", Reversed: "برگشت‌خورده", Open: "باز",
 };
 const statusLabel = (value: string) => Object.hasOwn(statusLabels, value) ? statusLabels[value] : "وضعیت ثبت‌شده: " + value;
@@ -39,19 +40,29 @@ function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
     </section>
   </>;
 }
-function PayList({ dashboard }: { dashboard: CustomerDashboard }) {
+async function PayList({ page }: { page: number }) {
   const s = paymentStyles;
+  const { activity, unauthorized } = await readFinancialActivity(page);
+  if (unauthorized) redirect("/login");
+  if (!activity) return <p role="status">{emptyMessage}</p>;
   return <>
-    <section className={s.overviewGrid}><article className={s.overviewCard}>
-      <span>دستورهای پرداخت باز مستأجر در فهرست</span><strong>{faCount(dashboard.payments.length)}</strong></article></section>
-    <p>حداکثر ۵۰ دستور پرداخت مستأجر برای قراردادهای اخیر؛ پرداخت‌های موفق، برگشت‌خورده و دریافتی مالک در این پاسخ وجود ندارند.</p>
-    {dashboard.payments.length === 0 ? <article className={s.overviewCard}>دستور پرداخت بازی در این فهرست ثبت نشده است.</article> :
-      dashboard.payments.map(p => <article className={s.overviewCard} key={p.paymentInstructionId + ":" + p.monthlyObligationId + ":" + p.kind}>
-        <div className={s.overviewTop}><span className={`${s.badge} ${s.badge_payment}`}>پرداخت</span><span>{statusLabel(p.status)}</span></div>
+    <p>سوابق ثبت‌شده دستورهای سود بانک برای مستأجر و پرداخت به مالک؛ وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
+    {activity.items.length === 0 ? <article className={s.overviewCard}>سابقه‌ای در این صفحه ثبت نشده است.</article> :
+      activity.items.map(p => <article className={s.overviewCard} key={p.paymentInstructionId}>
+        <div className={s.overviewTop}>
+          <span className={`${s.badge} ${p.role === "Tenant" ? s.badge_payment : s.badge_receipt}`}>
+            {p.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}
+          </span><span>{statusLabel(p.status)}</span></div>
         <strong>{toman(p.amountRial)}</strong>
         <small>سررسید: {faDate(p.dueAtUtc)} · ماه {faCount(p.contractMonthNumber)} قرارداد</small>
+        <small>آخرین تغییر: {faDate(p.updatedAtUtc)}</small>
         <small>شناسه قرارداد: <bdi>{p.contractId}</bdi></small>
       </article>)}
+    <nav aria-label="صفحات دریافت و پرداخت" className={s.overviewTop}>
+      {page > 1 && <a href={`/user/receive-pay?page=${page - 1}`}>صفحه قبل</a>}
+      <span>صفحه {faCount(page)}</span>
+      {activity.hasMore && page < 10000 && <a href={`/user/receive-pay?page=${page + 1}`}>صفحه بعد</a>}
+    </nav>
   </>;
 }
 async function Account() {
@@ -78,9 +89,11 @@ async function Account() {
     </div>
   </div>;
 }
-export default async function CustomerPanelPage({ params }: { params: Promise<{ section: string }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
+  const rawPage = (await searchParams).page;
+  const page = typeof rawPage === "string" && /^[1-9]\d{0,4}$/.test(rawPage) && Number(rawPage) <= 10000 ? Number(rawPage) : 1;
   if (section !== "contracts" && section !== "receive-pay" && section !== "account") notFound();
   const dashboardResult = await readCustomerDashboard();
   if (dashboardResult.unauthorized) redirect("/login");
@@ -89,8 +102,8 @@ export default async function CustomerPanelPage({ params }: { params: Promise<{ 
   const title = section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "account" ? <Account /> : dashboardResult.dashboard ?
-      (section === "contracts" ? <ContractList dashboard={dashboardResult.dashboard} /> : <PayList dashboard={dashboardResult.dashboard} />) :
+    {section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
+      <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section} /></main>;
 }
