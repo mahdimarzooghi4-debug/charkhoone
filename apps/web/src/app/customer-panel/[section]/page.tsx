@@ -1,0 +1,96 @@
+import { notFound, redirect } from "next/navigation";
+import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
+import { customerApi, readCustomerDashboard, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { AccountNameForm } from "./AccountNameForm";
+import type { CustomerDashboard } from "@/lib/customerPanelApi";
+import contractStyles from "@/app/user/contracts/page.module.css";
+import paymentStyles from "@/app/user/receive-pay/page.module.css";
+import accountStyles from "@/app/user/account/page.module.css";
+
+const emptyMessage = "اطلاعات در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.";
+const statusLabels: Record<string, string> = {
+  Draft: "پیش‌نویس", Active: "فعال", Cancelled: "لغوشده", Terminated: "فسخ‌شده",
+  Completed: "تکمیل‌شده", Pending: "در انتظار", Failed: "ناموفق",
+  Succeeded: "موفق", Reversed: "برگشت‌خورده", Open: "باز",
+};
+const statusLabel = (value: string) => Object.hasOwn(statusLabels, value) ? statusLabels[value] : "وضعیت ثبت‌شده: " + value;
+function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
+  const s = contractStyles;
+  return <>
+    <section className={s.summaryGrid}>
+      <article className={s.summaryCard}><p>قراردادهای اخیر</p><strong>{faCount(dashboard.contracts.length)}</strong></article>
+      <article className={s.summaryCard}><p>به عنوان مستأجر</p><strong>{faCount(dashboard.contracts.filter(c => c.role === "Tenant").length)}</strong></article>
+      <article className={s.summaryCard}><p>به عنوان مالک</p><strong>{faCount(dashboard.contracts.filter(c => c.role === "Owner").length)}</strong></article>
+    </section>
+    <p>حداکثر ۲۰ قرارداد اخیر</p>
+    <section className={s.contractList}>
+      {dashboard.contracts.length === 0 && <p className={s.emptyState}>قراردادی در این حساب ثبت نشده است.</p>}
+      {dashboard.contracts.map(c => <article className={s.contractCard} key={c.contractId}>
+        <div className={s.contractHeader}><strong>شناسه قرارداد <bdi>{c.contractId}</bdi></strong>
+          <div className={s.badgeRow}><span className={`${s.badge} ${c.role === "Tenant" ? s.badge_tenant : s.badge_owner}`}>{c.role === "Tenant" ? "مستأجر" : "مالک"}</span>
+            <span className={`${s.badge} ${s.badge_ended}`}>{statusLabel(c.status)}</span></div></div>
+        <div className={s.divider} />
+        <p>اجاره ماهانه: <strong>{toman(c.monthlyRentRial)}</strong></p>
+        {c.terms && <><p>ودیعه نقدی: <strong>{toman(c.terms.cashDepositRial)}</strong></p>
+          <p>معادل رهن کامل: <strong>{toman(c.terms.fullDepositEquivalentRial)}</strong></p>
+          <p>مدت قرارداد: {faCount(c.terms.termMonths)} ماه</p></>}
+        <small>آخرین تغییر: {faDate(c.updatedAtUtc)}</small>
+      </article>)}
+    </section>
+  </>;
+}
+function PayList({ dashboard }: { dashboard: CustomerDashboard }) {
+  const s = paymentStyles;
+  return <>
+    <section className={s.overviewGrid}><article className={s.overviewCard}>
+      <span>دستورهای پرداخت باز مستأجر در فهرست</span><strong>{faCount(dashboard.payments.length)}</strong></article></section>
+    <p>حداکثر ۵۰ دستور پرداخت مستأجر برای قراردادهای اخیر؛ پرداخت‌های موفق، برگشت‌خورده و دریافتی مالک در این پاسخ وجود ندارند.</p>
+    {dashboard.payments.length === 0 ? <article className={s.overviewCard}>دستور پرداخت بازی در این فهرست ثبت نشده است.</article> :
+      dashboard.payments.map(p => <article className={s.overviewCard} key={p.paymentInstructionId + ":" + p.monthlyObligationId + ":" + p.kind}>
+        <div className={s.overviewTop}><span className={`${s.badge} ${s.badge_payment}`}>پرداخت</span><span>{statusLabel(p.status)}</span></div>
+        <strong>{toman(p.amountRial)}</strong>
+        <small>سررسید: {faDate(p.dueAtUtc)} · ماه {faCount(p.contractMonthNumber)} قرارداد</small>
+        <small>شناسه قرارداد: <bdi>{p.contractId}</bdi></small>
+      </article>)}
+  </>;
+}
+async function Account() {
+  const s = accountStyles;
+  const [response, identityResponse] = await Promise.all([customerApi("/api/v1/mobile/account"), customerApi("/api/v1/mobile/account/identity-status")]);
+  if (response?.status === 401) redirect("/login");
+  const account = await response?.json().catch(() => null);
+  const identity = await identityResponse?.json().catch(() => null);
+  if (!response?.ok || !account || (account.preferredName !== null && typeof account.preferredName !== "string"))
+    return <article className={s.card} role="status">{emptyMessage}</article>;
+  return <div className={s.columns}>
+    <aside className={s.secondaryColumn}><section className={s.settingsCard}><h2>تنظیمات</h2>
+      <div className={s.settingsList}><a className={s.settingsRow} href="/terms">قوانین و مقررات</a>
+        <div className={s.divider} /><a className={s.settingsRow} href="/privacy">حریم خصوصی</a></div>
+    </section></aside>
+    <div className={s.primaryColumn}>
+      <section className={`${s.card} ${s.profileCard}`}><h2>مشخصات حساب</h2>
+        <AccountNameForm initialName={account.preferredName ?? ""} />
+      </section>
+      <section className={s.card}><h2>احراز هویت</h2>
+        <p>{identityResponse?.ok && typeof identity?.verified === "boolean" ?
+          (identity.verified ? "تطبیق شماره موبایل و کد ملی تأیید شده است." : "تطبیق شماره موبایل و کد ملی هنوز تأیید نشده است.") : emptyMessage}</p>
+      </section>
+    </div>
+  </div>;
+}
+export default async function CustomerPanelPage({ params }: { params: Promise<{ section: string }> }) {
+  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
+  const { section } = await params;
+  if (section !== "contracts" && section !== "receive-pay" && section !== "account") notFound();
+  const dashboardResult = await readCustomerDashboard();
+  if (dashboardResult.unauthorized) redirect("/login");
+  if (dashboardResult.needsActivation) redirect("/user/home");
+  const s = section === "contracts" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
+  const title = section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
+  return <main className={s.page}><section className={s.mainContent}>
+    <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
+    {section === "account" ? <Account /> : dashboardResult.dashboard ?
+      (section === "contracts" ? <ContractList dashboard={dashboardResult.dashboard} /> : <PayList dashboard={dashboardResult.dashboard} />) :
+      <p role="status">{emptyMessage}</p>}
+  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section} /></main>;
+}
