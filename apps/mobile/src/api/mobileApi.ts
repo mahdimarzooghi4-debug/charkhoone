@@ -1,3 +1,4 @@
+import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
 import { parseFinancialActivity } from "./financialActivityData";
 import { parseMembershipPlans, parseMembershipPurchases, parseMembershipUsage, type MembershipPlan, type MembershipPurchase, type MembershipPage } from "./membershipData";
 
@@ -210,5 +211,12 @@ export async function getCreditVerificationStatus(request: ApiRequest, applicati
 export async function getMobileFinancialActivity(request: ApiRequest, page: number, signal?: AbortSignal) {
   const result = parseFinancialActivity(await request<unknown>(`/api/v1/customer/financial-activity?page=${page}`, { cache: "no-store", signal }), page);
   if (!result) throw new Error("financial_activity_invalid");
+  return result;
+}
+
+export async function getMobileContractFundingStatus(request: ApiRequest, contractId: string, signal?: AbortSignal) {
+  if (!isContractFundingId(contractId)) throw new Error("contract_id_invalid");
+  const result = parseContractFundingStatus(await request<unknown>(`/api/v1/customer/contracts/${contractId}/funding-status`, { cache: "no-store", signal }), contractId);
+  if (!result) throw new Error("contract_funding_status_invalid");
   return result;
 }

@@ -43,6 +43,14 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
         var paymentId = Guid.NewGuid();
         var unrelatedObligationId = Guid.NewGuid();
         var unrelatedPaymentId = Guid.NewGuid();
+        var fundingExternalId = Guid.NewGuid();
+        var fundingJournalId = Guid.NewGuid();
+        var reversalJournalId = Guid.NewGuid();
+        var debitAccountId = Guid.NewGuid();
+        var creditAccountId = Guid.NewGuid();
+        var settlementId = Guid.NewGuid();
+        var ownerExternalId = Guid.NewGuid();
+        var ownerJournalId = Guid.NewGuid();
         var bankPaymentId = Guid.NewGuid();
         var reversedBankPaymentId = Guid.NewGuid();
         var tenantSubject = $"mobile-tenant-{tenantId:D}";
@@ -515,6 +523,118 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Empty(emptyHistory.RootElement.GetProperty("items").EnumerateArray());
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/v1/customer/financial-activity")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?page=0")).StatusCode);
+            var fundingPath = $"/api/v1/customer/contracts/{contractId:D}/funding-status";
+            async Task<JsonDocument> ReadFunding(HttpClient caller)
+            {
+                var response = await caller.GetAsync(fundingPath);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            }
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(fundingPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(fundingPath)).StatusCode);
+            using (var initial = await ReadFunding(client))
+            {
+                Assert.Equal("Tenant", initial.RootElement.GetProperty("role").GetString());
+                Assert.Equal("NotStarted", initial.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+                Assert.Equal("1000000000000000", initial.RootElement.GetProperty("contribution").GetProperty("amountRial").GetString());
+                Assert.Equal(JsonValueKind.Null, initial.RootElement.GetProperty("ownerSettlement").ValueKind);
+            }
+            using (var initialOwner = await ReadFunding(ownerClient))
+            {
+                Assert.Equal("Owner", initialOwner.RootElement.GetProperty("role").GetString());
+                Assert.Equal(JsonValueKind.Null, initialOwner.RootElement.GetProperty("contribution").ValueKind);
+                Assert.Equal(JsonValueKind.Null, initialOwner.RootElement.GetProperty("ownerSettlement").ValueKind);
+            }
+
+            // Provider success is insufficient without matching ledger evidence.
+            await using (var evidenceScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = evidenceScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                var allocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
+                db.ExternalTransactions.Add(new ExternalTransactionRow {
+                    Id = fundingExternalId, Provider = "test-provider", OperationType = "tenant_contribution_funding",
+                    AggregateType = "LeaseContract", AggregateId = contractId, AmountRial = tenantContributionRial,
+                    Status = ExternalTransactionStatus.Succeeded, IdempotencyKey = $"test-funding-{contractId}",
+                    CreatedAtUtc = now, UpdatedAtUtc = now
+                });
+                db.TenantContributionFundings.Add(new TenantContributionFundingRow {
+                    Id = Guid.NewGuid(), FundingAllocationId = allocation.Id, ExternalTransactionId = fundingExternalId,
+                    FundReference = "private-fund-reference", CreatedAtUtc = now, UpdatedAtUtc = now
+                });
+                db.TenantContributions.Add(new TenantContributionRow {
+                    ContractId = contractId, FundingAllocationId = allocation.Id, InitialAmountRial = tenantContributionRial,
+                    FundReference = "private-fund-reference", FundedAtUtc = now
+                });
+                await db.SaveChangesAsync();
+            }
+            using (var missing = await ReadFunding(client))
+                Assert.Equal("NeedsReview", missing.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+
+            await using (var ledgerScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = ledgerScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                var allocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
+                db.LedgerAccounts.AddRange(
+                    new LedgerAccountRow { Id = debitAccountId, Code = $"test-debit-{contractId}", Name = "Debit", ContractId = contractId, CreatedAtUtc = now },
+                    new LedgerAccountRow { Id = creditAccountId, Code = $"test-credit-{contractId}", Name = "Credit", ContractId = contractId, CreatedAtUtc = now });
+                db.JournalEntries.Add(new JournalEntryRow {
+                    Id = fundingJournalId, ReferenceType = "ExternalTransaction", ReferenceId = fundingExternalId,
+                    IdempotencyKey = $"journal:tenant-contribution-funding:{allocation.Id:D}:v1", OccurredAtUtc = now, PostedAtUtc = now
+                });
+                db.JournalLines.AddRange(
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = fundingJournalId, LedgerAccountId = debitAccountId, DebitRial = tenantContributionRial },
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = fundingJournalId, LedgerAccountId = creditAccountId, CreditRial = tenantContributionRial });
+                await db.SaveChangesAsync();
+            }
+            using (var confirmed = await ReadFunding(client))
+            {
+                Assert.Equal("Confirmed", confirmed.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+                Assert.Equal(now, confirmed.RootElement.GetProperty("contribution").GetProperty("confirmedAtUtc").GetDateTimeOffset());
+                Assert.DoesNotContain("private-fund-reference", confirmed.RootElement.GetRawText());
+            }
+
+            await using (var ownerScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = ownerScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                var contract = await db.LeaseContracts.SingleAsync(x => x.Id == contractId);
+                contract.Status = LeaseContractStatus.Cancelled;
+                db.ExternalTransactions.Add(new ExternalTransactionRow {
+                    Id = ownerExternalId, Provider = "test-provider", OperationType = "cancellation_owner_residual_transfer",
+                    AggregateType = "LeaseContract", AggregateId = contractId, AmountRial = tenantContributionRial,
+                    Status = ExternalTransactionStatus.Succeeded, IdempotencyKey = $"test-owner-{contractId}",
+                    ExternalReference = "private-owner-reference", CreatedAtUtc = now, UpdatedAtUtc = now
+                });
+                db.JournalEntries.Add(new JournalEntryRow {
+                    Id = ownerJournalId, ReferenceType = "CancellationSettlement", ReferenceId = settlementId,
+                    IdempotencyKey = $"test-owner-journal-{contractId}", OccurredAtUtc = now, PostedAtUtc = now
+                });
+                db.JournalLines.AddRange(
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = ownerJournalId, LedgerAccountId = creditAccountId, DebitRial = tenantContributionRial },
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = ownerJournalId, LedgerAccountId = debitAccountId, CreditRial = tenantContributionRial });
+                db.CancellationSettlements.Add(new CancellationSettlementRow {
+                    Id = settlementId, ContractId = contractId, OwnerUserId = ownerId, AmountRial = tenantContributionRial,
+                    ExternalTransactionId = ownerExternalId, JournalEntryId = ownerJournalId, ExternalReference = "private-owner-reference",
+                    Status = CancellationSettlementStatus.Completed, CreatedAtUtc = now, UpdatedAtUtc = now, CompletedAtUtc = now
+                });
+                // A reversed original funding journal is never a confirmed funding result.
+                db.JournalEntries.Add(new JournalEntryRow {
+                    Id = reversalJournalId, ReversalOfJournalEntryId = fundingJournalId, ReferenceType = "ExternalTransaction",
+                    ReferenceId = fundingExternalId, IdempotencyKey = $"test-reversal-{contractId}", OccurredAtUtc = now, PostedAtUtc = now
+                });
+                await db.SaveChangesAsync();
+            }
+            using (var ownerConfirmed = await ReadFunding(ownerClient))
+            {
+                Assert.Equal("Confirmed", ownerConfirmed.RootElement.GetProperty("ownerSettlement").GetProperty("status").GetString());
+                Assert.Equal(JsonValueKind.Null, ownerConfirmed.RootElement.GetProperty("contribution").ValueKind);
+                Assert.DoesNotContain("private-owner-reference", ownerConfirmed.RootElement.GetRawText());
+            }
+            using (var reversedFunding = await ReadFunding(client))
+            {
+                Assert.Equal("NeedsReview", reversedFunding.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+                Assert.Equal(JsonValueKind.Null, reversedFunding.RootElement.GetProperty("ownerSettlement").ValueKind);
+            }
+
         }
         finally
         {
@@ -531,6 +651,14 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             await db.MonthlyObligations
                 .Where(x => x.Id == obligationId || x.Id == unrelatedObligationId)
                 .ExecuteDeleteAsync();
+            await db.CancellationSettlements.Where(x => x.Id == settlementId).ExecuteDeleteAsync();
+            await db.TenantContributions.Where(x => x.ContractId == contractId).ExecuteDeleteAsync();
+            await db.TenantContributionFundings.Where(x => x.ExternalTransactionId == fundingExternalId).ExecuteDeleteAsync();
+            await db.JournalLines.Where(x => x.JournalEntryId == fundingJournalId || x.JournalEntryId == ownerJournalId).ExecuteDeleteAsync();
+            await db.JournalEntries.Where(x => x.Id == reversalJournalId).ExecuteDeleteAsync();
+            await db.JournalEntries.Where(x => x.Id == fundingJournalId || x.Id == ownerJournalId).ExecuteDeleteAsync();
+            await db.LedgerAccounts.Where(x => x.Id == debitAccountId || x.Id == creditAccountId).ExecuteDeleteAsync();
+            await db.ExternalTransactions.Where(x => x.Id == fundingExternalId || x.Id == ownerExternalId).ExecuteDeleteAsync();
             await db.FundingAllocations
                 .Where(x => x.CreditApplicationId == applicationId || x.CreditApplicationId == unrelatedApplicationId)
                 .ExecuteDeleteAsync();

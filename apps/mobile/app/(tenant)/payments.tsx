@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
-import { activateMobileAccount, formatRial, getMobileFinancialActivity } from "@/api/mobileApi";
+import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus } from "@/api/mobileApi";
 import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
+import { fundingStatusLabel, isContractFundingId, type ContractFundingStatus } from "@/api/contractFundingData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
 
@@ -19,6 +20,10 @@ function localRial(value: string) {
 
 export default function PaymentsScreen() {
   const router = useRouter();
+  const { contractId: rawContractId } = useLocalSearchParams<{ contractId?: string }>();
+  const contractId = isContractFundingId(rawContractId) ? rawContractId.toLowerCase() : null;
+  const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
+  const [fundingFailed, setFundingFailed] = useState(false);
   const { status, apiRequest } = useMobileAuth();
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -26,8 +31,8 @@ export default function PaymentsScreen() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setData(null);
-    setFailed(false);
+    setData(null); setFailed(false);
+    setFunding(null); setFundingFailed(false);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
       return;
@@ -35,13 +40,19 @@ export default function PaymentsScreen() {
     if (status !== "authenticated") return;
     let active = true;
     const controller = new AbortController();
-    activateMobileAccount(apiRequest)
-      .then(() => active ? getMobileFinancialActivity(apiRequest, page, controller.signal) : null)
-      .then(result => { if (active && result) setData(result); })
-      .catch(() => { if (active) setFailed(true); });
+    activateMobileAccount(apiRequest).then(() => {
+      if (!active) return;
+      void getMobileFinancialActivity(apiRequest, page, controller.signal)
+        .then(result => { if (active) setData(result); })
+        .catch(() => { if (active) setFailed(true); });
+      if (contractId) void getMobileContractFundingStatus(apiRequest, contractId, controller.signal)
+        .then(result => { if (active) setFunding(result); })
+        .catch(() => { if (active) setFundingFailed(true); });
+    }).catch(() => { if (active) { setFailed(true); setFundingFailed(true); } });
     return () => { active = false; controller.abort(); };
-  }, [router, status, apiRequest, page, retry]);
-
+  }, [router, status, apiRequest, page, retry, contractId]);
+  const currentFunding = status === "authenticated" && funding?.contractId === contractId ? funding : null;
+  const evidence = currentFunding?.role === "Tenant" ? currentFunding.contribution : currentFunding?.ownerSettlement;
   const activity = status === "authenticated" && data?.page === page ? data : null;
 
   return (
@@ -52,6 +63,17 @@ export default function PaymentsScreen() {
           <Text style={styles.noteTitle}>سوابق مالی قراردادها</Text>
           <Text style={styles.noteText}>دستورهای سود بانک برای مستأجر و دریافتی مالک. وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
         </View>
+        {contractId && status === "authenticated" ? <View style={styles.paymentCard}>
+          <Text style={styles.emptyTitle}>{currentFunding?.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : currentFunding?.role === "Owner" ? "تسویه مالک در فسخ قرارداد" : "وضعیت مالی قرارداد"}</Text>
+          {currentFunding ? <>
+            {evidence ? <>
+              <Text style={styles.amount}>{localRial(evidence.amountRial)}</Text>
+              <Text style={styles.emptyTitle}>{fundingStatusLabel(evidence.status)}</Text>
+              {evidence.confirmedAtUtc ? <Text style={styles.stateText}>تاریخ تأیید: {formatDue(evidence.confirmedAtUtc)}</Text> : null}
+            </> : <Text style={styles.stateText}>سند مالی مربوط به این مرحله هنوز ثبت نشده است.</Text>}
+            {currentFunding.role === "Tenant" ? <Text style={styles.stateText}>تأمین اولیه آورده؛ نه مانده فعلی حساب.</Text> : null}
+          </> : fundingFailed ? <><Text style={styles.emptyTitle}>دریافت وضعیت قرارداد ناموفق بود</Text><AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton></> : <Text style={styles.stateText}>در حال دریافت وضعیت مالی...</Text>}
+        </View> : null}
         {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
         {failed && status === "authenticated" ? <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>دریافت سوابق ناموفق بود</Text>

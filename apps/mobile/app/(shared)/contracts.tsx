@@ -68,6 +68,9 @@ export default function ContractsOverviewScreen() {
                 <Text style={styles.ownerLinkText}>مشاهده شرایط معتبر قرارداد مالک</Text>
               </Pressable>
             ) : null}
+            <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push({ pathname: "/(tenant)/payments", params: { contractId: contract.contractId } })}>
+              <Text style={styles.ownerLinkText}>وضعیت مالی قرارداد</Text>
+            </Pressable>
             <Text style={styles.note}>
               اطلاعات ملک، شهر یا کد رهگیری تا زمانی که read-model واقعی آن‌ها به mobile API اضافه نشود در این صفحه ساخته نمی‌شود.
             </Text>

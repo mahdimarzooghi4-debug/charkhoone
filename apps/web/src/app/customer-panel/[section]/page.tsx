@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, readFinancialActivity, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { fundingStatusLabel, isContractFundingId } from "@/lib/contractFundingData";
 import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
@@ -41,9 +42,24 @@ function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
           <p>معادل رهن کامل: <strong>{toman(c.terms.fullDepositEquivalentRial)}</strong></p>
           <p>مدت قرارداد: {faCount(c.terms.termMonths)} ماه</p></>}
         <small>آخرین تغییر: {faDate(c.updatedAtUtc)}</small>
+        <a href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>وضعیت مالی قرارداد</a>
       </article>)}
     </section>
   </>;
+}
+async function ContractFundingCard({ contractId }: { contractId: string }) {
+  const { state, unauthorized } = await readContractFundingStatus(contractId);
+  if (unauthorized) redirect("/login");
+  if (!state) return <p role="status">{emptyMessage}</p>;
+  const item = state.role === "Tenant" ? state.contribution : state.ownerSettlement;
+  return <article className={paymentStyles.overviewCard}>
+    <h2>{state.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : "تسویه مالک در فسخ قرارداد"}</h2>
+    <small>شناسه قرارداد: <bdi>{state.contractId}</bdi></small>
+    {item ? <><p>مبلغ ثبت‌شده: <strong>{toman(item.amountRial)}</strong></p><p>{fundingStatusLabel(item.status)}</p>
+      {item.confirmedAtUtc && <small>تاریخ تأیید: {faDate(item.confirmedAtUtc)}</small>}</> : <p>سند مالی مربوط به این مرحله هنوز ثبت نشده است.</p>}
+    <small>{state.role === "Tenant" ? "این وضعیت مربوط به تأمین اولیه آورده است، نه مانده فعلی حساب." : "دریافت‌های ماهانه در پایین صفحه جداگانه نمایش داده می‌شوند."}</small>
+    <a href="/user/contracts">بازگشت به قراردادها</a>
+  </article>;
 }
 async function PayList({ page, contribution }: { page: number; contribution: Awaited<ReturnType<typeof readCustomerDashboard>>["contribution"] }) {
   const s = paymentStyles;
@@ -101,7 +117,7 @@ async function Account() {
     </div>
   </div>;
 }
-export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[] }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
   const query = await searchParams;
@@ -117,7 +133,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} contribution={dashboardResult.contribution} /> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <ContractFundingCard contractId={query.contractId} />}<PayList page={page} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;

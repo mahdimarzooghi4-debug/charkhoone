@@ -1,3 +1,4 @@
+import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
 import { headers } from "next/headers";
 import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseCustomerContribution, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
 import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData";
@@ -8,6 +9,7 @@ type CustomerEndpoint = "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
   `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}` |
+  `/api/v1/customer/contracts/${string}/funding-status` |
   `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
   `/api/v1/mobile/membership/purchases/${string}/use`;
 
@@ -72,4 +74,11 @@ export async function readMembershipPurchases(page: number) {
   const response = await customerApi(`/api/v1/mobile/membership/purchases?page=${page}`);
   const payload: unknown = await response?.json().catch(() => null);
   return { data: response?.ok ? parseMembershipPurchases(payload, page) : null, unauthorized: response?.status === 401 };
+}
+
+export async function readContractFundingStatus(contractId: string) {
+  if (!isContractFundingId(contractId)) return { state: null, unauthorized: false };
+  const response = await customerApi(`/api/v1/customer/contracts/${contractId}/funding-status`);
+  const payload: unknown = await response?.json().catch(() => null);
+  return { state: response?.ok ? parseContractFundingStatus(payload, contractId) : null, unauthorized: response?.status === 401 };
 }

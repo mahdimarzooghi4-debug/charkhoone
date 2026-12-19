@@ -116,3 +116,23 @@ assert.deepEqual(parseCustomerContribution(approved), allocation);
 assert.equal(parseCustomerContribution({latestCreditApplication:{...approved.latestCreditApplication,status:"Draft"}}),null);
 assert.equal(parseCustomerContribution({latestCreditApplication:{...approved.latestCreditApplication,fundingAllocation:{...allocation,tenantContributionRial:500000}}}),null);
 console.log("Shared financial history and contribution requirement: PASS");
+
+import {parseContractFundingStatus as parseWebFunding} from "../../apps/web/src/lib/contractFundingData.ts";
+import {parseContractFundingStatus as parseMobileFunding} from "../../apps/mobile/src/api/contractFundingData.ts";
+const evidence = { amountRial:"90071992547409930", status:"Confirmed", confirmedAtUtc:"2026-03-21T00:00:00Z" };
+const tenantFunding = { contractId:tenantId, role:"Tenant", contribution:evidence, ownerSettlement:null };
+const ownerFunding = { contractId:tenantId, role:"Owner", contribution:null, ownerSettlement:evidence };
+for (const parse of [parseWebFunding, parseMobileFunding]) {
+  assert.deepEqual(parse(tenantFunding,tenantId),tenantFunding);
+  assert.deepEqual(parse(ownerFunding,tenantId),ownerFunding);
+  assert.equal(parse(tenantFunding,ownerId),null);
+  assert.equal(parse({...tenantFunding,ownerSettlement:evidence},tenantId),null);
+  assert.equal(parse({...ownerFunding,contribution:evidence},tenantId),null);
+  assert.equal(parse({...tenantFunding,contribution:{...evidence,confirmedAtUtc:null}},tenantId),null);
+  assert.equal(parse({...tenantFunding,contribution:{...evidence,amountRial:"0"}},tenantId),null);
+  assert.equal(parse({...tenantFunding,contribution:{...evidence,status:"Pending"}},tenantId),null);
+  assert.equal(parse({...tenantFunding,contribution:{...evidence,status:"Succeeded"}},tenantId),null);
+  assert.equal(parse({...tenantFunding,contribution:{...evidence,status:"NeedsReview",confirmedAtUtc:null}},tenantId).contribution.status,"NeedsReview");
+  assert.equal(parse({...ownerFunding,ownerSettlement:{amountRial:"0",status:"NotRequired",confirmedAtUtc:null}},tenantId).ownerSettlement.status,"NotRequired");
+}
+console.log("Role-bound funding and cancellation evidence checks: PASS");

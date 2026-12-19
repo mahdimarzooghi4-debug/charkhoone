@@ -7,7 +7,13 @@ GRANT SELECT ON TABLE
     lease_contracts,
     lease_contract_terms,
     audit_events,
-    bank_loan_plan_versions
+    bank_loan_plan_versions,
+    funding_allocations,
+    tenant_contribution_fundings,
+    tenant_contributions,
+    external_transactions,
+    journal_entries,
+    journal_lines
 TO :"app_role";
 
 -- Report effective read permissions for the exact runtime role.
@@ -16,5 +22,6 @@ SELECT table_name,
 FROM unnest(ARRAY[
     'normal_settlements', 'cancellation_settlements',
     'lease_contracts', 'lease_contract_terms', 'audit_events',
-    'bank_loan_plan_versions'
+    'bank_loan_plan_versions', 'funding_allocations', 'tenant_contribution_fundings',
+    'tenant_contributions', 'external_transactions', 'journal_entries', 'journal_lines'
 ]) AS required(table_name);
