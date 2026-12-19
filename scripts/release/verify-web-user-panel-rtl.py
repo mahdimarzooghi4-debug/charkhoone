@@ -52,11 +52,29 @@ require('if (live) return' in exit_code and
         "live = false" in exit_code,
         "live logout must reach the isolated OAuth gateway; preview must not")
 live_home = read(USER_ROOT / "home/LiveCustomerHome.tsx")
+customer_api = read(ROOT / "apps/web/src/lib/customerPanelApi.ts")
+live_tabs = read(ROOT / "apps/web/src/app/customer-panel/[section]/page.tsx")
+route_guard = read(ROOT / "apps/web/src/proxy.ts")
 require(live_home.count("<UserPanelSidebar live />") == 1 and
-        "x-forwarded-access-token" in live_home and
-        '"/api/v1/mobile/bootstrap"' in live_home and
+        "readCustomerDashboard()" in live_home and
+        "x-forwarded-access-token" in customer_api and
+        '"/api/v1/mobile/bootstrap"' in customer_api and
         "demo=tenant" not in live_home,
         "live dashboard must use shared live sidebar and real API, not preview data")
+require(live_tabs.count("<UserPanelSidebar live ") == 1 and
+        "readCustomerDashboard()" in live_tabs and
+        "demo=tenant" not in live_tabs and
+        '"/api/v1/mobile/account"' in live_tabs and
+        '"/api/v1/mobile/account/identity-status"' in live_tabs and
+        '"/api/v1/mobile/account/name"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts"),
+        "shared owner/tenant tabs must use authoritative account and contract endpoints")
+require('NextResponse.rewrite(url)' in route_guard and
+        'path === "/user/contracts"' in route_guard and
+        'path === "/user/receive-pay"' in route_guard and
+        'path === "/user/account"' in route_guard and
+        'path.startsWith("/customer-panel/")' in route_guard and
+        'path !== "/user/home"' in route_guard,
+        "live tabs must bypass fixture pages and reject direct internal routes")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and
