@@ -43,7 +43,20 @@ require("←" not in exit_code, "sidebar exit must not show a decorative arrow")
 
 sidebar_code = read(SIDEBAR)
 sidebar_css = read(SIDEBAR_CSS)
-require(sidebar_code.count("<UserPanelExit />") == 1, "one shared preview exit belongs inside shared sidebar")
+require(sidebar_code.count("<UserPanelExit") == 1 and
+        "<UserPanelExit live={live} />" in sidebar_code and
+        "live = false" in sidebar_code,
+        "one shared exit belongs inside sidebar; preview remains the default")
+require('if (live) return' in exit_code and
+        'href="/customer-auth/sign_out?rd=%2Flogin"' in exit_code and
+        "live = false" in exit_code,
+        "live logout must reach the isolated OAuth gateway; preview must not")
+live_home = read(USER_ROOT / "home/LiveCustomerHome.tsx")
+require(live_home.count("<UserPanelSidebar live />") == 1 and
+        "x-forwarded-access-token" in live_home and
+        '"/api/v1/mobile/bootstrap"' in live_home and
+        "demo=tenant" not in live_home,
+        "live dashboard must use shared live sidebar and real API, not preview data")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and
@@ -84,7 +97,7 @@ for path in panel_pages + [SCAFFOLD]:
     require(text.count("<UserPanelSidebar") == 1, f"{name}: render exactly one shared sidebar")
     require('import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";' in text,
             f"{name}: import shared sidebar")
-    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit />" not in text,
+    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit" not in text,
             f"{name}: do not duplicate sidebar markup or exit")
     require(not re.search(r"<div className=\{styles\.(?:profile|sidebarProfile)\}", text),
             f"{name}: remove static profile footer")
