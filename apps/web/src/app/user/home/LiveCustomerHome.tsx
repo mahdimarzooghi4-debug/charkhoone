@@ -26,7 +26,7 @@ export async function LiveCustomerHome() {
           <section className={styles.overviewGrid}>
             <article className={styles.overviewCard}><p className={styles.cardLabel}>قراردادهای اخیر</p>
               <strong className={styles.primaryValue}>{faCount(dashboard.contracts.length)}</strong></article>
-            <article className={styles.overviewCard}><p className={styles.cardLabel}>دستورهای پرداخت باز مستأجر</p>
+            <article className={styles.overviewCard}><p className={styles.cardLabel}>دستورهای باز مرتبط با قرارداد مستأجر</p>
               <strong className={styles.primaryValue}>{faCount(dashboard.payments.length)}</strong></article>
           </section>
         ) : needsActivation ? (
