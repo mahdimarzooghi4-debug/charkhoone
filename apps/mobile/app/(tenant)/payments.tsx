@@ -1,77 +1,79 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
-import { formatRial } from "@/api/mobileApi";
-import { useMobileBootstrap } from "@/api/useMobileBootstrap";
+import { AppButton } from "@/components/AppButton";
+import { activateMobileAccount, formatRial, getMobileFinancialActivity } from "@/api/mobileApi";
+import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
+import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
 
 function formatDue(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
+    year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Tehran",
+  }).format(new Date(value));
+}
+function localRial(value: string) {
+  return formatRial(value).replace(/[0-9]/g, digit => Number(digit).toLocaleString("fa-IR")).replace(/,/g, "٬").replace(/\./g, "٫");
 }
 
 export default function PaymentsScreen() {
   const router = useRouter();
-  const { status, data, error, loading } = useMobileBootstrap();
+  const { status, apiRequest } = useMobileAuth();
+  const [page, setPage] = useState(1);
+  const [retry, setRetry] = useState(0);
+  const [data, setData] = useState<FinancialActivityPage | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setData(null);
+    setFailed(false);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
+      return;
     }
-  }, [router, status]);
+    if (status !== "authenticated") return;
+    let active = true;
+    const controller = new AbortController();
+    activateMobileAccount(apiRequest)
+      .then(() => active ? getMobileFinancialActivity(apiRequest, page, controller.signal) : null)
+      .then(result => { if (active && result) setData(result); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; controller.abort(); };
+  }, [router, status, apiRequest, page, retry]);
+
+  const activity = status === "authenticated" && data?.page === page ? data : null;
 
   return (
     <SafeAreaView style={styles.safe}>
       <AppHeader title="دریافت و پرداخت" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.noteCard}>
-          <Text style={styles.noteTitle}>داده واقعی پرداخت</Text>
-          <Text style={styles.noteText}>
-            این صفحه فقط PaymentInstructionهای persist‌شده متعلق به قراردادهای مستأجری حساب فعلی را نمایش می‌دهد. شروع پرداخت آنلاین هنوز endpoint عمومی جداگانه ندارد؛ بنابراین دکمه موفقیت ساختگی وجود ندارد.
-          </Text>
+          <Text style={styles.noteTitle}>سوابق مالی قراردادها</Text>
+          <Text style={styles.noteText}>دستورهای سود بانک برای مستأجر و دریافتی مالک. وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
         </View>
-
-        {loading ? <Text style={styles.stateText}>در حال دریافت پرداخت‌ها...</Text> : null}
-        {error ? <Text style={styles.errorText}>دریافت پرداخت‌ها ناموفق بود: {error}</Text> : null}
-
-        {!loading && !error && data?.payments.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>پرداختی ثبت نشده است</Text>
-            <Text style={styles.stateText}>backend برای این حساب PaymentInstruction قابل نمایش برنگرداند.</Text>
-          </View>
-        ) : null}
-
-        {data?.payments.map((payment) => (
-          <View key={payment.paymentInstructionId} style={styles.paymentCard}>
-            <View style={styles.row}>
-              <Text style={styles.value}>{payment.status}</Text>
-              <Text style={styles.label}>وضعیت</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.amount}>{formatRial(payment.amountRial)}</Text>
-              <Text style={styles.label}>مبلغ</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.value}>{payment.kind}</Text>
-              <Text style={styles.label}>نوع جزء</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.value}>ماه {payment.contractMonthNumber.toLocaleString("fa-IR")}</Text>
-              <Text style={styles.label}>ماه قرارداد</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.value}>{formatDue(payment.dueAtUtc)}</Text>
-              <Text style={styles.label}>سررسید</Text>
-            </View>
-            <Text selectable style={styles.id}>Payment: {payment.paymentInstructionId}</Text>
+        {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
+        {failed && status === "authenticated" ? <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>دریافت سوابق ناموفق بود</Text>
+          <AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton>
+        </View> : null}
+        {activity?.items.length === 0 ? <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>سابقه‌ای در این صفحه ثبت نشده است</Text>
+        </View> : null}
+        {activity?.items.map(payment => (
+          <View key={`${payment.paymentInstructionId}:${payment.role}`} style={styles.paymentCard}>
+            <Text style={styles.emptyTitle}>{payment.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}</Text>
+            <View style={styles.row}><Text style={styles.value}>{financialStatusLabel(payment.status)}</Text><Text style={styles.label}>وضعیت</Text></View>
+            <View style={styles.row}><Text style={styles.amount}>{localRial(payment.amountRial)}</Text><Text style={styles.label}>مبلغ</Text></View>
+            <View style={styles.row}><Text style={styles.value}>ماه {payment.contractMonthNumber.toLocaleString("fa-IR")}</Text><Text style={styles.label}>ماه قرارداد</Text></View>
+            <View style={styles.row}><Text style={styles.value}>{formatDue(payment.dueAtUtc)}</Text><Text style={styles.label}>سررسید</Text></View>
+            <View style={styles.row}><Text style={styles.value}>{formatDue(payment.updatedAtUtc)}</Text><Text style={styles.label}>آخرین تغییر</Text></View>
+            <Text selectable style={styles.id}>شناسه قرارداد: {payment.contractId}</Text>
           </View>
         ))}
+        <Text style={styles.stateText}>صفحه {page.toLocaleString("fa-IR")}</Text>
+        {page > 1 ? <AppButton variant="outline" onPress={() => setPage(value => value - 1)}>صفحه قبل</AppButton> : null}
+        {activity?.hasMore && page < 10000 ? <AppButton variant="outline" onPress={() => setPage(value => value + 1)}>صفحه بعد</AppButton> : null}
       </ScrollView>
     </SafeAreaView>
   );

@@ -146,3 +146,12 @@ export function parseApprovedFunding(v: unknown): { applicationId: string; appro
       !isMoney(app.fundingAllocation.bankApprovedLoanRial)) return null;
   return { applicationId: app.creditApplicationId, approvedLoanRial: app.fundingAllocation.bankApprovedLoanRial };
 }
+
+export function parseCustomerContribution(v: unknown): { contractId: string; bankApprovedLoanRial: string; tenantContributionRial: string } | null {
+  if (!record(v) || !record(v.latestCreditApplication)) return null;
+  const app = v.latestCreditApplication;
+  if (app.status !== "ApprovedFunded" || !isId(app.creditApplicationId) || !record(app.fundingAllocation)) return null;
+  const a = app.fundingAllocation;
+  if (!isId(a.contractId) || !isMoney(a.bankApprovedLoanRial) || !isMoney(a.tenantContributionRial)) return null;
+  return { contractId: a.contractId, bankApprovedLoanRial: a.bankApprovedLoanRial, tenantContributionRial: a.tenantContributionRial };
+}

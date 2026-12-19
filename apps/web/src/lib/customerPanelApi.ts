@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
+import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseCustomerContribution, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
 import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData";
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
@@ -33,6 +33,7 @@ export async function readCustomerDashboard() {
   return { dashboard: response?.ok ? parseCustomerDashboard(payload) : null,
     registration: response?.ok ? parseRegistrationState(payload) : null,
     approvedFunding: response?.ok ? parseApprovedFunding(payload) : null,
+    contribution: response?.ok ? parseCustomerContribution(payload) : null,
     selectedPlan: response?.ok ? parseSelectedLoanPlan(payload) : null,
     unauthorized: response?.status === 401, needsActivation: response?.status === 403 &&
       record(payload) && payload.code === "local_user_not_found" };

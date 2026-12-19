@@ -98,3 +98,21 @@ for (const m of [webMembership,mobileMembership]) {
 assert.deepEqual(parseApprovedFunding({ latestCreditApplication: { creditApplicationId: tenantId, status: "ApprovedFunded", fundingAllocation: { bankApprovedLoanRial: "123" } } }), { applicationId: tenantId, approvedLoanRial: "123" });
 assert.equal(parseApprovedFunding({ latestCreditApplication: { creditApplicationId: tenantId, status: "Draft", fundingAllocation: { bankApprovedLoanRial: "123" } } }), null);
 console.log("Shared membership catalog, snapshots and usage gates: PASS");
+
+import { parseFinancialActivity as parseMobileFinancialActivity } from "../../apps/mobile/src/api/financialActivityData.ts";
+import { parseCustomerContribution } from "../../apps/web/src/lib/customerPanelData.ts";
+for (const parse of [parseFinancialActivity, parseMobileFinancialActivity]) {
+  assert.deepEqual(parse(historyPage, 1).items, [historyItem]);
+  assert.equal(parse(historyPage, 2), null);
+  assert.equal(parse({...historyPage, items:[{...historyItem, role:"Owner"}]},1),null);
+  assert.equal(parse({...historyPage, items:[{...historyItem, role:"Owner", kind:"OwnerPayment"}]},1).items[0].role,"Owner");
+  assert.equal(parse({...historyPage, items:[{...historyItem, amountRial: 100}]},1),null);
+  assert.equal(parse({...historyPage, items:[{...historyItem, dueAtUtc:"invalid"}]},1),null);
+  assert.equal(parse({...historyPage, items:[], hasMore:true},1),null);
+}
+const allocation = { contractId: ownerId, bankApprovedLoanRial: "90071992547409930", tenantContributionRial: "500000" };
+const approved = { latestCreditApplication: {...application, status:"ApprovedFunded", fundingAllocation:allocation} };
+assert.deepEqual(parseCustomerContribution(approved), allocation);
+assert.equal(parseCustomerContribution({latestCreditApplication:{...approved.latestCreditApplication,status:"Draft"}}),null);
+assert.equal(parseCustomerContribution({latestCreditApplication:{...approved.latestCreditApplication,fundingAllocation:{...allocation,tenantContributionRial:500000}}}),null);
+console.log("Shared financial history and contribution requirement: PASS");

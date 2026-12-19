@@ -1,3 +1,4 @@
+import { parseFinancialActivity } from "./financialActivityData";
 import { parseMembershipPlans, parseMembershipPurchases, parseMembershipUsage, type MembershipPlan, type MembershipPurchase, type MembershipPage } from "./membershipData";
 
 export type MobileSelectedPlanSummary = {
@@ -204,4 +205,10 @@ export async function getCreditVerificationStatus(request: ApiRequest, applicati
       v.providerOtpRequired !== true || v.availability !== "ProviderUnavailable" ||
       v.canStart !== false || v.canVerify !== false) throw new Error("credit_verification_status_invalid");
   return { applicationStatus: v.applicationStatus, availability: "ProviderUnavailable" as const };
+}
+
+export async function getMobileFinancialActivity(request: ApiRequest, page: number, signal?: AbortSignal) {
+  const result = parseFinancialActivity(await request<unknown>(`/api/v1/customer/financial-activity?page=${page}`, { cache: "no-store", signal }), page);
+  if (!result) throw new Error("financial_activity_invalid");
+  return result;
 }

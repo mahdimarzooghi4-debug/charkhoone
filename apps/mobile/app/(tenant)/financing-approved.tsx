@@ -84,7 +84,8 @@ export default function FinancingApprovedScreen() {
               <Row label="Full deposit equivalent" value={formatRial(allocation.fullDepositEquivalentRial)} />
               <Row label="حداکثر واجد شرایط" value={formatRial(allocation.maximumEligibleLoanRial)} />
               <Row label="مبلغ تأییدشده بانک" value={formatRial(allocation.bankApprovedLoanRial)} />
-              <Row label="آورده مستأجر" value={formatRial(allocation.tenantContributionRial)} />
+              <Row label="آورده مورد نیاز مستأجر" value={formatRial(allocation.tenantContributionRial)} />
+              <Text style={styles.body}>این مبلغ، تعهد ثبت‌شده تأمین مالی است و تأیید پرداخت یا مانده حساب نیست.</Text>
               <Row label="Contract ID" value={allocation.contractId} />
             </View>
 

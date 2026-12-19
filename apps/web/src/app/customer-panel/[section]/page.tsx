@@ -45,12 +45,19 @@ function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
     </section>
   </>;
 }
-async function PayList({ page }: { page: number }) {
+async function PayList({ page, contribution }: { page: number; contribution: Awaited<ReturnType<typeof readCustomerDashboard>>["contribution"] }) {
   const s = paymentStyles;
   const { activity, unauthorized } = await readFinancialActivity(page);
   if (unauthorized) redirect("/login");
   if (!activity) return <p role="status">{emptyMessage}</p>;
   return <>
+    {contribution && <article className={s.overviewCard}>
+      <h2>آورده مورد نیاز آخرین قرارداد تأییدشده</h2>
+      <p>تسهیلات تأییدشده بانک: <strong>{toman(contribution.bankApprovedLoanRial)}</strong></p>
+      <p>آورده مورد نیاز مستأجر: <strong>{toman(contribution.tenantContributionRial)}</strong></p>
+      <small>این مبلغ، تعهد ثبت‌شده تأمین مالی است؛ تأیید پرداخت یا مانده حساب نیست.</small>
+      <small>شناسه قرارداد: <bdi>{contribution.contractId}</bdi></small>
+    </article>}
     <p>سوابق ثبت‌شده دستورهای سود بانک برای مستأجر و پرداخت به مالک؛ وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
     {activity.items.length === 0 ? <article className={s.overviewCard}>سابقه‌ای در این صفحه ثبت نشده است.</article> :
       activity.items.map(p => <article className={s.overviewCard} key={p.paymentInstructionId}>
@@ -110,7 +117,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} contribution={dashboardResult.contribution} /> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;
