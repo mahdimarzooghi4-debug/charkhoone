@@ -5,6 +5,7 @@ using Charkhoone.Api.Security;
 using Charkhoone.Api.Identity;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Brokerages;
+using Charkhoone.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Charkhoone.Api.Endpoints;
@@ -19,6 +20,7 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapGet("", ListAsync);
         route.MapGet("/{brokerageId:guid}/people", ReadPeopleAsync);
         route.MapPut("/{brokerageId:guid}", RegisterAsync);
+        route.MapDelete("/{brokerageId:guid}", DeleteAsync);
         route.MapPut("/{brokerageId:guid}/initial-manager/{userId:guid}", PrepareInitialManagerAsync);
         route.MapPut("/{brokerageId:guid}/eligible-staff/{userId:guid}", PreclearStaffAsync);
         route.MapGet("/{brokerageId:guid}/initial-manager/{userId:guid}/account-state", ReadManagerAccountStateAsync);
@@ -265,4 +267,8 @@ public static class CentralBrokerageRegistryEndpoints
         principal.Identity?.IsAuthenticated == true && principal.FindFirstValue("sub") is { Length: > 0 } subject
             ? users.FindInternalUserIdAsync(subject, ct)
             : Task.FromResult<Guid?>(null);
+
+    private static Task<IResult> DeleteAsync(Guid brokerageId, ClaimsPrincipal principal, IUserIdentityLookup users,
+        CharkhooneDbContext db, IConfiguration config, CancellationToken ct) =>
+        CentralPartnerDirectoryEndpoints.DeleteAsync("brokerages", "CentralBrokerageRegistry:Enabled", brokerageId, principal, users, db, config, ct);
 }

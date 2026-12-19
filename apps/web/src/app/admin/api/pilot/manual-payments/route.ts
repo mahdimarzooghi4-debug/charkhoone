@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
   if (![id,targetId,issuerBankId].every(v => guid.test(v))) return new NextResponse(null, {status:400});
   const target = new URL("/admin/payments/manual", origin);
   target.searchParams.set("requestId", id);
+  if (["case","banks","organizations","brokerages"].includes(get("targetKind"))) target.searchParams.set("targetKind",get("targetKind"));
   const receipt = form.get("receipt");
   if (!(receipt instanceof File) || receipt.size < 1 || receipt.size > 2 * 1024 * 1024) {
     target.searchParams.set("result","error"); return NextResponse.redirect(target,303);

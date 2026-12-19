@@ -63,6 +63,17 @@ if grep -q $'\tt$' "$output_dir/immutable-financial-grants.tsv"; then
   echo 'Immutable finance data received a forbidden runtime privilege' >&2
   exit 1
 fi
+psql_admin -1 -f - -v "app_role=$role" < deploy/admin-partner-delete-grants.sql > "$output_dir/partner-delete-grants.tsv"
+grep -qx 't' "$output_dir/partner-delete-grants.tsv"
+psql_admin > "$output_dir/partner-delete-negative.tsv" <<SQL
+SELECT tbl, has_table_privilege('$role',tbl,'DELETE')
+FROM unnest(ARRAY['central_bank_directory','central_organization_directory','brokerage_partners','partner_revenue_agreements']) AS t(tbl);
+SQL
+test "$(wc -l < "$output_dir/partner-delete-negative.tsv")" -eq 4
+if grep -q $'\tt$' "$output_dir/partner-delete-negative.tsv"; then
+  echo 'Partner deletion granted an unguarded DELETE privilege' >&2
+  exit 1
+fi
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 

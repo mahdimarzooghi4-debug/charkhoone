@@ -10,3 +10,11 @@ button.admin-manual-payment__submit { border:0; cursor:pointer; }
 .admin-manual-payment input[type=file] { min-height:44px; height:auto; padding:8px; }
 .admin-manual-payment__grid small a { text-decoration:underline; }
 .admin-manual-payment__card table td { overflow-wrap:anywhere; }
+
+.admin-manual-payment__grid { gap:16px 24px; margin-top:18px; }
+.admin-manual-payment__card { margin-top:14px; padding:18px; }
+.admin-manual-payment__notes { margin-top:16px; }
+.admin-manual-payment__choice { display:grid; gap:5px; }
+.admin-manual-payment__pagination { display:flex; align-items:center; gap:12px; margin-top:6px; font-size:12px; }
+.admin-manual-payment__pagination a { color:var(--ch-color-primary); text-decoration:underline; }
+button.admin-manual-payment__submit:disabled { opacity:.5; cursor:not-allowed; }

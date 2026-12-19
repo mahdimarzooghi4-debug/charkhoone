@@ -1,4 +1,7 @@
 import Link from "next/link";
+import PersianDateField from "@/components/admin/PersianDateField";
+import SearchableChoice from "@/components/admin/SearchableChoice";
+import ManualTargetKind from "@/components/admin/ManualTargetKind";
 import { randomUUID } from "node:crypto";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { listManualEvidence, type ManualEvidencePage } from "@/lib/adminManualPayment";
@@ -59,22 +62,18 @@ export default async function AdminManualPaymentPage({searchParams}:{searchParam
       {first(query.result) === "recorded" && result?.items.some(row=>row.id === first(query.recordedId)) ? <p role="status">مستند ثبت شد؛ در انتظار تطبیق و تأیید مالی است.</p> : null}
       {first(query.result) === "error" ? <p role="alert">ثبت تأیید نشد. شناسه‌ها و شماره مرجع را بررسی کنید؛ برای تلاش مجدد همان شناسه درخواست حفظ شده است.</p> : null}
       {!canSubmit ? <section className="admin-manual-payment__card" role="status">مسیر ثبت مستند یا ارتباط امن هنوز فعال یا در دسترس نیست. <Link href="/admin/payments">مشاهده تراکنش‌ها</Link></section> : <>
-        <section className="admin-manual-payment__card"><h2>انتخاب نوع مقصد و فهرست‌ها</h2>
-          <form method="get" action="/admin/payments/manual"><input type="hidden" name="requestId" value={requestId}/><input type="hidden" name="page" value={page}/><label><span>نوع مقصد</span><select name="targetKind" defaultValue={targetKind}>{Object.entries(targetLabels).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}</select></label> <button type="submit" className="admin-manual-payment__submit">نمایش مقصدها</button></form>
-          <p>ابتدا مقصد و صفحه فهرست را انتخاب کنید؛ تغییر صفحه قبل از تکمیل مستند انجام شود.</p>
-          <nav aria-label="صفحات مقصد">{targetPage>1?<Link href={selectionUrl(targetPage-1,bankPage)}>مقصدهای قبلی</Link>:null} <span>صفحه مقصد {targetPage.toLocaleString("fa-IR")}</span> {targets?.hasMore&&targetPage<10000?<Link href={selectionUrl(targetPage+1,bankPage)}>مقصدهای بعدی</Link>:null}</nav>
-          <nav aria-label="صفحات بانک صادرکننده">{bankPage>1?<Link href={selectionUrl(targetPage,bankPage-1)}>بانک‌های قبلی</Link>:null} <span>صفحه بانک {bankPage.toLocaleString("fa-IR")}</span> {banks?.hasMore&&bankPage<10000?<Link href={selectionUrl(targetPage,bankPage+1)}>بانک‌های بعدی</Link>:null}</nav>
-          {!targets||!banks?<p role="alert">فهرست مقصد یا بانک در دسترس نیست؛ ثبت مستند تا دریافت فهرست ممکن نیست.</p>:!hasSelection?<p role="status">برای ثبت مستند، مقصد و بانک صادرکننده رسید باید قبلاً در سامانه ثبت شده باشند.</p>:null}
-        </section>
-        {hasSelection&&<form className="admin-manual-payment__card" action="/admin/api/pilot/manual-payments" method="post" encType="multipart/form-data">
-          <div className="admin-manual-payment__intro"><h2>اطلاعات و مستند پرداخت</h2><p>ثبت اطلاعات به معنای تأیید پرداخت نیست.</p></div>
+        <form key={targetKind+":"+targetPage+":"+bankPage} className="admin-manual-payment__card" action="/admin/api/pilot/manual-payments" method="post" encType="multipart/form-data">
+          <div className="admin-manual-payment__intro"><h2>اطلاعات و مستند پرداخت</h2><p>ابتدا مقصد و بانک صادرکننده را انتخاب کنید. تغییر نوع یا صفحه، فرم را بازنشانی می‌کند.</p></div>
           <input type="hidden" name="id" value={requestId}/>
           <div className="admin-manual-payment__grid">
+            <ManualTargetKind value={targetKind} labels={targetLabels} baseUrl={selectionUrl(1,bankPage)}/>
             {targetKind==="case"?<label><span>نوع پرداخت</span><select name="paymentType" required defaultValue="tenant"><option value="tenant">پرداخت مستأجر</option><option value="owner">تسویه مالک</option></select></label>:<input type="hidden" name="paymentType" value="partner"/>}
-            <input type="hidden" name="targetKind" value={targetKind}/>
-            <label><span>مقصد ({targetLabels[targetKind]})</span><select name="targetId" required defaultValue=""><option value="" disabled>انتخاب مقصد واقعی</option>{targets?.items.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
-            <label><span>بانک صادرکننده رسید</span><select name="issuerBankId" required defaultValue=""><option value="" disabled>انتخاب بانک ثبت‌شده</option>{banks?.items.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
-            <label><span>تاریخ و زمان پرداخت (به وقت تهران)</span><input name="paidAtLocal" type="datetime-local" required/></label>
+            <div><SearchableChoice name="targetId" label={"مقصد ("+targetLabels[targetKind]+")"} items={targets?.items??[]}/>
+              <nav className="admin-manual-payment__pagination" aria-label="صفحات مقصد">{targetPage>1?<Link href={selectionUrl(targetPage-1,bankPage)}>قبلی</Link>:null}<span>صفحه {targetPage.toLocaleString("fa-IR")}</span>{targets?.hasMore&&targetPage<10000?<Link href={selectionUrl(targetPage+1,bankPage)}>بعدی</Link>:null}</nav></div>
+            <div><SearchableChoice name="issuerBankId" label="بانک صادرکننده رسید" items={banks?.items??[]}/>
+              <nav className="admin-manual-payment__pagination" aria-label="صفحات بانک صادرکننده">{bankPage>1?<Link href={selectionUrl(targetPage,bankPage-1)}>قبلی</Link>:null}<span>صفحه {bankPage.toLocaleString("fa-IR")}</span>{banks?.hasMore&&bankPage<10000?<Link href={selectionUrl(targetPage,bankPage+1)}>بعدی</Link>:null}</nav></div>
+            {!hasSelection&&<p role="alert">فهرست مقصد یا بانک خالی یا در دسترس نیست؛ ثبت مستند ممکن نیست.</p>}
+            <PersianDateField label="تاریخ و زمان پرداخت (شمسی، وقت تهران)" name="paidAtLocal" required withTime/>
             <label><span>مبلغ به ریال</span><input name="amountRial" dir="ltr" inputMode="decimal" required maxLength={25} placeholder="مبلغ دقیق رسید"/></label>
             <label><span>شماره مرجع بانکی</span><input name="bankReference" dir="ltr" required maxLength={120}/></label>
             <label><span>روش پرداخت</span><select name="method" required defaultValue="transfer"><option value="transfer">واریز بانکی</option><option value="paya">پایا</option><option value="satna">ساتنا</option><option value="cash">نقدی (با سند بانکی)</option></select></label>
@@ -83,8 +82,8 @@ export default async function AdminManualPaymentPage({searchParams}:{searchParam
           </div>
           <label className="admin-manual-payment__notes"><span>دلیل ثبت دستی</span><textarea name="reason" required maxLength={1000}/></label>
           <div className="admin-manual-payment__footer"><p>مبلغ و رسید فقط برای بررسی مالی ثبت می‌شوند؛ هیچ تراکنش موفق یا تغییر مانده‌ای ایجاد نمی‌شود.</p><div>
-            <Link href="/admin/payments">انصراف</Link><button className="admin-manual-payment__submit" type="submit">ثبت مستند</button></div></div>
-        </form>}</>}
+            <Link href="/admin/payments">انصراف</Link><button className="admin-manual-payment__submit" type="submit" disabled={!hasSelection}>ثبت مستند</button></div></div>
+        </form></>}
       {result ? <section className="admin-manual-payment__card">
         <h2>مستندات ثبت‌شده در انتظار تطبیق</h2>
         {result.items.length ? <div className="admin-dashboard__table-wrap"><table className="admin-dashboard__activity-table"><thead><tr>{["شناسه ثبت","نوع","مبلغ","بانک و مرجع","تاریخ پرداخت","مقصد و دلیل","وضعیت","رسید"].map(v=><th key={v}>{v}</th>)}</tr></thead>

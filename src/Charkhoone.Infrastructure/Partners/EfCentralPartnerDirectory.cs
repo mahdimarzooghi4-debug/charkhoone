@@ -50,6 +50,8 @@ public sealed class EfCentralPartnerDirectory(CharkhooneDbContext db)
         string name, Guid actor, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await GuardedPartnerDeletion.IsRetiredAsync(db, "banks", "CentralBankDirectory", id, ct))
+            return new(PartnerDirectoryOutcome.Conflict);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO central_bank_directory ("Id", "BankId", "Name")
@@ -76,6 +78,8 @@ public sealed class EfCentralPartnerDirectory(CharkhooneDbContext db)
         string name, Guid actor, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await GuardedPartnerDeletion.IsRetiredAsync(db, "organizations", "CentralOrganizationDirectory", id, ct))
+            return new(PartnerDirectoryOutcome.Conflict);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO central_organization_directory ("Id", "Name")

@@ -19,7 +19,7 @@ LABEL org.opencontainers.image.source="https://github.com/mahdimarzooghi4-debug/
 
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
-COPY --from=build /app/publish ./
+COPY --from=build --chown=1654:1654 /app/publish ./
 
 USER $APP_UID
 EXPOSE 8080

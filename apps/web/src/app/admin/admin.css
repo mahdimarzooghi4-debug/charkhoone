@@ -808,3 +808,12 @@
   .admin-dashboard--figma .admin-dashboard__button { flex: 1 1 120px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .admin-sidebar__link { transition: none; } }
+
+.admin-persian-date { min-width:0; display:grid; gap:6px; align-content:start; }
+.admin-persian-date__label { font-size:12px; color:var(--ch-color-text-subtle); }
+.admin-persian-date__parts { min-width:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.admin-persian-date__parts select { min-width:0; width:100%; padding-inline:5px; font:inherit; border:1px solid var(--ch-color-border); border-radius:8px; min-height:40px; background:#fff; }
+.admin-persian-date__clear { justify-self:start; font-size:12px; background:none; border:none; color:var(--ch-color-primary); cursor:pointer; }
+
+.admin-partner-delete { border:1px solid #e8b8b8; color:#a51f1f; background:#fff; font:inherit; border-radius:7px; padding:5px 12px; cursor:pointer; }
+.admin-partner-delete:hover { background:#fff1f1; }
