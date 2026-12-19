@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import styles from "./page.module.css";
@@ -6,7 +7,9 @@ import styles from "./page.module.css";
 // Exact original Figma login-card logo, stored locally to avoid expiring asset URLs.
 const loginLogo = "/brand/login-card.png";
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  await connection();
+  const live = process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true";
   return (
     <main className={styles.page} data-node-id="163:165" data-name="Web App / Login">
       <div className={styles.split} data-node-id="163:168" data-name="Split Container">
@@ -38,9 +41,12 @@ export default function LoginPage() {
 
           <div className={styles.headers} data-node-id="163:184" data-name="Card Headers">
             <h2 data-node-id="163:185">به چارخونه خوش آمدید</h2>
-            <p data-node-id="163:186">ورود واقعی با موبایل انجام می‌شود و این صفحه پیامک واقعی نمی‌فرستد. برای دیدن پنل مستأجر، ورود نمایشی را انتخاب کنید.</p>
+            <p data-node-id="163:186">{live ? "با شماره موبایل خود وارد شوید یا حساب کاربری جدید بسازید." : "ورود واقعی با موبایل هنوز در این محیط فعال نشده است."}</p>
           </div>
 
+          {live ? (
+            <a href="/customer-auth/start?rd=%2Fuser%2Fhome" className={styles.demoEntry}>ورود یا ثبت‌نام با رمز یک‌بارمصرف</a>
+          ) : (<>
           <form
             className={styles.form}
             action="/otp-verification"
@@ -71,6 +77,7 @@ export default function LoginPage() {
           <Link href="/user/home?demo=tenant" className={styles.demoEntry}>
             ورود نمایشی به پنل مستأجر
           </Link>
+          </>)}
 
           <div className={styles.divider} data-node-id="163:192" data-name="Divider Wrapper" />
 
