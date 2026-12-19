@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+import { LiveCustomerHome } from "./LiveCustomerHome";
 import Link from "next/link";
 import styles from "./page.module.css";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
@@ -29,7 +31,9 @@ function QuickItem({ label, icon, nodeId, href }: { label: string; icon: string;
   return href ? <Link href={href} className={styles.quickItem} data-node-id={nodeId}>{content}</Link> : <div className={styles.quickItem} data-node-id={nodeId}>{content}</div>;
 }
 
-export default function UserHomePage() {
+export default async function UserHomePage() {
+  await connection();
+  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") return <LiveCustomerHome />;
   return (
     <main className={styles.page} data-node-id="144:154" data-name="Web App / Home">
       <section className={styles.mainContent} data-node-id="144:155" data-name="Main Content">
