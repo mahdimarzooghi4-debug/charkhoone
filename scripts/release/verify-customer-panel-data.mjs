@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseCustomerDashboard, toman, faDate } from "../../apps/web/src/lib/customerPanelData.ts";
+import { parseCustomerDashboard, parseFinancialActivity, toman, faDate } from "../../apps/web/src/lib/customerPanelData.ts";
 const tenantId = "11111111-1111-1111-1111-111111111111";
 const ownerId = "22222222-2222-2222-2222-222222222222";
 const contract = { contractId: tenantId, role: "Tenant", status: "Active", monthlyRentRial: "15000000", updatedAtUtc: "2026-03-21T00:00:00Z", terms: null };
@@ -16,4 +16,12 @@ assert.equal(toman("90071992547409931"), "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹
 assert.equal(toman("0"), "۰ تومان");
 assert.equal(toman(null), "نامشخص");
 assert.match(faDate("2026-03-21T00:00:00Z"), /۱۴۰۵/);
+const historyItem = { ...payment, role: "Tenant", kind: "BankInterest", updatedAtUtc: payment.dueAtUtc, status: "Succeeded" };
+const historyPage = { page: 1, pageSize: 1, hasMore: false, items: [historyItem] };
+assert.equal(parseFinancialActivity(historyPage, 1).items[0].status, "Succeeded");
+assert.equal(parseFinancialActivity(historyPage, 2), null);
+assert.equal(parseFinancialActivity({ ...historyPage, items: [{ ...historyItem, role: "Owner" }] }, 1), null);
+assert.equal(parseFinancialActivity({ ...historyPage, items: [{ ...historyItem, role: "Owner", kind: "OwnerPayment", status: "Reversed" }] }, 1).items[0].role, "Owner");
+assert.equal(parseFinancialActivity({ ...historyPage, items: [], hasMore: true }, 1), null);
+assert.deepEqual(parseFinancialActivity({ ...historyPage, items: [] }, 1).items, []);
 console.log("Shared customer panel data: PASS");
