@@ -26,10 +26,12 @@ export function UserPanelSidebar({
   nodeId,
   name,
   hideOnMobile = false,
+  live = false,
 }: {
   nodeId?: string;
   name?: string;
   hideOnMobile?: boolean;
+  live?: boolean;
 }) {
   const activeSection = sectionFor(usePathname() ?? "/user/home");
 
@@ -44,7 +46,7 @@ export function UserPanelSidebar({
           <img src="/brand/dashboard-logo.png" alt="چارخونه" width={200} height={86} />
         </div>
         <nav className={styles.nav} aria-label="ناوبری حساب کاربری">
-          {navItems.map(({ key, href, label, icon }) => {
+          {navItems.filter(item => !live || item.key === "home").map(({ key, href, label, icon }) => {
             const selected = activeSection === key;
             return (
               <Link
@@ -61,7 +63,7 @@ export function UserPanelSidebar({
           })}
         </nav>
       </div>
-      <UserPanelExit />
+      <UserPanelExit live={live} />
     </aside>
   );
 }
