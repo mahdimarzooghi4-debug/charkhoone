@@ -10,7 +10,7 @@ export default function OtpLoadingPage() {
       <section className={styles.split} data-node-id="168:216" data-name="Split Container">
         <div className={styles.showcase} data-node-id="168:217" data-name="Brand Showcase">
           <p className={styles.brandName} data-node-id="168:218">چارخونه</p>
-          <h1 className={styles.tagline} data-node-id="168:219">همراه مستأجر، حامی مالک</h1>
+          <h1 className={styles.tagline} data-node-id="168:219">همراه مالک، حامی مستأجر</h1>
           <p className={styles.description} data-node-id="168:220">چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
         </div>
 
