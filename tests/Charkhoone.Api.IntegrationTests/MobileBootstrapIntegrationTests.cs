@@ -536,6 +536,7 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             {
                 Assert.Equal("Tenant", initial.RootElement.GetProperty("role").GetString());
                 Assert.Equal("NotStarted", initial.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+                Assert.Equal("Unavailable", initial.RootElement.GetProperty("arrears").GetProperty("status").GetString());
                 Assert.Equal("1000000000000000", initial.RootElement.GetProperty("contribution").GetProperty("amountRial").GetString());
                 Assert.Equal(JsonValueKind.Null, initial.RootElement.GetProperty("ownerSettlement").ValueKind);
             }
@@ -550,7 +551,7 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             await using (var evidenceScope = _factory.Services.CreateAsyncScope())
             {
                 var db = evidenceScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
-                var allocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
+                var evidenceAllocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
                 db.ExternalTransactions.Add(new ExternalTransactionRow {
                     Id = fundingExternalId, Provider = "test-provider", OperationType = "tenant_contribution_funding",
                     AggregateType = "LeaseContract", AggregateId = contractId, AmountRial = tenantContributionRial,
@@ -558,11 +559,11 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                     CreatedAtUtc = now, UpdatedAtUtc = now
                 });
                 db.TenantContributionFundings.Add(new TenantContributionFundingRow {
-                    Id = Guid.NewGuid(), FundingAllocationId = allocation.Id, ExternalTransactionId = fundingExternalId,
+                    Id = Guid.NewGuid(), FundingAllocationId = evidenceAllocation.Id, ExternalTransactionId = fundingExternalId,
                     FundReference = "private-fund-reference", CreatedAtUtc = now, UpdatedAtUtc = now
                 });
                 db.TenantContributions.Add(new TenantContributionRow {
-                    ContractId = contractId, FundingAllocationId = allocation.Id, InitialAmountRial = tenantContributionRial,
+                    ContractId = contractId, FundingAllocationId = evidenceAllocation.Id, InitialAmountRial = tenantContributionRial,
                     FundReference = "private-fund-reference", FundedAtUtc = now
                 });
                 await db.SaveChangesAsync();
@@ -573,13 +574,13 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             await using (var ledgerScope = _factory.Services.CreateAsyncScope())
             {
                 var db = ledgerScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
-                var allocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
+                var evidenceAllocation = await db.FundingAllocations.SingleAsync(x => x.ContractId == contractId);
                 db.LedgerAccounts.AddRange(
                     new LedgerAccountRow { Id = debitAccountId, Code = $"test-debit-{contractId}", Name = "Debit", ContractId = contractId, CreatedAtUtc = now },
                     new LedgerAccountRow { Id = creditAccountId, Code = $"test-credit-{contractId}", Name = "Credit", ContractId = contractId, CreatedAtUtc = now });
                 db.JournalEntries.Add(new JournalEntryRow {
                     Id = fundingJournalId, ReferenceType = "ExternalTransaction", ReferenceId = fundingExternalId,
-                    IdempotencyKey = $"journal:tenant-contribution-funding:{allocation.Id:D}:v1", OccurredAtUtc = now, PostedAtUtc = now
+                    IdempotencyKey = $"journal:tenant-contribution-funding:{evidenceAllocation.Id:D}:v1", OccurredAtUtc = now, PostedAtUtc = now
                 });
                 db.JournalLines.AddRange(
                     new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = fundingJournalId, LedgerAccountId = debitAccountId, DebitRial = tenantContributionRial },
@@ -596,8 +597,8 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             await using (var ownerScope = _factory.Services.CreateAsyncScope())
             {
                 var db = ownerScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
-                var contract = await db.LeaseContracts.SingleAsync(x => x.Id == contractId);
-                contract.Status = LeaseContractStatus.Cancelled;
+                var settlementContract = await db.LeaseContracts.SingleAsync(x => x.Id == contractId);
+                settlementContract.Status = LeaseContractStatus.Cancelled;
                 db.ExternalTransactions.Add(new ExternalTransactionRow {
                     Id = ownerExternalId, Provider = "test-provider", OperationType = "cancellation_owner_residual_transfer",
                     AggregateType = "LeaseContract", AggregateId = contractId, AmountRial = tenantContributionRial,
@@ -627,11 +628,13 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             {
                 Assert.Equal("Confirmed", ownerConfirmed.RootElement.GetProperty("ownerSettlement").GetProperty("status").GetString());
                 Assert.Equal(JsonValueKind.Null, ownerConfirmed.RootElement.GetProperty("contribution").ValueKind);
+                Assert.Equal(JsonValueKind.Null, ownerConfirmed.RootElement.GetProperty("arrears").ValueKind);
                 Assert.DoesNotContain("private-owner-reference", ownerConfirmed.RootElement.GetRawText());
             }
             using (var reversedFunding = await ReadFunding(client))
             {
                 Assert.Equal("NeedsReview", reversedFunding.RootElement.GetProperty("contribution").GetProperty("status").GetString());
+                Assert.Equal("CancellationRequired", reversedFunding.RootElement.GetProperty("arrears").GetProperty("status").GetString());
                 Assert.Equal(JsonValueKind.Null, reversedFunding.RootElement.GetProperty("ownerSettlement").ValueKind);
             }
 

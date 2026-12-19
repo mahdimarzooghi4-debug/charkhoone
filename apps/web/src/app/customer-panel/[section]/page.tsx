@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, faCount, faDate, toman } from "@/lib/customerPanelApi";
-import { fundingStatusLabel, isContractFundingId } from "@/lib/contractFundingData";
+import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel } from "@/lib/contractFundingData";
 import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
@@ -55,9 +55,21 @@ async function ContractFundingCard({ contractId }: { contractId: string }) {
   return <article className={paymentStyles.overviewCard}>
     <h2>{state.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : "تسویه مالک در فسخ قرارداد"}</h2>
     <small>شناسه قرارداد: <bdi>{state.contractId}</bdi></small>
+    <p>وضعیت قرارداد: {contractLifecycleLabel(state.contractStatus)}</p>
     {item ? <><p>مبلغ ثبت‌شده: <strong>{toman(item.amountRial)}</strong></p><p>{fundingStatusLabel(item.status)}</p>
       {item.confirmedAtUtc && <small>تاریخ تأیید: {faDate(item.confirmedAtUtc)}</small>}</> : <p>سند مالی مربوط به این مرحله هنوز ثبت نشده است.</p>}
     <small>{state.role === "Tenant" ? "این وضعیت مربوط به تأمین اولیه آورده است، نه مانده فعلی حساب." : "دریافت‌های ماهانه در پایین صفحه جداگانه نمایش داده می‌شوند."}</small>
+    {state.arrears && <section>
+      <h3>معوقات قرارداد</h3>
+      <p>ماه‌های متوالی معوق: {state.arrears.consecutiveMissedMonths === null ? "ثبت نشده" : faCount(state.arrears.consecutiveMissedMonths)} از {faCount(3)}</p>
+      <p>{arrearsStatusLabel(state.arrears.status)}</p>
+      {state.arrears.status === "Available" && <>
+        <p>اصل معوقه: {toman(state.arrears.principalRial)}</p>
+        <p>بازده ازدست‌رفته صندوق: {toman(state.arrears.lostFundReturnRial)}</p>
+        <p>جمع برآورد بازپرداخت: <strong>{toman(state.arrears.totalRial)}</strong></p>
+        {state.arrears.quoteAtUtc && <small>زمان محاسبه: {faDate(state.arrears.quoteAtUtc)}؛ مبلغ هنگام تطبیق نهایی ممکن است تغییر کند.</small>}
+      </>}
+    </section>}
     <a href="/user/contracts">بازگشت به قراردادها</a>
   </article>;
 }

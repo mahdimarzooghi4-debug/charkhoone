@@ -13,7 +13,12 @@ GRANT SELECT ON TABLE
     tenant_contributions,
     external_transactions,
     journal_entries,
-    journal_lines
+    journal_lines,
+    contract_delinquencies,
+    coverage_payments,
+    monthly_obligations,
+    tenant_contribution_replenishments,
+    lost_fund_returns
 TO :"app_role";
 
 -- Report effective read permissions for the exact runtime role.
@@ -23,5 +28,7 @@ FROM unnest(ARRAY[
     'normal_settlements', 'cancellation_settlements',
     'lease_contracts', 'lease_contract_terms', 'audit_events',
     'bank_loan_plan_versions', 'funding_allocations', 'tenant_contribution_fundings',
-    'tenant_contributions', 'external_transactions', 'journal_entries', 'journal_lines'
+    'tenant_contributions', 'external_transactions', 'journal_entries', 'journal_lines',
+    'contract_delinquencies', 'coverage_payments', 'monthly_obligations',
+    'tenant_contribution_replenishments', 'lost_fund_returns'
 ]) AS required(table_name);

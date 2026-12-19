@@ -5,6 +5,7 @@ using Charkhoone.Application.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Domain.Contracts;
 using Charkhoone.Infrastructure.Persistence.Models;
+using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -90,7 +91,7 @@ public static class CustomerFinancialActivityEndpoints
     // to collect funds or transfer money. Return only the current party's data.
     private static async Task<IResult> ReadFundingStatusAsync(
         Guid contractId, ClaimsPrincipal principal, IUserIdentityLookup lookup,
-        CharkhooneDbContext db, CancellationToken ct)
+        CharkhooneDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         var subject = principal.FindFirst("sub")?.Value?.Trim();
         if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
@@ -105,8 +106,14 @@ public static class CustomerFinancialActivityEndpoints
         var tenant = contract.TenantUserId == userId.Value;
         var contribution = tenant ? await ReadContributionAsync(db, contract, ct) : null;
         var settlement = !tenant ? await ReadOwnerSettlementAsync(db, contract, ct) : null;
+        var arrears = tenant ? await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(
+            db, contractId, userId.Value, timeProvider.GetUtcNow(), ct) : null;
         await snapshot.CommitAsync(ct);
-        return Results.Ok(new CustomerContractFundingStatus(contractId, tenant ? "Tenant" : "Owner", contribution, settlement));
+        var arrearsResponse = arrears is null ? null : new CustomerArrearsStatus(
+            arrears.Status, arrears.ConsecutiveMissedMonths, arrears.CancellationRequired,
+            MoneyText(arrears.PrincipalRial), MoneyText(arrears.LostFundReturnRial), MoneyText(arrears.TotalRial), arrears.QuoteAtUtc);
+        return Results.Ok(new CustomerContractFundingStatus(contractId, tenant ? "Tenant" : "Owner", contribution, settlement,
+            contract.Status.ToString(), arrearsResponse));
     }
 
     private static async Task<CustomerFundingEvidence?> ReadContributionAsync(
@@ -195,6 +202,9 @@ public static class CustomerFinancialActivityEndpoints
         return lines.Count >= 2 && debit > 0m && debit >= minimumAmount && debit == lines.Sum(x => x.CreditRial);
     }
 
+    private static string? MoneyText(decimal? value) =>
+        value?.ToString("0.############################", CultureInfo.InvariantCulture);
+
     private static CustomerFundingEvidence Evidence(decimal amount, string status, DateTimeOffset? confirmed = null) =>
         new(amount.ToString("0.############################", CultureInfo.InvariantCulture), status, confirmed);
 
@@ -208,5 +218,9 @@ public sealed record CustomerFinancialActivityItem(
     string Status, DateTimeOffset UpdatedAtUtc);
 
 public sealed record CustomerContractFundingStatus(
-    Guid ContractId, string Role, CustomerFundingEvidence? Contribution, CustomerFundingEvidence? OwnerSettlement);
+    Guid ContractId, string Role, CustomerFundingEvidence? Contribution, CustomerFundingEvidence? OwnerSettlement,
+    string ContractStatus, CustomerArrearsStatus? Arrears);
 public sealed record CustomerFundingEvidence(string AmountRial, string Status, DateTimeOffset? ConfirmedAtUtc);
+
+public sealed record CustomerArrearsStatus(string Status, int? ConsecutiveMissedMonths, bool? CancellationRequired,
+    string? PrincipalRial, string? LostFundReturnRial, string? TotalRial, DateTimeOffset? QuoteAtUtc);

@@ -5,7 +5,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
 import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus } from "@/api/mobileApi";
 import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
-import { fundingStatusLabel, isContractFundingId, type ContractFundingStatus } from "@/api/contractFundingData";
+import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel, type ContractFundingStatus } from "@/api/contractFundingData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
 
@@ -66,12 +66,25 @@ export default function PaymentsScreen() {
         {contractId && status === "authenticated" ? <View style={styles.paymentCard}>
           <Text style={styles.emptyTitle}>{currentFunding?.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : currentFunding?.role === "Owner" ? "تسویه مالک در فسخ قرارداد" : "وضعیت مالی قرارداد"}</Text>
           {currentFunding ? <>
+            <Text style={styles.stateText}>وضعیت قرارداد: {contractLifecycleLabel(currentFunding.contractStatus)}</Text>
             {evidence ? <>
               <Text style={styles.amount}>{localRial(evidence.amountRial)}</Text>
               <Text style={styles.emptyTitle}>{fundingStatusLabel(evidence.status)}</Text>
               {evidence.confirmedAtUtc ? <Text style={styles.stateText}>تاریخ تأیید: {formatDue(evidence.confirmedAtUtc)}</Text> : null}
             </> : <Text style={styles.stateText}>سند مالی مربوط به این مرحله هنوز ثبت نشده است.</Text>}
             {currentFunding.role === "Tenant" ? <Text style={styles.stateText}>تأمین اولیه آورده؛ نه مانده فعلی حساب.</Text> : null}
+            {currentFunding.arrears ? <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>معوقات قرارداد</Text>
+              <Text style={styles.stateText}>ماه‌های متوالی معوق: {currentFunding.arrears.consecutiveMissedMonths === null ? "ثبت نشده" : currentFunding.arrears.consecutiveMissedMonths.toLocaleString("fa-IR")} از ۳</Text>
+              <Text style={styles.emptyTitle}>{arrearsStatusLabel(currentFunding.arrears.status)}</Text>
+              {currentFunding.arrears.status === "Available" && currentFunding.arrears.principalRial !== null &&
+                currentFunding.arrears.lostFundReturnRial !== null && currentFunding.arrears.totalRial !== null ? <>
+                <Text style={styles.stateText}>اصل معوقه: {localRial(currentFunding.arrears.principalRial)}</Text>
+                <Text style={styles.stateText}>بازده ازدست‌رفته صندوق: {localRial(currentFunding.arrears.lostFundReturnRial)}</Text>
+                <Text style={styles.amount}>جمع برآورد: {localRial(currentFunding.arrears.totalRial)}</Text>
+                {currentFunding.arrears.quoteAtUtc ? <Text style={styles.stateText}>زمان محاسبه: {formatDue(currentFunding.arrears.quoteAtUtc)}؛ مبلغ هنگام تطبیق نهایی ممکن است تغییر کند.</Text> : null}
+              </> : null}
+            </View> : null}
           </> : fundingFailed ? <><Text style={styles.emptyTitle}>دریافت وضعیت قرارداد ناموفق بود</Text><AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton></> : <Text style={styles.stateText}>در حال دریافت وضعیت مالی...</Text>}
         </View> : null}
         {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
