@@ -25,6 +25,9 @@ export default function ContractsOverviewScreen() {
           </Text>
         </View>
 
+        <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push("/(shared)/contract-tracking")}>
+          <Text style={styles.ownerLinkText}>ثبت و پیگیری قرارداد</Text>
+        </Pressable>
         {loading ? <Text style={styles.stateText}>در حال دریافت قراردادها...</Text> : null}
         {error ? <Text style={styles.errorText}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
 

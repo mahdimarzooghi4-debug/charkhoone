@@ -1,3 +1,4 @@
+import { parseContractRegistration, parseCustomerDraft } from "./contractRegistrationData";
 import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
 import { parseFinancialActivity } from "./financialActivityData";
 import { parseMembershipPlans, parseMembershipPurchases, parseMembershipUsage, type MembershipPlan, type MembershipPurchase, type MembershipPage } from "./membershipData";
@@ -218,5 +219,18 @@ export async function getMobileContractFundingStatus(request: ApiRequest, contra
   if (!isContractFundingId(contractId)) throw new Error("contract_id_invalid");
   const result = parseContractFundingStatus(await request<unknown>(`/api/v1/customer/contracts/${contractId}/funding-status`, { cache: "no-store", signal }), contractId);
   if (!result) throw new Error("contract_funding_status_invalid");
+  return result;
+}
+
+export async function getMobileContractRegistration(request: ApiRequest, signal?: AbortSignal) {
+  const result = parseContractRegistration(await request<unknown>("/api/v1/customer/contract-registration", {cache:"no-store",signal}));
+  if (!result) throw new Error("contract_registration_invalid");
+  return result;
+}
+export async function ensureMobileCustomerDraft(request: ApiRequest) {
+  const result = parseCustomerDraft(await request<unknown>("/api/v1/customer/contract-registration/draft", {
+    method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({role:"Tenant",confirm:true})
+  }));
+  if (!result) throw new Error("customer_draft_unconfirmed");
   return result;
 }

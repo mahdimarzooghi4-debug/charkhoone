@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, faCount, faDate, toman } from "@/lib/customerPanelApi";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel } from "@/lib/contractFundingData";
 import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
@@ -141,11 +141,13 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const dashboardResult = await readCustomerDashboard();
   if (dashboardResult.unauthorized) redirect("/login");
   if (dashboardResult.needsActivation) redirect("/user/home");
+  const trackingResult = section === "register" ? await readCustomerContractRegistration() : null;
+  if (trackingResult?.unauthorized) redirect("/login");
   const s = section === "contracts" || section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <ContractFundingCard contractId={query.contractId} />}<PayList page={page} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <ContractFundingCard contractId={query.contractId} />}<PayList page={page} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;

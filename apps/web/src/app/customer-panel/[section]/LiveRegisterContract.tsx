@@ -4,6 +4,7 @@ import { useActionState, useState, type FormEvent } from "react";
 import { readContractPdf } from "@/app/user/contracts/register/khodnevis-pdf";
 import { fieldLabels, type ContractDraft, type ContractField } from "@/app/user/contracts/register/khodnevis-fields";
 import { faDate, type RegistrationApplication } from "@/lib/customerPanelData";
+import { registrationStatusLabel, type ContractRegistration } from "@/lib/contractRegistrationData";
 import { createCustomerDraft } from "./actions";
 import styles from "@/app/user/contracts/register/page.module.css";
 import cards from "@/app/user/contracts/page.module.css";
@@ -19,7 +20,7 @@ const labels: Record<string, string> = {
   Withdrawn: "انصراف داده شده", Expired: "منقضی شده",
 };
 
-export function LiveRegisterContract({ registration }: { registration: { application: RegistrationApplication | null } | null }) {
+export function LiveRegisterContract({ registration, tracking }: { registration: { application: RegistrationApplication | null } | null; tracking: ContractRegistration | null }) {
   const [draft, setDraft] = useState<ContractDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -57,6 +58,9 @@ export function LiveRegisterContract({ registration }: { registration: { applica
       {fields.map(field => <div key={field}><strong>{fieldLabels[field]}: </strong>
         {draft[field] ? <>{digits(draft[field]!.value)} <small> (صفحه {digits(String(draft[field]!.page))})</small></> : "در فایل پیدا نشد"}
       </div>)}
+    </section>}
+    <section className={cards.contractCard}>
+      <h2>ثبت و پیگیری قرارداد</h2>
       <fieldset><legend>نقش شما در قرارداد</legend>
         <label><input type="radio" name="reviewRole" checked={role === "owner"} onChange={() => setRole("owner")} /> مالک</label>
         <label><input type="radio" name="reviewRole" checked={role === "tenant"} onChange={() => setRole("tenant")} /> مستأجر</label>
@@ -64,8 +68,13 @@ export function LiveRegisterContract({ registration }: { registration: { applica
       <p role="note">نقش و اطلاعات این فایل صرفاً برای بررسی شماست؛ اتصال قرارداد به حساب فقط با استعلام رسمی و تطبیق هویت امکان دارد.</p>
       {role === "owner" && <a className={styles.backLink} href="/user/contracts">مشاهده قراردادهای ثبت‌شده حساب</a>}
       {role === "tenant" && <p>در صورت تمایل می‌توانید پیش‌نویس جداگانه درخواست تأمین مالی ایجاد کنید؛ PDF به آن متصل نمی‌شود.</p>}
-    </section>}
-    <section className={cards.contractCard}>
+
+      {tracking ? <>
+        <p>تطبیق شماره موبایل و کد ملی: {tracking.identityVerified ? "تأیید شده" : "تأیید نشده"}</p>
+        <p>وضعیت ثبت رسمی: {registrationStatusLabel(tracking.registrationStatus)}</p>
+        {tracking.contractId && <a className={styles.backLink} href={`/user/receive-pay?contractId=${encodeURIComponent(tracking.contractId)}`}>مشاهده وضعیت قرارداد ثبت‌شده</a>}
+        {!tracking.canLookupContract && <p>اتصال به سامانه رسمی خودنویس هنوز فعال نیست.</p>}
+      </> : <p role="status">وضعیت استعلام در دسترس نیست.</p>}
       <h2>آخرین درخواست تأمین مالی</h2>
       <a className={styles.backLink} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی بانک‌ها</a>
       <a className={styles.backLink} href="/user/contracts/register/plans/membership">طرح‌ها و عضویت‌های من</a>
@@ -75,7 +84,7 @@ export function LiveRegisterContract({ registration }: { registration: { applica
         <p>آخرین تغییر: {faDate(application.updatedAtUtc)}</p>
         {(application.status === "ExternalChecksPending" || application.status === "ExternalCheckIndeterminate") && <a className={styles.backLink} href="/user/contracts/register/credit-verification">اعتبارسنجی و کد تأیید شرکت</a>}
       </> : <p>درخواستی برای این حساب ثبت نشده است.</p>}
-      {registration && !application && role === "tenant" && !state.ok && <form action={action} className={styles.previewForm}>
+      {registration && tracking?.canCreateDraft && !application && role === "tenant" && !state.ok && <form action={action} className={styles.previewForm}>
         <label><input type="checkbox" name="confirmDraft" value="yes" required /> ایجاد پیش‌نویس بدون تعهد مالی را می‌پذیرم.</label>
         <button type="submit" className={styles.primaryAction} disabled={pending}>{pending ? "در حال ثبت…" : "ایجاد پیش‌نویس درخواست تأمین مالی"}</button>
       </form>}

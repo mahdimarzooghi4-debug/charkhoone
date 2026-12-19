@@ -22,8 +22,8 @@ export async function createCustomerDraft(_previous: { message: string; ok: bool
   if (!registration) return { ok: false, message: "وضعیت درخواست فعلی در دسترس نیست؛ پیش‌نویس ایجاد نشد." };
   if (registration.application) return { ok: false, message: "یک درخواست قبلاً ثبت شده است. وضعیت آن را در همین صفحه بررسی کنید." };
   // No PDF data, national ID, browser-selected user ID, submission or credit inquiry.
-  const response = await customerApi("/api/v1/credit-applications", "POST");
-  if (response?.status !== 201 || !parseCreatedDraft(await response.json().catch(() => null))) {
+  const response = await customerApi("/api/v1/customer/contract-registration/draft", "POST", { role: "Tenant", confirm: true });
+  if ((response?.status !== 201 && response?.status !== 200) || !parseCreatedDraft(await response.json().catch(() => null))) {
     revalidatePath("/user/contracts/register");
     return { ok: false, message: "ایجاد پیش‌نویس تأیید نشد. قبل از تلاش دوباره وضعیت درخواست را بررسی کنید." };
   }

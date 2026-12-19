@@ -622,6 +622,9 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                     Id = reversalJournalId, ReversalOfJournalEntryId = fundingJournalId, ReferenceType = "ExternalTransaction",
                     ReferenceId = fundingExternalId, IdempotencyKey = $"test-reversal-{contractId}", OccurredAtUtc = now, PostedAtUtc = now
                 });
+                db.JournalLines.AddRange(
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = reversalJournalId, LedgerAccountId = creditAccountId, DebitRial = tenantContributionRial },
+                    new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = reversalJournalId, LedgerAccountId = debitAccountId, CreditRial = tenantContributionRial });
                 await db.SaveChangesAsync();
             }
             using (var ownerConfirmed = await ReadFunding(ownerClient))
@@ -643,46 +646,48 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
         {
             await using var cleanupScope = _factory.Services.CreateAsyncScope();
             var db = cleanupScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
-            await db.MonthlyObligationComponents
-                .Where(x => x.PaymentInstructionId == paymentId || x.PaymentInstructionId == unrelatedPaymentId
-                    || x.PaymentInstructionId == bankPaymentId || x.PaymentInstructionId == reversedBankPaymentId)
-                .ExecuteDeleteAsync();
-            await db.PaymentInstructions
-                .Where(x => x.Id == paymentId || x.Id == unrelatedPaymentId
-                    || x.Id == bankPaymentId || x.Id == reversedBankPaymentId)
-                .ExecuteDeleteAsync();
-            await db.MonthlyObligations
-                .Where(x => x.Id == obligationId || x.Id == unrelatedObligationId)
-                .ExecuteDeleteAsync();
-            await db.CancellationSettlements.Where(x => x.Id == settlementId).ExecuteDeleteAsync();
-            await db.TenantContributions.Where(x => x.ContractId == contractId).ExecuteDeleteAsync();
-            await db.TenantContributionFundings.Where(x => x.ExternalTransactionId == fundingExternalId).ExecuteDeleteAsync();
-            await db.JournalLines.Where(x => x.JournalEntryId == fundingJournalId || x.JournalEntryId == ownerJournalId).ExecuteDeleteAsync();
-            await db.JournalEntries.Where(x => x.Id == reversalJournalId).ExecuteDeleteAsync();
-            await db.JournalEntries.Where(x => x.Id == fundingJournalId || x.Id == ownerJournalId).ExecuteDeleteAsync();
-            await db.LedgerAccounts.Where(x => x.Id == debitAccountId || x.Id == creditAccountId).ExecuteDeleteAsync();
-            await db.ExternalTransactions.Where(x => x.Id == fundingExternalId || x.Id == ownerExternalId).ExecuteDeleteAsync();
-            await db.FundingAllocations
-                .Where(x => x.CreditApplicationId == applicationId || x.CreditApplicationId == unrelatedApplicationId)
-                .ExecuteDeleteAsync();
-            await db.BankApprovals
-                .Where(x => x.CreditApplicationId == applicationId || x.CreditApplicationId == unrelatedApplicationId)
-                .ExecuteDeleteAsync();
-            await db.LeaseContractTerms
-                .Where(x => x.ContractId == contractId)
-                .ExecuteDeleteAsync();
-            await db.LeaseContracts
-                .Where(x => x.Id == contractId || x.Id == unrelatedContractId || x.Id == otherOwnerContractId)
-                .ExecuteDeleteAsync();
-            await db.CreditApplications
-                .Where(x => x.Id == applicationId || x.Id == unrelatedApplicationId)
-                .ExecuteDeleteAsync();
-            await db.BankLoanPlanVersions
-                .Where(x => x.Id == planRowId || x.Id == unrelatedPlanRowId)
-                .ExecuteDeleteAsync();
-            await db.Users
-                .Where(x => x.Id == tenantId || x.Id == ownerId || x.Id == otherOwnerId || x.Id == unrelatedTenantId)
-                .ExecuteDeleteAsync();
+            // The test database is disposable; never delete posted journal history.
+            // If financial evidence was posted, retain the complete GUID-scoped fixture.
+            if (!await db.JournalEntries.AsNoTracking().AnyAsync(x => x.Id == fundingJournalId || x.Id == ownerJournalId))
+            {
+                await db.MonthlyObligationComponents
+                    .Where(x => x.PaymentInstructionId == paymentId || x.PaymentInstructionId == unrelatedPaymentId
+                        || x.PaymentInstructionId == bankPaymentId || x.PaymentInstructionId == reversedBankPaymentId)
+                    .ExecuteDeleteAsync();
+                await db.PaymentInstructions
+                    .Where(x => x.Id == paymentId || x.Id == unrelatedPaymentId
+                        || x.Id == bankPaymentId || x.Id == reversedBankPaymentId)
+                    .ExecuteDeleteAsync();
+                await db.MonthlyObligations
+                    .Where(x => x.Id == obligationId || x.Id == unrelatedObligationId)
+                    .ExecuteDeleteAsync();
+                await db.CancellationSettlements.Where(x => x.Id == settlementId).ExecuteDeleteAsync();
+                await db.TenantContributions.Where(x => x.ContractId == contractId).ExecuteDeleteAsync();
+                await db.TenantContributionFundings.Where(x => x.ExternalTransactionId == fundingExternalId).ExecuteDeleteAsync();
+                await db.LedgerAccounts.Where(x => x.Id == debitAccountId || x.Id == creditAccountId).ExecuteDeleteAsync();
+                await db.ExternalTransactions.Where(x => x.Id == fundingExternalId || x.Id == ownerExternalId).ExecuteDeleteAsync();
+                await db.FundingAllocations
+                    .Where(x => x.CreditApplicationId == applicationId || x.CreditApplicationId == unrelatedApplicationId)
+                    .ExecuteDeleteAsync();
+                await db.BankApprovals
+                    .Where(x => x.CreditApplicationId == applicationId || x.CreditApplicationId == unrelatedApplicationId)
+                    .ExecuteDeleteAsync();
+                await db.LeaseContractTerms
+                    .Where(x => x.ContractId == contractId)
+                    .ExecuteDeleteAsync();
+                await db.LeaseContracts
+                    .Where(x => x.Id == contractId || x.Id == unrelatedContractId || x.Id == otherOwnerContractId)
+                    .ExecuteDeleteAsync();
+                await db.CreditApplications
+                    .Where(x => x.Id == applicationId || x.Id == unrelatedApplicationId)
+                    .ExecuteDeleteAsync();
+                await db.BankLoanPlanVersions
+                    .Where(x => x.Id == planRowId || x.Id == unrelatedPlanRowId)
+                    .ExecuteDeleteAsync();
+                await db.Users
+                    .Where(x => x.Id == tenantId || x.Id == ownerId || x.Id == otherOwnerId || x.Id == unrelatedTenantId)
+                    .ExecuteDeleteAsync();
+            }
         }
     }
 }

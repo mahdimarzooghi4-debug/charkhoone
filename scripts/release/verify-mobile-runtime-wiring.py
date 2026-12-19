@@ -326,7 +326,6 @@ legacy_owner_shared_auth_routes = {
     "apps/mobile/app/(owner)/settlement-preference.tsx": "انتخاب روش تسویه مالک",
     "apps/mobile/app/(shared)/change-mobile.tsx": "تغییر شماره موبایل",
     "apps/mobile/app/(shared)/verify-new-mobile.tsx": "تأیید شماره موبایل",
-    "apps/mobile/app/(shared)/contract-tracking.tsx": "استعلام قرارداد",
     "apps/mobile/app/(shared)/role-selection.tsx": "انتخاب نقش قرارداد",
     "apps/mobile/app/(shared)/contracts-terminated.tsx": "فهرست قراردادهای قدیمی",
     "apps/mobile/app/(shared)/profile-photo.tsx": "ویرایش عکس پروفایل",
@@ -376,6 +375,12 @@ for route in (
         f"real OIDC/API/sign-out route must not be quarantined: {route}",
     )
 
+
+registration_screen = read("apps/mobile/app/(shared)/contract-tracking.tsx")
+for token in ("getMobileContractRegistration", "ensureMobileCustomerDraft", "useMobileAuth", "data.canCreateDraft", 'role === "Tenant"'):
+    require(token in registration_screen, f"contract registration missing authoritative path: {token}")
+for prohibited in ("LegacyMobileRouteUnavailable", "MockPreview", "khodnevis/reconcile", "identity/verify", "paid-credit-inquiry"):
+    require(prohibited not in registration_screen, f"contract registration cannot enter unconfigured provider or mock route: {prohibited}")
 
 # Owner read-model restoration: still no synthetic owner payout/settlement UI.
 owner_contracts = read("apps/mobile/app/(owner)/contract-active.tsx")

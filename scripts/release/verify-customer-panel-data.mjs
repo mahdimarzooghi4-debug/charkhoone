@@ -141,3 +141,20 @@ for (const parse of [parseWebFunding, parseMobileFunding]) {
   assert.equal(parse({...ownerFunding,ownerSettlement:{amountRial:"0",status:"NotRequired",confirmedAtUtc:null}},tenantId).ownerSettlement.status,"NotRequired");
 }
 console.log("Role-bound funding and cancellation evidence checks: PASS");
+
+import * as webRegistration from "../../apps/web/src/lib/contractRegistrationData.ts";
+import * as mobileRegistration from "../../apps/mobile/src/api/contractRegistrationData.ts";
+const noRegistration = {application:null,identityVerified:false,phoneVerified:true,canCreateDraft:true,canVerifyIdentity:false,canLookupContract:false,registrationStatus:"NoApplication",contractId:null};
+const confirmedRegistration = {...noRegistration,application:{...application,status:"ExternalChecksPending"},canCreateDraft:false,registrationStatus:"Confirmed",contractId:ownerId};
+for (const lib of [webRegistration,mobileRegistration]) {
+  assert.deepEqual(lib.parseContractRegistration(noRegistration),noRegistration);
+  assert.deepEqual(lib.parseContractRegistration(confirmedRegistration),confirmedRegistration);
+  assert.equal(lib.parseContractRegistration({...confirmedRegistration,contractId:null}),null);
+  assert.equal(lib.parseContractRegistration({...confirmedRegistration,canCreateDraft:true}),null);
+  assert.equal(lib.parseContractRegistration({...noRegistration,canLookupContract:true}),null);
+  assert.equal(lib.parseContractRegistration({...noRegistration,identityVerified:true,phoneVerified:false}),null);
+  assert.equal(lib.parseContractRegistration({...noRegistration,contractId:ownerId}),null);
+  assert.deepEqual(lib.parseCustomerDraft({id:tenantId,status:"Draft",updatedAtUtc:application.updatedAtUtc}),application);
+  assert.equal(lib.parseCustomerDraft({id:tenantId,status:"IdentityPending",updatedAtUtc:application.updatedAtUtc}),null);
+}
+console.log("Shared registration status and consented draft: PASS");
