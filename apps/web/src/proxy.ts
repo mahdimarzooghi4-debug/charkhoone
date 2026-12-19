@@ -27,7 +27,10 @@ export async function proxy(request: NextRequest) {
     if (section) {
       const url = request.nextUrl.clone();
       url.pathname = "/customer-panel/" + section;
+      const page = request.nextUrl.searchParams.get("page");
       url.search = "";
+      if (section === "receive-pay" && page && /^[1-9]\d{0,4}$/.test(page) && Number(page) <= 10000)
+        url.searchParams.set("page", page);
       const response = NextResponse.rewrite(url);
       response.headers.set("cache-control", "private, no-store");
       return response;
