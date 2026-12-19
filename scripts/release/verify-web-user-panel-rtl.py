@@ -75,16 +75,20 @@ require('NextResponse.rewrite(url)' in route_guard and
         'path.startsWith("/customer-panel/")' in route_guard and
         'path !== "/user/home"' in route_guard,
         "live tabs must bypass fixture pages and reject direct internal routes")
-live_register = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveRegisterContract.tsx")
-require('path === "/user/contracts/register" ? "register"' in route_guard and
-        'href="/user/contracts/register"' in live_tabs and '<LiveRegisterContract' in live_tabs and
-        'readContractPdf(input)' in live_register and 'readCustomerDashboard()' in
-        read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
-        'demo=' not in live_register and 'fetch(' not in live_register and 'localStorage' not in live_register,
-        "live contract entry must read real PDF locally and use authenticated application state")
-require('"/api/v1/credit-applications", "POST"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
-        '/submit' not in live_register and 'khodnevis/reconcile' not in live_register,
-        "draft entry must not silently submit financing or query provider")
+live_plans = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveLoanPlans.tsx")
+live_plan_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/LoanPlanSelectionForm.tsx")
+live_actions = read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts")
+plan_reader = read(ROOT / "src/Charkhoone.Infrastructure/CreditApplications/EfBankLoanPlanReadService.cs")
+require('path === "/user/contracts/register/plans" ? "plans"' in route_guard and
+        '<LiveLoanPlans' in live_tabs and 'readCustomerLoanPlans' in live_plans and
+        'PlanSelectionPending' in live_plans and 'PlanSelectionPending' in live_actions and
+        'matchesPlanSelection' in live_actions and 'selectCustomerLoanPlan' in live_plan_form and
+        'confirmPlan' in live_plan_form and '/submit' not in live_actions and
+        'paid-credit-inquiry' not in live_actions,
+        "live plan selection must use authenticated current application and explicit version confirmation")
+require('ReadPublishedPublicAsync' in plan_reader and 'BankLoanPlanStatus.Published' in plan_reader and
+        'BankLoanPlanScope.Public' in plan_reader and 'x.ApplicantUserId == applicantUserId' in plan_reader,
+        "public catalog must share published public filter with subject-bound selection")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and

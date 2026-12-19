@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { customerApi, readCustomerDashboard, readFinancialActivity, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { LiveLoanPlans } from "./LiveLoanPlans";
 import { LiveRegisterContract } from "./LiveRegisterContract";
 import { AccountNameForm } from "./AccountNameForm";
 import type { CustomerDashboard } from "@/lib/customerPanelApi";
@@ -96,16 +97,16 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const { section } = await params;
   const rawPage = (await searchParams).page;
   const page = typeof rawPage === "string" && /^[1-9]\d{0,4}$/.test(rawPage) && Number(rawPage) <= 10000 ? Number(rawPage) : 1;
-  if (section !== "contracts" && section !== "register" && section !== "receive-pay" && section !== "account") notFound();
+  if (section !== "contracts" && section !== "register" && section !== "plans" && section !== "receive-pay" && section !== "account") notFound();
   const dashboardResult = await readCustomerDashboard();
   if (dashboardResult.unauthorized) redirect("/login");
   if (dashboardResult.needsActivation) redirect("/user/home");
-  const s = section === "contracts" || section === "register" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
-  const title = section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
+  const s = section === "contracts" || section === "register" || section === "plans" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
+  const title = section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
+    {section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
-  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" ? "contracts" : section} /></main>;
+  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" ? "contracts" : section} /></main>;
 }

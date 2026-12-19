@@ -86,3 +86,48 @@ export function parseCreatedDraft(v: unknown): RegistrationApplication | null {
   if (!record(v) || v.status !== "Draft") return null;
   return parseRegistrationApplication({ creditApplicationId: v.id, status: v.status, updatedAtUtc: v.updatedAtUtc });
 }
+
+export type CustomerLoanPlan = { planId: string; version: string; bankId: string; title: string; interestTerms: string; termMonths: number };
+const planText = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+export function parseLoanPlan(v: unknown): CustomerLoanPlan | null {
+  if (!record(v) || !isId(v.planId) || !planText(v.version, 120) || !planText(v.bankId, 256) ||
+      !planText(v.title, 256) || !planText(v.interestTerms, 4000) || v.termMonths !== 12) return null;
+  return { planId: v.planId, version: v.version, bankId: v.bankId, title: v.title, interestTerms: v.interestTerms, termMonths: v.termMonths };
+}
+export function planChoice(plan: Pick<CustomerLoanPlan, "planId" | "version">): string {
+  return JSON.stringify([plan.planId, plan.version]);
+}
+export function parsePublicLoanPlans(v: unknown): CustomerLoanPlan[] | null {
+  if (!Array.isArray(v) || v.length > 100) return null;
+  const plans: CustomerLoanPlan[] = [];
+  const seen = new Set<string>();
+  for (const raw of v) {
+    const plan = parseLoanPlan(raw);
+    if (!plan) return null;
+    const key = planChoice(plan);
+    if (seen.has(key)) return null;
+    seen.add(key); plans.push(plan);
+  }
+  return plans;
+}
+export function parseAvailableLoanPlans(v: unknown, applicationId: string): CustomerLoanPlan[] | null {
+  if (!record(v) || !isId(applicationId) || v.creditApplicationId !== applicationId ||
+      v.applicationStatus !== "PlanSelectionPending") return null;
+  return parsePublicLoanPlans(v.items);
+}
+export function parsePlanChoice(value: unknown): { planId: string; version: string } | null {
+  if (typeof value !== "string" || value.length > 1024) return null;
+  try {
+    const v: unknown = JSON.parse(value);
+    return Array.isArray(v) && v.length === 2 && isId(v[0]) && planText(v[1], 120) ?
+      { planId: v[0], version: v[1] } : null;
+  } catch { return null; }
+}
+export function matchesPlanSelection(v: unknown, applicationId: string, plan: Pick<CustomerLoanPlan, "planId" | "version">): boolean {
+  return record(v) && (v.outcome === "Selected" || v.outcome === "AlreadySelected") &&
+    v.creditApplicationId === applicationId && v.applicationStatus === "PropertyContractPending" &&
+    v.planId === plan.planId && v.planVersion === plan.version && isDate(v.updatedAtUtc);
+}
+export function parseSelectedLoanPlan(v: unknown): CustomerLoanPlan | null {
+  return record(v) && record(v.latestCreditApplication) ? parseLoanPlan(v.latestCreditApplication.selectedPlan) : null;
+}

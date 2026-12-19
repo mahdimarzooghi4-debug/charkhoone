@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
-import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, record } from "./customerPanelData";
+import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseSelectedLoanPlan, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
 type CustomerEndpoint = "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
-  "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | `/api/v1/customer/financial-activity?page=${number}`;
+  "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
+  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/customer/financial-activity?page=${number}`;
 
 export async function customerApi(path: CustomerEndpoint, method = "GET", body?: unknown): Promise<Response | null> {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return null;
@@ -28,6 +29,7 @@ export async function readCustomerDashboard() {
   const payload: unknown = await response?.json().catch(() => null);
   return { dashboard: response?.ok ? parseCustomerDashboard(payload) : null,
     registration: response?.ok ? parseRegistrationState(payload) : null,
+    selectedPlan: response?.ok ? parseSelectedLoanPlan(payload) : null,
     unauthorized: response?.status === 401, needsActivation: response?.status === 403 &&
       record(payload) && payload.code === "local_user_not_found" };
 }
@@ -37,4 +39,14 @@ export async function readFinancialActivity(page: number) {
   const payload: unknown = await response?.json().catch(() => null);
   return { activity: response?.ok ? parseFinancialActivity(payload, page) : null,
     unauthorized: response?.status === 401 };
+}
+
+export async function readCustomerLoanPlans(applicationId?: string) {
+  if (applicationId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(applicationId))
+    return { plans: null, unauthorized: false };
+  const response = await customerApi(applicationId === undefined ? "/api/v1/customer/loan-plans" :
+    `/api/v1/credit-applications/${applicationId}/loan-plans`);
+  const payload: unknown = await response?.json().catch(() => null);
+  return { plans: response?.ok ? (applicationId === undefined ? parsePublicLoanPlans(payload) :
+      parseAvailableLoanPlans(payload, applicationId)) : null, unauthorized: response?.status === 401 };
 }

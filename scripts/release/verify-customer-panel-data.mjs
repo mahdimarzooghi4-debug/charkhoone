@@ -34,3 +34,26 @@ assert.equal(parseRegistrationState({ latestCreditApplication: { ...application,
 assert.deepEqual(parseRegistrationState({ latestCreditApplication: application }), { application });
 assert.deepEqual(parseCreatedDraft({ id: tenantId, status: "Draft", updatedAtUtc: application.updatedAtUtc }), application);
 assert.equal(parseCreatedDraft({ id: tenantId, status: "IdentityPending", updatedAtUtc: application.updatedAtUtc }), null);
+
+import { parsePublicLoanPlans, parseAvailableLoanPlans, parsePlanChoice, planChoice, matchesPlanSelection, parseSelectedLoanPlan } from "../../apps/web/src/lib/customerPanelData.ts";
+const plan = { planId: ownerId, version: "v1", bankId: "bank-id", title: "طرح آزمایشی", interestTerms: "شرایط ثبت‌شده", termMonths: 12 };
+assert.deepEqual(parsePublicLoanPlans([plan]), [plan]);
+assert.deepEqual(parsePublicLoanPlans([]), []);
+assert.equal(parsePublicLoanPlans([plan, plan]), null);
+assert.equal(parsePublicLoanPlans([{ ...plan, termMonths: 24 }]), null);
+assert.equal(parsePublicLoanPlans([{ ...plan, interestTerms: null }]), null);
+assert.equal(parsePublicLoanPlans(Array(101).fill(plan)), null);
+const available = { creditApplicationId: tenantId, applicationStatus: "PlanSelectionPending", items: [plan] };
+assert.deepEqual(parseAvailableLoanPlans(available, tenantId), [plan]);
+assert.equal(parseAvailableLoanPlans(available, ownerId), null);
+assert.equal(parseAvailableLoanPlans({ ...available, applicationStatus: "Draft" }, tenantId), null);
+assert.deepEqual(parsePlanChoice(planChoice(plan)), { planId: ownerId, version: "v1" });
+assert.equal(parsePlanChoice(JSON.stringify(["../submit", "v1"])), null);
+const selection = { outcome: "Selected", creditApplicationId: tenantId, applicationStatus: "PropertyContractPending",
+  planId: ownerId, planVersion: "v1", updatedAtUtc: contract.updatedAtUtc };
+assert.equal(matchesPlanSelection(selection, tenantId, plan), true);
+assert.equal(matchesPlanSelection({ ...selection, planVersion: "v2" }, tenantId, plan), false);
+assert.equal(matchesPlanSelection({ ...selection, applicationStatus: "ApprovedFunded" }, tenantId, plan), false);
+assert.equal(matchesPlanSelection({ ...selection, creditApplicationId: ownerId }, tenantId, plan), false);
+assert.deepEqual(parseSelectedLoanPlan({ latestCreditApplication: { selectedPlan: plan } }), plan);
+console.log("Shared customer loan plan data: PASS");

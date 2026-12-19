@@ -67,6 +67,7 @@ export function LiveRegisterContract({ registration }: { registration: { applica
     </section>}
     <section className={cards.contractCard}>
       <h2>آخرین درخواست تأمین مالی</h2>
+      <a className={styles.backLink} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی بانک‌ها</a>
       {!registration ? <p role="status">وضعیت درخواست در دسترس نیست.</p> : application ? <>
         <p>شناسه درخواست: <bdi>{application.creditApplicationId}</bdi></p>
         <p>وضعیت: {Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت ثبت‌شده: " + application.status}</p>

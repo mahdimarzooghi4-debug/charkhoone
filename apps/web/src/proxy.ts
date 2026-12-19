@@ -24,6 +24,7 @@ export async function proxy(request: NextRequest) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
     const section = path === "/user/contracts" ? "contracts" :
       path === "/user/contracts/register" ? "register" :
+      path === "/user/contracts/register/plans" ? "plans" :
       path === "/user/receive-pay" ? "receive-pay" : path === "/user/account" ? "account" : null;
     if (section) {
       const url = request.nextUrl.clone();

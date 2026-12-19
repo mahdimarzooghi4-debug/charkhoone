@@ -5,6 +5,7 @@ using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Application.CreditEligibility;
 using Charkhoone.Infrastructure.IdentityVerification;
+using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Application.IdentityVerification;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
@@ -37,6 +38,11 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapGet("/customer/loan-plans", BrowsePublicLoanPlansAsync)
+            .RequireAuthorization()
+            .WithName("BrowseCustomerPublicLoanPlans")
+            .Produces<BankLoanPlanListItemResponse[]>(StatusCodes.Status200OK);
 
         api.MapGet("/credit-applications/{id:guid}/loan-plans", ListBankLoanPlansAsync)
             .RequireAuthorization()
@@ -202,6 +208,17 @@ public static class CreditApplicationEndpoints
                     }),
             _ => throw new InvalidOperationException("Unsupported credit application submission outcome."),
         };
+    }
+
+    private static async Task<IResult> BrowsePublicLoanPlansAsync(
+        ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+        var plans = await EfBankLoanPlanReadService.ReadPublishedPublicAsync(dbContext, cancellationToken);
+        return Results.Ok(plans.Select(plan => new BankLoanPlanListItemResponse(
+            plan.PlanId, plan.Version, plan.BankId, plan.Title, plan.InterestTerms, plan.TermMonths)).ToArray());
     }
 
     private static async Task<IResult> ListBankLoanPlansAsync(
