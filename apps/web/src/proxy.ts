@@ -18,9 +18,21 @@ async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // Internal implementation routes are only reached by server-side rewrite.
+  if (path === "/customer-panel" || path.startsWith("/customer-panel/"))
+    return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
-    // Fixture pages must not be used by authenticated customers. The gateway
-    // authenticates /user/home; it is the only currently connected user page.
+    const section = path === "/user/contracts" ? "contracts" :
+      path === "/user/receive-pay" ? "receive-pay" : path === "/user/account" ? "account" : null;
+    if (section) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/customer-panel/" + section;
+      url.search = "";
+      const response = NextResponse.rewrite(url);
+      response.headers.set("cache-control", "private, no-store");
+      return response;
+    }
+    // Never open a fixture subroute from a live session.
     if (path === "/user" || (path.startsWith("/user/") && path !== "/user/home"))
       return NextResponse.redirect(new URL("/user/home", request.url));
     if (path === "/otp-verification" || path.startsWith("/otp-verification/"))
@@ -46,4 +58,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*"] };
+export const config = { matcher: ["/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*", "/customer-panel", "/customer-panel/:path*"] };
