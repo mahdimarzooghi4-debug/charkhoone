@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
     const section = path === "/user/contracts" ? "contracts" :
+      path === "/user/contracts/register" ? "register" :
       path === "/user/receive-pay" ? "receive-pay" : path === "/user/account" ? "account" : null;
     if (section) {
       const url = request.nextUrl.clone();

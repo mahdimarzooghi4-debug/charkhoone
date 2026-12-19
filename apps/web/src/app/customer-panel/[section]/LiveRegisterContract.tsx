@@ -1,0 +1,83 @@
+"use client";
+
+import { useActionState, useState, type FormEvent } from "react";
+import { readContractPdf } from "@/app/user/contracts/register/khodnevis-pdf";
+import { fieldLabels, type ContractDraft, type ContractField } from "@/app/user/contracts/register/khodnevis-fields";
+import { faDate, type RegistrationApplication } from "@/lib/customerPanelData";
+import { createCustomerDraft } from "./actions";
+import styles from "@/app/user/contracts/register/page.module.css";
+import cards from "@/app/user/contracts/page.module.css";
+
+const fields = Object.keys(fieldLabels) as ContractField[];
+const digits = (value: string) => value.replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+const labels: Record<string, string> = {
+  Draft: "پیش‌نویس", IdentityPending: "در انتظار احراز هویت", OrganizationCheckPending: "در انتظار بررسی سازمان",
+  PlanSelectionPending: "در انتظار انتخاب طرح", PropertyContractPending: "در انتظار استعلام قرارداد",
+  ExternalChecksPending: "در انتظار بررسی تکمیلی", ExternalCheckIndeterminate: "نتیجه بررسی نامشخص",
+  NeedsDocuments: "نیازمند مدارک", DecisionReady: "آماده بررسی تصمیم", BankApprovalPending: "در انتظار تأیید بانک",
+  FundingPending: "در انتظار تأمین مالی", ApprovedFunded: "تأمین مالی شده", Rejected: "رد شده",
+  Withdrawn: "انصراف داده شده", Expired: "منقضی شده",
+};
+
+export function LiveRegisterContract({ registration }: { registration: { application: RegistrationApplication | null } | null }) {
+  const [draft, setDraft] = useState<ContractDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [role, setRole] = useState<"owner" | "tenant" | null>(null);
+  const [state, action, pending] = useActionState(createCustomerDraft, { message: "", ok: false });
+
+  async function read(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const input = new FormData(event.currentTarget).get("contractPdf");
+    if (!(input instanceof File) || !input.size) return;
+    setBusy(true); setDraft(null); setRole(null); setError("");
+    try { setDraft(await readContractPdf(input)); }
+    catch (e) { setError(e instanceof Error ? e.message : "فایل قابل خواندن نیست."); }
+    finally { setBusy(false); }
+  }
+  const application = registration?.application;
+  return <>
+    <a className={styles.backLink} href="/user/contracts">بازگشت به قراردادها</a>
+    <section className={cards.contractCard}>
+      <h2>خواندن قرارداد خودنویس</h2>
+      <p>فایل فقط در مرورگر شما خوانده می‌شود و به سرور ارسال نمی‌شود. استخراج متن به معنای تأیید اصالت یا ثبت قرارداد نیست.</p>
+      <form className={styles.previewForm} onSubmit={event => void read(event)}>
+        <label htmlFor="live-contract-pdf">فایل PDF اصلی قرارداد</label>
+        <input id="live-contract-pdf" name="contractPdf" type="file" accept=".pdf,application/pdf" required disabled={busy}
+          className={styles.trackingInput} onChange={() => { setDraft(null); setRole(null); setError(""); }} />
+        <p className={styles.previewHint}>حداکثر ۵ مگابایت؛ عکس و اسکن پذیرفته نمی‌شود.</p>
+        <button type="submit" disabled={busy} className={styles.primaryAction}>{busy ? "در حال خواندن فایل…" : "خواندن فایل"}</button>
+        {error && <p role="alert" className={styles.previewError}>{error}</p>}
+      </form>
+    </section>
+    {draft && <section className={cards.contractCard}>
+      <h2>اطلاعات استخراج‌شده از قرارداد</h2>
+      <p>کد رهگیری: {draft.trackingCode ? <bdi dir="ltr">{digits(draft.trackingCode.value)}</bdi> : "در فایل پیدا نشد"}</p>
+      {fields.map(field => <div key={field}><strong>{fieldLabels[field]}: </strong>
+        {draft[field] ? <>{digits(draft[field]!.value)} <small> (صفحه {digits(String(draft[field]!.page))})</small></> : "در فایل پیدا نشد"}
+      </div>)}
+      <fieldset><legend>نقش شما در قرارداد</legend>
+        <label><input type="radio" name="reviewRole" checked={role === "owner"} onChange={() => setRole("owner")} /> مالک</label>
+        <label><input type="radio" name="reviewRole" checked={role === "tenant"} onChange={() => setRole("tenant")} /> مستأجر</label>
+      </fieldset>
+      <p role="note">نقش و اطلاعات این فایل صرفاً برای بررسی شماست؛ اتصال قرارداد به حساب فقط با استعلام رسمی و تطبیق هویت امکان دارد.</p>
+      {role === "owner" && <a className={styles.backLink} href="/user/contracts">مشاهده قراردادهای ثبت‌شده حساب</a>}
+      {role === "tenant" && <p>در صورت تمایل می‌توانید پیش‌نویس جداگانه درخواست تأمین مالی ایجاد کنید؛ PDF به آن متصل نمی‌شود.</p>}
+    </section>}
+    <section className={cards.contractCard}>
+      <h2>آخرین درخواست تأمین مالی</h2>
+      {!registration ? <p role="status">وضعیت درخواست در دسترس نیست.</p> : application ? <>
+        <p>شناسه درخواست: <bdi>{application.creditApplicationId}</bdi></p>
+        <p>وضعیت: {Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت ثبت‌شده: " + application.status}</p>
+        <p>آخرین تغییر: {faDate(application.updatedAtUtc)}</p>
+      </> : <p>درخواستی برای این حساب ثبت نشده است.</p>}
+      {registration && !application && role === "tenant" && !state.ok && <form action={action} className={styles.previewForm}>
+        <label><input type="checkbox" name="confirmDraft" value="yes" required /> ایجاد پیش‌نویس بدون تعهد مالی را می‌پذیرم.</label>
+        <button type="submit" className={styles.primaryAction} disabled={pending}>{pending ? "در حال ثبت…" : "ایجاد پیش‌نویس درخواست تأمین مالی"}</button>
+      </form>}
+      {state.message && <p role={state.ok ? "status" : "alert"}>{state.message}</p>}
+      <p role="note">برای ثبت قطعی قرارداد، سرویس رسمی خودنویس و تطبیق معتبر شماره موبایل و کد ملی لازم است. در این مرحله هیچ استعلام یا درخواست نهایی ارسال نمی‌شود.</p>
+    </section>
+  </>;
+}

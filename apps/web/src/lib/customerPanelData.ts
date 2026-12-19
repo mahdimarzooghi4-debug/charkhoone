@@ -69,3 +69,20 @@ export function parseFinancialActivity(v: unknown, expectedPage: number): Financ
       (v.hasMore && v.items.length !== v.pageSize)) return null;
   return { page: v.page, pageSize: v.pageSize, hasMore: v.hasMore, items: v.items };
 }
+
+export type RegistrationApplication = { creditApplicationId: string; status: string; updatedAtUtc: string };
+export function parseRegistrationApplication(v: unknown): RegistrationApplication | null {
+  if (!record(v) || !isId(v.creditApplicationId) || !isText(v.status) || !isDate(v.updatedAtUtc)) return null;
+  return { creditApplicationId: v.creditApplicationId, status: v.status, updatedAtUtc: v.updatedAtUtc };
+}
+// Distinguish an explicitly empty result from an unavailable/malformed API response.
+export function parseRegistrationState(v: unknown): { application: RegistrationApplication | null } | null {
+  if (!record(v)) return null;
+  if (v.latestCreditApplication === null) return { application: null };
+  const application = parseRegistrationApplication(v.latestCreditApplication);
+  return application ? { application } : null;
+}
+export function parseCreatedDraft(v: unknown): RegistrationApplication | null {
+  if (!record(v) || v.status !== "Draft") return null;
+  return parseRegistrationApplication({ creditApplicationId: v.id, status: v.status, updatedAtUtc: v.updatedAtUtc });
+}

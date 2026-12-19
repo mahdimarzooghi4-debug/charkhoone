@@ -75,6 +75,16 @@ require('NextResponse.rewrite(url)' in route_guard and
         'path.startsWith("/customer-panel/")' in route_guard and
         'path !== "/user/home"' in route_guard,
         "live tabs must bypass fixture pages and reject direct internal routes")
+live_register = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveRegisterContract.tsx")
+require('path === "/user/contracts/register" ? "register"' in route_guard and
+        'href="/user/contracts/register"' in live_tabs and '<LiveRegisterContract' in live_tabs and
+        'readContractPdf(input)' in live_register and 'readCustomerDashboard()' in
+        read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
+        'demo=' not in live_register and 'fetch(' not in live_register and 'localStorage' not in live_register,
+        "live contract entry must read real PDF locally and use authenticated application state")
+require('"/api/v1/credit-applications", "POST"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
+        '/submit' not in live_register and 'khodnevis/reconcile' not in live_register,
+        "draft entry must not silently submit financing or query provider")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and

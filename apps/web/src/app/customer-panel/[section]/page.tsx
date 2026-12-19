@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { customerApi, readCustomerDashboard, readFinancialActivity, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { LiveRegisterContract } from "./LiveRegisterContract";
 import { AccountNameForm } from "./AccountNameForm";
 import type { CustomerDashboard } from "@/lib/customerPanelApi";
 import contractStyles from "@/app/user/contracts/page.module.css";
@@ -18,6 +19,7 @@ const statusLabel = (value: string) => Object.hasOwn(statusLabels, value) ? stat
 function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
   const s = contractStyles;
   return <>
+    <div className={s.pageHeader}><a href="/user/contracts/register" className={s.trackingButton}>ثبت قرارداد</a></div>
     <section className={s.summaryGrid}>
       <article className={s.summaryCard}><p>قراردادهای اخیر</p><strong>{faCount(dashboard.contracts.length)}</strong></article>
       <article className={s.summaryCard}><p>به عنوان مستأجر</p><strong>{faCount(dashboard.contracts.filter(c => c.role === "Tenant").length)}</strong></article>
@@ -94,16 +96,16 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const { section } = await params;
   const rawPage = (await searchParams).page;
   const page = typeof rawPage === "string" && /^[1-9]\d{0,4}$/.test(rawPage) && Number(rawPage) <= 10000 ? Number(rawPage) : 1;
-  if (section !== "contracts" && section !== "receive-pay" && section !== "account") notFound();
+  if (section !== "contracts" && section !== "register" && section !== "receive-pay" && section !== "account") notFound();
   const dashboardResult = await readCustomerDashboard();
   if (dashboardResult.unauthorized) redirect("/login");
   if (dashboardResult.needsActivation) redirect("/user/home");
-  const s = section === "contracts" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
-  const title = section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
+  const s = section === "contracts" || section === "register" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
+  const title = section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
+    {section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <PayList page={page} /> : dashboardResult.dashboard ?
       <ContractList dashboard={dashboardResult.dashboard} /> :
       <p role="status">{emptyMessage}</p>}
-  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section} /></main>;
+  </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" ? "contracts" : section} /></main>;
 }

@@ -25,3 +25,12 @@ assert.equal(parseFinancialActivity({ ...historyPage, items: [{ ...historyItem, 
 assert.equal(parseFinancialActivity({ ...historyPage, items: [], hasMore: true }, 1), null);
 assert.deepEqual(parseFinancialActivity({ ...historyPage, items: [] }, 1).items, []);
 console.log("Shared customer panel data: PASS");
+
+import { parseRegistrationState, parseCreatedDraft } from "../../apps/web/src/lib/customerPanelData.ts";
+const application = { creditApplicationId: tenantId, status: "Draft", updatedAtUtc: contract.updatedAtUtc };
+assert.deepEqual(parseRegistrationState({ latestCreditApplication: null }), { application: null });
+assert.equal(parseRegistrationState({}), null);
+assert.equal(parseRegistrationState({ latestCreditApplication: { ...application, creditApplicationId: "bad" } }), null);
+assert.deepEqual(parseRegistrationState({ latestCreditApplication: application }), { application });
+assert.deepEqual(parseCreatedDraft({ id: tenantId, status: "Draft", updatedAtUtc: application.updatedAtUtc }), application);
+assert.equal(parseCreatedDraft({ id: tenantId, status: "IdentityPending", updatedAtUtc: application.updatedAtUtc }), null);
