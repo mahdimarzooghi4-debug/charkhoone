@@ -10,7 +10,7 @@ export default function OtpErrorPage() {
       <section className={styles.split} data-node-id="168:46" data-name="Split Container">
         <div className={styles.showcase} data-node-id="168:47" data-name="Brand Showcase">
           <p className={styles.brandName} data-node-id="168:48">چارخونه</p>
-          <h1 className={styles.tagline} data-node-id="168:49">همراه مستأجر، حامی مالک</h1>
+          <h1 className={styles.tagline} data-node-id="168:49">همراه مالک، حامی مستأجر</h1>
           <p className={styles.description} data-node-id="168:50">چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
         </div>
 
