@@ -50,3 +50,22 @@ export function toman(value: string | null) {
   const localized = decimal.replace(/[0-9]/g, digit => Number(digit).toLocaleString("fa-IR"));
   return integer.toLocaleString("fa-IR") + (localized ? "٫" + localized : "") + " تومان";
 }
+
+export type FinancialActivityItem = {
+  paymentInstructionId: string; contractId: string; contractMonthNumber: number;
+  role: "Tenant" | "Owner"; kind: "BankInterest" | "OwnerPayment"; dueAtUtc: string;
+  amountRial: string; status: string; updatedAtUtc: string;
+};
+export type FinancialActivityPage = { page: number; pageSize: number; hasMore: boolean; items: FinancialActivityItem[] };
+function isFinancialItem(v: unknown): v is FinancialActivityItem {
+  return record(v) && isId(v.paymentInstructionId) && isId(v.contractId) && isInt(v.contractMonthNumber) &&
+    ((v.role === "Tenant" && v.kind === "BankInterest") || (v.role === "Owner" && v.kind === "OwnerPayment")) &&
+    isDate(v.dueAtUtc) && isMoney(v.amountRial) && isText(v.status) && isDate(v.updatedAtUtc);
+}
+export function parseFinancialActivity(v: unknown, expectedPage: number): FinancialActivityPage | null {
+  if (!record(v) || !isInt(v.page) || v.page !== expectedPage || !isInt(v.pageSize) ||
+      v.pageSize < 1 || v.pageSize > 50 || typeof v.hasMore !== "boolean" ||
+      !Array.isArray(v.items) || v.items.length > v.pageSize || !v.items.every(isFinancialItem) ||
+      (v.hasMore && v.items.length !== v.pageSize)) return null;
+  return { page: v.page, pageSize: v.pageSize, hasMore: v.hasMore, items: v.items };
+}
