@@ -169,7 +169,7 @@
   outline-color: rgb(255 138 0 / 35%);
 }
 
-.demoEntry {
+.loginEntry {
   width: 100%;
   min-height: 48px;
   display: inline-flex;
@@ -181,21 +181,21 @@
   font-weight: 600;
   line-height: 1.4;
   text-align: center;
-  background: var(--ch-color-primary, #0d3b36);
+  background: var(--ch-color-accent, #ff8a00);
   border-radius: 12px;
   transition: filter 120ms ease, transform 120ms ease;
 }
 
-.demoEntry:hover {
+.loginEntry:hover {
   filter: brightness(1.08);
 }
 
-.demoEntry:active {
+.loginEntry:active {
   transform: translateY(1px);
 }
 
-.demoEntry:focus-visible {
-  outline: 3px solid rgb(13 59 54 / 24%);
+.loginEntry:focus-visible {
+  outline: 3px solid rgb(255 138 0 / 35%);
   outline-offset: 2px;
 }
 

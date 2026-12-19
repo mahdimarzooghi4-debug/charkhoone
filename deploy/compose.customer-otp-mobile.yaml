@@ -1,0 +1,6 @@
+# Optional additional overlay, applied AFTER compose.customer-otp.yaml.
+# Do not apply alone. The operator must first configure the dedicated public client.
+services:
+  api:
+    environment:
+      IdentityOtp__AllowedClients: charkhoone-customer-web,charkhoone-mobile

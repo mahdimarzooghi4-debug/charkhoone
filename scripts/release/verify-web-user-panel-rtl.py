@@ -43,7 +43,60 @@ require("←" not in exit_code, "sidebar exit must not show a decorative arrow")
 
 sidebar_code = read(SIDEBAR)
 sidebar_css = read(SIDEBAR_CSS)
-require(sidebar_code.count("<UserPanelExit />") == 1, "one shared preview exit belongs inside shared sidebar")
+require(sidebar_code.count("<UserPanelExit") == 1 and
+        "<UserPanelExit live={live} />" in sidebar_code and
+        "live = false" in sidebar_code,
+        "one shared exit belongs inside sidebar; preview remains the default")
+require('if (live) return' in exit_code and
+        'href="/customer-auth/sign_out?rd=%2Flogin"' in exit_code and
+        "live = false" in exit_code,
+        "live logout must reach the isolated OAuth gateway; preview must not")
+live_home = read(USER_ROOT / "home/LiveCustomerHome.tsx")
+customer_api = read(ROOT / "apps/web/src/lib/customerPanelApi.ts")
+live_tabs = read(ROOT / "apps/web/src/app/customer-panel/[section]/page.tsx")
+route_guard = read(ROOT / "apps/web/src/proxy.ts")
+require(live_home.count("<UserPanelSidebar live />") == 1 and
+        "readCustomerDashboard()" in live_home and
+        "x-forwarded-access-token" in customer_api and
+        '"/api/v1/mobile/bootstrap"' in customer_api and
+        "demo=tenant" not in live_home,
+        "live dashboard must use shared live sidebar and real API, not preview data")
+require(live_tabs.count("<UserPanelSidebar live ") == 1 and
+        "readCustomerDashboard()" in live_tabs and
+        "demo=tenant" not in live_tabs and
+        '"/api/v1/mobile/account"' in live_tabs and
+        '"/api/v1/mobile/account/identity-status"' in live_tabs and
+        '"/api/v1/mobile/account/name"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts"),
+        "shared owner/tenant tabs must use authoritative account and contract endpoints")
+require('NextResponse.rewrite(url)' in route_guard and
+        'path === "/user/contracts"' in route_guard and
+        'path === "/user/receive-pay"' in route_guard and
+        'path === "/user/account"' in route_guard and
+        'path.startsWith("/customer-panel/")' in route_guard and
+        'path !== "/user/home"' in route_guard,
+        "live tabs must bypass fixture pages and reject direct internal routes")
+live_plans = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveLoanPlans.tsx")
+live_plan_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/LoanPlanSelectionForm.tsx")
+live_actions = read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts")
+plan_reader = read(ROOT / "src/Charkhoone.Infrastructure/CreditApplications/EfBankLoanPlanReadService.cs")
+require('path === "/user/contracts/register/plans" ? "plans"' in route_guard and
+        '<LiveLoanPlans' in live_tabs and 'readCustomerLoanPlans' in live_plans and
+        'PlanSelectionPending' in live_plans and 'PlanSelectionPending' in live_actions and
+        'matchesPlanSelection' in live_actions and 'selectCustomerLoanPlan' in live_plan_form and
+        'confirmPlan' in live_plan_form and '/submit' not in live_actions and
+        'paid-credit-inquiry' not in live_actions,
+        "live plan selection must use authenticated current application and explicit version confirmation")
+require('ReadPublishedPublicAsync' in plan_reader and 'BankLoanPlanStatus.Published' in plan_reader and
+        'BankLoanPlanScope.Public' in plan_reader and 'x.ApplicantUserId == applicantUserId' in plan_reader,
+        "public catalog must share published public filter with subject-bound selection")
+live_membership = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveMembership.tsx")
+live_membership_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/MembershipUseForm.tsx")
+require('path === "/user/contracts/register/plans/membership" ? "membership"' in route_guard and
+        '<LiveMembership' in live_tabs and 'readMembershipPlans' in live_membership and
+        'readMembershipPurchases' in live_membership and 'canUseMembership' in live_membership and
+        'confirmUse' in live_membership_form and 'parseMembershipUsage' in live_actions and
+        'membership-payment-success' not in live_membership,
+        "real membership screen must bypass fixture plans and only register evidenced usage")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and
@@ -84,7 +137,7 @@ for path in panel_pages + [SCAFFOLD]:
     require(text.count("<UserPanelSidebar") == 1, f"{name}: render exactly one shared sidebar")
     require('import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";' in text,
             f"{name}: import shared sidebar")
-    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit />" not in text,
+    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit" not in text,
             f"{name}: do not duplicate sidebar markup or exit")
     require(not re.search(r"<div className=\{styles\.(?:profile|sidebarProfile)\}", text),
             f"{name}: remove static profile footer")
@@ -848,6 +901,17 @@ require('"use client";' in calculator_page and
         'href="/user/calculator"' in plans_page,
         "calculator must use Persian editable digits and explicit mock external grade and bank rate without self-selected grade")
 
+
+# The public login must not offer a demo account or simulated OTP.
+login = read(ROOT / "apps/web/src/app/login/page.tsx")
+require("همراه مالک، حامی مستأجر" in login and
+        "همراه مستأجر، حامی مالک" not in login and
+        "پیش‌نمایش" not in login and "نمایشی" not in login and
+        "demo=tenant" not in login and 'action="/otp-verification"' not in login and
+        'href="/customer-auth/start?rd=%2Fuser%2Fhome"' in login and
+        'CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true"' in login and
+        '<Button type="button" disabled' in login,
+        "public login must use the approved slogan and real OTP entry only")
 
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))

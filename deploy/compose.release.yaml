@@ -19,6 +19,7 @@ services:
       PlatformSettings__Enabled: ${CHARKHOONE_PLATFORM_SETTINGS_ENABLED:-false}
       AdminCatalog__Enabled: ${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}
       MembershipUsage__Enabled: ${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}
+      ContractFinalConfirmation__Enabled: ${CHARKHOONE_CONTRACT_FINAL_CONFIRMATION_ENABLED:-false}
       PilotOperations__Enabled: ${CHARKHOONE_PILOT_OPERATIONS_ENABLED:-false}
       PilotOperations__AllowedSubjects__0: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_0:-}
       PilotOperations__AllowedSubjects__1: ${CHARKHOONE_PILOT_OPERATOR_SUBJECT_1:-}
@@ -65,6 +66,7 @@ services:
       FinancialReconciliation__Enabled: ${CHARKHOONE_FINANCIAL_RECONCILIATION_ENABLED:-false}
       AdminCatalog__Enabled: ${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}
       MembershipUsage__Enabled: ${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}
+      ContractFinalConfirmation__Enabled: ${CHARKHOONE_CONTRACT_FINAL_CONFIRMATION_ENABLED:-false}
     depends_on:
       - api
     networks:

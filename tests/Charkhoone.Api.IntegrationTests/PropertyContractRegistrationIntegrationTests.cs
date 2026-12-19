@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
 using Charkhoone.Application.Contracts;
@@ -21,6 +22,46 @@ public sealed class PropertyContractRegistrationIntegrationTests(CharkhooneApiFa
     public Task InitializeAsync() => _factory.MigrateAsync();
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+
+    [Fact]
+    public async Task SharedRegistrationDraft_RequiresConsent_AndConcurrentRetriesReturnOneDraft()
+    {
+        var tenantId = Guid.NewGuid();
+        var subject = $"registration-draft-{tenantId:D}";
+        await using (var seed = CreateDbContext())
+        {
+            seed.Users.Add(new UserRow {Id = tenantId, OidcSubject = subject, CreatedAtUtc = DateTimeOffset.UtcNow});
+            await seed.SaveChangesAsync();
+        }
+        using var client = _factory.CreateAuthenticatedClient(subject);
+        const string endpoint = "/api/v1/customer/contract-registration";
+        using (var initial = JsonDocument.Parse(await client.GetStringAsync(endpoint)))
+        {
+            Assert.True(initial.RootElement.GetProperty("canCreateDraft").GetBoolean());
+            Assert.False(initial.RootElement.GetProperty("canLookupContract").GetBoolean());
+            Assert.Equal("NoApplication", initial.RootElement.GetProperty("registrationStatus").GetString());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(endpoint + "/draft", new { role = "Owner", confirm = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(endpoint + "/draft", new { role = "Tenant", confirm = false })).StatusCode);
+        var results = await Task.WhenAll(
+            client.PostAsJsonAsync(endpoint + "/draft", new { role = "Tenant", confirm = true }),
+            client.PostAsJsonAsync(endpoint + "/draft", new { role = "Tenant", confirm = true }));
+        Assert.Contains(results, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Contains(results, x => x.StatusCode == HttpStatusCode.OK);
+        using var first = JsonDocument.Parse(await results[0].Content.ReadAsStringAsync());
+        using var second = JsonDocument.Parse(await results[1].Content.ReadAsStringAsync());
+        var id = first.RootElement.GetProperty("id").GetGuid();
+        Assert.Equal(id, second.RootElement.GetProperty("id").GetGuid());
+        using var tracking = JsonDocument.Parse(await client.GetStringAsync(endpoint));
+        Assert.False(tracking.RootElement.GetProperty("canCreateDraft").GetBoolean());
+        Assert.Equal(id, tracking.RootElement.GetProperty("application").GetProperty("creditApplicationId").GetGuid());
+        Assert.Equal("Draft", tracking.RootElement.GetProperty("application").GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, tracking.RootElement.GetProperty("contractId").ValueKind);
+        await using var verify = CreateDbContext();
+        Assert.Equal(1, await verify.CreditApplications.CountAsync(x => x.ApplicantUserId == tenantId));
+        Assert.False(await verify.LeaseContracts.AnyAsync(x => x.TenantUserId == tenantId));
+    }
 
     [Fact]
     public async Task ConfirmedTrustedEvidence_CreatesDraftContractAndImmutableTerms_AndReplayIsIdempotent()
@@ -161,6 +202,14 @@ public sealed class PropertyContractRegistrationIntegrationTests(CharkhooneApiFa
         Assert.NotNull(replay.Registration);
         Assert.Equal(first.Registration.ContractId, replay.Registration!.ContractId);
         Assert.Equal(1, adapter.CallCount);
+        using var applicantClient = _factory.CreateAuthenticatedClient($"property-contract-applicant-{applicantId:D}");
+        using var tracking = JsonDocument.Parse(await applicantClient.GetStringAsync("/api/v1/customer/contract-registration"));
+        Assert.Equal("Confirmed", tracking.RootElement.GetProperty("registrationStatus").GetString());
+        Assert.Equal(first.Registration.ContractId, tracking.RootElement.GetProperty("contractId").GetGuid());
+        Assert.DoesNotContain(sourceReference, tracking.RootElement.GetRawText());
+        using var ownerClient = _factory.CreateAuthenticatedClient($"property-contract-owner-{ownerId:D}");
+        using var ownerTracking = JsonDocument.Parse(await ownerClient.GetStringAsync("/api/v1/customer/contract-registration"));
+        Assert.Equal(JsonValueKind.Null, ownerTracking.RootElement.GetProperty("contractId").ValueKind);
 
         await using var finalVerification = CreateDbContext();
         Assert.Equal(
