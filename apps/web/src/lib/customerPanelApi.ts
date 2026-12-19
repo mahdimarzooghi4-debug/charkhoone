@@ -1,12 +1,12 @@
 import { headers } from "next/headers";
-import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseSelectedLoanPlan, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
+import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
 type CustomerEndpoint = "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
-  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/customer/financial-activity?page=${number}`;
+  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}`;
 
 export async function customerApi(path: CustomerEndpoint, method = "GET", body?: unknown): Promise<Response | null> {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return null;
@@ -49,4 +49,11 @@ export async function readCustomerLoanPlans(applicationId?: string) {
   const payload: unknown = await response?.json().catch(() => null);
   return { plans: response?.ok ? (applicationId === undefined ? parsePublicLoanPlans(payload) :
       parseAvailableLoanPlans(payload, applicationId)) : null, unauthorized: response?.status === 401 };
+}
+
+export async function readCreditVerificationStatus(applicationId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(applicationId)) return { state: null, unauthorized: false };
+  const response = await customerApi(`/api/v1/credit-applications/${applicationId}/credit-verification/status`);
+  const payload: unknown = await response?.json().catch(() => null);
+  return { state: response?.ok ? parseCreditVerificationStatus(payload, applicationId) : null, unauthorized: response?.status === 401 };
 }

@@ -57,3 +57,12 @@ assert.equal(matchesPlanSelection({ ...selection, applicationStatus: "ApprovedFu
 assert.equal(matchesPlanSelection({ ...selection, creditApplicationId: ownerId }, tenantId, plan), false);
 assert.deepEqual(parseSelectedLoanPlan({ latestCreditApplication: { selectedPlan: plan } }), plan);
 console.log("Shared customer loan plan data: PASS");
+
+import { parseCreditVerificationStatus } from "../../apps/web/src/lib/customerPanelData.ts";
+const creditStatus = { applicationId: tenantId, applicationStatus: "ExternalChecksPending", providerOtpRequired: true, availability: "ProviderUnavailable", canStart: false, canVerify: false };
+assert.deepEqual(parseCreditVerificationStatus(creditStatus, tenantId), { applicationStatus: "ExternalChecksPending", availability: "ProviderUnavailable" });
+assert.equal(parseCreditVerificationStatus(creditStatus, ownerId), null);
+assert.equal(parseCreditVerificationStatus({ ...creditStatus, canVerify: true }, tenantId), null);
+assert.equal(parseCreditVerificationStatus({ ...creditStatus, availability: "Ready" }, tenantId), null);
+assert.equal(parseCreditVerificationStatus(null, tenantId), null);
+console.log("Shared credit verification gate: PASS");

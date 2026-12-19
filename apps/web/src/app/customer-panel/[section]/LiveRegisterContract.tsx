@@ -72,6 +72,7 @@ export function LiveRegisterContract({ registration }: { registration: { applica
         <p>شناسه درخواست: <bdi>{application.creditApplicationId}</bdi></p>
         <p>وضعیت: {Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت ثبت‌شده: " + application.status}</p>
         <p>آخرین تغییر: {faDate(application.updatedAtUtc)}</p>
+        {(application.status === "ExternalChecksPending" || application.status === "ExternalCheckIndeterminate") && <a className={styles.backLink} href="/user/contracts/register/credit-verification">اعتبارسنجی و کد تأیید شرکت</a>}
       </> : <p>درخواستی برای این حساب ثبت نشده است.</p>}
       {registration && !application && role === "tenant" && !state.ok && <form action={action} className={styles.previewForm}>
         <label><input type="checkbox" name="confirmDraft" value="yes" required /> ایجاد پیش‌نویس بدون تعهد مالی را می‌پذیرم.</label>

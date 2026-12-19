@@ -103,6 +103,26 @@ require(
     "mobile API client must expose financing plan read and selection helpers",
 )
 
+credit_otp_screen = read("apps/mobile/app/(tenant)/credit-verification.tsx")
+mobile_login = read("apps/mobile/app/(auth)/login.tsx")
+mobile_review = read("apps/mobile/app/(tenant)/financing-under-review.tsx")
+mobile_api_overlay = read("deploy/compose.customer-otp-mobile.yaml")
+mobile_issuer_overlay = read("deploy/keycloak/compose.customer-otp-mobile.yaml")
+require('IdentityOtp__AllowedClients: charkhoone-customer-web,charkhoone-mobile' in mobile_api_overlay and
+        'CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile' in mobile_issuer_overlay and
+        'CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile' in mobile_issuer_overlay,
+        "mobile login and evidence must use the exact same customer client allowlist")
+require('signIn()' in mobile_login and 'ورود با شماره موبایل' in mobile_login and '/preview/' not in mobile_login,
+        "real mobile login must initiate OIDC rather than route to the demo")
+require('/credit-verification/status' in api and 'v.providerOtpRequired !== true' in api and
+        'v.canStart !== false' in api and 'v.canVerify !== false' in api and
+        'getCreditVerificationStatus' in credit_otp_screen and 'editable={false}' in credit_otp_screen and
+        'credit-verification' in mobile_review and '/credit-verification' in mobile_review,
+        "credit bureau OTP remains disabled and uses applicant-owned status API only")
+require('paid-credit-inquiry' not in credit_otp_screen and 'credit-eligibility/reconcile' not in credit_otp_screen and
+        'onChangeText' not in credit_otp_screen,
+        "mobile credit OTP must not collect or transmit a code before provider activation")
+
 authoritative_screens = [
     "apps/mobile/app/(auth)/login.tsx",
     "apps/mobile/app/(auth)/otp.tsx",

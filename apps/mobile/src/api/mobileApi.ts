@@ -183,3 +183,15 @@ export const getMobileMembershipPurchases=(request:ApiRequest,page:number,signal
 
 export const useMobileMembership=(request:ApiRequest,purchaseId:string,applicationId:string)=>
   request<{outcome:"Used"|"Existing";usageId:string;remainingUses:number}>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})});
+
+// Credit bureau OTP is independent of the login OTP. This is a read-only
+// capability check until the actual provider protocol and billing are approved.
+export async function getCreditVerificationStatus(request: ApiRequest, applicationId: string, signal?: AbortSignal) {
+  const value = await request<unknown>(`/api/v1/credit-applications/${encodeURIComponent(applicationId)}/credit-verification/status`, { cache: "no-store", signal });
+  if (!value || typeof value !== "object") throw new Error("credit_verification_status_invalid");
+  const v = value as Record<string, unknown>;
+  if (v.applicationId !== applicationId || typeof v.applicationStatus !== "string" ||
+      v.providerOtpRequired !== true || v.availability !== "ProviderUnavailable" ||
+      v.canStart !== false || v.canVerify !== false) throw new Error("credit_verification_status_invalid");
+  return { applicationStatus: v.applicationStatus, availability: "ProviderUnavailable" as const };
+}

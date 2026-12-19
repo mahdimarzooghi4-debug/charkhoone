@@ -131,3 +131,10 @@ export function matchesPlanSelection(v: unknown, applicationId: string, plan: Pi
 export function parseSelectedLoanPlan(v: unknown): CustomerLoanPlan | null {
   return record(v) && record(v.latestCreditApplication) ? parseLoanPlan(v.latestCreditApplication.selectedPlan) : null;
 }
+
+export function parseCreditVerificationStatus(v: unknown, applicationId: string) {
+  if (!record(v) || !isId(applicationId) || v.applicationId !== applicationId ||
+      !isText(v.applicationStatus) || v.providerOtpRequired !== true ||
+      v.availability !== "ProviderUnavailable" || v.canStart !== false || v.canVerify !== false) return null;
+  return { applicationStatus: v.applicationStatus, availability: v.availability };
+}

@@ -84,6 +84,10 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        api.MapGet("/credit-applications/{id:guid}/credit-verification/status", ReadCreditVerificationStatusAsync)
+            .RequireAuthorization()
+            .WithName("ReadCreditVerificationStatus");
+
         api.MapPost("/credit-applications/{id:guid}/paid-credit-inquiry/consent", RecordPaidInquiryConsentAsync)
             .RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
@@ -465,6 +469,29 @@ public static class CreditApplicationEndpoints
                     }),
             _ => throw new InvalidOperationException("Unsupported property-contract reconciliation outcome."),
         };
+    }
+
+    // The credit provider's OTP protocol has not been supplied. No start, resend,
+    // verify, consent, billing or result mutation is exposed by this status endpoint.
+    private static async Task<IResult> ReadCreditVerificationStatusAsync(
+        Guid id, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+        var application = await dbContext.CreditApplications.AsNoTracking()
+            .Where(x => x.Id == id && x.ApplicantUserId == identity.UserId!.Value)
+            .Select(x => new { x.Id, x.Status }).SingleOrDefaultAsync(cancellationToken);
+        if (application is null) return Results.NotFound();
+        return Results.Ok(new
+        {
+            applicationId = application.Id,
+            applicationStatus = application.Status.ToString(),
+            providerOtpRequired = true,
+            availability = "ProviderUnavailable",
+            canStart = false,
+            canVerify = false,
+        });
     }
 
     private sealed record PaidInquiryConsentRequest(bool Confirm, Guid PlanId, string PlanVersion);
