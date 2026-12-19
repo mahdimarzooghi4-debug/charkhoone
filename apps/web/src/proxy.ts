@@ -17,12 +17,26 @@ async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
 }
 
 export async function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
+    // Fixture pages must not be used by authenticated customers. The gateway
+    // authenticates /user/home; it is the only currently connected user page.
+    if (path === "/user" || (path.startsWith("/user/") && path !== "/user/home"))
+      return NextResponse.redirect(new URL("/user/home", request.url));
+    if (path === "/otp-verification" || path.startsWith("/otp-verification/"))
+      return NextResponse.redirect(new URL("/login", request.url));
+    if (path === "/user/home") {
+      const response = NextResponse.next();
+      response.headers.set("cache-control", "private, no-store");
+      return response;
+    }
+  }
+  if (!path.startsWith("/admin")) return NextResponse.next();
   // Default off; the existing platform-admin-only ingress must remain in place.
   if (process.env.CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED !== "true") return NextResponse.next();
   // Never run scoped access against preview fixtures or open a preview fallback.
   if (process.env.CHARKHOONE_ADMIN_PREVIEW_MODE?.trim().toLowerCase() === "true")
     return new NextResponse(null, { status: 503, headers: { "cache-control": "no-store" } });
-  const path = request.nextUrl.pathname;
   if (isAdminLoginPath(path) && (request.method === "GET" || request.method === "HEAD")) return NextResponse.next();
   const access = await readContext(request);
   if (!mayEnterAdminRoute(access, path, request.method))
@@ -32,4 +46,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/admin", "/admin/:path*"] };
+export const config = { matcher: ["/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*"] };
