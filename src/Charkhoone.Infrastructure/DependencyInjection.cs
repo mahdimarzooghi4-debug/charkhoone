@@ -95,7 +95,8 @@ public static class DependencyInjection
         services.AddScoped<IContractReadService, EfContractReadService>();
         services.AddScoped<ILeaseContractTermsService, EfLeaseContractTermsService>();
         services.AddScoped<IPropertyContractRegistrationService, EfPropertyContractRegistrationService>();
-        services.AddScoped<ILeaseFundingLifecycleService, EfLeaseFundingLifecycleService>();
+        services.AddScoped<EfLeaseFundingLifecycleService>();
+        services.AddScoped<ILeaseFundingLifecycleService>(sp => sp.GetRequiredService<EfLeaseFundingLifecycleService>());
         services.AddScoped<INormalMaturityService, EfNormalMaturityService>();
         services.AddScoped<ICreditApplicationService, EfCreditApplicationService>();
         services.AddScoped<IBankLoanPlanReadService, EfBankLoanPlanReadService>();

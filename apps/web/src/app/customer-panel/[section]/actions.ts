@@ -1,7 +1,8 @@
 "use server";
+import { confirmationId, confirmationRevision, confirmedResult } from "@/lib/finalConfirmationData";
 import { parseCreatedDraft, parsePlanChoice, matchesPlanSelection } from "@/lib/customerPanelData";
 import { membershipId, canUseMembership, parseMembershipUsage } from "@/lib/membershipData";
-import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases, readFinalConfirmation } from "@/lib/customerPanelApi";
 import { revalidatePath } from "next/cache";
 
 export async function saveAccountName(_previous: { message: string; ok: boolean }, form: FormData) {
@@ -73,4 +74,18 @@ export async function useCustomerMembership(_previous: { message: string; ok: bo
   revalidatePath("/customer-panel/membership");
   if (!result) return { ok: false, message: "ثبت استفاده تأیید نشد. وضعیت پرونده و عضویت را قبل از تلاش دوباره بررسی کنید." };
   return { ok: true, message: result.outcome === "Existing" ? "این عضویت قبلاً برای همین پرونده ثبت شده است." : "استفاده عضویت برای پرونده ثبت شد." };
+}
+
+export async function recordFinalConfirmation(_previous: {message:string;ok:boolean}, form: FormData) {
+  const id = form.get("contractId"), revision = form.get("revision");
+  if (form.get("confirm") !== "yes" || !confirmationId(id) || !confirmationRevision(revision))
+    return {ok:false,message:"تأیید آگاهانه شرایط فعلی قرارداد لازم است."};
+  const {state} = await readFinalConfirmation(id);
+  if (!state || !state.canConfirm || state.revision !== revision)
+    return {ok:false,message:"شرایط قرارداد تغییر کرده یا هنوز آماده تأیید نیست."};
+  const response = await customerApi(`/api/v1/customer/contracts/${id}/final-confirmation`,"POST",{confirm:true,revision});
+  const result = await response?.json().catch(()=>null);
+  revalidatePath("/user/contracts"); revalidatePath("/customer-panel/contracts");
+  if (!response?.ok || !confirmedResult(result,id)) return {ok:false,message:"ثبت تأیید مشخص نیست؛ وضعیت را دوباره بررسی کنید."};
+  return {ok:true,message:"تأیید شما ثبت شد. فعال‌سازی پس از بررسی نهایی سامانه انجام می‌شود."};
 }

@@ -158,3 +158,20 @@ for (const lib of [webRegistration,mobileRegistration]) {
   assert.equal(lib.parseCustomerDraft({id:tenantId,status:"IdentityPending",updatedAtUtc:application.updatedAtUtc}),null);
 }
 console.log("Shared registration status and consented draft: PASS");
+
+import * as webFinal from "../../apps/web/src/lib/finalConfirmationData.ts";
+import * as mobileFinal from "../../apps/mobile/src/api/finalConfirmationData.ts";
+const confirmationTerms={persianStartYear:1405,persianStartMonth:7,persianStartDay:1,termMonths:12,cashDepositRial:"100",monthlyRentRial:"0",fullDepositEquivalentRial:"100",bankApprovedLoanRial:"80",tenantContributionRial:"20",schedule:Array.from({length:12},(_,i)=>({month:i+1,dueAtUtc:new Date(Date.UTC(2026,i,1)).toISOString(),amountRial:"1"}))};
+const finalReview={contractId:tenantId,role:"Tenant",contractStatus:"AwaitingCompletion",enabled:true,canConfirm:true,selfConfirmed:false,otherConfirmed:false,revision:"a".repeat(64),terms:confirmationTerms};
+for(const lib of [webFinal,mobileFinal]){
+  assert.deepEqual(lib.parseFinalConfirmation(finalReview,tenantId),finalReview);
+  assert.equal(lib.parseFinalConfirmation(finalReview,ownerId),null);
+  assert.equal(lib.parseFinalConfirmation({...finalReview,role:"Owner"},tenantId),null);
+  assert.equal(lib.parseFinalConfirmation({...finalReview,enabled:false},tenantId),null);
+  assert.equal(lib.parseFinalConfirmation({...finalReview,selfConfirmed:true},tenantId),null);
+  assert.equal(lib.parseFinalConfirmation({...finalReview,terms:{...confirmationTerms,schedule:[]}},tenantId),null);
+  assert.equal(lib.parseFinalConfirmation({...finalReview,terms:{...confirmationTerms,tenantContributionRial:"21"}},tenantId),null);
+  assert.equal(lib.confirmedResult({outcome:"Confirmed",contractId:ownerId},tenantId),false);
+  assert.equal(lib.confirmedResult({outcome:"AlreadyConfirmed",contractId:tenantId},tenantId),true);
+}
+console.log("Shared current-version final confirmation: PASS");

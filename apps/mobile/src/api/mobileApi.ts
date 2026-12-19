@@ -1,3 +1,4 @@
+import { confirmationId, confirmationRevision, confirmedResult, parseFinalConfirmation } from "./finalConfirmationData";
 import { parseContractRegistration, parseCustomerDraft } from "./contractRegistrationData";
 import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
 import { parseFinancialActivity } from "./financialActivityData";
@@ -233,4 +234,16 @@ export async function ensureMobileCustomerDraft(request: ApiRequest) {
   }));
   if (!result) throw new Error("customer_draft_unconfirmed");
   return result;
+}
+
+export async function getMobileFinalConfirmation(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const result=parseFinalConfirmation(await request<unknown>(`/api/v1/customer/contracts/${contractId}/final-confirmation`,{cache:"no-store",signal}),contractId);
+  if(!result)throw new Error("final_confirmation_invalid");
+  return result;
+}
+export async function recordMobileFinalConfirmation(request:ApiRequest,contractId:string,revision:string) {
+  if(!confirmationId(contractId)||!confirmationRevision(revision))throw new Error("final_confirmation_identity_invalid");
+  const result=await request<unknown>(`/api/v1/customer/contracts/${contractId}/final-confirmation`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true,revision})});
+  if(!confirmedResult(result,contractId))throw new Error("final_confirmation_unconfirmed");
 }

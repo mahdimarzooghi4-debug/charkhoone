@@ -118,6 +118,67 @@ public sealed class LeaseFundingLifecycleIntegrationTests(CharkhooneApiFactory f
                 && x.AggregateId == fixture.ContractId));
     }
 
+
+    [Fact]
+    public async Task OptInPartyConfirmation_RequiresBothCurrentReceipts_BeforeActivation()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var fixture = await SeedFundingAsync(now, 200_000_000m, includeTenantEvidence: true);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ContractFinalConfirmation:Enabled"] = "true"
+        }).Build();
+        Guid tenantId, ownerId;
+        await using (var db = CreateDbContext())
+        {
+            var contract = await db.LeaseContracts.SingleAsync(x => x.Id == fixture.ContractId);
+            tenantId = contract.TenantUserId;
+            ownerId = contract.OwnerUserId;
+            var lifecycle = new EfLeaseFundingLifecycleService(db, config);
+            var prior = await lifecycle.AdvanceAsync(fixture.ContractId, now);
+            Assert.Equal(LeaseContractStatus.AwaitingCompletion, prior.Status);
+        }
+        string revision;
+        await using (var db = CreateDbContext())
+        {
+            var lifecycle = new EfLeaseFundingLifecycleService(db, config);
+            var tenant = await lifecycle.ReadFinalConfirmationAsync(fixture.ContractId, tenantId);
+            Assert.NotNull(tenant);
+            Assert.True(tenant!.CanConfirm);
+            Assert.NotNull(tenant.Terms);
+            Assert.Equal("200000000", tenant.Terms!.TenantContributionRial);
+            Assert.Equal(12, tenant.Terms.Schedule.Count);
+            revision = tenant.Revision!;
+            Assert.Null(await lifecycle.ReadFinalConfirmationAsync(fixture.ContractId, Guid.NewGuid()));
+            Assert.Equal("NotFound", await lifecycle.ConfirmFinalTermsAsync(fixture.ContractId, Guid.NewGuid(), revision, now));
+            Assert.Equal("Stale", await lifecycle.ConfirmFinalTermsAsync(fixture.ContractId, tenantId, new string('0',64), now));
+            Assert.Equal("Confirmed", await lifecycle.ConfirmFinalTermsAsync(fixture.ContractId, tenantId, revision, now));
+            Assert.Equal("AlreadyConfirmed", await lifecycle.ConfirmFinalTermsAsync(fixture.ContractId, tenantId, revision, now));
+        }
+        await using (var db = CreateDbContext())
+        {
+            var lifecycle = new EfLeaseFundingLifecycleService(db, config);
+            Assert.Equal(LeaseContractStatus.AwaitingCompletion, (await lifecycle.AdvanceAsync(fixture.ContractId, now)).Status);
+            var owner = await lifecycle.ReadFinalConfirmationAsync(fixture.ContractId, ownerId);
+            Assert.NotNull(owner);
+            Assert.True(owner!.OtherConfirmed);
+            Assert.True(owner.CanConfirm);
+            Assert.Null(owner.Terms!.TenantContributionRial);
+            Assert.Null(owner.Terms.BankApprovedLoanRial);
+            Assert.Equal(revision, owner.Revision);
+            Assert.Equal("Confirmed", await lifecycle.ConfirmFinalTermsAsync(fixture.ContractId, ownerId, revision, now));
+        }
+        await using (var db = CreateDbContext())
+        {
+            var lifecycle = new EfLeaseFundingLifecycleService(db, config);
+            Assert.Equal(LeaseContractStatus.Active, (await lifecycle.AdvanceAsync(fixture.ContractId, now)).Status);
+            Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.AggregateId == fixture.ContractId &&
+                x.Action == "contract_party_final_confirmation_v1"));
+            Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateId == fixture.ContractId &&
+                x.Action == "contract_activated"));
+        }
+    }
+
     [Fact]
     public async Task ZeroTenantContribution_ActivatesWithoutSyntheticTenantFunding()
     {

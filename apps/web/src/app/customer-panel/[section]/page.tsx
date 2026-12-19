@@ -1,7 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, faCount, faDate, toman } from "@/lib/customerPanelApi";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel } from "@/lib/contractFundingData";
+import { confirmationId } from "@/lib/finalConfirmationData";
+import { FinalConfirmationForm } from "./FinalConfirmationForm";
 import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
@@ -43,9 +45,33 @@ function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
           <p>مدت قرارداد: {faCount(c.terms.termMonths)} ماه</p></>}
         <small>آخرین تغییر: {faDate(c.updatedAtUtc)}</small>
         <a href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>وضعیت مالی قرارداد</a>
+        <a href={`/user/contracts?confirmation=${encodeURIComponent(c.contractId)}`}>بررسی و تأیید نهایی قرارداد</a>
       </article>)}
     </section>
   </>;
+}
+async function FinalConfirmationCard({contractId}:{contractId:string}) {
+  const {state,unauthorized}=await readFinalConfirmation(contractId);
+  if(unauthorized) redirect("/login");
+  if(!state) return <p role="status">{emptyMessage}</p>;
+  const t=state.terms;
+  return <section className={contractStyles.contractCard}>
+    <h2>تأیید نهایی قرارداد — {state.role==="Tenant"?"مستأجر":"مالک"}</h2>
+    <p>وضعیت قرارداد: {contractLifecycleLabel(state.contractStatus)}</p>
+    <p>تأیید شما: {state.selfConfirmed?"ثبت شده":"ثبت نشده"}</p>
+    <p>تأیید طرف مقابل: {state.otherConfirmed?"ثبت شده":"ثبت نشده"}</p>
+    {t ? <>
+      <p>شروع: {faCount(t.persianStartYear)}/{faCount(t.persianStartMonth)}/{faCount(t.persianStartDay)} — {faCount(t.termMonths)} ماه</p>
+      <p>ودیعه نقدی: {toman(t.cashDepositRial)} · اجاره ماهانه: {toman(t.monthlyRentRial)}</p>
+      <p>معادل رهن کامل: {toman(t.fullDepositEquivalentRial)}</p>
+      {state.role==="Tenant" && <><p>وام تأییدشده: {toman(t.bankApprovedLoanRial)}</p><p>آورده مورد نیاز: {toman(t.tenantContributionRial)}</p></>}
+      <h3>{state.role==="Tenant"?"سود بانک طبق قرارداد":"دریافتی مالک طبق قرارداد"}</h3>
+      <ul>{t.schedule.map(m=><li key={m.month}>ماه {faCount(m.month)} — {faDate(m.dueAtUtc)} — {toman(m.amountRial)}</li>)}</ul>
+    </> : <p>شرایط و برنامه مالی معتبر هنوز کامل نشده است.</p>}
+    {state.canConfirm && state.revision ? <FinalConfirmationForm contractId={state.contractId} revision={state.revision}/> :
+      <p>{!state.enabled?"ثبت تأیید نهایی هنوز فعال نشده است.":state.selfConfirmed?"تأیید شما ثبت شده؛ وضعیت فعال‌سازی از سامانه خوانده می‌شود.":"قرارداد هنوز آماده تأیید نهایی نیست."}</p>}
+    <a href="/user/contracts">بازگشت به قراردادها</a>
+  </section>;
 }
 async function ContractFundingCard({ contractId }: { contractId: string }) {
   const { state, unauthorized } = await readContractFundingStatus(contractId);
@@ -129,7 +155,7 @@ async function Account() {
     </div>
   </div>;
 }
-export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[] }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[]; confirmation?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
   const query = await searchParams;
@@ -148,7 +174,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
     {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <ContractFundingCard contractId={query.contractId} />}<PayList page={page} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
-      <ContractList dashboard={dashboardResult.dashboard} /> :
+      <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} /></> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;
 }
