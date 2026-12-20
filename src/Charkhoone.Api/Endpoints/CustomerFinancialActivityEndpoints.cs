@@ -65,6 +65,9 @@ public static class CustomerFinancialActivityEndpoints
         if (userId is null) return Results.Forbid();
 
         var id = userId.Value;
+        // Keep access, selected payment rows, and external reconciliation evidence
+        // in one consistent financial snapshot.
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         // An explicitly selected contract must be accessible even when it has no payments.
         // Return the same 404 for absent and inaccessible contracts.
         if (contractId.HasValue && !await db.LeaseContracts.AsNoTracking().AnyAsync(
@@ -115,6 +118,7 @@ public static class CustomerFinancialActivityEndpoints
             row.Status.ToString(), row.UpdatedAtUtc,
             row.Status is PaymentInstructionStatus.Unknown or PaymentInstructionStatus.ReconciliationRequired
                 || unknownExternal.Contains(row.Id))).ToArray();
+        await snapshot.CommitAsync(ct);
         return Results.Ok(new CustomerFinancialActivityPage(page, pageSize, rows.Count > pageSize, items));
     }
     // Role-specific recorded monthly obligations with no provider or beneficiary identifiers.

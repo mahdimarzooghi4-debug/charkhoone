@@ -559,6 +559,17 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Empty(emptyHistory.RootElement.GetProperty("items").EnumerateArray());
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/v1/customer/financial-activity")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?page=0")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?pageSize=51")).StatusCode);
+            // Empty-but-owned scopes remain valid; a different owner's id never does.
+            var otherOwnerScopedPath=$"/api/v1/customer/financial-activity?contractId={otherOwnerContractId:D}";
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(otherOwnerScopedPath)).StatusCode);
+            using (var emptyOwnedScope=await otherOwner.GetAsync(otherOwnerScopedPath))
+            {
+                Assert.Equal(HttpStatusCode.OK,emptyOwnedScope.StatusCode);
+                using var doc=JsonDocument.Parse(await emptyOwnedScope.Content.ReadAsStringAsync());
+                Assert.Empty(doc.RootElement.GetProperty("items").EnumerateArray());
+                Assert.False(doc.RootElement.GetProperty("hasMore").GetBoolean());
+            }
             var monthlyPath = $"/api/v1/customer/contracts/{contractId:D}/monthly-progress";
             Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(monthlyPath)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(monthlyPath)).StatusCode);

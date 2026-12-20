@@ -38,35 +38,59 @@ export default function PaymentsScreen() {
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState<FinancialActivityPage | null>(null);
   const [failed, setFailed] = useState(false);
+  const [accountReady,setAccountReady]=useState(false);
+  const [activationFailed,setActivationFailed]=useState(false);
 
   useEffect(()=>{setPage(1);},[contractId]);
-  useEffect(() => {
-    setData(null); setFailed(false);
-    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);setMonthly(null);setMonthlyFailed(false);setSettlementFailed(false);
-    if (status === "unauthenticated" || status === "config-error") {
-      router.replace("/(auth)/login");
-      return;
+
+  // Activate the account once per authenticated session/retry, not for each page.
+  useEffect(()=>{
+    setAccountReady(false);setActivationFailed(false);
+    if(status==="unauthenticated"||status==="config-error"){
+      router.replace("/(auth)/login");return;
     }
-    if (status !== "authenticated") return;
-    let active = true;
-    const controller = new AbortController();
-    activateMobileAccount(apiRequest).then(() => {
-      if (!active) return;
-      void getMobileFinancialActivity(apiRequest, page, controller.signal, contractId ?? undefined)
-        .then(result => { if (active) setData(result); })
-        .catch(() => { if (active) setFailed(true); });
-      if(contractId) void getMobileMonthlyProgress(apiRequest,contractId,controller.signal)
-        .then(result=>{if(active)setMonthly(result);}).catch(()=>{if(active)setMonthlyFailed(true);});
-      if(contractId) void getMobileFinancialLifecycle(apiRequest,contractId,controller.signal)
-        .then(result=>{if(active)setLifecycle(result);}).catch(()=>{if(active)setLifecycleFailed(true);});
-      if (contractId) void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
-        .then(result=>{if(active)setSettlement(result);}).catch(()=>{if(active)setSettlementFailed(true);});
-      if (contractId) void getMobileContractFundingStatus(apiRequest, contractId, controller.signal)
-        .then(result => { if (active) setFunding(result); })
-        .catch(() => { if (active) setFundingFailed(true); });
-    }).catch(() => { if (active) { setFailed(true); setFundingFailed(true); } });
-    return () => { active = false; controller.abort(); };
-  }, [router, status, apiRequest, page, retry, contractId]);
+    if(status!=="authenticated")return;
+    let active=true;
+    activateMobileAccount(apiRequest)
+      .then(()=>{if(active)setAccountReady(true);})
+      .catch(()=>{if(active)setActivationFailed(true);});
+    return ()=>{active=false;};
+  },[status,apiRequest,router,retry]);
+
+  // Pagination only reloads role-scoped financial history, never settlement or funding.
+  useEffect(()=>{
+    setData(null);setFailed(false);
+    if(status!=="authenticated"||!accountReady)return;
+    let active=true;
+    const controller=new AbortController();
+    getMobileFinancialActivity(apiRequest,page,controller.signal,contractId??undefined)
+      .then(result=>{if(active)setData(result);})
+      .catch(()=>{if(active&&!controller.signal.aborted)setFailed(true);});
+    return ()=>{active=false;controller.abort();};
+  },[status,accountReady,apiRequest,page,contractId,retry]);
+
+  // Fixed contract evidence refreshes only on contract switch or an explicit retry.
+  useEffect(()=>{
+    setFunding(null);setFundingFailed(false);
+    setSettlement(null);setSettlementFailed(false);
+    setLifecycle(null);setLifecycleFailed(false);
+    setMonthly(null);setMonthlyFailed(false);
+    if(status!=="authenticated"||!accountReady||!contractId)return;
+    let active=true;
+    const controller=new AbortController();
+    const onError=(setFailure:(value:boolean)=>void)=>(()=>{
+      if(active&&!controller.signal.aborted)setFailure(true);
+    });
+    void getMobileMonthlyProgress(apiRequest,contractId,controller.signal)
+      .then(result=>{if(active)setMonthly(result);}).catch(onError(setMonthlyFailed));
+    void getMobileFinancialLifecycle(apiRequest,contractId,controller.signal)
+      .then(result=>{if(active)setLifecycle(result);}).catch(onError(setLifecycleFailed));
+    void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
+      .then(result=>{if(active)setSettlement(result);}).catch(onError(setSettlementFailed));
+    void getMobileContractFundingStatus(apiRequest,contractId,controller.signal)
+      .then(result=>{if(active)setFunding(result);}).catch(onError(setFundingFailed));
+    return ()=>{active=false;controller.abort();};
+  },[status,accountReady,apiRequest,contractId,retry]);
   const currentFunding = status === "authenticated" && funding?.contractId === contractId ? funding : null;
   const evidence = currentFunding?.role === "Tenant" ? currentFunding.contribution : currentFunding?.ownerSettlement;
   const activity = status === "authenticated" && data?.page === page ? data : null;
@@ -79,7 +103,11 @@ export default function PaymentsScreen() {
           <Text style={styles.noteTitle}>سوابق مالی قراردادها</Text>
           <Text style={styles.noteText}>{contractId?"سوابق مالی قرارداد انتخاب‌شده":"سوابق مالی همه قراردادهای قابل دسترسی"}؛ وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
         </View>
-        {contractId && status === "authenticated" ? <View style={styles.paymentCard}>
+        {activationFailed&&<View style={styles.emptyCard}>
+          <Text style={styles.errorText}>فعال‌سازی حساب برای دریافت اطلاعات مالی ناموفق بود.</Text>
+          <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
+        </View>}
+        {contractId && status === "authenticated" && accountReady ? <View style={styles.paymentCard}>
           <Text style={styles.emptyTitle}>{currentFunding?.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : currentFunding?.role === "Owner" ? "تسویه مالک در فسخ قرارداد" : "وضعیت مالی قرارداد"}</Text>
           {currentFunding ? <>
             <Text style={styles.stateText}>وضعیت قرارداد: {contractLifecycleLabel(currentFunding.contractStatus)}</Text>
@@ -151,7 +179,7 @@ export default function PaymentsScreen() {
           <Text style={styles.stateText}>دریافت وضعیت ماهانه ناموفق بود.</Text>
           <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
         </View>}
-        {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
+        {!activationFailed&&!activity&&!failed ? <Text style={styles.stateText}>{accountReady?"در حال دریافت سوابق...":"در حال فعال‌سازی دسترسی..."}</Text> : null}
         {failed && status === "authenticated" ? <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>دریافت سوابق ناموفق بود</Text>
           <AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton>
