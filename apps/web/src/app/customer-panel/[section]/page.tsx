@@ -152,24 +152,24 @@ async function ContractFundingCard({ contractId }: { contractId: string }) {
 }
 async function PayList({ page, contribution, contractId }: { page: number; contractId?:string; contribution: Awaited<ReturnType<typeof readCustomerDashboard>>["contribution"] }) {
   const s = paymentStyles;
-  const { activity, unauthorized } = await readFinancialActivity(page);
+  const { activity, unauthorized } = await readFinancialActivity(page, contractId);
   if (unauthorized) redirect("/login");
   if (!activity) return <p role="status">{emptyMessage}</p>;
   return <>
-    {contribution && <article className={s.overviewCard}>
+    {contribution && (!contractId || contribution.contractId.toLowerCase()===contractId.toLowerCase()) && <article className={s.overviewCard}>
       <h2>آورده مورد نیاز آخرین قرارداد تأییدشده</h2>
       <p>تسهیلات تأییدشده بانک: <strong>{toman(contribution.bankApprovedLoanRial)}</strong></p>
       <p>آورده مورد نیاز مستأجر: <strong>{toman(contribution.tenantContributionRial)}</strong></p>
       <small>این مبلغ، تعهد ثبت‌شده تأمین مالی است؛ تأیید پرداخت یا مانده حساب نیست.</small>
       <small>شناسه قرارداد: <bdi>{contribution.contractId}</bdi></small>
     </article>}
-    <p>سوابق ثبت‌شده دستورهای سود بانک برای مستأجر و پرداخت به مالک؛ وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
+    <p>{contractId?"سوابق مالی فقط برای قرارداد انتخاب‌شده نمایش داده می‌شوند.":"سوابق مالی همه قراردادهای قابل دسترسی شما نمایش داده می‌شوند."} وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
     {activity.items.length === 0 ? <article className={s.overviewCard}>سابقه‌ای در این صفحه ثبت نشده است.</article> :
       activity.items.map(p => <article className={s.overviewCard} key={p.paymentInstructionId}>
         <div className={s.overviewTop}>
           <span className={`${s.badge} ${p.role === "Tenant" ? s.badge_payment : s.badge_receipt}`}>
             {p.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}
-          </span><span>{statusLabel(p.status)}</span></div>
+          </span><span>{p.requiresReconciliation?"نیازمند تطبیق مالی":statusLabel(p.status)}</span></div>
         <strong>{toman(p.amountRial)}</strong>
         <small>سررسید: {faDate(p.dueAtUtc)} · ماه {faCount(p.contractMonthNumber)} قرارداد</small>
         <small>آخرین تغییر: {faDate(p.updatedAtUtc)}</small>

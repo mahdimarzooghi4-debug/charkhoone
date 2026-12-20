@@ -213,8 +213,10 @@ export async function getCreditVerificationStatus(request: ApiRequest, applicati
   return { applicationStatus: v.applicationStatus, availability: "ProviderUnavailable" as const };
 }
 
-export async function getMobileFinancialActivity(request: ApiRequest, page: number, signal?: AbortSignal) {
-  const result = parseFinancialActivity(await request<unknown>(`/api/v1/customer/financial-activity?page=${page}`, { cache: "no-store", signal }), page);
+export async function getMobileFinancialActivity(request: ApiRequest, page: number, signal?: AbortSignal, contractId?:string) {
+  if(contractId !== undefined && !isContractFundingId(contractId))throw new Error("contract_id_invalid");
+  const path=`/api/v1/customer/financial-activity?page=${page}${contractId?`&contractId=${encodeURIComponent(contractId)}`:""}`;
+  const result = parseFinancialActivity(await request<unknown>(path, { cache: "no-store", signal }), page, contractId);
   if (!result) throw new Error("financial_activity_invalid");
   return result;
 }

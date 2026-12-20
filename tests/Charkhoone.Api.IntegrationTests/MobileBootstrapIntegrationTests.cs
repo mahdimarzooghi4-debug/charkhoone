@@ -501,10 +501,26 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Equal("Tenant", bankItem.GetProperty("role").GetString());
             Assert.Equal("BankInterest", bankItem.GetProperty("kind").GetString());
             Assert.Equal("Succeeded", bankItem.GetProperty("status").GetString());
+            Assert.True(bankItem.GetProperty("requiresReconciliation").GetBoolean());
             Assert.Equal("1234567890123456.78", bankItem.GetProperty("amountRial").GetString());
             Assert.DoesNotContain("private-bank-beneficiary", tenantHistory.RootElement.GetRawText());
             Assert.DoesNotContain(paymentId.ToString(), tenantHistory.RootElement.GetRawText());
 
+            // Explicitly scoped history never falls back to another contract.
+            var scopedPath=$"/api/v1/customer/financial-activity?page=1&pageSize=1&contractId={contractId:D}";
+            using (var tenantScoped = await client.GetAsync(scopedPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, tenantScoped.StatusCode);
+                using var doc=JsonDocument.Parse(await tenantScoped.Content.ReadAsStringAsync());
+                Assert.Equal(contractId, Assert.Single(doc.RootElement.GetProperty("items").EnumerateArray()).GetProperty("contractId").GetGuid());
+                Assert.False(doc.RootElement.GetProperty("hasMore").GetBoolean());
+            }
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(scopedPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(scopedPath)).StatusCode);
+            using (var emptyScope = await client.GetAsync($"/api/v1/customer/financial-activity?contractId={unrelatedContractId:D}"))
+            {
+                Assert.Equal(HttpStatusCode.NotFound, emptyScope.StatusCode);
+            }
             var ownerHistoryResponse = await ownerClient.GetAsync("/api/v1/customer/financial-activity?page=1&pageSize=1");
             Assert.Equal(HttpStatusCode.OK, ownerHistoryResponse.StatusCode);
             using var ownerHistory = JsonDocument.Parse(await ownerHistoryResponse.Content.ReadAsStringAsync());
@@ -513,6 +529,14 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Equal(unrelatedPaymentId, firstReceipt.GetProperty("paymentInstructionId").GetGuid());
             Assert.Equal("Owner", firstReceipt.GetProperty("role").GetString());
             Assert.Equal("OwnerPayment", firstReceipt.GetProperty("kind").GetString());
+            using (var ownerScoped = await ownerClient.GetAsync(scopedPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, ownerScoped.StatusCode);
+                using var ownerDoc = JsonDocument.Parse(await ownerScoped.Content.ReadAsStringAsync());
+                var owned=Assert.Single(ownerDoc.RootElement.GetProperty("items").EnumerateArray());
+                Assert.Equal(paymentId, owned.GetProperty("paymentInstructionId").GetGuid());
+                Assert.False(owned.GetProperty("requiresReconciliation").GetBoolean());
+            }
             var secondPage = await ownerClient.GetAsync("/api/v1/customer/financial-activity?page=2&pageSize=1");
             Assert.Equal(HttpStatusCode.OK, secondPage.StatusCode);
             using var secondHistory = JsonDocument.Parse(await secondPage.Content.ReadAsStringAsync());

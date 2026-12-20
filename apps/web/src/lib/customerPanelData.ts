@@ -54,18 +54,21 @@ export function toman(value: string | null) {
 export type FinancialActivityItem = {
   paymentInstructionId: string; contractId: string; contractMonthNumber: number;
   role: "Tenant" | "Owner"; kind: "BankInterest" | "OwnerPayment"; dueAtUtc: string;
-  amountRial: string; status: string; updatedAtUtc: string;
+  amountRial: string; status: string; updatedAtUtc: string; requiresReconciliation: boolean;
 };
 export type FinancialActivityPage = { page: number; pageSize: number; hasMore: boolean; items: FinancialActivityItem[] };
 function isFinancialItem(v: unknown): v is FinancialActivityItem {
   return record(v) && isId(v.paymentInstructionId) && isId(v.contractId) && isInt(v.contractMonthNumber) &&
     ((v.role === "Tenant" && v.kind === "BankInterest") || (v.role === "Owner" && v.kind === "OwnerPayment")) &&
-    isDate(v.dueAtUtc) && isMoney(v.amountRial) && isText(v.status) && isDate(v.updatedAtUtc);
+    isDate(v.dueAtUtc) && isMoney(v.amountRial) && isText(v.status) && isDate(v.updatedAtUtc) &&
+    typeof v.requiresReconciliation === "boolean" &&
+    (!["Unknown","ReconciliationRequired"].includes(v.status) || v.requiresReconciliation);
 }
-export function parseFinancialActivity(v: unknown, expectedPage: number): FinancialActivityPage | null {
+export function parseFinancialActivity(v: unknown, expectedPage: number, contractId?:string): FinancialActivityPage | null {
   if (!record(v) || !isInt(v.page) || v.page !== expectedPage || !isInt(v.pageSize) ||
       v.pageSize < 1 || v.pageSize > 50 || typeof v.hasMore !== "boolean" ||
       !Array.isArray(v.items) || v.items.length > v.pageSize || !v.items.every(isFinancialItem) ||
+      (contractId !== undefined && (!isId(contractId) || !v.items.every((item:FinancialActivityItem) => item.contractId.toLowerCase()===contractId.toLowerCase()))) ||
       (v.hasMore && v.items.length !== v.pageSize)) return null;
   return { page: v.page, pageSize: v.pageSize, hasMore: v.hasMore, items: v.items };
 }

@@ -39,6 +39,7 @@ export default function PaymentsScreen() {
   const [data, setData] = useState<FinancialActivityPage | null>(null);
   const [failed, setFailed] = useState(false);
 
+  useEffect(()=>{setPage(1);},[contractId]);
   useEffect(() => {
     setData(null); setFailed(false);
     setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);setMonthly(null);setMonthlyFailed(false);setSettlementFailed(false);
@@ -51,7 +52,7 @@ export default function PaymentsScreen() {
     const controller = new AbortController();
     activateMobileAccount(apiRequest).then(() => {
       if (!active) return;
-      void getMobileFinancialActivity(apiRequest, page, controller.signal)
+      void getMobileFinancialActivity(apiRequest, page, controller.signal, contractId ?? undefined)
         .then(result => { if (active) setData(result); })
         .catch(() => { if (active) setFailed(true); });
       if(contractId) void getMobileMonthlyProgress(apiRequest,contractId,controller.signal)
@@ -76,7 +77,7 @@ export default function PaymentsScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.noteCard}>
           <Text style={styles.noteTitle}>سوابق مالی قراردادها</Text>
-          <Text style={styles.noteText}>دستورهای سود بانک برای مستأجر و دریافتی مالک. وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
+          <Text style={styles.noteText}>{contractId?"سوابق مالی قرارداد انتخاب‌شده":"سوابق مالی همه قراردادهای قابل دسترسی"}؛ وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
         </View>
         {contractId && status === "authenticated" ? <View style={styles.paymentCard}>
           <Text style={styles.emptyTitle}>{currentFunding?.role === "Tenant" ? "وضعیت تأمین آورده مستأجر" : currentFunding?.role === "Owner" ? "تسویه مالک در فسخ قرارداد" : "وضعیت مالی قرارداد"}</Text>
@@ -161,7 +162,7 @@ export default function PaymentsScreen() {
         {activity?.items.map(payment => (
           <View key={`${payment.paymentInstructionId}:${payment.role}`} style={styles.paymentCard}>
             <Text style={styles.emptyTitle}>{payment.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}</Text>
-            <View style={styles.row}><Text style={styles.value}>{financialStatusLabel(payment.status)}</Text><Text style={styles.label}>وضعیت</Text></View>
+            <View style={styles.row}><Text style={styles.value}>{payment.requiresReconciliation?"نیازمند تطبیق مالی":financialStatusLabel(payment.status)}</Text><Text style={styles.label}>وضعیت</Text></View>
             <View style={styles.row}><Text style={styles.amount}>{localRial(payment.amountRial)}</Text><Text style={styles.label}>مبلغ</Text></View>
             <View style={styles.row}><Text style={styles.value}>ماه {payment.contractMonthNumber.toLocaleString("fa-IR")}</Text><Text style={styles.label}>ماه قرارداد</Text></View>
             <View style={styles.row}><Text style={styles.value}>{formatDue(payment.dueAtUtc)}</Text><Text style={styles.label}>سررسید</Text></View>

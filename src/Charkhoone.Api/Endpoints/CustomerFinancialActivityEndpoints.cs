@@ -53,7 +53,8 @@ public static class CustomerFinancialActivityEndpoints
         CharkhooneDbContext db,
         CancellationToken ct,
         int page = 1,
-        int pageSize = 25)
+        int pageSize = 25,
+        Guid? contractId = null)
     {
         if (page is < 1 or > 10000 || pageSize is < 1 or > 50)
             return Results.BadRequest(new { code = "invalid_pagination" });
@@ -64,6 +65,11 @@ public static class CustomerFinancialActivityEndpoints
         if (userId is null) return Results.Forbid();
 
         var id = userId.Value;
+        // An explicitly selected contract must be accessible even when it has no payments.
+        // Return the same 404 for absent and inaccessible contracts.
+        if (contractId.HasValue && !await db.LeaseContracts.AsNoTracking().AnyAsync(
+                x => x.Id == contractId.Value && (x.TenantUserId == id || x.OwnerUserId == id), ct))
+            return Results.NotFound();
         // A tenant owes the bank-interest component; the owner's own receipt
         // is the OwnerPayment component. Never expose a bank-interest row to
         // a person just because they own the property, and never count the
@@ -77,6 +83,7 @@ public static class CustomerFinancialActivityEndpoints
             join contract in db.LeaseContracts.AsNoTracking()
                 on obligation.ContractId equals contract.Id
             where payment.ObligationId == obligation.Id &&
+                (!contractId.HasValue || obligation.ContractId == contractId.Value) &&
                 ((contract.TenantUserId == id && component.Kind == MonthlyObligationComponentKind.BankInterest)
                  || (contract.OwnerUserId == id && component.Kind == MonthlyObligationComponentKind.OwnerPayment))
             orderby payment.UpdatedAtUtc descending, payment.Id descending, component.Kind
@@ -92,12 +99,22 @@ public static class CustomerFinancialActivityEndpoints
                 payment.UpdatedAtUtc
             }).Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
 
+        // A successful instruction is not definitive when its external transaction
+        // is unknown. Use only paged, role-authorized payment IDs.
+        var shownIds = rows.Take(pageSize).Select(x => x.Id).ToArray();
+        var unknownExternalIds = await db.ExternalTransactions.AsNoTracking()
+            .Where(x => x.AggregateType == "PaymentInstruction" &&
+                shownIds.Contains(x.AggregateId) && x.Status == ExternalTransactionStatus.Unknown)
+            .Select(x => x.AggregateId).Distinct().ToListAsync(ct);
+        var unknownExternal = unknownExternalIds.ToHashSet();
         var items = rows.Take(pageSize).Select(row => new CustomerFinancialActivityItem(
             row.Id, row.ContractId, row.ContractMonthNumber,
             row.Kind == MonthlyObligationComponentKind.BankInterest ? "Tenant" : "Owner",
             row.Kind.ToString(), row.DueAtUtc,
             row.AmountRial.ToString("0.############################", CultureInfo.InvariantCulture),
-            row.Status.ToString(), row.UpdatedAtUtc)).ToArray();
+            row.Status.ToString(), row.UpdatedAtUtc,
+            row.Status is PaymentInstructionStatus.Unknown or PaymentInstructionStatus.ReconciliationRequired
+                || unknownExternal.Contains(row.Id))).ToArray();
         return Results.Ok(new CustomerFinancialActivityPage(page, pageSize, rows.Count > pageSize, items));
     }
     // Role-specific recorded monthly obligations with no provider or beneficiary identifiers.
@@ -346,7 +363,7 @@ public sealed record CustomerFinancialActivityPage(
 public sealed record CustomerFinancialActivityItem(
     Guid PaymentInstructionId, Guid ContractId, int ContractMonthNumber,
     string Role, string Kind, DateTimeOffset DueAtUtc, string AmountRial,
-    string Status, DateTimeOffset UpdatedAtUtc);
+    string Status, DateTimeOffset UpdatedAtUtc, bool RequiresReconciliation);
 
 public sealed record CustomerContractFundingStatus(
     Guid ContractId, string Role, CustomerFundingEvidence? Contribution, CustomerFundingEvidence? OwnerSettlement,

@@ -16,7 +16,7 @@ assert.equal(toman("90071992547409931"), "۹٬۰۰۷٬۱۹۹٬۲۵۴٬۷۴۰٬۹
 assert.equal(toman("0"), "۰ تومان");
 assert.equal(toman(null), "نامشخص");
 assert.match(faDate("2026-03-21T00:00:00Z"), /۱۴۰۵/);
-const historyItem = { ...payment, role: "Tenant", kind: "BankInterest", updatedAtUtc: payment.dueAtUtc, status: "Succeeded" };
+const historyItem = { ...payment, role: "Tenant", kind: "BankInterest", updatedAtUtc: payment.dueAtUtc, status: "Succeeded", requiresReconciliation: false };
 const historyPage = { page: 1, pageSize: 1, hasMore: false, items: [historyItem] };
 assert.equal(parseFinancialActivity(historyPage, 1).items[0].status, "Succeeded");
 assert.equal(parseFinancialActivity(historyPage, 2), null);
@@ -228,3 +228,15 @@ for(const lib of [wm,mm]){
  assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],status:"invented"}]}]},tenantId),null);
 }
 console.log("Role-safe monthly contract progress: PASS");
+
+import { parseFinancialActivity as parseMobileHistory } from "../../apps/mobile/src/api/financialActivityData.ts";
+const unknownHistory = {...historyPage,items:[{...historyItem,requiresReconciliation:true}]};
+for(const parse of [parseFinancialActivity,parseMobileHistory]){
+ assert.equal(parse(unknownHistory,1,tenantId).items[0].requiresReconciliation,true);
+ assert.equal(parse(unknownHistory,1,ownerId),null);
+ assert.equal(parse({...historyPage,items:[{...historyItem,status:"Unknown",requiresReconciliation:false}]},1),null);
+ assert.equal(parse({...historyPage,items:[{...historyItem,requiresReconciliation:"true"}]},1),null);
+ assert.equal(parse({...historyPage,items:[{...historyItem,amountRial:90071992547409930}]},1),null);
+ assert.equal(parse({...historyPage,items:[]},1,tenantId).items.length,0);
+}
+console.log("Contract-scoped financial history with indeterminate external evidence: PASS");

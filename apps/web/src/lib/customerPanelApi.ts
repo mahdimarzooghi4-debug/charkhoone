@@ -13,7 +13,7 @@ export type { CustomerDashboard } from "./customerPanelData";
 type CustomerEndpoint = "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
-  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}` |
+  `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}${string}` |
   `/api/v1/customer/contracts/${string}/funding-status` | `/api/v1/customer/contracts/${string}/normal-settlement-status` | `/api/v1/customer/contracts/${string}/financial-lifecycle` | `/api/v1/customer/contracts/${string}/monthly-progress` | `/api/v1/customer/contracts/${string}/final-confirmation` |
   `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
   `/api/v1/mobile/membership/purchases/${string}/use`;
@@ -46,10 +46,11 @@ export async function readCustomerDashboard() {
       record(payload) && payload.code === "local_user_not_found" };
 }
 
-export async function readFinancialActivity(page: number) {
-  const response = await customerApi(`/api/v1/customer/financial-activity?page=${page}`);
+export async function readFinancialActivity(page: number, contractId?: string) {
+  if(contractId !== undefined && !isContractFundingId(contractId))return {activity:null,unauthorized:false};
+  const response = await customerApi(`/api/v1/customer/financial-activity?page=${page}${contractId ? `&contractId=${encodeURIComponent(contractId)}` : ""}`);
   const payload: unknown = await response?.json().catch(() => null);
-  return { activity: response?.ok ? parseFinancialActivity(payload, page) : null,
+  return { activity: response?.ok ? parseFinancialActivity(payload, page, contractId) : null,
     unauthorized: response?.status === 401 };
 }
 
