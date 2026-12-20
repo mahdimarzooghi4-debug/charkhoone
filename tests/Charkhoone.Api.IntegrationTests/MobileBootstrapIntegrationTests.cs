@@ -707,6 +707,40 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                 Assert.DoesNotContain("private-",tenantDoc.RootElement.GetRawText());
                 Assert.DoesNotContain("private-",ownerDoc.RootElement.GetRawText());
             }
+            // Read projection for a completed settlement: only the tenant sees
+            // principal/residual amounts; owner may see completion and bank status.
+            // This is a read fixture, not evidence that a provider transfer occurred.
+            await using (var completedScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = completedScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                var contractRow = await db.LeaseContracts.SingleAsync(x => x.Id == contractId);
+                var normalRow = await db.NormalSettlements.SingleAsync(x => x.Id == normalId);
+                contractRow.Status = LeaseContractStatus.Settled;
+                normalRow.BankPrincipalStatus = NormalSettlementTransferStatus.Confirmed;
+                normalRow.TenantResidualStatus = NormalSettlementTransferStatus.Confirmed;
+                normalRow.CompletedAtUtc = now.AddMinutes(1);
+                normalRow.UpdatedAtUtc = now.AddMinutes(1);
+                await db.SaveChangesAsync();
+            }
+            using (var completedTenant = await client.GetAsync(normalPath))
+            using (var completedOwner = await ownerClient.GetAsync(normalPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, completedTenant.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, completedOwner.StatusCode);
+                using var tenantDoc = JsonDocument.Parse(await completedTenant.Content.ReadAsStringAsync());
+                using var ownerDoc = JsonDocument.Parse(await completedOwner.Content.ReadAsStringAsync());
+                Assert.Equal("Settled", tenantDoc.RootElement.GetProperty("contractStatus").GetString());
+                Assert.Equal("Settled", ownerDoc.RootElement.GetProperty("contractStatus").GetString());
+                Assert.Equal("Confirmed", tenantDoc.RootElement.GetProperty("bankReturnStatus").GetString());
+                Assert.Equal("Confirmed", tenantDoc.RootElement.GetProperty("tenantResidualStatus").GetString());
+                Assert.Equal(now.AddMinutes(1), tenantDoc.RootElement.GetProperty("completedAtUtc").GetDateTimeOffset());
+                Assert.Equal(now.AddMinutes(1), ownerDoc.RootElement.GetProperty("completedAtUtc").GetDateTimeOffset());
+                Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("bankPrincipalRial").ValueKind);
+                Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("tenantResidualStatus").ValueKind);
+                Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("tenantResidualRial").ValueKind);
+                Assert.DoesNotContain("private-", tenantDoc.RootElement.GetRawText());
+                Assert.DoesNotContain("private-", ownerDoc.RootElement.GetRawText());
+            }
             await using (var resetScope = _factory.Services.CreateAsyncScope())
             {
                 var db = resetScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
