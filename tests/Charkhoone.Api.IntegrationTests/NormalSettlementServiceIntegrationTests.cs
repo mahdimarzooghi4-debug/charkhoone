@@ -50,11 +50,11 @@ public sealed class NormalSettlementServiceIntegrationTests(CharkhooneApiFactory
                  || x.OperationType == "normal_settlement_tenant_residual_return")));
             Assert.False(await db.JournalEntries.AnyAsync(x =>
                 x.ReferenceType == "NormalSettlement" && x.ReferenceId == first.Settlement.Id));
-            var completionPayloads = await db.OutboxMessages.AsNoTracking()
+            var initialCompletionPayloads = await db.OutboxMessages.AsNoTracking()
                 .Where(x => x.Type == "lease-contract.normal-settlement-financially-completed.v1")
                 .Select(x => x.PayloadJson)
                 .ToListAsync();
-            Assert.DoesNotContain(completionPayloads,
+            Assert.DoesNotContain(initialCompletionPayloads,
                 payload => payload.Contains(
                     fixture.ContractId.ToString("D"), StringComparison.OrdinalIgnoreCase));
         }
