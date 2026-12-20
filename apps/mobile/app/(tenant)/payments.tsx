@@ -140,7 +140,7 @@ export default function PaymentsScreen() {
             {m.closedAtUtc&&<Text style={styles.stateText}>بسته‌شده: {formatDue(m.closedAtUtc)}</Text>}
             {m.payments.length===0&&<Text style={styles.stateText}>دستور پرداخت مربوط به نقش شما ثبت نشده است.</Text>}
             {m.payments.map(p=><View key={p.paymentInstructionId}>
-              <Text style={styles.stateText}>{localRial(p.amountRial)} — {financialStatusLabel(p.status)}</Text>
+              <Text style={styles.stateText}>{localRial(p.amountRial)} — {p.requiresReconciliation?"در انتظار تطبیق مالی":financialStatusLabel(p.status)}</Text>
               {p.requiresReconciliation&&<Text style={styles.errorText}>نیازمند تطبیق مالی</Text>}
             </View>)}
           </View>)}

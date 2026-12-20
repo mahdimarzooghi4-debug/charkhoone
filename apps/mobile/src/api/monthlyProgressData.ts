@@ -3,12 +3,13 @@ export type MonthlyProgressItem={month:number;dueAtUtc:string;obligationStatus:s
 export type MonthlyProgress={contractId:string;role:"Tenant"|"Owner";contractStatus:string;months:MonthlyProgressItem[]};
 const id=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const statuses=new Set(["Draft","AwaitingFunding","AwaitingCompletion","Active","SettlementPending","Settled","CancellationPending","Cancelled"]);
-const money=/^\d{1,40}(?:\.\d{1,28})?$/;
+const money=/^\\d{1,40}(?:\\.\\d{1,28})?$/;
+const paymentStates=new Set(["Pending","Created","Failed","Unknown","ReconciliationRequired","ArrearsBlocked","Succeeded","Reversed","Open","Cancelled"]);
 const isRecord=(v:unknown):v is Record<string,unknown>=>typeof v==="object"&&v!==null&&!Array.isArray(v);
 const isDate=(v:unknown):v is string=>typeof v==="string"&&Number.isFinite(Date.parse(v));
 function payment(v:unknown):v is MonthlyPayment{
  if(!isRecord(v)||typeof v.paymentInstructionId!=="string"||!id.test(v.paymentInstructionId)||
-    typeof v.status!=="string"||v.status.length<1||v.status.length>80||
+    typeof v.status!=="string"||!paymentStates.has(v.status)||
     typeof v.amountRial!=="string"||!money.test(v.amountRial)||
     typeof v.requiresReconciliation!=="boolean")return false;
  if(["Unknown","ReconciliationRequired"].includes(v.status)&&!v.requiresReconciliation)return false;

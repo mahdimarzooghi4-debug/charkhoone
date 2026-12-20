@@ -87,7 +87,7 @@ async function CustomerMonthlyProgressCard({contractId}:{contractId:string}){
     <strong>ماه {faCount(m.month)}</strong> — {faDate(m.dueAtUtc)} — {obligationLabel(m.obligationStatus)}
     {m.closedAtUtc&&<small> · بسته‌شده: {faDate(m.closedAtUtc)}</small>}
     {m.payments.length?<ul>{m.payments.map(p=><li key={p.paymentInstructionId}>
-       {toman(p.amountRial)} — {statusLabel(p.status)}
+       {toman(p.amountRial)} — {p.requiresReconciliation?"در انتظار تطبیق مالی":statusLabel(p.status)}
        {p.requiresReconciliation&&<strong> · نیازمند تطبیق مالی</strong>}
     </li>)}</ul>:<small> · دستور پرداخت مربوط به نقش شما ثبت نشده است.</small>}
   </li>)}</ol>

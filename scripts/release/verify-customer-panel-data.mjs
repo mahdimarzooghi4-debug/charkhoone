@@ -225,5 +225,6 @@ for(const lib of [wm,mm]){
  assert.equal(lib.parseMonthlyProgress({...monthly,months:[monthly.months[1],monthly.months[0]]},tenantId),null);
  assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],requiresReconciliation:false}]}]},tenantId),null);
  assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],amountRial:90071992547409930}]}]},tenantId),null);
+ assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],status:"invented"}]}]},tenantId),null);
 }
 console.log("Role-safe monthly contract progress: PASS");

@@ -355,6 +355,18 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                     Kind = MonthlyObligationComponentKind.OwnerPayment,
                 });
 
+            // The payment instruction says Succeeded, but its external operation is indeterminate.
+            // Customer status must still require reconciliation and never reveal provider details.
+            db.ExternalTransactions.Add(new ExternalTransactionRow
+            {
+                Id = Guid.NewGuid(), Provider = "private-unknown-bank-provider",
+                OperationType = "monthly_bank_interest_payment",
+                AggregateType = "PaymentInstruction", AggregateId = bankPaymentId,
+                AmountRial = amountRial, Currency = "IRR",
+                Status = ExternalTransactionStatus.Unknown,
+                IdempotencyKey = $"unknown-monthly-payment-{bankPaymentId:D}",
+                CreatedAtUtc = now.AddHours(-1), UpdatedAtUtc = now.AddMinutes(-1)
+            });
             await db.SaveChangesAsync();
         }
 
@@ -537,6 +549,12 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                 Assert.Equal("Owner", ownerMonths.RootElement.GetProperty("role").GetString());
                 Assert.DoesNotContain("private-", tenantMonths.RootElement.GetRawText());
                 Assert.DoesNotContain("private-", ownerMonths.RootElement.GetRawText());
+                var tenantInstruction = tenantMonths.RootElement.GetProperty("months").EnumerateArray()
+                    .SelectMany(row => row.GetProperty("payments").EnumerateArray())
+                    .Single(p => p.GetProperty("paymentInstructionId").GetGuid() == bankPaymentId);
+                Assert.Equal("Succeeded", tenantInstruction.GetProperty("status").GetString());
+                Assert.Equal("1234567890123456.78", tenantInstruction.GetProperty("amountRial").GetString());
+                Assert.True(tenantInstruction.GetProperty("requiresReconciliation").GetBoolean());
                 var tenantRows = tenantMonths.RootElement.GetProperty("months").EnumerateArray().ToArray();
                 var ownerRows = ownerMonths.RootElement.GetProperty("months").EnumerateArray().ToArray();
                 Assert.Equal(tenantRows.Length, ownerRows.Length);
@@ -561,6 +579,8 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             {
                 Assert.Equal("Tenant", tenantLifecycle.RootElement.GetProperty("role").GetString());
                 Assert.Equal("Owner", ownerLifecycle.RootElement.GetProperty("role").GetString());
+                Assert.Equal(1, tenantLifecycle.RootElement.GetProperty("ownPaymentsAwaitingReconciliationCount").GetInt32());
+                Assert.Equal(0, ownerLifecycle.RootElement.GetProperty("ownPaymentsAwaitingReconciliationCount").GetInt32());
                 Assert.Equal(tenantLifecycle.RootElement.GetProperty("recordedMonthCount").GetInt32(),
                     ownerLifecycle.RootElement.GetProperty("recordedMonthCount").GetInt32());
                 Assert.Equal(JsonValueKind.Null, tenantLifecycle.RootElement.GetProperty("cancellationSettlementStatus").ValueKind);
