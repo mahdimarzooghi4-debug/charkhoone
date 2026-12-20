@@ -25,7 +25,9 @@ export default function ContractsOverviewScreen() {
           </Text>
         </View>
 
-        <Text style={styles.stateText}>ثبت و پیگیری رسمی قرارداد جدید در این نسخه موبایل فعال نیست؛ فقط قراردادهای قابل دسترسی نمایش داده می‌شوند.</Text>
+        <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push("/(shared)/contract-tracking")}>
+          <Text style={styles.ownerLinkText}>ثبت و پیگیری قرارداد</Text>
+        </Pressable>
         {loading ? <Text style={styles.stateText}>در حال دریافت قراردادها...</Text> : null}
         {error ? <Text style={styles.errorText}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
 
@@ -58,7 +60,16 @@ export default function ContractsOverviewScreen() {
             </View>
 
             {contract.role === "Owner" ? (
-              <Text style={styles.stateText}>نمای اختصاصی جزئیات قرارداد مالک هنوز فعال نیست؛ برای وضعیت مالی و تأیید نهایی، مسیرهای معتبر زیر را ببینید.</Text>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.ownerLink}
+                onPress={() => router.push({
+                  pathname: "/(owner)/contract-active",
+                  params: { contractId: contract.contractId },
+                })}
+              >
+                <Text style={styles.ownerLinkText}>مشاهده شرایط معتبر قرارداد مالک</Text>
+              </Pressable>
             ) : null}
             <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push({ pathname: "/(tenant)/payments", params: { contractId: contract.contractId } })}>
               <Text style={styles.ownerLinkText}>وضعیت مالی و تسویه قرارداد</Text>

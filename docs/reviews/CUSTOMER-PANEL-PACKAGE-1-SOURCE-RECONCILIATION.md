@@ -41,37 +41,44 @@ money/identity states.
   owner evidence, financing/status, membership status and rent estimate
   exist as separate implemented routes.
 - Figma preview and named Expo Router paths are not equivalent to
-  operational screens: owner-specific contract-active/receive-pay and
-  official contract-tracking routes explicitly render a fail-closed
-  unavailable view. Historical Figma screens of payment successes,
-  receipts, owner settlement preferences, photo/phone edits and
-  terminated outcomes are quarantined to prevent synthetic evidence.
-- **Confirmed navigation issue corrected in this package:** the tenant
-  home and shared contracts list linked directly to quarantined
-  tracking; an owner contract card linked to quarantined
-  `/(owner)/contract-active` while promising valid owner terms.
-  Replace those dead CTAs with clear unavailability notices, keeping
-  the already valid role-scoped finance and final-confirmation links.
+  operational screens. **The shared contract-tracking route is real:**
+  it reads authenticated account-bound registration and can create
+  a tenant application draft under the existing API guard. **The owner
+  `/(owner)/contract-active` route is also real:** it reads persisted
+  Owner-role contract terms and masks unrelated contracts. Both are
+  correctly reachable from authenticated navigation.
+- Other legacy routes, including `/(owner)/receive-pay`, preview
+  payment success/receipt screens, settlement preferences, phone/photo
+  edits and terminated outcome prototypes, remain quarantined against
+  unsupported state or synthetic evidence.
+- **CI correction to this audit:** the preceding edit incorrectly
+  treated the two restored authenticated routes above as quarantined
+  and removed their navigation links. The mobile export gate detected
+  this by requiring the owner contract link to remain present. Those
+  navigation edits and the contradictory new regression rule were
+  reverted to the previously verified implementation.
 - **Confirmed web selection issue corrected in this package:** a
   malformed or repeated `confirmation` query previously fell back to
   the contracts list without revealing the bad selection. The live
   page now explicitly refuses it. Query propagation was fixed in
   the preceding package-1 commit; duplicate values reach this guard.
-- Static regression gates were extended for both boundaries, in
-  addition to existing authenticated API ownership and mobile
-  quarantine guards. No new backend business rules or external
-  provider interactions are introduced.
+- The web confirmation-selection regression gate remains. The
+  previously verified mobile runtime verifier continues to protect
+  actual Owner-contract read-model navigation. No new backend
+  business rules or external provider interactions are introduced.
 
 ## Outstanding and release boundary
 
 1. **Design verification:** independent current-Figma/pixel and
    responsive review remains unverified. Preview coverage should not be
    mistaken for authenticated UI parity.
-2. **Intentionally unavailable live flows:** official tracking and
-   owner-specialized detail, account change-phone/photo/IBAN, payment
-   checkout/receipt, and several preview outcome screens require
-   authoritative contracts or external dependencies before promotion;
-   they are documented, not claimed complete.
+2. **Intentionally unavailable live flows:** owner settlement
+   preference/transfer actions, account change-phone/photo/IBAN,
+   payment checkout/receipt, and several preview outcome screens
+   require authoritative contracts or external dependencies before
+   promotion. Authenticated mobile registration tracking and owner
+   contract-detail read models are implemented and must not be
+   mislabeled as unavailable.
 3. **Package 2:** real service and role-based end-to-end testing,
    financial and replay behavior, browser/device QA with permitted test
    integrations. No external bank/partner successful outcomes fabricated.

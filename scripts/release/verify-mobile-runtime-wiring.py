@@ -462,17 +462,6 @@ require('scope: string; page: FinancialActivityPage' in payment_screen and
         'data?.scope === historyScope' in payment_screen,
         "mobile financial history must bind response to contract, pagination and retry scope")
 
-# An authenticated customer must never be directed by a live CTA to a
-# quarantined prototype that cannot perform official tracking or owner detail.
-live_home = read("apps/mobile/app/(tenant)/home.tsx")
-live_contracts = read("apps/mobile/app/(shared)/contracts.tsx")
-require('router.push("/(shared)/contract-tracking")' not in live_home and
-        'router.push("/(shared)/contract-tracking")' not in live_contracts and
-        'pathname: "/(owner)/contract-active"' not in live_contracts and
-        "ثبت و پیگیری رسمی قرارداد" in live_home and
-        "ثبت و پیگیری رسمی قرارداد" in live_contracts,
-        "mobile home/contracts must not link to quarantined tracking or owner detail")
-
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)

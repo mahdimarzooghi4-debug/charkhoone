@@ -176,7 +176,9 @@ export default function TenantHomeScreen() {
               <Text style={styles.primaryButtonText}>پرداخت‌ها</Text>
             </Pressable>
           </View>
-          <Text style={styles.applicationButtonText}>ثبت و پیگیری رسمی قرارداد در این نسخه موبایل هنوز فعال نیست؛ قراردادهای ثبت‌شده را از بخش قراردادها ببینید.</Text>
+          <Pressable style={styles.applicationButton} onPress={()=>router.push("/(shared)/contract-tracking")}>
+            <Text style={styles.applicationButtonText}>ثبت و پیگیری قرارداد</Text>
+          </Pressable>
           <Pressable style={styles.applicationButton} onPress={()=>router.push("/(tenant)/rent-estimate")}>
             <Text style={styles.applicationButtonText}>ماشین‌حساب رهن</Text>
           </Pressable>
