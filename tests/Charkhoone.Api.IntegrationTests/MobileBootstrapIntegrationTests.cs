@@ -647,6 +647,75 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                 Assert.Equal(JsonValueKind.Null, initialOwner.RootElement.GetProperty("ownerSettlement").ValueKind);
             }
 
+            // Normal settlement is a read-only, role-bound snapshot. Reading it never
+            // creates a bank transfer, journal, or normal settlement record.
+            var normalPath = $"/api/v1/customer/contracts/{contractId:D}/normal-settlement-status";
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(normalPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(normalPath)).StatusCode);
+            using (var beforeTenant = await client.GetAsync(normalPath))
+            using (var beforeOwner = await ownerClient.GetAsync(normalPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, beforeTenant.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, beforeOwner.StatusCode);
+                using var tenantDoc = JsonDocument.Parse(await beforeTenant.Content.ReadAsStringAsync());
+                using var ownerDoc = JsonDocument.Parse(await beforeOwner.Content.ReadAsStringAsync());
+                Assert.Equal("Tenant", tenantDoc.RootElement.GetProperty("role").GetString());
+                Assert.Equal("Owner", ownerDoc.RootElement.GetProperty("role").GetString());
+                Assert.Equal("NotStarted", tenantDoc.RootElement.GetProperty("bankReturnStatus").GetString());
+                Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("bankPrincipalRial").ValueKind);
+                Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("tenantResidualRial").ValueKind);
+            }
+            await using (var beforeScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = beforeScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                Assert.False(await db.NormalSettlements.AnyAsync(x => x.ContractId == contractId));
+            }
+            // Use an isolated pending state fixture, not a financial transfer:
+            // verify exact amounts and hiding of the tenant residual from Owner.
+            var normalId=Guid.NewGuid();
+            await using (var pendingScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = pendingScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                var contractRow=await db.LeaseContracts.SingleAsync(x=>x.Id==contractId);
+                contractRow.Status=LeaseContractStatus.SettlementPending;
+                db.NormalSettlements.Add(new NormalSettlementRow {
+                    Id=normalId, ContractId=contractId, TenantUserId=tenantId,
+                    BankId="private-bank-id", FundReference="private-fund-id",
+                    BankPrincipalAmountRial=1234567890123456.78m,
+                    BankPrincipalStatus=NormalSettlementTransferStatus.Unknown,
+                    TenantResidualAmountRial=1000000000000000m,
+                    TenantResidualStatus=NormalSettlementTransferStatus.Pending,
+                    CreatedAtUtc=now, UpdatedAtUtc=now
+                });
+                await db.SaveChangesAsync();
+            }
+            using (var pendingTenant = await client.GetAsync(normalPath))
+            using (var pendingOwner = await ownerClient.GetAsync(normalPath))
+            {
+                Assert.Equal(HttpStatusCode.OK,pendingTenant.StatusCode);
+                Assert.Equal(HttpStatusCode.OK,pendingOwner.StatusCode);
+                using var tenantDoc=JsonDocument.Parse(await pendingTenant.Content.ReadAsStringAsync());
+                using var ownerDoc=JsonDocument.Parse(await pendingOwner.Content.ReadAsStringAsync());
+                Assert.Equal("SettlementPending",tenantDoc.RootElement.GetProperty("contractStatus").GetString());
+                Assert.Equal("Unknown",tenantDoc.RootElement.GetProperty("bankReturnStatus").GetString());
+                Assert.Equal("1234567890123456.78",tenantDoc.RootElement.GetProperty("bankPrincipalRial").GetString());
+                Assert.Equal("1000000000000000",tenantDoc.RootElement.GetProperty("tenantResidualRial").GetString());
+                Assert.Equal("Pending",tenantDoc.RootElement.GetProperty("tenantResidualStatus").GetString());
+                Assert.Equal(JsonValueKind.Null,ownerDoc.RootElement.GetProperty("bankPrincipalRial").ValueKind);
+                Assert.Equal(JsonValueKind.Null,ownerDoc.RootElement.GetProperty("tenantResidualStatus").ValueKind);
+                Assert.Equal(JsonValueKind.Null,ownerDoc.RootElement.GetProperty("tenantResidualRial").ValueKind);
+                Assert.DoesNotContain("private-",tenantDoc.RootElement.GetRawText());
+                Assert.DoesNotContain("private-",ownerDoc.RootElement.GetRawText());
+            }
+            await using (var resetScope = _factory.Services.CreateAsyncScope())
+            {
+                var db = resetScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+                await db.NormalSettlements.Where(x=>x.Id==normalId).ExecuteDeleteAsync();
+                var contractRow=await db.LeaseContracts.SingleAsync(x=>x.Id==contractId);
+                contractRow.Status=LeaseContractStatus.Active;
+                await db.SaveChangesAsync();
+            }
+
             // Provider success is insufficient without matching ledger evidence.
             await using (var evidenceScope = _factory.Services.CreateAsyncScope())
             {

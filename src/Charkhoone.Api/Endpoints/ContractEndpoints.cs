@@ -1,4 +1,7 @@
+using System.Data;
 using System.Security.Claims;
+using Charkhoone.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
@@ -68,23 +71,31 @@ public static class ContractEndpoints
         return api;
     }
 
-    // This is a read-only role-filtered projection. No settlement/reconciliation is started by viewing it.
+    // A single repeatable-read snapshot binds identity, contract status and
+    // settlement record. Never invoke an external bank or mutate settlement state.
     private static async Task<IResult> ReadCustomerSettlementAsync(
         Guid id, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
-        IContractReadService contracts, INormalSettlementService settlements, CancellationToken ct)
+        CharkhooneDbContext db, CancellationToken ct)
     {
         var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
         if (identity.Error is not null) return identity.Error;
-        var access = await contracts.GetAccessibleContractAsync(id, identity.UserId!.Value, ct);
-        if (access is null) return ContractNotFound();
-        var tenant = access.TenantUserId == identity.UserId!.Value;
-        var settlement = await settlements.GetAsync(id, ct);
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var contract = await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == id && (x.TenantUserId == identity.UserId!.Value
+                || x.OwnerUserId == identity.UserId.Value), ct);
+        if (contract is null) return ContractNotFound();
+        var tenant = contract.TenantUserId == identity.UserId!.Value;
+        var settlement = await db.NormalSettlements.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ContractId == id && x.TenantUserId == contract.TenantUserId, ct);
+        await snapshot.CommitAsync(ct);
         return Results.Ok(new CustomerSettlementStatusResponse(
-            id, tenant ? "Tenant" : "Owner", access.Status.ToString(),
+            id, tenant ? "Tenant" : "Owner", contract.Status.ToString(),
             settlement is null ? "NotStarted" : settlement.BankPrincipalStatus.ToString(),
-            settlement is null || !tenant ? null : settlement.BankPrincipalAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
+            settlement is null || !tenant ? null :
+                settlement.BankPrincipalAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
             settlement is null || !tenant ? null : settlement.TenantResidualStatus.ToString(),
-            settlement is null || !tenant ? null : settlement.TenantResidualAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
+            settlement is null || !tenant ? null :
+                settlement.TenantResidualAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
             settlement?.CompletedAtUtc));
     }
 
