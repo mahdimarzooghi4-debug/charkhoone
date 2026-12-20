@@ -930,6 +930,14 @@ require('Guid? contractId = null' in history_api and
         'ExternalTransactionStatus.Unknown' in history_api,
         "financial history must enforce contract ownership, consistent reads and unknown external reconciliation")
 
+# A live rewrite must retain contract selection and final confirmation query
+# parameters. In particular malformed contract IDs must reach fail-closed UI.
+require('searchParams.getAll("contractId")' in route_guard and
+        'url.searchParams.append("contractId", contractId)' in route_guard and
+        'searchParams.getAll("confirmation")' in route_guard and
+        'url.searchParams.append("confirmation", confirmation)' in route_guard,
+        "live proxy must preserve selected contract and confirmation across rewrite")
+
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))
     raise SystemExit(1)

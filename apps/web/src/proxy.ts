@@ -38,6 +38,17 @@ export async function proxy(request: NextRequest) {
       const plansPage = request.nextUrl.searchParams.get("plansPage");
       if (section === "membership" && plansPage && /^[1-9]\d{0,4}$/.test(plansPage) && Number(plansPage) <= 10000)
         url.searchParams.set("plansPage", plansPage);
+      // Keep contract selection and confirmation across the internal rewrite.
+      // Preserve malformed values too: the live page must reject them rather
+      // than silently downgrade to unfiltered history.
+      const contractIds = request.nextUrl.searchParams.getAll("contractId");
+      if (section === "receive-pay" && contractIds.length > 0) {
+        for (const contractId of contractIds) url.searchParams.append("contractId", contractId);
+      }
+      const confirmations = request.nextUrl.searchParams.getAll("confirmation");
+      if (section === "contracts" && confirmations.length > 0) {
+        for (const confirmation of confirmations) url.searchParams.append("confirmation", confirmation);
+      }
       const response = NextResponse.rewrite(url);
       response.headers.set("cache-control", "private, no-store");
       return response;
