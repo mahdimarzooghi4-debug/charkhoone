@@ -441,6 +441,22 @@ require("canUseMembership" in membership_status and "parseMembershipUsage" in ap
 for prohibited in ("MockPreview","mockTenantData","membership-payment-success","contribution-payment-success"):
     require(prohibited not in membership_status,f"membership status must not enter synthetic financial routes: {prohibited}")
 
+# Contract-scoped history must never silently fall back to the all-contract view.
+payment_screen=read("apps/mobile/app/(tenant)/payments.tsx")
+require('invalidContractSelection = rawContractId !== undefined && contractId === null' in payment_screen and
+        'if (invalidContractSelection) return (' in payment_screen and
+        '||invalidContractSelection)return;' in payment_screen and
+        'getMobileFinancialActivity(apiRequest,page,controller.signal,contractId??undefined)' in payment_screen,
+        "mobile selected-contract history must fail closed on malformed ids")
+require(all(token in payment_screen for token in (
+        "getMobileMonthlyProgress", "getMobileFinancialLifecycle",
+        "getMobileCustomerSettlement", "getMobileContractFundingStatus")),
+        "mobile contract panel must retain funding, settlement, lifecycle and monthly evidence")
+require('activateMobileAccount(apiRequest)' in payment_screen and
+        'setAccountReady(true)' in payment_screen and
+        'getMobileFinancialActivity(apiRequest,page,controller.signal' in payment_screen,
+        "mobile account activation must gate financial history reads")
+
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)

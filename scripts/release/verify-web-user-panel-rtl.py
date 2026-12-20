@@ -913,6 +913,23 @@ require("همراه مالک، حامی مستأجر" in login and
         '<Button type="button" disabled' in login,
         "public login must use the approved slogan and real OTP entry only")
 
+# A supplied malformed contractId must never silently become the all-contract history.
+require('query.contractId !== undefined && !isContractFundingId(query.contractId)' in live_tabs and
+        'شناسه قرارداد انتخاب‌شده معتبر نیست' in live_tabs and
+        'contractId={isContractFundingId(query.contractId)?query.contractId:undefined}' in live_tabs,
+        "customer financial panel must fail closed on malformed selected contract")
+require(all(token in live_tabs for token in (
+        "CustomerMonthlyProgressCard", "CustomerLifecycleCard",
+        "CustomerSettlementCard", "ContractFundingCard", "PayList")),
+        "financial panel must retain all role-scoped financial evidence cards")
+history_api = read(ROOT / "src/Charkhoone.Api/Endpoints/CustomerFinancialActivityEndpoints.cs")
+require('Guid? contractId = null' in history_api and
+        'IsolationLevel.RepeatableRead' in history_api and
+        'x.TenantUserId == id || x.OwnerUserId == id' in history_api and
+        'Results.NotFound()' in history_api and
+        'ExternalTransactionStatus.Unknown' in history_api,
+        "financial history must enforce contract ownership, consistent reads and unknown external reconciliation")
+
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))
     raise SystemExit(1)
