@@ -930,6 +930,12 @@ require('Guid? contractId = null' in history_api and
         'ExternalTransactionStatus.Unknown' in history_api,
         "financial history must enforce contract ownership, consistent reads and unknown external reconciliation")
 
+# Malformed or repeated confirmation IDs must not fall through to a normal
+# contract list where the selected item silently disappears.
+require('query.confirmation !== undefined && !confirmationId(query.confirmation)' in live_tabs and
+        'شناسه قرارداد برای تأیید نهایی معتبر نیست' in live_tabs,
+        "customer contract confirmation must fail closed on invalid selection")
+
 # A live rewrite must retain contract selection and final confirmation query
 # parameters. In particular malformed contract IDs must reach fail-closed UI.
 require('searchParams.getAll("contractId")' in route_guard and
