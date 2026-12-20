@@ -37,7 +37,8 @@ export default function PaymentsScreen() {
   const { status, apiRequest } = useMobileAuth();
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
-  const [data, setData] = useState<FinancialActivityPage | null>(null);
+  const [data, setData] = useState<{ scope: string; page: FinancialActivityPage } | null>(null);
+  const historyScope = `${contractId ?? "all"}:${page}:${retry}`;
   const [failed, setFailed] = useState(false);
   const [accountReady,setAccountReady]=useState(false);
   const [activationFailed,setActivationFailed]=useState(false);
@@ -65,10 +66,10 @@ export default function PaymentsScreen() {
     let active=true;
     const controller=new AbortController();
     getMobileFinancialActivity(apiRequest,page,controller.signal,contractId??undefined)
-      .then(result=>{if(active)setData(result);})
+      .then(result=>{if(active)setData({scope:historyScope,page:result});})
       .catch(()=>{if(active&&!controller.signal.aborted)setFailed(true);});
     return ()=>{active=false;controller.abort();};
-  },[status,accountReady,apiRequest,page,contractId,invalidContractSelection,retry]);
+  },[status,accountReady,apiRequest,page,contractId,invalidContractSelection,retry,historyScope]);
 
   // Fixed contract evidence refreshes only on contract switch or an explicit retry.
   useEffect(()=>{
@@ -94,7 +95,7 @@ export default function PaymentsScreen() {
   },[status,accountReady,apiRequest,contractId,retry]);
   const currentFunding = status === "authenticated" && funding?.contractId === contractId ? funding : null;
   const evidence = currentFunding?.role === "Tenant" ? currentFunding.contribution : currentFunding?.ownerSettlement;
-  const activity = status === "authenticated" && data?.page === page ? data : null;
+  const activity = status === "authenticated" && accountReady && data?.scope === historyScope && data.page.page === page ? data.page : null;
 
   if (invalidContractSelection) return (
     <SafeAreaView style={styles.safe}>

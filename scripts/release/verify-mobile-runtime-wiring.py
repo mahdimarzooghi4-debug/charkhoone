@@ -457,6 +457,11 @@ require('activateMobileAccount(apiRequest)' in payment_screen and
         'getMobileFinancialActivity(apiRequest,page,controller.signal' in payment_screen,
         "mobile account activation must gate financial history reads")
 
+require('scope: string; page: FinancialActivityPage' in payment_screen and
+        'scope:historyScope,page:result' in payment_screen and
+        'data?.scope === historyScope' in payment_screen,
+        "mobile financial history must bind response to contract, pagination and retry scope")
+
 if failures:
     for failure in failures:
         print(f"mobile runtime wiring verification failed: {failure}", file=sys.stderr)
