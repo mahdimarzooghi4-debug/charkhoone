@@ -523,6 +523,27 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Empty(emptyHistory.RootElement.GetProperty("items").EnumerateArray());
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/v1/customer/financial-activity")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?page=0")).StatusCode);
+            var lifecyclePath = $"/api/v1/customer/contracts/{contractId:D}/financial-lifecycle";
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(lifecyclePath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(lifecyclePath)).StatusCode);
+            async Task<JsonDocument> ReadLifecycle(HttpClient caller)
+            {
+                var response = await caller.GetAsync(lifecyclePath);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            }
+            using (var tenantLifecycle = await ReadLifecycle(client))
+            using (var ownerLifecycle = await ReadLifecycle(ownerClient))
+            {
+                Assert.Equal("Tenant", tenantLifecycle.RootElement.GetProperty("role").GetString());
+                Assert.Equal("Owner", ownerLifecycle.RootElement.GetProperty("role").GetString());
+                Assert.Equal(tenantLifecycle.RootElement.GetProperty("recordedMonthCount").GetInt32(),
+                    ownerLifecycle.RootElement.GetProperty("recordedMonthCount").GetInt32());
+                Assert.Equal(JsonValueKind.Null, tenantLifecycle.RootElement.GetProperty("cancellationSettlementStatus").ValueKind);
+                Assert.Equal(JsonValueKind.Null, ownerLifecycle.RootElement.GetProperty("cancellationCompletedAtUtc").ValueKind);
+                Assert.DoesNotContain("private-", tenantLifecycle.RootElement.GetRawText());
+                Assert.DoesNotContain("private-", ownerLifecycle.RootElement.GetRawText());
+            }
             var fundingPath = $"/api/v1/customer/contracts/{contractId:D}/funding-status";
             async Task<JsonDocument> ReadFunding(HttpClient caller)
             {
@@ -626,6 +647,14 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                     new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = reversalJournalId, LedgerAccountId = creditAccountId, DebitRial = tenantContributionRial },
                     new JournalLineRow { Id = Guid.NewGuid(), JournalEntryId = reversalJournalId, LedgerAccountId = debitAccountId, CreditRial = tenantContributionRial });
                 await db.SaveChangesAsync();
+            }
+            using (var cancelledTenant = await ReadLifecycle(client))
+            using (var cancelledOwner = await ReadLifecycle(ownerClient))
+            {
+                Assert.Equal("Cancelled", cancelledTenant.RootElement.GetProperty("contractStatus").GetString());
+                Assert.Equal("Completed", cancelledTenant.RootElement.GetProperty("cancellationSettlementStatus").GetString());
+                Assert.Equal(now, cancelledOwner.RootElement.GetProperty("cancellationCompletedAtUtc").GetDateTimeOffset());
+                Assert.DoesNotContain("private-owner-reference", cancelledTenant.RootElement.GetRawText());
             }
             using (var ownerConfirmed = await ReadFunding(ownerClient))
             {

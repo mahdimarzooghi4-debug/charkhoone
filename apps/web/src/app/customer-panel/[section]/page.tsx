@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, readCustomerSettlement, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, readCustomerSettlement, readFinancialLifecycle, faCount, faDate, toman } from "@/lib/customerPanelApi";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel } from "@/lib/contractFundingData";
 import { confirmationId } from "@/lib/finalConfirmationData";
+import { cancellationLabel } from "@/lib/financialLifecycleData";
 import { settlementTransferLabel } from "@/lib/customerSettlementData";
 import { FinalConfirmationForm } from "./FinalConfirmationForm";
 import { LiveMembership } from "./LiveMembership";
@@ -74,6 +75,21 @@ async function FinalConfirmationCard({contractId}:{contractId:string}) {
     <a href="/user/contracts">بازگشت به قراردادها</a>
   </section>;
 }
+async function CustomerLifecycleCard({contractId}:{contractId:string}) {
+  const {state,unauthorized}=await readFinancialLifecycle(contractId);
+  if(unauthorized)redirect("/login");
+  if(!state)return <p role="status">{emptyMessage}</p>;
+  return <article className={paymentStyles.overviewCard}>
+    <h2>پیشرفت قرارداد و کنترل‌های مالی</h2>
+    <p>ماه‌های ثبت‌شده: {faCount(state.recordedMonthCount)} · بسته‌شده: {faCount(state.closedMonthCount)} · باز: {faCount(state.unclosedMonthCount)}</p>
+    {state.lastRecordedDueAtUtc&&<p>آخرین سررسید ثبت‌شده: {faDate(state.lastRecordedDueAtUtc)}</p>}
+    <p>پرداخت‌های نقش شما در انتظار تطبیق: {faCount(state.ownPaymentsAwaitingReconciliationCount)}</p>
+    <p>موارد پوشش مالی حل‌نشده: {faCount(state.unresolvedCoverageCount)} · بازده ازدست‌رفته محاسبه‌نشده: {faCount(state.openLostFundReturnCount)}</p>
+    <p>تسویه فسخ: {cancellationLabel(state.cancellationSettlementStatus)}</p>
+    {state.cancellationCompletedAtUtc&&<p>تاریخ ثبت تکمیل فسخ: {faDate(state.cancellationCompletedAtUtc)}</p>}
+    <small>این شمارش‌ها فقط وضعیت ثبت‌شده را نشان می‌دهند و مجوز بلوغ، تسویه یا پرداخت نیستند.</small>
+  </article>;
+}
 async function CustomerSettlementCard({contractId}:{contractId:string}) {
   const {state,unauthorized}=await readCustomerSettlement(contractId);
   if(unauthorized)redirect("/login");
@@ -115,7 +131,7 @@ async function ContractFundingCard({ contractId }: { contractId: string }) {
     <a href="/user/contracts">بازگشت به قراردادها</a>
   </article>;
 }
-async function PayList({ page, contribution }: { page: number; contribution: Awaited<ReturnType<typeof readCustomerDashboard>>["contribution"] }) {
+async function PayList({ page, contribution, contractId }: { page: number; contractId?:string; contribution: Awaited<ReturnType<typeof readCustomerDashboard>>["contribution"] }) {
   const s = paymentStyles;
   const { activity, unauthorized } = await readFinancialActivity(page);
   if (unauthorized) redirect("/login");
@@ -141,9 +157,9 @@ async function PayList({ page, contribution }: { page: number; contribution: Awa
         <small>شناسه قرارداد: <bdi>{p.contractId}</bdi></small>
       </article>)}
     <nav aria-label="صفحات دریافت و پرداخت" className={s.overviewTop}>
-      {page > 1 && <a href={`/user/receive-pay?page=${page - 1}`}>صفحه قبل</a>}
+      {page > 1 && <a href={`/user/receive-pay?page=${page - 1}${contractId ? `&contractId=${encodeURIComponent(contractId)}` : ""}`}>صفحه قبل</a>}
       <span>صفحه {faCount(page)}</span>
-      {activity.hasMore && page < 10000 && <a href={`/user/receive-pay?page=${page + 1}`}>صفحه بعد</a>}
+      {activity.hasMore && page < 10000 && <a href={`/user/receive-pay?page=${page + 1}${contractId ? `&contractId=${encodeURIComponent(contractId)}` : ""}`}>صفحه بعد</a>}
     </nav>
   </>;
 }
@@ -189,7 +205,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/></>}<PayList page={page} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
       <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} /></> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;

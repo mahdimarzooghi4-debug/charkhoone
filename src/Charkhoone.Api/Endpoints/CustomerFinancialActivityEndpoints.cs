@@ -24,6 +24,13 @@ public static class CustomerFinancialActivityEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+        api.MapGet("/customer/contracts/{contractId:guid}/financial-lifecycle", ReadFinancialLifecycleAsync)
+            .RequireAuthorization()
+            .WithName("GetCustomerContractFinancialLifecycle")
+            .Produces<CustomerContractFinancialLifecycle>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         api.MapGet("/customer/contracts/{contractId:guid}/funding-status", ReadFundingStatusAsync)
             .RequireAuthorization()
             .WithName("GetCustomerContractFundingStatus")
@@ -89,6 +96,64 @@ public static class CustomerFinancialActivityEndpoints
     }
     // A snapshot of recorded funding and cancellation receipts, not an instruction
     // to collect funds or transfer money. Return only the current party's data.
+    // Recorded evidence only: neither maturity eligibility nor a promise of transfer.
+    // All reads occur under the same PostgreSQL snapshot; the path has no financial writes.
+    private static async Task<IResult> ReadFinancialLifecycleAsync(
+        Guid contractId, ClaimsPrincipal principal, IUserIdentityLookup lookup,
+        CharkhooneDbContext db, CancellationToken ct)
+    {
+        var subject = principal.FindFirst("sub")?.Value?.Trim();
+        if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
+        var userId = await lookup.FindInternalUserIdAsync(subject, ct);
+        if (userId is null) return Results.Forbid();
+
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var contract = await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contractId && (x.TenantUserId == userId.Value || x.OwnerUserId == userId.Value), ct);
+        if (contract is null) return Results.NotFound();
+        var tenant = contract.TenantUserId == userId.Value;
+
+        var monthRows = await db.MonthlyObligations.AsNoTracking()
+            .Where(x => x.ContractId == contractId)
+            .Select(x => new { x.ContractMonthNumber, x.DueAtUtc, x.ClosedAtUtc })
+            .ToListAsync(ct);
+        var cancellation = await db.CancellationSettlements.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ContractId == contractId && x.OwnerUserId == contract.OwnerUserId, ct);
+        var coveragePending = await db.CoveragePayments.AsNoTracking()
+            .CountAsync(x => x.ContractId == contractId && x.Status != CoveragePaymentStatus.Succeeded, ct);
+        var lostReturnOpen = await db.LostFundReturns.AsNoTracking()
+            .CountAsync(x => x.ContractId == contractId && x.CalculatedReturnRial == null, ct);
+
+        // Only count instructions belonging to the caller's own financial role.
+        var reconciliationCount = await (
+            from payment in db.PaymentInstructions.AsNoTracking()
+            join component in db.MonthlyObligationComponents.AsNoTracking()
+                on payment.Id equals component.PaymentInstructionId
+            join obligation in db.MonthlyObligations.AsNoTracking()
+                on component.MonthlyObligationId equals obligation.Id
+            where obligation.ContractId == contractId && payment.ObligationId == obligation.Id
+                && (tenant ? component.Kind == MonthlyObligationComponentKind.BankInterest
+                           : component.Kind == MonthlyObligationComponentKind.OwnerPayment)
+                && (payment.Status == PaymentInstructionStatus.Unknown
+                    || payment.Status == PaymentInstructionStatus.ReconciliationRequired)
+            select payment.Id).Distinct().CountAsync(ct);
+
+        await snapshot.CommitAsync(ct);
+        return Results.Ok(new CustomerContractFinancialLifecycle(
+            contractId,
+            tenant ? "Tenant" : "Owner",
+            contract.Status.ToString(),
+            monthRows.Count,
+            monthRows.Count(x => x.ClosedAtUtc is not null),
+            monthRows.Count(x => x.ClosedAtUtc is null),
+            monthRows.Count == 0 ? null : monthRows.Max(x => x.DueAtUtc),
+            reconciliationCount,
+            coveragePending,
+            lostReturnOpen,
+            cancellation?.Status.ToString(),
+            cancellation?.CompletedAtUtc));
+    }
+
     private static async Task<IResult> ReadFundingStatusAsync(
         Guid contractId, ClaimsPrincipal principal, IUserIdentityLookup lookup,
         CharkhooneDbContext db, TimeProvider timeProvider, CancellationToken ct)
@@ -224,3 +289,11 @@ public sealed record CustomerFundingEvidence(string AmountRial, string Status, D
 
 public sealed record CustomerArrearsStatus(string Status, int? ConsecutiveMissedMonths, bool? CancellationRequired,
     string? PrincipalRial, string? LostFundReturnRial, string? TotalRial, DateTimeOffset? QuoteAtUtc);
+
+public sealed record CustomerContractFinancialLifecycle(
+    Guid ContractId, string Role, string ContractStatus,
+    int RecordedMonthCount, int ClosedMonthCount, int UnclosedMonthCount,
+    DateTimeOffset? LastRecordedDueAtUtc,
+    int OwnPaymentsAwaitingReconciliationCount,
+    int UnresolvedCoverageCount, int OpenLostFundReturnCount,
+    string? CancellationSettlementStatus, DateTimeOffset? CancellationCompletedAtUtc);

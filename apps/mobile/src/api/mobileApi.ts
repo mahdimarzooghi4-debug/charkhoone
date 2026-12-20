@@ -1,3 +1,4 @@
+import { parseFinancialLifecycle } from "./financialLifecycleData";
 import { parseCustomerSettlement } from "./customerSettlementData";
 import { confirmationId, confirmationRevision, confirmedResult, parseFinalConfirmation } from "./finalConfirmationData";
 import { parseContractRegistration, parseCustomerDraft } from "./contractRegistrationData";
@@ -254,5 +255,13 @@ export async function getMobileCustomerSettlement(request:ApiRequest,contractId:
   const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/normal-settlement-status`,{cache:"no-store",signal});
   const result=parseCustomerSettlement(payload,contractId);
   if(!result)throw new Error("normal_settlement_status_invalid");
+  return result;
+}
+
+export async function getMobileFinancialLifecycle(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/financial-lifecycle`,{cache:"no-store",signal});
+  const result=parseFinancialLifecycle(payload,contractId);
+  if(!result)throw new Error("financial_lifecycle_invalid");
   return result;
 }

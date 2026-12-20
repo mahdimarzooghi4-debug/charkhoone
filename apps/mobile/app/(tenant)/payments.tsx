@@ -3,9 +3,10 @@ import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
-import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement } from "@/api/mobileApi";
+import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement, getMobileFinancialLifecycle } from "@/api/mobileApi";
 import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel, type ContractFundingStatus } from "@/api/contractFundingData";
+import { cancellationLabel, type FinancialLifecycle } from "@/api/financialLifecycleData";
 import { settlementTransferLabel, type CustomerSettlement } from "@/api/customerSettlementData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
@@ -24,6 +25,8 @@ export default function PaymentsScreen() {
   const { contractId: rawContractId } = useLocalSearchParams<{ contractId?: string }>();
   const contractId = isContractFundingId(rawContractId) ? rawContractId.toLowerCase() : null;
   const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
+  const [lifecycle,setLifecycle]=useState<FinancialLifecycle|null>(null);
+  const [lifecycleFailed,setLifecycleFailed]=useState(false);
   const [settlement,setSettlement]=useState<CustomerSettlement|null>(null);
   const [fundingFailed, setFundingFailed] = useState(false);
   const { status, apiRequest } = useMobileAuth();
@@ -34,7 +37,7 @@ export default function PaymentsScreen() {
 
   useEffect(() => {
     setData(null); setFailed(false);
-    setFunding(null); setFundingFailed(false);setSettlement(null);
+    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
       return;
@@ -47,6 +50,8 @@ export default function PaymentsScreen() {
       void getMobileFinancialActivity(apiRequest, page, controller.signal)
         .then(result => { if (active) setData(result); })
         .catch(() => { if (active) setFailed(true); });
+      if(contractId) void getMobileFinancialLifecycle(apiRequest,contractId,controller.signal)
+        .then(result=>{if(active)setLifecycle(result);}).catch(()=>{if(active)setLifecycleFailed(true);});
       if (contractId) void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
         .then(result=>{if(active)setSettlement(result);}).catch(()=>{if(active)setFundingFailed(true);});
       if (contractId) void getMobileContractFundingStatus(apiRequest, contractId, controller.signal)
@@ -100,6 +105,21 @@ export default function PaymentsScreen() {
           {settlement.role==="Tenant"&&settlement.tenantResidualRial!==null&&<Text style={styles.stateText}>مانده مستأجر: {localRial(settlement.tenantResidualRial)}</Text>}
           {settlement.completedAtUtc&&<Text style={styles.stateText}>زمان تکمیل: {formatDue(settlement.completedAtUtc)}</Text>}
           <Text style={styles.stateText}>نمایش اطلاعات، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+        </View>}
+        {contractId&&lifecycle?.contractId===contractId&&<View style={styles.paymentCard}>
+          <Text style={styles.emptyTitle}>پیشرفت قرارداد و کنترل‌های مالی</Text>
+          <Text style={styles.stateText}>ماه‌های ثبت‌شده: {lifecycle.recordedMonthCount.toLocaleString("fa-IR")} · بسته‌شده: {lifecycle.closedMonthCount.toLocaleString("fa-IR")} · باز: {lifecycle.unclosedMonthCount.toLocaleString("fa-IR")}</Text>
+          {lifecycle.lastRecordedDueAtUtc&&<Text style={styles.stateText}>آخرین سررسید ثبت‌شده: {formatDue(lifecycle.lastRecordedDueAtUtc)}</Text>}
+          <Text style={styles.stateText}>پرداخت‌های نقش شما در انتظار تطبیق: {lifecycle.ownPaymentsAwaitingReconciliationCount.toLocaleString("fa-IR")}</Text>
+          <Text style={styles.stateText}>موارد پوشش مالی حل‌نشده: {lifecycle.unresolvedCoverageCount.toLocaleString("fa-IR")}</Text>
+          <Text style={styles.stateText}>بازده ازدست‌رفته محاسبه‌نشده: {lifecycle.openLostFundReturnCount.toLocaleString("fa-IR")}</Text>
+          <Text style={styles.stateText}>تسویه فسخ: {cancellationLabel(lifecycle.cancellationSettlementStatus)}</Text>
+          {lifecycle.cancellationCompletedAtUtc&&<Text style={styles.stateText}>تکمیل فسخ: {formatDue(lifecycle.cancellationCompletedAtUtc)}</Text>}
+          <Text style={styles.stateText}>شمارش‌ها تأیید آمادگی تسویه یا مجوز پرداخت نیستند.</Text>
+        </View>}
+        {contractId&&lifecycleFailed&&<View style={styles.emptyCard}>
+          <Text style={styles.stateText}>دریافت پیشرفت قرارداد ناموفق بود.</Text>
+          <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
         </View>}
         {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
         {failed && status === "authenticated" ? <View style={styles.emptyCard}>

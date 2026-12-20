@@ -192,3 +192,21 @@ for(const lib of [ws,ms]){
  assert.deepEqual(lib.parseCustomerSettlement({...ownerSettlement,bankReturnStatus:"NotStarted"},tenantId).bankReturnStatus,"NotStarted");
 }
 console.log("Role-safe normal settlement status: PASS");
+
+import * as wl from "../../apps/web/src/lib/financialLifecycleData.ts";
+import * as ml from "../../apps/mobile/src/api/financialLifecycleData.ts";
+const lifecycle={contractId:tenantId,role:"Tenant",contractStatus:"Active",recordedMonthCount:12,
+ closedMonthCount:10,unclosedMonthCount:2,lastRecordedDueAtUtc:"2026-03-21T00:00:00Z",
+ ownPaymentsAwaitingReconciliationCount:1,unresolvedCoverageCount:2,openLostFundReturnCount:1,
+ cancellationSettlementStatus:null,cancellationCompletedAtUtc:null};
+for(const lib of [wl,ml]){
+ assert.deepEqual(lib.parseFinancialLifecycle(lifecycle,tenantId),lifecycle);
+ assert.equal(lib.parseFinancialLifecycle(lifecycle,ownerId),null);
+ assert.equal(lib.parseFinancialLifecycle({...lifecycle,closedMonthCount:11},tenantId),null);
+ assert.equal(lib.parseFinancialLifecycle({...lifecycle,unresolvedCoverageCount:-1},tenantId),null);
+ assert.equal(lib.parseFinancialLifecycle({...lifecycle,recordedMonthCount:0,closedMonthCount:0,unclosedMonthCount:0},tenantId),null);
+ assert.equal(lib.parseFinancialLifecycle({...lifecycle,cancellationCompletedAtUtc:"2026-03-21T00:00:00Z"},tenantId),null);
+ const cancelled={...lifecycle,role:"Owner",contractStatus:"Cancelled",cancellationSettlementStatus:"Completed",cancellationCompletedAtUtc:"2026-03-21T00:00:00Z"};
+ assert.deepEqual(lib.parseFinancialLifecycle(cancelled,tenantId),cancelled);
+}
+console.log("Role-safe lifecycle and cancellation progress: PASS");
