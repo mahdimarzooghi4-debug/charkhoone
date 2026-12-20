@@ -22,6 +22,7 @@ export function parseFinancialLifecycle(value:unknown,contractId:string):Financi
     (v.cancellationSettlementStatus!==null&&!cancellationStates.has(String(v.cancellationSettlementStatus)))||
     !dateOrNull(v.cancellationCompletedAtUtc)||
     (v.cancellationSettlementStatus!=="Completed"&&v.cancellationCompletedAtUtc!==null)||
+    (v.cancellationSettlementStatus==="Completed"&&v.cancellationCompletedAtUtc===null)||
     (v.cancellationSettlementStatus===null&&v.cancellationCompletedAtUtc!==null))return null;
   return v as FinancialLifecycle;
 }

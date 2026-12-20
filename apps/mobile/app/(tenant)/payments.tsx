@@ -27,6 +27,7 @@ export default function PaymentsScreen() {
   const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
   const [lifecycle,setLifecycle]=useState<FinancialLifecycle|null>(null);
   const [lifecycleFailed,setLifecycleFailed]=useState(false);
+  const [settlementFailed,setSettlementFailed]=useState(false);
   const [settlement,setSettlement]=useState<CustomerSettlement|null>(null);
   const [fundingFailed, setFundingFailed] = useState(false);
   const { status, apiRequest } = useMobileAuth();
@@ -37,7 +38,7 @@ export default function PaymentsScreen() {
 
   useEffect(() => {
     setData(null); setFailed(false);
-    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);
+    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);setSettlementFailed(false);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
       return;
@@ -53,7 +54,7 @@ export default function PaymentsScreen() {
       if(contractId) void getMobileFinancialLifecycle(apiRequest,contractId,controller.signal)
         .then(result=>{if(active)setLifecycle(result);}).catch(()=>{if(active)setLifecycleFailed(true);});
       if (contractId) void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
-        .then(result=>{if(active)setSettlement(result);}).catch(()=>{if(active)setFundingFailed(true);});
+        .then(result=>{if(active)setSettlement(result);}).catch(()=>{if(active)setSettlementFailed(true);});
       if (contractId) void getMobileContractFundingStatus(apiRequest, contractId, controller.signal)
         .then(result => { if (active) setFunding(result); })
         .catch(() => { if (active) setFundingFailed(true); });
@@ -105,6 +106,10 @@ export default function PaymentsScreen() {
           {settlement.role==="Tenant"&&settlement.tenantResidualRial!==null&&<Text style={styles.stateText}>مانده مستأجر: {localRial(settlement.tenantResidualRial)}</Text>}
           {settlement.completedAtUtc&&<Text style={styles.stateText}>زمان تکمیل: {formatDue(settlement.completedAtUtc)}</Text>}
           <Text style={styles.stateText}>نمایش اطلاعات، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+        </View>}
+        {contractId&&settlementFailed&&<View style={styles.emptyCard}>
+          <Text style={styles.stateText}>دریافت وضعیت تسویه عادی ناموفق بود.</Text>
+          <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
         </View>}
         {contractId&&lifecycle?.contractId===contractId&&<View style={styles.paymentCard}>
           <Text style={styles.emptyTitle}>پیشرفت قرارداد و کنترل‌های مالی</Text>

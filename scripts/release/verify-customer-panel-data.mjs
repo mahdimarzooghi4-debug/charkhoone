@@ -208,5 +208,6 @@ for(const lib of [wl,ml]){
  assert.equal(lib.parseFinancialLifecycle({...lifecycle,cancellationCompletedAtUtc:"2026-03-21T00:00:00Z"},tenantId),null);
  const cancelled={...lifecycle,role:"Owner",contractStatus:"Cancelled",cancellationSettlementStatus:"Completed",cancellationCompletedAtUtc:"2026-03-21T00:00:00Z"};
  assert.deepEqual(lib.parseFinancialLifecycle(cancelled,tenantId),cancelled);
+ assert.equal(lib.parseFinancialLifecycle({...cancelled,cancellationCompletedAtUtc:null},tenantId),null);
 }
 console.log("Role-safe lifecycle and cancellation progress: PASS");
