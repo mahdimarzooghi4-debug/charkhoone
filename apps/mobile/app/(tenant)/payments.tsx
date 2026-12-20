@@ -25,6 +25,7 @@ export default function PaymentsScreen() {
   const router = useRouter();
   const { contractId: rawContractId } = useLocalSearchParams<{ contractId?: string }>();
   const contractId = isContractFundingId(rawContractId) ? rawContractId.toLowerCase() : null;
+  const invalidContractSelection = rawContractId !== undefined && contractId === null;
   const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
   const [monthly,setMonthly]=useState<MonthlyProgress|null>(null);
   const [monthlyFailed,setMonthlyFailed]=useState(false);
@@ -60,14 +61,14 @@ export default function PaymentsScreen() {
   // Pagination only reloads role-scoped financial history, never settlement or funding.
   useEffect(()=>{
     setData(null);setFailed(false);
-    if(status!=="authenticated"||!accountReady)return;
+    if(status!=="authenticated"||!accountReady||invalidContractSelection)return;
     let active=true;
     const controller=new AbortController();
     getMobileFinancialActivity(apiRequest,page,controller.signal,contractId??undefined)
       .then(result=>{if(active)setData(result);})
       .catch(()=>{if(active&&!controller.signal.aborted)setFailed(true);});
     return ()=>{active=false;controller.abort();};
-  },[status,accountReady,apiRequest,page,contractId,retry]);
+  },[status,accountReady,apiRequest,page,contractId,invalidContractSelection,retry]);
 
   // Fixed contract evidence refreshes only on contract switch or an explicit retry.
   useEffect(()=>{
@@ -95,6 +96,15 @@ export default function PaymentsScreen() {
   const evidence = currentFunding?.role === "Tenant" ? currentFunding.contribution : currentFunding?.ownerSettlement;
   const activity = status === "authenticated" && data?.page === page ? data : null;
 
+  if (invalidContractSelection) return (
+    <SafeAreaView style={styles.safe}>
+      <AppHeader title="دریافت و پرداخت" />
+      <View style={styles.emptyCard}>
+        <Text style={styles.errorText}>شناسه قرارداد انتخاب‌شده معتبر نیست؛ سوابق سایر قراردادها نمایش داده نمی‌شود.</Text>
+        <AppButton onPress={()=>router.replace("/(tenant)/payments")}>مشاهده همه قراردادهای خودم</AppButton>
+      </View>
+    </SafeAreaView>
+  );
   return (
     <SafeAreaView style={styles.safe}>
       <AppHeader title="دریافت و پرداخت" />
