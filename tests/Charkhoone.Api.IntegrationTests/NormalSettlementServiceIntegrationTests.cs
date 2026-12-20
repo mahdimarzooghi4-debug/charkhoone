@@ -177,6 +177,58 @@ public sealed class NormalSettlementServiceIntegrationTests(CharkhooneApiFactory
     }
 
     [Fact]
+    public async Task ConfirmedAmountWithoutBankReference_RemainsUnknownUntilExactReferencedReply()
+    {
+        var now = DateTimeOffset.Parse("2026-09-18T18:00:00+00:00");
+        var fixture = await SeedCandidateAsync(now);
+        var bank = new RecordingBankReturnAdapter
+        {
+            Confirm = true,
+            OmitExternalReference = true,
+        };
+        var tenant = new RecordingTenantReturnAdapter();
+
+        var unresolved = await SettleAsync(fixture.ContractId, now, bank, tenant);
+        Assert.Equal(SettleNormalContractOutcome.Indeterminate, unresolved.Outcome);
+        Assert.NotNull(unresolved.Settlement);
+        Assert.Equal(NormalSettlementTransferStatus.Unknown, unresolved.Settlement!.BankPrincipalStatus);
+        Assert.Null(unresolved.Settlement.BankJournalEntryId);
+        Assert.Equal(0, tenant.CallCount);
+
+        await using (var db = CreateDbContext())
+        {
+            var external = await db.ExternalTransactions.AsNoTracking()
+                .SingleAsync(x => x.Id == unresolved.Settlement.BankExternalTransactionId);
+            Assert.Equal(ExternalTransactionStatus.Unknown, external.Status);
+            Assert.Equal("bank_principal_return_confirmation_mismatch", external.ReasonCode);
+            Assert.False(await db.JournalEntries.AnyAsync(x =>
+                x.ReferenceType == "NormalSettlement" && x.ReferenceId == unresolved.Settlement.Id));
+        }
+
+        bank.OmitExternalReference = false;
+        var completed = await SettleAsync(fixture.ContractId, now.AddMinutes(1), bank, tenant);
+        Assert.Equal(SettleNormalContractOutcome.Completed, completed.Outcome);
+        Assert.NotNull(completed.Settlement);
+        Assert.Equal(unresolved.Settlement.Id, completed.Settlement!.Id);
+        Assert.Equal(2, bank.CallCount);
+        Assert.Equal(1, tenant.CallCount);
+        Assert.Single(bank.Keys.Distinct());
+
+        var replay = await SettleAsync(fixture.ContractId, now.AddMinutes(2), bank, tenant);
+        Assert.Equal(SettleNormalContractOutcome.AlreadyCompleted, replay.Outcome);
+        Assert.Equal(2, bank.CallCount);
+        Assert.Equal(1, tenant.CallCount);
+
+        await using var verify = CreateDbContext();
+        Assert.Equal(LeaseContractStatus.Settled,
+            (await verify.LeaseContracts.AsNoTracking()
+                .SingleAsync(x => x.Id == fixture.ContractId)).Status);
+        Assert.Equal(1, await verify.AuditEvents.CountAsync(x =>
+            x.AggregateId == fixture.ContractId
+            && x.Action == "normal_settlement_financially_completed"));
+    }
+
+    [Fact]
     public async Task OpenMonthlyObligation_FailsClosed_BeforeCreatingExternalTransferEvidence()
     {
         var now = DateTimeOffset.Parse("2026-09-18T18:00:00+00:00");
@@ -401,6 +453,7 @@ public sealed class NormalSettlementServiceIntegrationTests(CharkhooneApiFactory
         public string Provider => "normal-settlement-test-bank";
         public bool Confirm { get; set; }
         public bool Fail { get; set; }
+        public bool OmitExternalReference { get; set; }
         public int CallCount { get; private set; }
         public List<string> Keys { get; } = [];
 
@@ -416,7 +469,8 @@ public sealed class NormalSettlementServiceIntegrationTests(CharkhooneApiFactory
                 : Confirm
                     ? new ExternalBankPrincipalReturnResponse(
                         ExternalNormalSettlementTransferStatus.Confirmed, Provider,
-                        request.ExpectedAmountRial, $"test-bank:{request.ContractId:D}")
+                        request.ExpectedAmountRial,
+                        OmitExternalReference ? null : $"test-bank:{request.ContractId:D}")
                     : new ExternalBankPrincipalReturnResponse(
                         ExternalNormalSettlementTransferStatus.Indeterminate, Provider,
                         ReasonCode: "test-unknown-result"));
