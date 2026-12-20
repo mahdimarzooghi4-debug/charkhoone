@@ -1,3 +1,4 @@
+import { parseCustomerSettlement } from "./customerSettlementData";
 import { confirmationId, parseFinalConfirmation } from "./finalConfirmationData";
 import { parseContractRegistration } from "./contractRegistrationData";
 import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
@@ -11,7 +12,7 @@ type CustomerEndpoint = "/api/v1/customer/contract-registration" | "/api/v1/cust
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
   `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}` |
-  `/api/v1/customer/contracts/${string}/funding-status` | `/api/v1/customer/contracts/${string}/final-confirmation` |
+  `/api/v1/customer/contracts/${string}/funding-status` | `/api/v1/customer/contracts/${string}/normal-settlement-status` | `/api/v1/customer/contracts/${string}/final-confirmation` |
   `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
   `/api/v1/mobile/membership/purchases/${string}/use`;
 
@@ -94,4 +95,11 @@ export async function readFinalConfirmation(contractId: string) {
   if (!confirmationId(contractId)) return { state:null, unauthorized:false };
   const response = await customerApi(`/api/v1/customer/contracts/${contractId}/final-confirmation`);
   return {state:response?.ok ? parseFinalConfirmation(await response.json().catch(()=>null),contractId) : null, unauthorized:response?.status===401};
+}
+
+export async function readCustomerSettlement(contractId:string) {
+  if(!confirmationId(contractId))return {state:null,unauthorized:false};
+  const response=await customerApi(`/api/v1/customer/contracts/${contractId}/normal-settlement-status`);
+  const payload:unknown=await response?.json().catch(()=>null);
+  return {state:response?.ok?parseCustomerSettlement(payload,contractId):null,unauthorized:response?.status===401};
 }

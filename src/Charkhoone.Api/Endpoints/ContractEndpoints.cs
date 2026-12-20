@@ -11,6 +11,8 @@ public static class ContractEndpoints
 {
     public static RouteGroupBuilder MapContractEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/customer/contracts/{id:guid}/normal-settlement-status", ReadCustomerSettlementAsync)
+            .RequireAuthorization().WithName("ReadCustomerNormalSettlementStatus");
         api.MapGet("/customer/contracts/{id:guid}/final-confirmation", ReadFinalConfirmationAsync)
             .RequireAuthorization().WithName("ReadCustomerFinalConfirmation");
         api.MapPost("/customer/contracts/{id:guid}/final-confirmation", RecordFinalConfirmationAsync)
@@ -64,6 +66,26 @@ public static class ContractEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return api;
+    }
+
+    // This is a read-only role-filtered projection. No settlement/reconciliation is started by viewing it.
+    private static async Task<IResult> ReadCustomerSettlementAsync(
+        Guid id, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        IContractReadService contracts, INormalSettlementService settlements, CancellationToken ct)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        var access = await contracts.GetAccessibleContractAsync(id, identity.UserId!.Value, ct);
+        if (access is null) return ContractNotFound();
+        var tenant = access.TenantUserId == identity.UserId!.Value;
+        var settlement = await settlements.GetAsync(id, ct);
+        return Results.Ok(new CustomerSettlementStatusResponse(
+            id, tenant ? "Tenant" : "Owner", access.Status.ToString(),
+            settlement is null ? "NotStarted" : settlement.BankPrincipalStatus.ToString(),
+            settlement is null || !tenant ? null : settlement.BankPrincipalAmountRial,
+            settlement is null || !tenant ? null : settlement.TenantResidualStatus.ToString(),
+            settlement is null || !tenant ? null : settlement.TenantResidualAmountRial,
+            settlement?.CompletedAtUtc));
     }
 
     private static async Task<IResult> ReadFinalConfirmationAsync(Guid id, ClaimsPrincipal principal,
@@ -656,3 +678,7 @@ public sealed record TenantArrearsReplenishmentResponse(
     decimal RemainingTenantContributionRial,
     string ExternalReference,
     DateTimeOffset ReplenishedAtUtc);
+
+public sealed record CustomerSettlementStatusResponse(Guid ContractId, string Role, string ContractStatus,
+    string BankReturnStatus, decimal? BankPrincipalRial, string? TenantResidualStatus, decimal? TenantResidualRial,
+    DateTimeOffset? CompletedAtUtc);

@@ -1,3 +1,4 @@
+import { parseCustomerSettlement } from "./customerSettlementData";
 import { confirmationId, confirmationRevision, confirmedResult, parseFinalConfirmation } from "./finalConfirmationData";
 import { parseContractRegistration, parseCustomerDraft } from "./contractRegistrationData";
 import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
@@ -246,4 +247,12 @@ export async function recordMobileFinalConfirmation(request:ApiRequest,contractI
   if(!confirmationId(contractId)||!confirmationRevision(revision))throw new Error("final_confirmation_identity_invalid");
   const result=await request<unknown>(`/api/v1/customer/contracts/${contractId}/final-confirmation`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true,revision})});
   if(!confirmedResult(result,contractId))throw new Error("final_confirmation_unconfirmed");
+}
+
+export async function getMobileCustomerSettlement(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/normal-settlement-status`,{cache:"no-store",signal});
+  const result=parseCustomerSettlement(payload,contractId);
+  if(!result)throw new Error("normal_settlement_status_invalid");
+  return result;
 }

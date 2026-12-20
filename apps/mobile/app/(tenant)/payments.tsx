@@ -3,9 +3,10 @@ import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
-import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus } from "@/api/mobileApi";
+import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement } from "@/api/mobileApi";
 import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel, type ContractFundingStatus } from "@/api/contractFundingData";
+import { settlementTransferLabel, type CustomerSettlement } from "@/api/customerSettlementData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
 
@@ -23,6 +24,7 @@ export default function PaymentsScreen() {
   const { contractId: rawContractId } = useLocalSearchParams<{ contractId?: string }>();
   const contractId = isContractFundingId(rawContractId) ? rawContractId.toLowerCase() : null;
   const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
+  const [settlement,setSettlement]=useState<CustomerSettlement|null>(null);
   const [fundingFailed, setFundingFailed] = useState(false);
   const { status, apiRequest } = useMobileAuth();
   const [page, setPage] = useState(1);
@@ -32,7 +34,7 @@ export default function PaymentsScreen() {
 
   useEffect(() => {
     setData(null); setFailed(false);
-    setFunding(null); setFundingFailed(false);
+    setFunding(null); setFundingFailed(false);setSettlement(null);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
       return;
@@ -45,6 +47,8 @@ export default function PaymentsScreen() {
       void getMobileFinancialActivity(apiRequest, page, controller.signal)
         .then(result => { if (active) setData(result); })
         .catch(() => { if (active) setFailed(true); });
+      if (contractId) void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
+        .then(result=>{if(active)setSettlement(result);}).catch(()=>{if(active)setFundingFailed(true);});
       if (contractId) void getMobileContractFundingStatus(apiRequest, contractId, controller.signal)
         .then(result => { if (active) setFunding(result); })
         .catch(() => { if (active) setFundingFailed(true); });
@@ -87,6 +91,16 @@ export default function PaymentsScreen() {
             </View> : null}
           </> : fundingFailed ? <><Text style={styles.emptyTitle}>دریافت وضعیت قرارداد ناموفق بود</Text><AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton></> : <Text style={styles.stateText}>در حال دریافت وضعیت مالی...</Text>}
         </View> : null}
+        {contractId && settlement?.contractId===contractId&&<View style={styles.paymentCard}>
+          <Text style={styles.emptyTitle}>پایان قرارداد و تسویه عادی</Text>
+          <Text style={styles.stateText}>وضعیت قرارداد: {contractLifecycleLabel(settlement.contractStatus)}</Text>
+          <Text style={styles.stateText}>بازگشت اصل منابع بانک: {settlementTransferLabel(settlement.bankReturnStatus)}</Text>
+          {settlement.role==="Tenant"&&settlement.bankPrincipalRial!==null&&<Text style={styles.stateText}>اصل منابع بانک: {localRial(settlement.bankPrincipalRial)}</Text>}
+          {settlement.role==="Tenant"&&settlement.tenantResidualStatus!==null&&<Text style={styles.stateText}>بازگشت مانده مستأجر: {settlementTransferLabel(settlement.tenantResidualStatus)}</Text>}
+          {settlement.role==="Tenant"&&settlement.tenantResidualRial!==null&&<Text style={styles.stateText}>مانده مستأجر: {localRial(settlement.tenantResidualRial)}</Text>}
+          {settlement.completedAtUtc&&<Text style={styles.stateText}>زمان تکمیل: {formatDue(settlement.completedAtUtc)}</Text>}
+          <Text style={styles.stateText}>نمایش اطلاعات، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+        </View>}
         {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}
         {failed && status === "authenticated" ? <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>دریافت سوابق ناموفق بود</Text>

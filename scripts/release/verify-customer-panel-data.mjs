@@ -175,3 +175,20 @@ for(const lib of [webFinal,mobileFinal]){
   assert.equal(lib.confirmedResult({outcome:"AlreadyConfirmed",contractId:tenantId},tenantId),true);
 }
 console.log("Shared current-version final confirmation: PASS");
+
+import * as ws from "../../apps/web/src/lib/customerSettlementData.ts";
+import * as ms from "../../apps/mobile/src/api/customerSettlementData.ts";
+const settlementStatus={contractId:tenantId,role:"Tenant",contractStatus:"SettlementPending",
+ bankReturnStatus:"Pending",bankPrincipalRial:"700000000",tenantResidualStatus:"Unknown",
+ tenantResidualRial:"200000000",completedAtUtc:null};
+for(const lib of [ws,ms]){
+ assert.deepEqual(lib.parseCustomerSettlement(settlementStatus,tenantId),settlementStatus);
+ assert.equal(lib.parseCustomerSettlement(settlementStatus,ownerId),null);
+ assert.equal(lib.parseCustomerSettlement({...settlementStatus,tenantResidualRial:200000000},tenantId),null);
+ assert.equal(lib.parseCustomerSettlement({...settlementStatus,completedAtUtc:"2026-03-21T00:00:00Z"},tenantId),null);
+ const ownerSettlement={...settlementStatus,role:"Owner",bankPrincipalRial:null,tenantResidualStatus:null,tenantResidualRial:null};
+ assert.deepEqual(lib.parseCustomerSettlement(ownerSettlement,tenantId),ownerSettlement);
+ assert.equal(lib.parseCustomerSettlement({...ownerSettlement,tenantResidualRial:"200000000"},tenantId),null);
+ assert.deepEqual(lib.parseCustomerSettlement({...ownerSettlement,bankReturnStatus:"NotStarted"},tenantId).bankReturnStatus,"NotStarted");
+}
+console.log("Role-safe normal settlement status: PASS");
