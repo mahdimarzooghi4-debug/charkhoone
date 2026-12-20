@@ -1,3 +1,4 @@
+import { parseMonthlyProgress } from "./monthlyProgressData";
 import { parseFinancialLifecycle } from "./financialLifecycleData";
 import { parseCustomerSettlement } from "./customerSettlementData";
 import { confirmationId, confirmationRevision, confirmedResult, parseFinalConfirmation } from "./finalConfirmationData";
@@ -264,4 +265,12 @@ export async function getMobileFinancialLifecycle(request:ApiRequest,contractId:
   const result=parseFinancialLifecycle(payload,contractId);
   if(!result)throw new Error("financial_lifecycle_invalid");
   return result;
+}
+
+export async function getMobileMonthlyProgress(request:ApiRequest,contractId:string,signal?:AbortSignal){
+ if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+ const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/monthly-progress`,{cache:"no-store",signal});
+ const result=parseMonthlyProgress(payload,contractId);
+ if(!result)throw new Error("monthly_progress_invalid");
+ return result;
 }

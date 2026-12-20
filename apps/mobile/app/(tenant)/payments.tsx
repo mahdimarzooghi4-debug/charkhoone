@@ -3,9 +3,10 @@ import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
-import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement, getMobileFinancialLifecycle } from "@/api/mobileApi";
+import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement, getMobileFinancialLifecycle, getMobileMonthlyProgress } from "@/api/mobileApi";
 import { financialStatusLabel, type FinancialActivityPage } from "@/api/financialActivityData";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel, type ContractFundingStatus } from "@/api/contractFundingData";
+import { obligationLabel, type MonthlyProgress } from "@/api/monthlyProgressData";
 import { cancellationLabel, type FinancialLifecycle } from "@/api/financialLifecycleData";
 import { settlementTransferLabel, type CustomerSettlement } from "@/api/customerSettlementData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
@@ -25,6 +26,8 @@ export default function PaymentsScreen() {
   const { contractId: rawContractId } = useLocalSearchParams<{ contractId?: string }>();
   const contractId = isContractFundingId(rawContractId) ? rawContractId.toLowerCase() : null;
   const [funding, setFunding] = useState<ContractFundingStatus | null>(null);
+  const [monthly,setMonthly]=useState<MonthlyProgress|null>(null);
+  const [monthlyFailed,setMonthlyFailed]=useState(false);
   const [lifecycle,setLifecycle]=useState<FinancialLifecycle|null>(null);
   const [lifecycleFailed,setLifecycleFailed]=useState(false);
   const [settlementFailed,setSettlementFailed]=useState(false);
@@ -38,7 +41,7 @@ export default function PaymentsScreen() {
 
   useEffect(() => {
     setData(null); setFailed(false);
-    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);setSettlementFailed(false);
+    setFunding(null); setFundingFailed(false);setSettlement(null);setLifecycle(null);setLifecycleFailed(false);setMonthly(null);setMonthlyFailed(false);setSettlementFailed(false);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login");
       return;
@@ -51,6 +54,8 @@ export default function PaymentsScreen() {
       void getMobileFinancialActivity(apiRequest, page, controller.signal)
         .then(result => { if (active) setData(result); })
         .catch(() => { if (active) setFailed(true); });
+      if(contractId) void getMobileMonthlyProgress(apiRequest,contractId,controller.signal)
+        .then(result=>{if(active)setMonthly(result);}).catch(()=>{if(active)setMonthlyFailed(true);});
       if(contractId) void getMobileFinancialLifecycle(apiRequest,contractId,controller.signal)
         .then(result=>{if(active)setLifecycle(result);}).catch(()=>{if(active)setLifecycleFailed(true);});
       if (contractId) void getMobileCustomerSettlement(apiRequest,contractId,controller.signal)
@@ -124,6 +129,25 @@ export default function PaymentsScreen() {
         </View>}
         {contractId&&lifecycleFailed&&<View style={styles.emptyCard}>
           <Text style={styles.stateText}>دریافت پیشرفت قرارداد ناموفق بود.</Text>
+          <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
+        </View>}
+        {contractId&&monthly?.contractId===contractId&&<View style={styles.paymentCard}>
+          <Text style={styles.emptyTitle}>وضعیت ماه‌به‌ماه تعهدات {monthly.role==="Tenant"?"مستأجر":"مالک"}</Text>
+          {monthly.months.length===0&&<Text style={styles.stateText}>تعهد ماهانه ثبت نشده است.</Text>}
+          {monthly.months.map(m=><View key={m.month} style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>ماه {m.month.toLocaleString("fa-IR")} — {obligationLabel(m.obligationStatus)}</Text>
+            <Text style={styles.stateText}>سررسید: {formatDue(m.dueAtUtc)}</Text>
+            {m.closedAtUtc&&<Text style={styles.stateText}>بسته‌شده: {formatDue(m.closedAtUtc)}</Text>}
+            {m.payments.length===0&&<Text style={styles.stateText}>دستور پرداخت مربوط به نقش شما ثبت نشده است.</Text>}
+            {m.payments.map(p=><View key={p.paymentInstructionId}>
+              <Text style={styles.stateText}>{localRial(p.amountRial)} — {financialStatusLabel(p.status)}</Text>
+              {p.requiresReconciliation&&<Text style={styles.errorText}>نیازمند تطبیق مالی</Text>}
+            </View>)}
+          </View>)}
+          <Text style={styles.stateText}>این گزارش، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+        </View>}
+        {contractId&&monthlyFailed&&<View style={styles.emptyCard}>
+          <Text style={styles.stateText}>دریافت وضعیت ماهانه ناموفق بود.</Text>
           <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
         </View>}
         {!activity && !failed ? <Text style={styles.stateText}>در حال دریافت سوابق...</Text> : null}

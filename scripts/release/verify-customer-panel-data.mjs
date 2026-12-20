@@ -211,3 +211,19 @@ for(const lib of [wl,ml]){
  assert.equal(lib.parseFinancialLifecycle({...cancelled,cancellationCompletedAtUtc:null},tenantId),null);
 }
 console.log("Role-safe lifecycle and cancellation progress: PASS");
+
+import * as wm from "../../apps/web/src/lib/monthlyProgressData.ts";
+import * as mm from "../../apps/mobile/src/api/monthlyProgressData.ts";
+const monthly={contractId:tenantId,role:"Tenant",contractStatus:"Active",months:[
+ {month:1,dueAtUtc:"2026-03-21T00:00:00Z",obligationStatus:"Open",closedAtUtc:null,
+ payments:[{paymentInstructionId:ownerId,status:"Unknown",amountRial:"90071992547409930",requiresReconciliation:true}]},
+ {month:2,dueAtUtc:"2026-04-21T00:00:00Z",obligationStatus:"Covered",closedAtUtc:"2026-04-22T00:00:00Z",payments:[]}
+]};
+for(const lib of [wm,mm]){
+ assert.deepEqual(lib.parseMonthlyProgress(monthly,tenantId),monthly);
+ assert.equal(lib.parseMonthlyProgress(monthly,ownerId),null);
+ assert.equal(lib.parseMonthlyProgress({...monthly,months:[monthly.months[1],monthly.months[0]]},tenantId),null);
+ assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],requiresReconciliation:false}]}]},tenantId),null);
+ assert.equal(lib.parseMonthlyProgress({...monthly,months:[{...monthly.months[0],payments:[{...monthly.months[0].payments[0],amountRial:90071992547409930}]}]},tenantId),null);
+}
+console.log("Role-safe monthly contract progress: PASS");

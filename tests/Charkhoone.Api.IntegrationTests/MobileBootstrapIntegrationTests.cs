@@ -523,6 +523,30 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
             Assert.Empty(emptyHistory.RootElement.GetProperty("items").EnumerateArray());
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/v1/customer/financial-activity")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/customer/financial-activity?page=0")).StatusCode);
+            var monthlyPath = $"/api/v1/customer/contracts/{contractId:D}/monthly-progress";
+            Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(monthlyPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(monthlyPath)).StatusCode);
+            using (var tenantMonthlyResponse = await client.GetAsync(monthlyPath))
+            using (var ownerMonthlyResponse = await ownerClient.GetAsync(monthlyPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, tenantMonthlyResponse.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, ownerMonthlyResponse.StatusCode);
+                using var tenantMonths = JsonDocument.Parse(await tenantMonthlyResponse.Content.ReadAsStringAsync());
+                using var ownerMonths = JsonDocument.Parse(await ownerMonthlyResponse.Content.ReadAsStringAsync());
+                Assert.Equal("Tenant", tenantMonths.RootElement.GetProperty("role").GetString());
+                Assert.Equal("Owner", ownerMonths.RootElement.GetProperty("role").GetString());
+                Assert.DoesNotContain("private-", tenantMonths.RootElement.GetRawText());
+                Assert.DoesNotContain("private-", ownerMonths.RootElement.GetRawText());
+                var tenantRows = tenantMonths.RootElement.GetProperty("months").EnumerateArray().ToArray();
+                var ownerRows = ownerMonths.RootElement.GetProperty("months").EnumerateArray().ToArray();
+                Assert.Equal(tenantRows.Length, ownerRows.Length);
+                Assert.Contains(tenantRows, row => row.GetProperty("payments").EnumerateArray()
+                    .Any(p => p.GetProperty("paymentInstructionId").GetGuid() == bankPaymentId));
+                Assert.DoesNotContain(tenantRows, row => row.GetProperty("payments").EnumerateArray()
+                    .Any(p => p.GetProperty("paymentInstructionId").GetGuid() == paymentId));
+                Assert.Contains(ownerRows, row => row.GetProperty("payments").EnumerateArray()
+                    .Any(p => p.GetProperty("paymentInstructionId").GetGuid() == paymentId));
+            }
             var lifecyclePath = $"/api/v1/customer/contracts/{contractId:D}/financial-lifecycle";
             Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync(lifecyclePath)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync(lifecyclePath)).StatusCode);

@@ -24,6 +24,12 @@ public static class CustomerFinancialActivityEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+        api.MapGet("/customer/contracts/{contractId:guid}/monthly-progress", ReadMonthlyProgressAsync)
+            .RequireAuthorization().WithName("GetCustomerContractMonthlyProgress")
+            .Produces<CustomerMonthlyProgress>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         api.MapGet("/customer/contracts/{contractId:guid}/financial-lifecycle", ReadFinancialLifecycleAsync)
             .RequireAuthorization()
             .WithName("GetCustomerContractFinancialLifecycle")
@@ -94,6 +100,63 @@ public static class CustomerFinancialActivityEndpoints
             row.Status.ToString(), row.UpdatedAtUtc)).ToArray();
         return Results.Ok(new CustomerFinancialActivityPage(page, pageSize, rows.Count > pageSize, items));
     }
+    // Role-specific recorded monthly obligations with no provider or beneficiary identifiers.
+    // Unknown external results remain explicitly unresolved, even if a payment instruction appears successful.
+    private static async Task<IResult> ReadMonthlyProgressAsync(
+        Guid contractId, ClaimsPrincipal principal, IUserIdentityLookup lookup,
+        CharkhooneDbContext db, CancellationToken ct)
+    {
+        var subject = principal.FindFirst("sub")?.Value?.Trim();
+        if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
+        var userId = await lookup.FindInternalUserIdAsync(subject, ct);
+        if (userId is null) return Results.Forbid();
+
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var contract = await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contractId && (x.TenantUserId == userId.Value || x.OwnerUserId == userId.Value), ct);
+        if (contract is null) return Results.NotFound();
+        var tenant = contract.TenantUserId == userId.Value;
+        var months = await db.MonthlyObligations.AsNoTracking()
+            .Where(x => x.ContractId == contractId)
+            .OrderBy(x => x.ContractMonthNumber)
+            .Select(x => new { x.Id, x.ContractMonthNumber, x.DueAtUtc, x.Status, x.ClosedAtUtc })
+            .ToListAsync(ct);
+        var obligationIds = months.Select(x => x.Id).ToArray();
+        var payments = await (
+            from component in db.MonthlyObligationComponents.AsNoTracking()
+            join payment in db.PaymentInstructions.AsNoTracking()
+                on component.PaymentInstructionId equals payment.Id
+            where obligationIds.Contains(component.MonthlyObligationId)
+                && payment.ObligationId == component.MonthlyObligationId
+                && (tenant ? component.Kind == MonthlyObligationComponentKind.BankInterest
+                           : component.Kind == MonthlyObligationComponentKind.OwnerPayment)
+            select new { component.MonthlyObligationId, payment.Id, payment.Status, payment.AmountRial })
+            .ToListAsync(ct);
+        var paymentIds = payments.Select(x => x.Id).ToArray();
+        var unknownPaymentIds = await db.ExternalTransactions.AsNoTracking()
+            .Where(x => x.AggregateType == "PaymentInstruction" && paymentIds.Contains(x.AggregateId)
+                && x.Status == ExternalTransactionStatus.Unknown)
+            .Select(x => x.AggregateId).Distinct().ToListAsync(ct);
+        var unknownSet = unknownPaymentIds.ToHashSet();
+        var byMonth = payments.GroupBy(x => x.MonthlyObligationId)
+            .ToDictionary(x => x.Key, x => x.ToArray());
+        var result = months.Select(month =>
+        {
+            var components = byMonth.TryGetValue(month.Id, out var matches) ? matches : [];
+            return new CustomerMonthlyProgressItem(
+                month.ContractMonthNumber, month.DueAtUtc, month.Status.ToString(),
+                month.ClosedAtUtc,
+                components.Select(x => new CustomerMonthlyPaymentStatus(
+                    x.Id, x.Status.ToString(),
+                    x.AmountRial.ToString("0.############################", CultureInfo.InvariantCulture),
+                    x.Status is PaymentInstructionStatus.Unknown or PaymentInstructionStatus.ReconciliationRequired
+                        || unknownSet.Contains(x.Id))).ToArray());
+        }).ToArray();
+        await snapshot.CommitAsync(ct);
+        return Results.Ok(new CustomerMonthlyProgress(
+            contractId, tenant ? "Tenant" : "Owner", contract.Status.ToString(), result));
+    }
+
     // A snapshot of recorded funding and cancellation receipts, not an instruction
     // to collect funds or transfer money. Return only the current party's data.
     // Recorded evidence only: neither maturity eligibility nor a promise of transfer.
@@ -135,7 +198,10 @@ public static class CustomerFinancialActivityEndpoints
                 && (tenant ? component.Kind == MonthlyObligationComponentKind.BankInterest
                            : component.Kind == MonthlyObligationComponentKind.OwnerPayment)
                 && (payment.Status == PaymentInstructionStatus.Unknown
-                    || payment.Status == PaymentInstructionStatus.ReconciliationRequired)
+                    || payment.Status == PaymentInstructionStatus.ReconciliationRequired
+                    || db.ExternalTransactions.AsNoTracking().Any(external =>
+                        external.AggregateType == "PaymentInstruction" && external.AggregateId == payment.Id
+                        && external.Status == ExternalTransactionStatus.Unknown))
             select payment.Id).Distinct().CountAsync(ct);
 
         await snapshot.CommitAsync(ct);
@@ -297,3 +363,11 @@ public sealed record CustomerContractFinancialLifecycle(
     int OwnPaymentsAwaitingReconciliationCount,
     int UnresolvedCoverageCount, int OpenLostFundReturnCount,
     string? CancellationSettlementStatus, DateTimeOffset? CancellationCompletedAtUtc);
+
+public sealed record CustomerMonthlyProgress(
+    Guid ContractId, string Role, string ContractStatus, IReadOnlyList<CustomerMonthlyProgressItem> Months);
+public sealed record CustomerMonthlyProgressItem(
+    int Month, DateTimeOffset DueAtUtc, string ObligationStatus, DateTimeOffset? ClosedAtUtc,
+    IReadOnlyList<CustomerMonthlyPaymentStatus> Payments);
+public sealed record CustomerMonthlyPaymentStatus(
+    Guid PaymentInstructionId, string Status, string AmountRial, bool RequiresReconciliation);

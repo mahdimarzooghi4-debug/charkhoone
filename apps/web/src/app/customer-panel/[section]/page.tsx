@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
-import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, readCustomerSettlement, readFinancialLifecycle, faCount, faDate, toman } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, readCustomerSettlement, readFinancialLifecycle, readMonthlyProgress, faCount, faDate, toman } from "@/lib/customerPanelApi";
 import { fundingStatusLabel, isContractFundingId, arrearsStatusLabel, contractLifecycleLabel } from "@/lib/contractFundingData";
 import { confirmationId } from "@/lib/finalConfirmationData";
+import { obligationLabel } from "@/lib/monthlyProgressData";
 import { cancellationLabel } from "@/lib/financialLifecycleData";
 import { settlementTransferLabel } from "@/lib/customerSettlementData";
 import { FinalConfirmationForm } from "./FinalConfirmationForm";
@@ -74,6 +75,24 @@ async function FinalConfirmationCard({contractId}:{contractId:string}) {
       <p>{!state.enabled?"ثبت تأیید نهایی هنوز فعال نشده است.":state.selfConfirmed?"تأیید شما ثبت شده؛ وضعیت فعال‌سازی از سامانه خوانده می‌شود.":"قرارداد هنوز آماده تأیید نهایی نیست."}</p>}
     <a href="/user/contracts">بازگشت به قراردادها</a>
   </section>;
+}
+async function CustomerMonthlyProgressCard({contractId}:{contractId:string}){
+ const {state,unauthorized}=await readMonthlyProgress(contractId);
+ if(unauthorized)redirect("/login");
+ if(!state)return <p role="status">{emptyMessage}</p>;
+ return <article className={paymentStyles.overviewCard}>
+  <h2>وضعیت ماه‌به‌ماه تعهدات {state.role==="Tenant"?"مستأجر":"مالک"}</h2>
+  {!state.months.length&&<p>تعهد ماهانه‌ای ثبت نشده است.</p>}
+  <ol>{state.months.map(m=><li key={m.month}>
+    <strong>ماه {faCount(m.month)}</strong> — {faDate(m.dueAtUtc)} — {obligationLabel(m.obligationStatus)}
+    {m.closedAtUtc&&<small> · بسته‌شده: {faDate(m.closedAtUtc)}</small>}
+    {m.payments.length?<ul>{m.payments.map(p=><li key={p.paymentInstructionId}>
+       {toman(p.amountRial)} — {statusLabel(p.status)}
+       {p.requiresReconciliation&&<strong> · نیازمند تطبیق مالی</strong>}
+    </li>)}</ul>:<small> · دستور پرداخت مربوط به نقش شما ثبت نشده است.</small>}
+  </li>)}</ol>
+  <small>این داده‌ها گزارش وضعیت هستند و دریافت یا انتقال وجه ایجاد نمی‌کنند.</small>
+ </article>;
 }
 async function CustomerLifecycleCard({contractId}:{contractId:string}) {
   const {state,unauthorized}=await readFinancialLifecycle(contractId);
@@ -205,7 +224,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></> : dashboardResult.dashboard ?
       <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} /></> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;
