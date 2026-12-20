@@ -82,9 +82,9 @@ public static class ContractEndpoints
         return Results.Ok(new CustomerSettlementStatusResponse(
             id, tenant ? "Tenant" : "Owner", access.Status.ToString(),
             settlement is null ? "NotStarted" : settlement.BankPrincipalStatus.ToString(),
-            settlement is null || !tenant ? null : settlement.BankPrincipalAmountRial,
+            settlement is null || !tenant ? null : settlement.BankPrincipalAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
             settlement is null || !tenant ? null : settlement.TenantResidualStatus.ToString(),
-            settlement is null || !tenant ? null : settlement.TenantResidualAmountRial,
+            settlement is null || !tenant ? null : settlement.TenantResidualAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
             settlement?.CompletedAtUtc));
     }
 
@@ -680,5 +680,5 @@ public sealed record TenantArrearsReplenishmentResponse(
     DateTimeOffset ReplenishedAtUtc);
 
 public sealed record CustomerSettlementStatusResponse(Guid ContractId, string Role, string ContractStatus,
-    string BankReturnStatus, decimal? BankPrincipalRial, string? TenantResidualStatus, decimal? TenantResidualRial,
+    string BankReturnStatus, string? BankPrincipalRial, string? TenantResidualStatus, string? TenantResidualRial,
     DateTimeOffset? CompletedAtUtc);

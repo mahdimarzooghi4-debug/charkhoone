@@ -6,7 +6,7 @@ export type CustomerSettlement = {
 const guid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const statuses=new Set(["NotStarted","Pending","Unknown","Failed","Succeeded","Confirmed","NotRequired"]);
 const contractStates=new Set(["Draft","AwaitingFunding","AwaitingCompletion","Active","SettlementPending","Settled","CancellationPending","Cancelled"]);
-const money=(v:unknown):v is string=>typeof v==="string"&&/^\\d{1,40}(?:\\.\\d{1,28})?$/.test(v);
+const money=(v:unknown):v is string=>typeof v==="string"&&/^\d{1,40}(?:\.\d{1,28})?$/.test(v);
 export function parseCustomerSettlement(value:unknown,contractId:string):CustomerSettlement|null {
   if(typeof value!=="object"||value===null||Array.isArray(value))return null;
   const v=value as Record<string,unknown>;
