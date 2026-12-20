@@ -716,8 +716,8 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                 var contractRow = await db.LeaseContracts.SingleAsync(x => x.Id == contractId);
                 var normalRow = await db.NormalSettlements.SingleAsync(x => x.Id == normalId);
                 contractRow.Status = LeaseContractStatus.Settled;
-                normalRow.BankPrincipalStatus = NormalSettlementTransferStatus.Confirmed;
-                normalRow.TenantResidualStatus = NormalSettlementTransferStatus.Confirmed;
+                normalRow.BankPrincipalStatus = NormalSettlementTransferStatus.Succeeded;
+                normalRow.TenantResidualStatus = NormalSettlementTransferStatus.Succeeded;
                 normalRow.CompletedAtUtc = now.AddMinutes(1);
                 normalRow.UpdatedAtUtc = now.AddMinutes(1);
                 await db.SaveChangesAsync();
@@ -731,8 +731,8 @@ public sealed class MobileBootstrapIntegrationTests(CharkhooneApiFactory factory
                 using var ownerDoc = JsonDocument.Parse(await completedOwner.Content.ReadAsStringAsync());
                 Assert.Equal("Settled", tenantDoc.RootElement.GetProperty("contractStatus").GetString());
                 Assert.Equal("Settled", ownerDoc.RootElement.GetProperty("contractStatus").GetString());
-                Assert.Equal("Confirmed", tenantDoc.RootElement.GetProperty("bankReturnStatus").GetString());
-                Assert.Equal("Confirmed", tenantDoc.RootElement.GetProperty("tenantResidualStatus").GetString());
+                Assert.Equal("Succeeded", tenantDoc.RootElement.GetProperty("bankReturnStatus").GetString());
+                Assert.Equal("Succeeded", tenantDoc.RootElement.GetProperty("tenantResidualStatus").GetString());
                 Assert.Equal(now.AddMinutes(1), tenantDoc.RootElement.GetProperty("completedAtUtc").GetDateTimeOffset());
                 Assert.Equal(now.AddMinutes(1), ownerDoc.RootElement.GetProperty("completedAtUtc").GetDateTimeOffset());
                 Assert.Equal(JsonValueKind.Null, ownerDoc.RootElement.GetProperty("bankPrincipalRial").ValueKind);
