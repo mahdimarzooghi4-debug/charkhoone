@@ -1,6 +1,7 @@
 """Fail-closed tests for the customer OTP production admission check."""
 import base64
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,18 @@ spec.loader.exec_module(preflight)
 
 
 class CustomerOtpPreflightTests(unittest.TestCase):
+    def test_required_keys_match_both_compose_overlays(self):
+        root = Path(__file__).resolve().parents[1]
+        overlays = [
+            root / "deploy/compose.customer-otp.yaml",
+            root / "deploy/keycloak/compose.customer-otp.yaml",
+        ]
+        referenced = set()
+        for overlay in overlays:
+            source = overlay.read_text()
+            referenced.update(re.findall(r"\\$\\{(CHARKHOONE_[A-Z0-9_]+):\\?", source))
+        self.assertEqual(referenced, set(preflight.REQUIRED))
+
     def test_missing_bindings_fail_closed(self):
         issues = preflight.validate({})
         self.assertIn("MISSING CHARKHOONE_OTP_BRIDGE_AUDIENCE", issues)
