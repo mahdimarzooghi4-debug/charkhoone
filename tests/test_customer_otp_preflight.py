@@ -23,7 +23,7 @@ class CustomerOtpPreflightTests(unittest.TestCase):
         referenced = set()
         for overlay in overlays:
             source = overlay.read_text()
-            referenced.update(re.findall(r"\\$\\{(CHARKHOONE_[A-Z0-9_]+):\\?", source))
+            referenced.update(re.findall(r"\$\{(CHARKHOONE_[A-Z0-9_]+):\?", source))
         self.assertEqual(referenced, set(preflight.REQUIRED))
 
     def test_missing_bindings_fail_closed(self):
