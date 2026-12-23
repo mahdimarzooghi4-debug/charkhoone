@@ -1,0 +1,30 @@
+name: customer-otp-preflight
+
+on:
+  pull_request:
+    branches:
+      - feat/web-customer-otp
+    paths:
+      - "scripts/identity/customer-otp-preflight.py"
+      - "tests/test_customer_otp_preflight.py"
+      - ".github/workflows/customer-otp-preflight.yml"
+  push:
+    branches:
+      - "fix/customer-otp-*"
+    paths:
+      - "scripts/identity/customer-otp-preflight.py"
+      - "tests/test_customer_otp_preflight.py"
+      - ".github/workflows/customer-otp-preflight.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  otp-preflight-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Python syntax
+        run: python3 -m py_compile scripts/identity/customer-otp-preflight.py tests/test_customer_otp_preflight.py
+      - name: Execute fail-closed unit tests
+        run: python3 -m unittest discover -s tests -p test_customer_otp_preflight.py -v
