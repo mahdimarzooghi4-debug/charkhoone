@@ -9,6 +9,7 @@ import base64
 import binascii
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 REQUIRED = (
@@ -80,6 +81,24 @@ def validate(values: dict[str, str], artifact: Path | None = None) -> list[str]:
             issues.append("INVALID CHARKHOONE_OTP_PROVIDER_JAR (absolute path required)")
         elif not jar.is_file() or jar.stat().st_size == 0:
             issues.append("MISSING OTP JAR artifact (build and review before deployment)")
+    if configured_jar and Path(configured_jar).is_absolute():
+        jar = artifact if artifact is not None else Path(configured_jar)
+        if jar.is_file() and jar.stat().st_size:
+            try:
+                with zipfile.ZipFile(jar) as archive:
+                    names = set(archive.namelist())
+                    providers = (
+                        "META-INF/services/org.keycloak.authentication.AuthenticatorFactory",
+                        "META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory",
+                        "META-INF/services/org.keycloak.authentication.RequiredActionFactory",
+                        "META-INF/services/org.keycloak.protocol.ProtocolMapper",
+                    )
+                    if any(name not in names for name in providers) or not any(
+                        name.endswith("/OtpLoginAuthenticator.class") for name in names
+                    ):
+                        issues.append("INVALID OTP JAR (missing required SPI registrations/classes)")
+            except (OSError, zipfile.BadZipFile):
+                issues.append("INVALID OTP JAR (not a readable Java archive)")
     return issues
 
 
