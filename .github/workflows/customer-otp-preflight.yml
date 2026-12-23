@@ -11,6 +11,9 @@ on:
       - "tests/test_customer_otp_edge_smoke.py"
       - "scripts/identity/customer-otp-compose-admission.py"
       - "tests/test_customer_otp_compose_admission.py"
+      - "apps/mobile/src/auth/authorizationCodeGuard.ts"
+      - "apps/mobile/src/auth/MobileAuthProvider.tsx"
+      - "apps/mobile/tests/authorization-code-guard.test.mjs"
       - ".github/workflows/customer-otp-preflight.yml"
   push:
     branches:
@@ -32,3 +35,13 @@ jobs:
         run: python3 -m py_compile scripts/identity/customer-otp-preflight.py tests/test_customer_otp_preflight.py scripts/identity/customer-otp-edge-smoke.py tests/test_customer_otp_edge_smoke.py scripts/identity/customer-otp-compose-admission.py tests/test_customer_otp_compose_admission.py
       - name: Execute fail-closed unit tests
         run: python3 -m unittest discover -s tests -p "test_customer_otp_*.py" -v
+
+  mobile-oidc-callback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.1
+      - name: Check tenant app OAuth callback state binding
+        run: node --experimental-strip-types --test apps/mobile/tests/authorization-code-guard.test.mjs
