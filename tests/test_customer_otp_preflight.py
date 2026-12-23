@@ -4,6 +4,7 @@ import importlib.util
 import re
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/identity/customer-otp-preflight.py"
@@ -57,7 +58,17 @@ class CustomerOtpPreflightTests(unittest.TestCase):
                 "CHARKHOONE_OTP_PROVIDER_JAR": str(jar),
             })
             self.assertTrue(any("OTP JAR artifact" in i for i in preflight.validate(values)))
-            jar.write_bytes(b"test-artifact-not-a-real-jar")
+            jar.write_bytes(b"not-a-real-jar")
+            self.assertTrue(any("INVALID OTP JAR" in i for i in preflight.validate(values)))
+            with zipfile.ZipFile(jar, "w") as archive:
+                for service in (
+                    "META-INF/services/org.keycloak.authentication.AuthenticatorFactory",
+                    "META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory",
+                    "META-INF/services/org.keycloak.authentication.RequiredActionFactory",
+                    "META-INF/services/org.keycloak.protocol.ProtocolMapper",
+                ):
+                    archive.writestr(service, "fixture")
+                archive.writestr("ir/charkhoone/identity/OtpLoginAuthenticator.class", b"fixture")
             self.assertEqual([], preflight.validate(values))
 
     def test_mobile_requires_same_issuer_and_public_client(self):
