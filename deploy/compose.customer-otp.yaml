@@ -1,0 +1,71 @@
+# Opt-in overlay, NOT part of normal release or admin deployment.
+services:
+  api:
+    environment:
+      IdentityOtp__Enabled: "true"
+      IdentityOtp__BridgeAudience: ${CHARKHOONE_OTP_BRIDGE_AUDIENCE:?set dedicated bridge audience}
+      IdentityOtp__ServiceClient: ${CHARKHOONE_OTP_SERVICE_CLIENT:?set dedicated issuer service client}
+      IdentityOtp__ServiceSubject: ${CHARKHOONE_OTP_SERVICE_SUBJECT:?set exact Keycloak service subject}
+      IdentityOtp__Realm: charkhoone
+      IdentityOtp__AllowedClients: charkhoone-customer-web
+      IdentityOtp__EvidenceClient: ${CHARKHOONE_OTP_EVIDENCE_CLIENT:?set separate evidence client}
+      IdentityOtp__EvidenceSecret: ${CHARKHOONE_OTP_EVIDENCE_SECRET:?set evidence secret}
+      IdentityOtp__CustomerRoleId: ${CHARKHOONE_OTP_CUSTOMER_ROLE_ID:?set exact customer role ID}
+      IdentityOtp__AllowedRoleIds: ${CHARKHOONE_OTP_ALLOWED_ROLE_IDS:?set reviewed effective role IDs}
+      IdentityOtp__ConnectionString: ${CHARKHOONE_OTP_CONNECTION:?set dedicated OTP database connection}
+      IdentityOtp__MacKeyId: ${CHARKHOONE_OTP_MAC_KEY_ID:?set OTP MAC key identity}
+      IdentityOtp__MacKeyBase64: ${CHARKHOONE_OTP_MAC_KEY_BASE64:?set 256-bit or longer MAC secret}
+      IdentityMessaging__Mode: SmsIr
+      IdentityMessaging__SmsIr__ApiKey: ${CHARKHOONE_SMSIR_API_KEY:?set approved SMS.ir key}
+      IdentityMessaging__SmsIr__TemplateId: ${CHARKHOONE_SMSIR_TEMPLATE_ID:?set approved SMS.ir template}
+  web:
+    environment:
+      CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED: "true"
+    networks:
+      default: {}
+      customer-auth: {}
+  customer-auth:
+    image: ${CHARKHOONE_OAUTH2_PROXY_IMAGE:?set immutable OAuth2 Proxy image}
+    restart: unless-stopped
+    command:
+      - --provider=oidc
+      - --oidc-issuer-url=${CHARKHOONE_CUSTOMER_OIDC_ISSUER:?set HTTPS Keycloak realm}
+      - --client-id=charkhoone-customer-web
+      - --redirect-url=https://char-khoone.ir/customer-auth/callback
+      - --proxy-prefix=/customer-auth
+      - --scope=openid profile
+      - --oidc-email-claim=preferred_username
+      - --email-domain=*
+      - --upstream=http://web:3000/
+      - --reverse-proxy=true
+      - --pass-access-token=true
+      - --pass-authorization-header=false
+      - --code-challenge-method=S256
+      - --insecure-oidc-skip-nonce=false
+      - --skip-provider-button=true
+      - --cookie-name=__Host-charkhoone_customer
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=24h
+      - --cookie-refresh=1m
+      - --backend-logout-url=${CHARKHOONE_CUSTOMER_OIDC_ISSUER:?set HTTPS Keycloak realm}/protocol/openid-connect/logout?id_token_hint={id_token}
+      - --trusted-proxy-ip=172.16.0.0/12
+      - --request-logging=false
+    environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ${CHARKHOONE_CUSTOMER_WEB_CLIENT_SECRET:?set dedicated customer client secret}
+      OAUTH2_PROXY_COOKIE_SECRET: ${CHARKHOONE_CUSTOMER_COOKIE_SECRET:?set independent 32-byte cookie secret}
+    expose:
+      - "4180"
+    networks:
+      - customer-auth
+  nginx:
+    depends_on:
+      - customer-auth
+    volumes:
+      - ./nginx/customer-routes.conf:/etc/nginx/customer-routes/otp.conf:ro
+    networks:
+      customer-auth: {}
+networks:
+  customer-auth:
+    name: charkhoone-customer-auth

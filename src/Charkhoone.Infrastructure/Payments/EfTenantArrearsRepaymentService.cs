@@ -63,7 +63,7 @@ public sealed class EfTenantArrearsRepaymentService(
                 return Empty(ReconcileTenantArrearsRepaymentOutcome.InvalidState);
             }
 
-            var quoteResult = await BuildQuoteAsync(contract.Id, occurredAtUtc, cancellationToken);
+            var quoteResult = await BuildQuoteAsync(dbContext, contract.Id, occurredAtUtc, cancellationToken);
             if (!quoteResult.IsValid)
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -298,6 +298,7 @@ public sealed class EfTenantArrearsRepaymentService(
             if (hasBasicConfirmation)
             {
                 var confirmedQuoteResult = await BuildQuoteAsync(
+                    dbContext,
                     contractId,
                     succeededAtUtc!.Value,
                     cancellationToken);
@@ -412,7 +413,42 @@ public sealed class EfTenantArrearsRepaymentService(
             replenishment);
     }
 
-    private async Task<QuoteBuildResult> BuildQuoteAsync(
+
+    // Same exact quote engine as repayment. Accounts are never charged or
+    // contacted by this read path; pending external attempts suppress a new quote.
+    public static async Task<CustomerArrearsReadView> ReadCustomerArrearsAsync(
+        CharkhooneDbContext dbContext, Guid contractId, Guid tenantId, DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var contract = await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contractId && x.TenantUserId == tenantId, cancellationToken);
+        if (contract is null) return new("Unavailable", null, null, null, null, null, null);
+        var delinquency = await dbContext.ContractDelinquencies.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ContractId == contractId, cancellationToken);
+        CustomerArrearsReadView State(string status) =>
+            new(status, delinquency?.ConsecutiveMissedMonths, delinquency?.CancellationRequired, null, null, null, null);
+        if (delinquency?.CancellationRequired == true ||
+            contract.Status is LeaseContractStatus.CancellationPending or LeaseContractStatus.Cancelled)
+            return State("CancellationRequired");
+        if (contract.Status != LeaseContractStatus.Active) return State("NotActive");
+        var pending = await dbContext.ExternalTransactions.AsNoTracking().AnyAsync(x =>
+            x.AggregateType == AggregateType && x.AggregateId == contractId && x.OperationType == OperationType &&
+            (x.Status == ExternalTransactionStatus.Pending || x.Status == ExternalTransactionStatus.Unknown ||
+                x.Status == ExternalTransactionStatus.Succeeded) &&
+            !dbContext.TenantContributionReplenishments.Any(r => r.ExternalTransactionId == x.Id), cancellationToken);
+        if (pending) return State("AwaitingReconciliation");
+        if (!await dbContext.TenantContributions.AsNoTracking().AnyAsync(x => x.ContractId == contractId, cancellationToken))
+            return State("Unavailable");
+
+        var result = await BuildQuoteAsync(dbContext, contractId, now, cancellationToken);
+        if (!result.IsValid) return State("Unavailable");
+        if (result.Quote is null) return State("NoArrears");
+        return new("Available", delinquency?.ConsecutiveMissedMonths, delinquency?.CancellationRequired,
+            result.Quote.PrincipalRial, result.Quote.LostFundReturnRial, result.Quote.TotalRial, now);
+    }
+
+    private static async Task<QuoteBuildResult> BuildQuoteAsync(
+        CharkhooneDbContext dbContext,
         Guid contractId,
         DateTimeOffset quoteAtUtc,
         CancellationToken cancellationToken)
@@ -616,3 +652,6 @@ public sealed class EfTenantArrearsRepaymentService(
         public static QuoteBuildResult Invalid { get; } = new(false, null);
     }
 }
+
+public sealed record CustomerArrearsReadView(string Status, int? ConsecutiveMissedMonths, bool? CancellationRequired,
+    decimal? PrincipalRial, decimal? LostFundReturnRial, decimal? TotalRial, DateTimeOffset? QuoteAtUtc);

@@ -1,8 +1,12 @@
+using System.Data;
 using System.Security.Claims;
+using Charkhoone.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Application.Payments;
+using Charkhoone.Infrastructure.Contracts;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -10,6 +14,14 @@ public static class ContractEndpoints
 {
     public static RouteGroupBuilder MapContractEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/customer/contracts/{id:guid}/normal-settlement-status", ReadCustomerSettlementAsync)
+            .RequireAuthorization().WithName("ReadCustomerNormalSettlementStatus");
+        api.MapGet("/customer/contracts/{id:guid}/final-confirmation", ReadFinalConfirmationAsync)
+            .RequireAuthorization().WithName("ReadCustomerFinalConfirmation");
+        api.MapPost("/customer/contracts/{id:guid}/final-confirmation", RecordFinalConfirmationAsync)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
+            .WithName("RecordCustomerFinalConfirmation");
+
         api.MapGet("/contracts/{id:guid}", GetContractAsync)
             .RequireAuthorization()
             .WithName("GetContract")
@@ -57,6 +69,63 @@ public static class ContractEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return api;
+    }
+
+    // A single repeatable-read snapshot binds identity, contract status and
+    // settlement record. Never invoke an external bank or mutate settlement state.
+    private static async Task<IResult> ReadCustomerSettlementAsync(
+        Guid id, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext db, CancellationToken ct)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var contract = await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == id && (x.TenantUserId == identity.UserId!.Value
+                || x.OwnerUserId == identity.UserId.Value), ct);
+        if (contract is null) return ContractNotFound();
+        var tenant = contract.TenantUserId == identity.UserId!.Value;
+        var settlement = await db.NormalSettlements.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ContractId == id && x.TenantUserId == contract.TenantUserId, ct);
+        await snapshot.CommitAsync(ct);
+        return Results.Ok(new CustomerSettlementStatusResponse(
+            id, tenant ? "Tenant" : "Owner", contract.Status.ToString(),
+            settlement is null ? "NotStarted" : settlement.BankPrincipalStatus.ToString(),
+            settlement is null || !tenant ? null :
+                settlement.BankPrincipalAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
+            settlement is null || !tenant ? null : settlement.TenantResidualStatus.ToString(),
+            settlement is null || !tenant ? null :
+                settlement.TenantResidualAmountRial.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture),
+            settlement?.CompletedAtUtc));
+    }
+
+    private static async Task<IResult> ReadFinalConfirmationAsync(Guid id, ClaimsPrincipal principal,
+        IUserIdentityLookup userIdentityLookup, EfLeaseFundingLifecycleService lifecycle, CancellationToken ct)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        var view = await lifecycle.ReadFinalConfirmationAsync(id, identity.UserId!.Value, ct);
+        return view is null ? ContractNotFound() : Results.Ok(view);
+    }
+
+    private sealed record FinalConfirmationRequest(bool Confirm, string? Revision);
+
+    private static async Task<IResult> RecordFinalConfirmationAsync(Guid id, FinalConfirmationRequest request,
+        ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup, EfLeaseFundingLifecycleService lifecycle,
+        TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (!request.Confirm || request.Revision is null || request.Revision.Length != 64 ||
+            request.Revision.Any(c => !(c is >= 'a' and <= 'f' or >= '0' and <= '9')))
+            return Results.BadRequest(new { code = "explicit_current_contract_confirmation_required" });
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        var outcome = await lifecycle.ConfirmFinalTermsAsync(id, identity.UserId!.Value, request.Revision, timeProvider.GetUtcNow(), ct);
+        return outcome switch
+        {
+            "Confirmed" or "AlreadyConfirmed" => Results.Ok(new { outcome, contractId = id }),
+            "NotFound" => ContractNotFound(),
+            _ => Results.Conflict(new { code = "final_confirmation_not_ready", outcome })
+        };
     }
 
     private static async Task<IResult> GetContractAsync(
@@ -620,3 +689,7 @@ public sealed record TenantArrearsReplenishmentResponse(
     decimal RemainingTenantContributionRial,
     string ExternalReference,
     DateTimeOffset ReplenishedAtUtc);
+
+public sealed record CustomerSettlementStatusResponse(Guid ContractId, string Role, string ContractStatus,
+    string BankReturnStatus, string? BankPrincipalRial, string? TenantResidualStatus, string? TenantResidualRial,
+    DateTimeOffset? CompletedAtUtc);

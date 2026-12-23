@@ -175,8 +175,7 @@ public sealed class NormalSettlementNotificationEvidenceIntegrationTests(Charkho
             Assert.Equal(frozenPrincipalRial, settlement.BankPrincipalAmountRial);
             Assert.Equal(tenantResidualRial, settlement.TenantResidualAmountRial);
 
-            var owner = await db.OutboxMessages.AsNoTracking()
-                .SingleAsync(x => x.Type == "lease-contract.normal-settlement-owner-notification-requested.v1");
+            var owner = await FindContractOutboxAsync(db, "lease-contract.normal-settlement-owner-notification-requested.v1", contractId);
             using (var payload = JsonDocument.Parse(owner.PayloadJson))
             {
                 Assert.Equal(contractId, payload.RootElement.GetProperty("contractId").GetGuid());
@@ -184,8 +183,7 @@ public sealed class NormalSettlementNotificationEvidenceIntegrationTests(Charkho
                 Assert.Equal(settlement.Id, payload.RootElement.GetProperty("settlementId").GetGuid());
             }
 
-            var tenant = await db.OutboxMessages.AsNoTracking()
-                .SingleAsync(x => x.Type == "lease-contract.normal-settlement-tenant-notification-requested.v1");
+            var tenant = await FindContractOutboxAsync(db, "lease-contract.normal-settlement-tenant-notification-requested.v1", contractId);
             using (var payload = JsonDocument.Parse(tenant.PayloadJson))
             {
                 Assert.Equal(tenantId, payload.RootElement.GetProperty("tenantUserId").GetGuid());
@@ -193,8 +191,7 @@ public sealed class NormalSettlementNotificationEvidenceIntegrationTests(Charkho
                 Assert.Equal(settlement.TenantJournalEntryId, payload.RootElement.GetProperty("tenantJournalEntryId").GetGuid());
             }
 
-            var bank = await db.OutboxMessages.AsNoTracking()
-                .SingleAsync(x => x.Type == "lease-contract.normal-settlement-bank-notification-requested.v1");
+            var bank = await FindContractOutboxAsync(db, "lease-contract.normal-settlement-bank-notification-requested.v1", contractId);
             using (var payload = JsonDocument.Parse(bank.PayloadJson))
             {
                 Assert.Equal(bankId, payload.RootElement.GetProperty("bankId").GetString());
@@ -202,16 +199,14 @@ public sealed class NormalSettlementNotificationEvidenceIntegrationTests(Charkho
                 Assert.Equal(settlement.BankJournalEntryId, payload.RootElement.GetProperty("journalEntryId").GetGuid());
             }
 
-            var fund = await db.OutboxMessages.AsNoTracking()
-                .SingleAsync(x => x.Type == "lease-contract.normal-settlement-fund-notification-requested.v1");
+            var fund = await FindContractOutboxAsync(db, "lease-contract.normal-settlement-fund-notification-requested.v1", contractId);
             using (var payload = JsonDocument.Parse(fund.PayloadJson))
             {
                 Assert.Equal(fundProvider, payload.RootElement.GetProperty("fundProvider").GetString());
                 Assert.Equal(fundReference, payload.RootElement.GetProperty("fundReference").GetString());
             }
 
-            var completed = await db.OutboxMessages.AsNoTracking()
-                .SingleAsync(x => x.Type == "lease-contract.normal-settlement-financially-completed.v1");
+            var completed = await FindContractOutboxAsync(db, "lease-contract.normal-settlement-financially-completed.v1", contractId);
             using (var payload = JsonDocument.Parse(completed.PayloadJson))
             {
                 Assert.Equal(contractId, payload.RootElement.GetProperty("contractId").GetGuid());
@@ -251,8 +246,30 @@ public sealed class NormalSettlementNotificationEvidenceIntegrationTests(Charkho
 
         foreach (var type in stakeholderTypes)
         {
-            Assert.Equal(1, await finalDb.OutboxMessages.CountAsync(x => x.Type == type));
+            _ = await FindContractOutboxAsync(finalDb, type, contractId);
         }
+    }
+
+    // The PostgreSQL fixture is shared by integration tests. A notification
+    // type is not globally unique: select the event for this contract only.
+    // PayloadJson is jsonb, so inspect the bounded type-specific rows after
+    // materialization instead of translating string.Contains into SQL LIKE.
+    private static async Task<OutboxMessageRow> FindContractOutboxAsync(
+        CharkhooneDbContext db, string type, Guid contractId)
+    {
+        var candidates = await db.OutboxMessages.AsNoTracking()
+            .Where(x => x.Type == type)
+            .ToListAsync();
+        return Assert.Single(candidates, x => BelongsToContract(x.PayloadJson, contractId));
+    }
+
+    private static bool BelongsToContract(string payloadJson, Guid contractId)
+    {
+        using var document = JsonDocument.Parse(payloadJson);
+        return document.RootElement.TryGetProperty("contractId", out var value)
+            && value.ValueKind == JsonValueKind.String
+            && value.TryGetGuid(out var foundContractId)
+            && foundContractId == contractId;
     }
 
     private CharkhooneDbContext CreateDbContext()

@@ -103,6 +103,26 @@ require(
     "mobile API client must expose financing plan read and selection helpers",
 )
 
+credit_otp_screen = read("apps/mobile/app/(tenant)/credit-verification.tsx")
+mobile_login = read("apps/mobile/app/(auth)/login.tsx")
+mobile_review = read("apps/mobile/app/(tenant)/financing-under-review.tsx")
+mobile_api_overlay = read("deploy/compose.customer-otp-mobile.yaml")
+mobile_issuer_overlay = read("deploy/keycloak/compose.customer-otp-mobile.yaml")
+require('IdentityOtp__AllowedClients: charkhoone-customer-web,charkhoone-mobile' in mobile_api_overlay and
+        'CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile' in mobile_issuer_overlay and
+        'CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile' in mobile_issuer_overlay,
+        "mobile login and evidence must use the exact same customer client allowlist")
+require('signIn()' in mobile_login and 'ورود با شماره موبایل' in mobile_login and '/preview/' not in mobile_login,
+        "real mobile login must initiate OIDC rather than route to the demo")
+require('/credit-verification/status' in api and 'v.providerOtpRequired !== true' in api and
+        'v.canStart !== false' in api and 'v.canVerify !== false' in api and
+        'getCreditVerificationStatus' in credit_otp_screen and 'editable={false}' in credit_otp_screen and
+        'credit-verification' in mobile_review and '/credit-verification' in mobile_review,
+        "credit bureau OTP remains disabled and uses applicant-owned status API only")
+require('paid-credit-inquiry' not in credit_otp_screen and 'credit-eligibility/reconcile' not in credit_otp_screen and
+        'onChangeText' not in credit_otp_screen,
+        "mobile credit OTP must not collect or transmit a code before provider activation")
+
 authoritative_screens = [
     "apps/mobile/app/(auth)/login.tsx",
     "apps/mobile/app/(auth)/otp.tsx",
@@ -306,7 +326,6 @@ legacy_owner_shared_auth_routes = {
     "apps/mobile/app/(owner)/settlement-preference.tsx": "انتخاب روش تسویه مالک",
     "apps/mobile/app/(shared)/change-mobile.tsx": "تغییر شماره موبایل",
     "apps/mobile/app/(shared)/verify-new-mobile.tsx": "تأیید شماره موبایل",
-    "apps/mobile/app/(shared)/contract-tracking.tsx": "استعلام قرارداد",
     "apps/mobile/app/(shared)/role-selection.tsx": "انتخاب نقش قرارداد",
     "apps/mobile/app/(shared)/contracts-terminated.tsx": "فهرست قراردادهای قدیمی",
     "apps/mobile/app/(shared)/profile-photo.tsx": "ویرایش عکس پروفایل",
@@ -356,6 +375,12 @@ for route in (
         f"real OIDC/API/sign-out route must not be quarantined: {route}",
     )
 
+
+registration_screen = read("apps/mobile/app/(shared)/contract-tracking.tsx")
+for token in ("getMobileContractRegistration", "ensureMobileCustomerDraft", "useMobileAuth", "data.canCreateDraft", 'role === "Tenant"'):
+    require(token in registration_screen, f"contract registration missing authoritative path: {token}")
+for prohibited in ("LegacyMobileRouteUnavailable", "MockPreview", "khodnevis/reconcile", "identity/verify", "paid-credit-inquiry"):
+    require(prohibited not in registration_screen, f"contract registration cannot enter unconfigured provider or mock route: {prohibited}")
 
 # Owner read-model restoration: still no synthetic owner payout/settlement UI.
 owner_contracts = read("apps/mobile/app/(owner)/contract-active.tsx")
@@ -409,8 +434,33 @@ membership_status=read("apps/mobile/app/(tenant)/membership-status.tsx")
 require('router.push("/(tenant)/membership-status")' in home,"home must link actual membership status")
 for token in ("getMobileMembershipPlans","getMobileMembershipPurchases",'status!=="authenticated"',"Refunded","AwaitingPayment"):
     require(token in membership_status,f"membership status route must remain authenticated and evidence-based: {token}")
+require("canUseMembership" in membership_status and "parseMembershipUsage" in api and
+        'getMobileMembershipPurchases(apiRequest,purchasePage)' in membership_status and
+        'fundingAllocation?.bankApprovedLoanRial??"0"' not in membership_status,
+        "mobile membership must re-read applicant funding, validate usage result and not invent zero funding")
 for prohibited in ("MockPreview","mockTenantData","membership-payment-success","contribution-payment-success"):
     require(prohibited not in membership_status,f"membership status must not enter synthetic financial routes: {prohibited}")
+
+# Contract-scoped history must never silently fall back to the all-contract view.
+payment_screen=read("apps/mobile/app/(tenant)/payments.tsx")
+require('invalidContractSelection = rawContractId !== undefined && contractId === null' in payment_screen and
+        'if (invalidContractSelection) return (' in payment_screen and
+        '||invalidContractSelection)return;' in payment_screen and
+        'getMobileFinancialActivity(apiRequest,page,controller.signal,contractId??undefined)' in payment_screen,
+        "mobile selected-contract history must fail closed on malformed ids")
+require(all(token in payment_screen for token in (
+        "getMobileMonthlyProgress", "getMobileFinancialLifecycle",
+        "getMobileCustomerSettlement", "getMobileContractFundingStatus")),
+        "mobile contract panel must retain funding, settlement, lifecycle and monthly evidence")
+require('activateMobileAccount(apiRequest)' in payment_screen and
+        'setAccountReady(true)' in payment_screen and
+        'getMobileFinancialActivity(apiRequest,page,controller.signal' in payment_screen,
+        "mobile account activation must gate financial history reads")
+
+require('scope: string; page: FinancialActivityPage' in payment_screen and
+        'scope:historyScope,page:result' in payment_screen and
+        'data?.scope === historyScope' in payment_screen,
+        "mobile financial history must bind response to contract, pagination and retry scope")
 
 if failures:
     for failure in failures:

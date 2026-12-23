@@ -40,6 +40,36 @@ public sealed class TrustedCreditEligibilityIntegrationTests(CharkhooneApiFactor
     }
 
     [Fact]
+    public async Task CreditVerificationStatus_IsApplicantOwned_AndDoesNotStartInquiry()
+    {
+        var seeded = await SeedTrustedApplicationAsync(DateTimeOffset.UtcNow);
+        var path = $"/api/v1/credit-applications/{seeded.ApplicationId:D}/credit-verification/status";
+        using var client = _factory.CreateAuthenticatedClient(seeded.ApplicantSubject);
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(seeded.ApplicationId, json.RootElement.GetProperty("applicationId").GetGuid());
+        Assert.Equal("ExternalChecksPending", json.RootElement.GetProperty("applicationStatus").GetString());
+        Assert.Equal("ProviderUnavailable", json.RootElement.GetProperty("availability").GetString());
+        Assert.True(json.RootElement.GetProperty("providerOtpRequired").GetBoolean());
+        Assert.False(json.RootElement.GetProperty("canStart").GetBoolean());
+        Assert.False(json.RootElement.GetProperty("canVerify").GetBoolean());
+
+        await using var db = CreateDbContext();
+        Assert.False(await db.CreditEligibilityAssessments.AnyAsync(x => x.CreditApplicationId == seeded.ApplicationId));
+        Assert.False(await db.AuditEvents.AnyAsync(x => x.AggregateId == seeded.ApplicationId && x.Action == "paid_credit_inquiry_consent_v1"));
+        Assert.Equal(CreditApplicationStatus.ExternalChecksPending,
+            (await db.CreditApplications.AsNoTracking().SingleAsync(x => x.Id == seeded.ApplicationId)).Status);
+        var outsider = Guid.NewGuid();
+        var subject = $"credit-otp-outsider-{outsider:D}";
+        db.Users.Add(new UserRow { Id = outsider, OidcSubject = subject, CreatedAtUtc = seeded.Now });
+        await db.SaveChangesAsync();
+        using var otherClient = _factory.CreateAuthenticatedClient(subject);
+        using var denied = await otherClient.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
+
+    [Fact]
     public async Task PaidInquiryConsent_RequiresExplicitApplicantAndExactPlan_AndIsIdempotent()
     {
         var seeded = await SeedTrustedApplicationAsync(DateTimeOffset.UtcNow);

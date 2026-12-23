@@ -33,6 +33,22 @@ public sealed class TenantArrearsRepaymentIntegrationTests(CharkhooneApiFactory 
                 seeded.WithdrawnAtUtc),
             now);
 
+        await using (var readOnly = CreateDbContext())
+        {
+            var quote = await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(readOnly, seeded.ContractId, seeded.TenantId, now);
+            Assert.Equal("Available", quote.Status);
+            Assert.Equal(1, quote.ConsecutiveMissedMonths);
+            Assert.Equal(seeded.PrincipalRial, quote.PrincipalRial);
+            Assert.Equal(expectedAccrual.PayableReturn.Rial, quote.LostFundReturnRial);
+            Assert.Equal(seeded.PrincipalRial + expectedAccrual.PayableReturn.Rial, quote.TotalRial);
+            Assert.Equal(now, quote.QuoteAtUtc);
+            Assert.False(await readOnly.ExternalTransactions.AnyAsync(x =>
+                x.AggregateId == seeded.ContractId && x.OperationType == "tenant_contribution_replenishment"));
+            var denied = await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(readOnly, seeded.ContractId, Guid.NewGuid(), now);
+            Assert.Equal("Unavailable", denied.Status);
+            Assert.Null(denied.TotalRial);
+        }
+
         var adapter = new RecordingArrearsRepaymentAdapter(request =>
             new ExternalTenantArrearsRepaymentResponse(
                 ExternalTenantArrearsRepaymentStatus.Confirmed,
@@ -115,6 +131,9 @@ public sealed class TenantArrearsRepaymentIntegrationTests(CharkhooneApiFactory 
             1,
             await replayVerification.TenantContributionReplenishments
                 .CountAsync(x => x.ContractId == seeded.ContractId));
+        var cleared = await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(replayVerification, seeded.ContractId, seeded.TenantId, now.AddMinutes(2));
+        Assert.Equal("NoArrears", cleared.Status);
+        Assert.Null(cleared.TotalRial);
     }
 
     [Fact]
@@ -162,6 +181,16 @@ public sealed class TenantArrearsRepaymentIntegrationTests(CharkhooneApiFactory 
         Assert.Null(lostReturn.CalculatedReturnRial);
         Assert.Null(lostReturn.ReplacedAtUtc);
         Assert.Null(lostReturn.CalculationPeriodEndUtc);
+        var pending = await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(verification, seeded.ContractId, seeded.TenantId, now);
+        Assert.Equal("AwaitingReconciliation", pending.Status);
+        Assert.Null(pending.TotalRial);
+        var delinquency = await verification.ContractDelinquencies.SingleAsync(x => x.ContractId == seeded.ContractId);
+        delinquency.ConsecutiveMissedMonths = 3;
+        delinquency.CancellationRequired = true;
+        await verification.SaveChangesAsync();
+        var cancellation = await EfTenantArrearsRepaymentService.ReadCustomerArrearsAsync(verification, seeded.ContractId, seeded.TenantId, now);
+        Assert.Equal("CancellationRequired", cancellation.Status);
+        Assert.Null(cancellation.TotalRial);
     }
 
     private ServiceProvider BuildProvider(IExternalTenantArrearsRepaymentAdapter repaymentAdapter)

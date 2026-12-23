@@ -25,6 +25,9 @@ export default function ContractsOverviewScreen() {
           </Text>
         </View>
 
+        <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push("/(shared)/contract-tracking")}>
+          <Text style={styles.ownerLinkText}>ثبت و پیگیری قرارداد</Text>
+        </Pressable>
         {loading ? <Text style={styles.stateText}>در حال دریافت قراردادها...</Text> : null}
         {error ? <Text style={styles.errorText}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
 
@@ -68,6 +71,12 @@ export default function ContractsOverviewScreen() {
                 <Text style={styles.ownerLinkText}>مشاهده شرایط معتبر قرارداد مالک</Text>
               </Pressable>
             ) : null}
+            <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push({ pathname: "/(tenant)/payments", params: { contractId: contract.contractId } })}>
+              <Text style={styles.ownerLinkText}>وضعیت مالی و تسویه قرارداد</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push({ pathname: "/(shared)/contract-confirmation", params: { contractId: contract.contractId } })}>
+              <Text style={styles.ownerLinkText}>بررسی و تأیید نهایی قرارداد</Text>
+            </Pressable>
             <Text style={styles.note}>
               اطلاعات ملک، شهر یا کد رهگیری تا زمانی که read-model واقعی آن‌ها به mobile API اضافه نشود در این صفحه ساخته نمی‌شود.
             </Text>
