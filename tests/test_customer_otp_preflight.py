@@ -47,6 +47,37 @@ class CustomerOtpPreflightTests(unittest.TestCase):
             jar.write_bytes(b"test-artifact-not-a-real-jar")
             self.assertEqual([], preflight.validate(values))
 
+    def test_mobile_requires_same_issuer_and_public_client(self):
+        values = {"CHARKHOONE_CUSTOMER_OIDC_ISSUER": "https://id.example.test/realms/charkhoone"}
+        mobile = {
+            "EXPO_PUBLIC_CHARKHOONE_API_BASE_URL": "https://char-khoone.ir",
+            "EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER": "https://other.example.test/realms/charkhoone",
+            "EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID": "admin-client",
+            "EXPO_PUBLIC_CHARKHOONE_OIDC_AUDIENCE": "charkhoone-api",
+        }
+        problems = preflight.validate_mobile(values, mobile, [])
+        self.assertTrue(any("MISMATCH" in problem for problem in problems))
+        self.assertTrue(any("dedicated public client" in problem for problem in problems))
+        self.assertTrue(any("mobile overlay" in problem for problem in problems))
+
+    def test_mobile_overlay_allowlists_are_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "deploy"
+            (root / "keycloak").mkdir(parents=True)
+            api = root / "compose.customer-otp-mobile.yaml"
+            identity = root / "keycloak" / "compose.customer-otp-mobile.yaml"
+            for file in (api, identity):
+                file.write_text("clients: charkhoone-customer-web,charkhoone-mobile\\n")
+            issuer = "https://id.example.test/realms/charkhoone"
+            values = {"CHARKHOONE_CUSTOMER_OIDC_ISSUER": issuer}
+            mobile = {
+                "EXPO_PUBLIC_CHARKHOONE_API_BASE_URL": "https://char-khoone.ir",
+                "EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER": issuer,
+                "EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID": "charkhoone-mobile",
+                "EXPO_PUBLIC_CHARKHOONE_OIDC_AUDIENCE": "charkhoone-api",
+            }
+            self.assertEqual([], preflight.validate_mobile(values, mobile, [api, identity]))
+
     def test_env_parsing_never_executes_shell(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "test.env"
