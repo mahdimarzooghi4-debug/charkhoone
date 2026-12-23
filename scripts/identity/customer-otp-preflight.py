@@ -83,15 +83,73 @@ def validate(values: dict[str, str], artifact: Path | None = None) -> list[str]:
     return issues
 
 
+MOBILE_PUBLIC_CONFIG = (
+    "EXPO_PUBLIC_CHARKHOONE_API_BASE_URL",
+    "EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER",
+    "EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID",
+    "EXPO_PUBLIC_CHARKHOONE_OIDC_AUDIENCE",
+)
+
+
+def validate_mobile(values: dict[str, str], mobile: dict[str, str],
+                    overlays: list[Path]) -> list[str]:
+    """Static admission only; Keycloak client/flow still needs live review."""
+    issues = [f"MISSING {key}" for key in MOBILE_PUBLIC_CONFIG
+              if not mobile.get(key, "").strip()]
+    if mobile.get("EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID") and (
+        mobile["EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID"] != "charkhoone-mobile"
+    ):
+        issues.append("INVALID mobile OIDC client (expected dedicated public client)")
+    for name in ("EXPO_PUBLIC_CHARKHOONE_API_BASE_URL",
+                 "EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER"):
+        value = mobile.get(name, "")
+        if value and not value.startswith("https://"):
+            issues.append(f"INVALID {name} (HTTPS required)")
+    if mobile.get("EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER") and (
+        mobile["EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER"] !=
+        values.get("CHARKHOONE_CUSTOMER_OIDC_ISSUER")
+    ):
+        issues.append("MISMATCH mobile and web identity issuer")
+    if mobile.get("EXPO_PUBLIC_CHARKHOONE_API_BASE_URL") and (
+        mobile["EXPO_PUBLIC_CHARKHOONE_API_BASE_URL"].rstrip("/") !=
+        "https://char-khoone.ir"
+    ):
+        issues.append("INVALID mobile API origin (release origin required)")
+    required_overlay_names = {
+        "compose.customer-otp-mobile.yaml",
+        "keycloak/compose.customer-otp-mobile.yaml",
+    }
+    for overlay_name in sorted(required_overlay_names):
+        if not any(str(path).replace("\\\\", "/").endswith(
+                "deploy/" + overlay_name) for path in overlays):
+            issues.append(f"MISSING mobile overlay {overlay_name}")
+    for path in overlays:
+        if not path.is_file():
+            issues.append(f"MISSING mobile overlay file {path}")
+            continue
+        overlay = path.read_text(encoding="utf-8")
+        if "charkhoone-mobile" not in overlay or "charkhoone-customer-web" not in overlay:
+            issues.append(f"INVALID mobile admission allowlist in {path.name}")
+    return issues
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", action="append", type=Path, required=True,
                         help="Existing runtime env file; repeat to layer files, last takes precedence")
     parser.add_argument("--jar", type=Path,
                         help="Local built artifact before copying to configured deployment path")
+    parser.add_argument("--mobile-env-file", type=Path,
+                        help="Public, non-secret Expo build config for tenant app")
+    parser.add_argument("--mobile-overlay", action="append", type=Path, default=[],
+                        help="Both customer-otp-mobile compose overlays; repeat twice")
     args = parser.parse_args(argv)
     try:
-        issues = validate(parse_env_files(args.env_file), args.jar)
+        values = parse_env_files(args.env_file)
+        issues = validate(values, args.jar)
+        if args.mobile_env_file:
+            issues.extend(validate_mobile(values,
+                parse_env_files([args.mobile_env_file]), args.mobile_overlay))
     except (OSError, ValueError) as exc:
         print(f"OTP PREFLIGHT BLOCKED: {exc}", file=sys.stderr)
         return 2
@@ -102,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print("OTP PREFLIGHT CONFIG VALIDATED (no changes made).")
     print("Still required: Keycloak clients/roles, database schema, TLS trust and live SMS checks.")
+    if args.mobile_env_file:
+        print("Mobile remains pending: public Keycloak client, PKCE S256, exact callback, client-only OTP flow and device QA.")
     return 0
 
 
