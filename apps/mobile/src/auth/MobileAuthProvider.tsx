@@ -10,6 +10,7 @@ import {
 import * as AuthSession from "expo-auth-session";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
+import { validateMobileAuthorizationCallback } from "@/auth/authorizationCodeGuard";
 import {
   MobileRuntimeConfigError,
   readMobileRuntimeConfig,
@@ -188,12 +189,13 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
 
     if (response.type !== "success") return;
 
-    const code = response.params.code;
-    if (!code || !request.codeVerifier) {
-      setError("mobile_oidc_code_exchange_invalid");
+    const callbackError = validateMobileAuthorizationCallback(response.params, request);
+    if (callbackError) {
+      setError(callbackError);
       setStatus("unauthenticated");
       return;
     }
+    const code = response.params.code!;
 
     let active = true;
     setStatus("loading");
