@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/identity/customer-otp-preflight.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/identity/customer-otp-preflight.py"
 spec = importlib.util.spec_from_file_location("customer_otp_preflight", SCRIPT)
 preflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preflight)
