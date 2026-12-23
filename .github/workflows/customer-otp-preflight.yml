@@ -11,6 +11,8 @@ on:
       - "tests/test_customer_otp_edge_smoke.py"
       - "scripts/identity/customer-otp-compose-admission.py"
       - "tests/test_customer_otp_compose_admission.py"
+      - "scripts/identity/customer-otp-keycloak-admission.py"
+      - "tests/test_customer_otp_keycloak_admission.py"
       - "apps/mobile/src/auth/authorizationCodeGuard.ts"
       - "apps/mobile/src/auth/MobileAuthProvider.tsx"
       - "apps/mobile/tests/authorization-code-guard.test.mjs"
@@ -32,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate Python syntax
-        run: python3 -m py_compile scripts/identity/customer-otp-preflight.py tests/test_customer_otp_preflight.py scripts/identity/customer-otp-edge-smoke.py tests/test_customer_otp_edge_smoke.py scripts/identity/customer-otp-compose-admission.py tests/test_customer_otp_compose_admission.py
+        run: python3 -m py_compile scripts/identity/customer-otp-preflight.py tests/test_customer_otp_preflight.py scripts/identity/customer-otp-edge-smoke.py tests/test_customer_otp_edge_smoke.py scripts/identity/customer-otp-compose-admission.py tests/test_customer_otp_compose_admission.py scripts/identity/customer-otp-keycloak-admission.py tests/test_customer_otp_keycloak_admission.py
       - name: Execute fail-closed unit tests
         run: python3 -m unittest discover -s tests -p "test_customer_otp_*.py" -v
 
