@@ -1,3 +1,5 @@
+using System.Globalization;
+using Charkhoone.Domain.Finance;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using Charkhoone.Application.CreditApplications;
@@ -24,6 +26,7 @@ internal static class RuntimeSettingsEndpoints
         api.MapGet("/public/platform",ReadPublicAsync).AllowAnonymous();
         api.MapGet("/public/calculator-policy",ReadPublicCalculatorAsync).AllowAnonymous();
         api.MapGet("/public/calculator",CalculatePublicAsync).AllowAnonymous();
+        api.MapGet("/public/calculator/financing",CalculateFinancingAsync).AllowAnonymous();
     }
 
     private static async Task<IResult> ReadPublicCalculatorAsync(RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
@@ -41,6 +44,32 @@ internal static class RuntimeSettingsEndpoints
         if(!Enabled(config))return Results.NotFound();
         return await AdminSettingsEndpoints.Calculate(cashDepositRial,monthlyRentRial,store,config,ct);
     }
+    private static async Task<IResult> CalculateFinancingAsync(string? cashDepositRial,string? monthlyRentRial,
+        string? creditSubGrade,string? annualInterestPercent,RuntimePlatformSettings store,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!Enabled(config))return Results.NotFound();
+        if(!decimal.TryParse(cashDepositRial,NumberStyles.None,CultureInfo.InvariantCulture,out var cash)||
+            !decimal.TryParse(monthlyRentRial,NumberStyles.None,CultureInfo.InvariantCulture,out var rent)||
+            !decimal.TryParse(annualInterestPercent,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var rate)||
+            rate<0||rate>100||rate!=decimal.Round(rate,4)||string.IsNullOrWhiteSpace(creditSubGrade)||creditSubGrade.Length!=2)
+            return Results.BadRequest(new {code="financing_estimate_input_invalid"});
+        var policy=(await store.ReadAsync<CalculatorPlatformSettings>("calculator",ct)).Value;
+        if(!policy.IsValid())return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if(!policy.Allows(cash,rent))return Results.BadRequest(new {code="calculator_outside_configured_limits"});
+        FinancingEstimate result;
+        try { result=FinancingEstimateCalculator.Calculate(cash,rent,policy.ConversionRatio,creditSubGrade,rate); }
+        catch(ArgumentException) { return Results.BadRequest(new {code="financing_estimate_input_invalid"}); }
+        string F(decimal amount)=>amount.ToString(CultureInfo.InvariantCulture);
+        return Results.Ok(new {estimateOnly=true,creditSubGrade=creditSubGrade.ToUpperInvariant(),annualInterestPercent=F(rate),
+            conversionRatio=F(policy.ConversionRatio),gradeRatio=F(result.GradeRatio),termMonths=BankLoanPlanVersion.RequiredTermMonths,
+            ownerFeeRate=F(FinancingEstimateCalculator.OwnerServiceFeeRate),cashDepositRial=F(cash),monthlyRentRial=F(rent),
+            rentEquivalentRial=F(result.RentEquivalentRial),fullDepositRial=F(result.FullDepositRial),estimatedLoanRial=F(result.EstimatedLoanRial),
+            minimumGradeLoanRial=F(result.MinimumGradeLoanRial),maximumGradeLoanRial=F(result.MaximumGradeLoanRial),tenantContributionRial=F(result.TenantContributionRial),
+            monthlyInterestRial=F(result.MonthlyInterestRial),twelveMonthInterestRial=F(result.TwelveMonthInterestRial),monthlyDifferenceRial=F(result.MonthlyDifferenceRial),
+            ownerGrossRial=F(result.OwnerGrossRial),ownerFeeRial=F(result.OwnerFeeRial),ownerNetRial=F(result.OwnerNetRial)});
+    }
+
     internal static bool Enabled(IConfiguration configuration)=>configuration.GetValue<bool>("PlatformSettings:Enabled");
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

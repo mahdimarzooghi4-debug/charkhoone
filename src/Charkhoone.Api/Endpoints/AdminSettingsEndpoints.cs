@@ -59,7 +59,7 @@ internal static class AdminSettingsEndpoints
             if(!policy.IsValid()||!policy.Allows(cash,rent))return Results.BadRequest(new {code="calculator_outside_configured_limits"});
             ratio=policy.ConversionRatio;
         }
-        var total = decimal.Floor(cash+rent/ratio);
+        var total = FinancingEstimateCalculator.FullDeposit(cash,rent,ratio);
         return Results.Ok(new { fullDepositRial = total.ToString(CultureInfo.InvariantCulture),
             conversionRatio = ratio.ToString(CultureInfo.InvariantCulture) });
     }

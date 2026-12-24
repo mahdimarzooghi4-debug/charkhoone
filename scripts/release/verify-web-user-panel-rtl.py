@@ -63,7 +63,7 @@ require(live_home.count("<UserPanelSidebar live />") == 1 and
         "live dashboard must use shared live sidebar and real API, not preview data")
 require(live_tabs.count("<UserPanelSidebar live ") == 3 and
         live_tabs.count('<UserPanelSidebar live section="home" />') == 2 and
-        '<ConfiguredRentEstimate unit="toman"' in live_tabs and '<LiveProperties page={page}' in live_tabs and
+        '<LiveFinancingEstimate' in live_tabs and '<LiveProperties page={page}' in live_tabs and
         "readCustomerDashboard()" in live_tabs and
         "demo=tenant" not in live_tabs and
         '"/api/v1/mobile/account"' in live_tabs and

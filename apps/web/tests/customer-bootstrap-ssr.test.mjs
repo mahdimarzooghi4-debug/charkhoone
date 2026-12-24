@@ -67,7 +67,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
       if(token==="fixture.ready") for(const href of ["/user/calculator","/user/properties","/user/contracts/register","/user/receive-pay","/user/contracts/register/plans/membership"]) assert(html.includes('href="'+href+'"'),href);
       assert(!html.includes("fixture.forged"));
     }
-    for(const [path,expected] of [["/user/calculator","برآورد رهن کامل براساس تنظیمات جاری"],["/user/properties","هنوز ملک مرتبطی ثبت نشده است"],["/user/contracts","قراردادها"],["/user/contracts/register","ثبت قرارداد"],["/user/contracts/register/plans","طرح‌های تأمین مالی"],["/user/contracts/register/plans/membership","عضویت چارخونه"],["/user/contracts/register/credit-verification","اعتبارسنجی"],["/user/account","حساب من"],["/user/receive-pay","دریافت و پرداخت"]]){
+    for(const [path,expected] of [["/user/calculator","برآورد شرایط تأمین مالی"],["/user/properties","هنوز ملک مرتبطی ثبت نشده است"],["/user/contracts","قراردادها"],["/user/contracts/register","ثبت قرارداد"],["/user/contracts/register/plans","طرح‌های تأمین مالی"],["/user/contracts/register/plans/membership","عضویت چارخونه"],["/user/contracts/register/credit-verification","اعتبارسنجی"],["/user/account","حساب من"],["/user/receive-pay","دریافت و پرداخت"]]){
       const response=await fetch(base+path,{redirect:"manual",headers:{"x-forwarded-access-token":"fixture.ready"}});
       assert.equal(response.status,200,path);assert.equal(response.headers.get("location"),null,path);
       const html=await response.text();assert(html.includes(expected),path+": "+expected);

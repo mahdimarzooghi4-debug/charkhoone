@@ -14,7 +14,7 @@ public sealed class EfCustomerRevenuePostingService(CharkhooneDbContext db)
     public const string MembershipAggregate = "MembershipPurchase";
     public const string OwnerReceiptOperation = "platform_owner_fee_receipt";
     public const string OwnerAggregate = "LeaseContract";
-    private const decimal OwnerFeeRate = 0.005m;
+    private const decimal OwnerFeeRate = FinancingEstimateCalculator.OwnerServiceFeeRate;
 
     public sealed class Purchase
     {

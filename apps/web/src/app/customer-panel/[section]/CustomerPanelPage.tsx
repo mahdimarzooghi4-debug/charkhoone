@@ -12,7 +12,7 @@ import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
 import { LiveRegisterContract } from "./LiveRegisterContract";
 import { LiveProperties } from "./LiveProperties";
-import { ConfiguredRentEstimate } from "@/app/user/calculator/ConfiguredRentEstimate";
+import LiveFinancingEstimate from "@/app/user/calculator/LiveFinancingEstimate";
 import calculatorStyles from "@/app/user/calculator/page.module.css";
 import propertyStyles from "@/app/user/properties/page.module.css";
 import { AccountNameForm } from "./AccountNameForm";
@@ -235,7 +235,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   if (dashboardResult.needsActivation) redirect("/user/home");
   if (section === "calculator") return <main className={calculatorStyles.page}><section className={calculatorStyles.mainContent}>
     <PanelHeader title="ماشین‌حساب" description="برآورد رهن کامل براساس تنظیمات جاری چارخونه"/>
-    {dashboardResult.dashboard ? <><ConfiguredRentEstimate unit="toman"/><div className={ui.actions}><a className={ui.primary} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی</a><a className={ui.secondary} href="/user/home">بازگشت به خانه</a></div></> : <p role="status">{emptyMessage}</p>}
+    {dashboardResult.dashboard ? <><LiveFinancingEstimate/><div className={ui.actions}><a className={ui.primary} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی</a><a className={ui.secondary} href="/user/home">بازگشت به خانه</a></div></> : <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section="home" /></main>;
   if (section === "properties") return <main className={propertyStyles.page}><section className={propertyStyles.mainContent}>
     <PanelHeader title="املاک من" description="املاک مرتبط با قراردادهای شما" action={{label:"ثبت قرارداد",href:"/user/contracts/register"}}/>
