@@ -39,7 +39,7 @@ public sealed class OtpCrossProcessRehearsalTests
         var clients = Required("OTP_FIXTURE_CLIENTS").Split(',');
         var subjects = Required("OTP_FIXTURE_SUBJECTS").Split(',');
         Assert.Equal(2, subjects.Length);
-        Assert.Equal(2, clients.Length);
+        Assert.Equal(3, clients.Length);
         await using var isolated = new IsolatedQueueDatabase(Required("CHARKHOONE_INTEGRATION_POSTGRES"));
         await isolated.Factory.MigrateAsync();
         await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);

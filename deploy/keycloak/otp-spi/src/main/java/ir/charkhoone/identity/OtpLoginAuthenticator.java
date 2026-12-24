@@ -37,6 +37,12 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     static final String RECOVERY_PROVEN_SUBJECT = "charkhoone.otp.recovery-proven-subject";
     static final String RECOVERY_PROVEN_MOBILE = "charkhoone.otp.recovery-proven-mobile";
 
+    // Exact customer-only clients; staff/partner clients retain their existing policy.
+    static boolean customerOtpOnly(String clientId) {
+        return "charkhoone-customer-web".equals(clientId) ||
+                "charkhoone-mobile".equals(clientId) || "charkhoone-mobile-stage".equals(clientId);
+    }
+
     static boolean recoveryEnabled(RealmModel realm) {
         return "true".equals(System.getenv("CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED")) &&
                 ManagedUpdatePassword.enforced(realm);
@@ -129,7 +135,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
         c.challenge(c.form().setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
-                .setAttribute("recoveryEnabled", "phone".equals(phase) && recoveryEnabled(c.getRealm()))
+                .setAttribute("recoveryEnabled", "phone".equals(phase) && !customerOtpOnly(c.getAuthenticationSession().getClient().getClientId()) &&
+                        recoveryEnabled(c.getRealm()))
                 .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
                 .setAttribute("registrationEnabled", "phone".equals(phase) &&
                         RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
@@ -249,7 +256,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if (c.getUser() != null || s.getAuthenticatedUser() != null ||
                 fields.get("operation") == null || fields.get("operation").size() != 1 ||
                 !("identify".equals(fields.getFirst("operation")) ||
-                    ("recover".equals(fields.getFirst("operation")) && recoveryEnabled(c.getRealm()))) ||
+                    ("recover".equals(fields.getFirst("operation")) &&
+                        !customerOtpOnly(s.getClient().getClientId()) && recoveryEnabled(c.getRealm()))) ||
                 fields.get("mobile") == null || fields.get("mobile").size() != 1) {
             deny(c); return;
         }
@@ -329,7 +337,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 fields.get("code").size() != 1)) { deny(c); return; }
         boolean recovery = "true".equals(s.getAuthNote(RECOVERY_MODE));
         String purpose = recovery ? "PasswordRecovery" : "Login";
-        if (recovery && !recoveryEnabled(c.getRealm())) { deny(c); return; }
+        if (recovery && (customerOtpOnly(s.getClient().getClientId()) || !recoveryEnabled(c.getRealm()))) { deny(c); return; }
         String message = sending ? SEND_MESSAGE : INVALID_MESSAGE;
         if ("true".equals(s.getAuthNote(UNRESOLVED)) || "true".equals(s.getAuthNote(PHONE_BLOCKED))) {
             show(c, "code", message);

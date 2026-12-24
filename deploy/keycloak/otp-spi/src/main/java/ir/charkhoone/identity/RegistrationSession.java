@@ -11,7 +11,8 @@ final class RegistrationSession {
     static final String MOBILE = "charkhoone.registration.mobile";
     static final String PHASE = "charkhoone.registration.phase";
     static final String SUBJECT = "charkhoone.registration.created-subject";
-    static final String PASSWORD = "charkhoone.registration.set-password";
+    // Clean up the old note even for browser sessions created before the upgrade.
+    static final String LEGACY_PASSWORD = "charkhoone.registration.set-password";
     static final String ID = "charkhoone.registration.challenge";
     static final String REV = "charkhoone.registration.revision";
 

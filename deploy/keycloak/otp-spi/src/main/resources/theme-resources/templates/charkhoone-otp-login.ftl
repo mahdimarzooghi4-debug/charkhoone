@@ -67,7 +67,6 @@
         <#elseif otpPhase == "registration-code">
           <label for="registration-code">رمز یک‌بارمصرف</label>
           <input id="registration-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
-          <label><input type="checkbox" name="setPassword" value="true" /> پس از ثبت‌نام رمز شخصی تعیین می‌کنم</label>
           <button type="submit" name="operation" value="verify">تأیید کد و ثبت‌نام</button>
           <button type="submit" name="operation" value="resend">ارسال مجدد</button>
         <#elseif otpPhase == "registration-resend">
