@@ -3,6 +3,9 @@ name: android-otp-candidate
 # Separate, manual device-test artifact. Never replace android-latest demo or publish a release.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/customer-otp-production-compatible-20261224
 
 permissions:
   contents: read

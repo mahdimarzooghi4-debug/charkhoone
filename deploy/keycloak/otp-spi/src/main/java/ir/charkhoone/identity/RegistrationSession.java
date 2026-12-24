@@ -54,6 +54,7 @@ final class RegistrationSession {
     static boolean enabled(RealmModel realm, AuthenticationSessionModel auth) {
         String clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
         return realm != null && auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
+                OtpLoginAuthenticator.customerOtpOnly(auth.getClient().getClientId()) &&
                 "true".equals(System.getenv("CHARKHOONE_OTP_REGISTRATION_ENABLED")) && clients != null &&
                 java.util.Arrays.asList(clients.split(",")).contains(auth.getClient().getClientId()) &&
                 OtpBridgeClient.configured(realm.getName()) != null;

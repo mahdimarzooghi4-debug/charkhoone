@@ -27,7 +27,9 @@ UPDATE_PASSWORD-only state is permitted solely through the dedicated customer
 phone login lane with full existing bridge checks, including the registry-backed
 roleless provisioning proof. Only after valid OTP consumption and rechecking the
 exact binding is the obsolete password/action removed for a strictly customer-only
-or roleless account. Other actions or mixed roles remain fail-closed. No staff
+or roleless account. Only the exact existing intrinsic Keycloak realm/account
+roles (in the configured ID allowlist) additionally qualify; any other effective
+role prevents credential migration. Other required actions remain fail-closed. No staff
 password changes, role grants, or bulk migration. The old user is not deleted.
 
 The role IDs are discovered from the configured application client, not from
@@ -77,3 +79,56 @@ Only an authorized real admission attempt can identify the production cause.
 * No production connection, SMS, account mutation, merge or deployment performed
   by candidate preparation. Real SMS, actual 403 reason and physical device
   acceptance remain outstanding until evidenced.
+
+## Artifact assembly
+After all five standard PR workflows succeed **and** the exact branch push
+CI, container image and Android-candidate runs succeed, download only the
+artifacts whose recorded head SHA equals the candidate. PR merge-test SHA
+artifacts are not equivalent. The provider includes its CSS and logo.
+The exact-branch container workflow saves only the API image and a manifest
+(the Worker and Web jobs are regression checks, not publication).
+The Android candidate is a non-production-signed device test APK; do not
+replace the existing published demo or a production signature.
+Match the provider and API manifest candidate SHAs and confirm SHA256SUMS,
+image identity, Keycloak version and the base fdd75f11. Existing web/worker
+sources remain unchanged. Production admission and real SMS remain separate.
+
+## Production read-only findings (2026-12-24)
+The operator ran the verified first admission script. Realm, HTTPS issuer,
+dedicated service client names, and phone/registration enablement passed.
+The comparison of three client policies, both customer role allowlists,
+and the actual customer role versus configured policies failed. The web
+client failed the compound code/PKCE and dedicated-flow tests; the exact
+production mobile client was absent. These are configuration-level blockers,
+not an SMS provider failure. A login resolver rejects a customer role ID
+mismatch or a role outside its allowlist **before** dispatching any SMS.
+The granular script separates each condition; no changes have been applied.
+
+### Proposed configuration repair, review before applying
+1. Read the actual role `customer` from client `charkhoone-api` in the
+   production `charkhoone` realm (do not copy a fixture ID or guess).
+   Set the API `IdentityOtp__CustomerRoleId` to that exact role ID; set
+   API `IdentityOtp__AllowedRoleIds` and SPI
+   `CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS` to the same explicitly reviewed
+   customer admission set. The customer role is mandatory; preserve only
+   verified intrinsic ordinary roles, never add staff/admin roles to this list.
+   Dedicated staff role/settings must remain unchanged.
+2. Review the existing effective client sets before changing anything.
+   Add exact `charkhoone-customer-web` and `charkhoone-mobile` to each
+   matching API/SPI/evidence allowlist; preserve separately approved
+   staff clients, do not wildcard or add a staging credential.
+3. Create a dedicated browser flow containing only
+   `charkhoone-otp-login-candidate` REQUIRED. Bind it to these two clients
+   only. Do not edit the existing staff/admin realm browser flow. Require
+   S256, authorization code, no direct password grant and no implicit grant.
+   Keep the existing web callback and confidential secret. Create the absent
+   mobile client separately as public, with exact app callback
+   `charkhoone://auth/callback`, existing API audience mapper, no secret,
+   the same isolated OTP browser flow, PKCE S256, and approved refresh settings.
+   Do not grant the mobile client administrative roles or service account.
+4. Use the actual compose sources and runtime env from the running deployment;
+   do not replace the entire server repository or edit settings for Mah.
+   Render both Compose configurations read-only, then stage the exact
+   candidate artifacts and config diff for explicit approval. Rollout
+   and restart remain operator-controlled. Re-run every granular check
+   and verify genuine registration and subsequent OTP login.

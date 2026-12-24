@@ -37,7 +37,8 @@ if [[ -n "${CHARKHOONE_OTP_ARTIFACT_DIR:-}" ]]; then
   out="$CHARKHOONE_OTP_ARTIFACT_DIR"
   mkdir -p "$out"
   cp "$work/charkhoone-otp.jar" "$out/charkhoone-otp.jar"
-  printf 'git_sha=%s\nkeycloak_version=%s\nkeycloak_archive_sha256=%s\nrehearsal=passed\ndeployment=none\n' \
-    "$(git -C "$root" rev-parse HEAD)" "$version" "$digest" > "$out/release-manifest.txt"
+  sha="$(git -C "$root" rev-parse HEAD)"
+  printf 'git_sha=%s\nbackend_candidate_sha=%s\nweb_tree_sha=%s\nkeycloak_version=%s\nkeycloak_archive_sha256=%s\nrehearsal=passed\ndeployment=none\n' \
+    "$sha" "$sha" "$(git -C "$root" rev-parse HEAD:apps/web)" "$version" "$digest" > "$out/release-manifest.txt"
   (cd "$out" && sha256sum charkhoone-otp.jar release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
 fi

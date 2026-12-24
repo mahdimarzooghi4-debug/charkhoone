@@ -43,11 +43,15 @@ def main():
               kc.get("CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT") == api.get("IdentityOtp__ServiceClient"))
         expected = {"charkhoone-customer-web", "charkhoone-mobile"}
         clients = split(api.get("IdentityOtp__AllowedClients"))
-        check("three customer client allowlists agree", expected <= clients and
-              clients == split(kc.get("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS")) ==
-              split(kc.get("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS")))
-        check("customer API and SPI role allowlists agree", bool(split(api.get("IdentityOtp__AllowedRoleIds"))) and
-              split(api.get("IdentityOtp__AllowedRoleIds")) == split(kc.get("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS")))
+        spi_clients = split(kc.get("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS"))
+        evidence_clients = split(kc.get("CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS"))
+        for label, configured in (("API", clients), ("SPI", spi_clients), ("evidence", evidence_clients)):
+            for client in sorted(expected):
+                check(f"{label} admits {client}", client in configured)
+        check("three client allowlists have identical sets", bool(clients) and clients == spi_clients == evidence_clients)
+        api_roles = split(api.get("IdentityOtp__AllowedRoleIds"))
+        spi_roles = split(kc.get("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS"))
+        check("customer API and SPI role allowlists agree", bool(api_roles) and api_roles == spi_roles)
         check("customer registration and phone login enabled", kc.get("CHARKHOONE_OTP_REGISTRATION_ENABLED") == "true" and
               kc.get("CHARKHOONE_OTP_PHONE_LOGIN_ENABLED") == "true")
         def get(resource, *opts):
@@ -61,10 +65,12 @@ def main():
             raise RuntimeError("application client missing")
         role = get(f"clients/{matches[0]['id']}/roles/customer", "--fields", "id,name")
         role_id = role.get("id")
-        check("live customer role ID matches both service policies", bool(role_id) and
-              role_id == api.get("IdentityOtp__CustomerRoleId") and
-              role_id in split(api.get("IdentityOtp__AllowedRoleIds")) and
-              role_id in split(kc.get("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS")))
+        check("live role exists", bool(role_id))
+        check("live customer role equals API configured customer role ID", bool(role_id) and
+              role_id == api.get("IdentityOtp__CustomerRoleId"))
+        check("live customer role is in API allowed role IDs", bool(role_id) and role_id in api_roles)
+        check("live customer role is in SPI allowed role IDs", bool(role_id) and role_id in spi_roles)
+        print(f"INFO: API role count={len(api_roles)} SPI role count={len(spi_roles)} shared={len(api_roles & spi_roles)}")
         flows = get("authentication/flows", "--fields", "id,alias")
         for client_id in sorted(expected):
             found = get("clients", "-q", f"clientId={client_id}", "--fields",
@@ -73,10 +79,11 @@ def main():
                 check(f"{client_id} exists", False)
                 continue
             cl = found[0]
-            check(f"{client_id} uses code/PKCE, not password or implicit grants",
-                  cl.get("enabled") is True and cl.get("standardFlowEnabled") is True and
-                  cl.get("directAccessGrantsEnabled") is False and cl.get("implicitFlowEnabled") is False and
-                  cl.get("attributes", {}).get("pkce.code.challenge.method") == "S256")
+            check(f"{client_id} enabled and authorization-code flow", cl.get("enabled") is True and
+                  cl.get("standardFlowEnabled") is True)
+            check(f"{client_id} direct password grant disabled", cl.get("directAccessGrantsEnabled") is False)
+            check(f"{client_id} implicit flow disabled", cl.get("implicitFlowEnabled") is False)
+            check(f"{client_id} server-side PKCE S256", cl.get("attributes", {}).get("pkce.code.challenge.method") == "S256")
             flow = cl.get("authenticationFlowBindingOverrides", {}).get("browser")
             alias = next((f["alias"] for f in flows if f.get("id") == flow), None)
             if alias is None:
@@ -85,6 +92,14 @@ def main():
             from urllib.parse import quote
             executions = get(f"authentication/flows/{quote(alias, safe='')}/executions")
             active = [x for x in executions if x.get("requirement") != "DISABLED"]
+            # Only known provider identifiers and bounded requirement values, never IDs or config.
+            safe_providers = {"charkhoone-otp-login-candidate", "auth-cookie", "auth-username-password-form",
+                              "auth-otp-form", "identity-provider-redirector", "conditional-user-configured"}
+            for execution in active:
+                provider = execution.get("providerId")
+                requirement = execution.get("requirement")
+                print(f"INFO: {client_id} execution={provider if provider in safe_providers else 'other'} "
+                      f"requirement={requirement if requirement in {'REQUIRED', 'ALTERNATIVE', 'CONDITIONAL'} else 'other'}")
             check(f"{client_id} dedicated single required OTP execution",
                   len(active) == 1 and active[0].get("providerId") == "charkhoone-otp-login-candidate" and
                   active[0].get("requirement") == "REQUIRED")
