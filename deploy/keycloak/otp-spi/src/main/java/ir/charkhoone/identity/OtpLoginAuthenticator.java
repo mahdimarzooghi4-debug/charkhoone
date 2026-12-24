@@ -37,6 +37,12 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     static final String RECOVERY_PROVEN_SUBJECT = "charkhoone.otp.recovery-proven-subject";
     static final String RECOVERY_PROVEN_MOBILE = "charkhoone.otp.recovery-proven-mobile";
 
+    // Exact customer-only clients; staff/partner clients retain their existing policy.
+    static boolean customerOtpOnly(String clientId) {
+        return "charkhoone-customer-web".equals(clientId) ||
+                "charkhoone-mobile".equals(clientId) || "charkhoone-mobile-stage".equals(clientId);
+    }
+
     static boolean recoveryEnabled(RealmModel realm) {
         return "true".equals(System.getenv("CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED")) &&
                 ManagedUpdatePassword.enforced(realm);
@@ -59,10 +65,24 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     }
 
     static boolean permittedUser(RealmModel realm, UserModel user, boolean allowRoleless) {
+        return permittedUser(realm, user, allowRoleless, false);
+    }
+
+    // Only the dedicated phone-login lane may carry this one legacy action.
+    // No action/credential is removed until the bridge has consumed a valid OTP
+    // and independently re-confirmed the exact binding and subject.
+    static boolean legacyPasswordActionAllowed(String clientId, boolean phone, boolean recovery) {
+        return phone && !recovery && customerOtpOnly(clientId);
+    }
+
+    static boolean permittedUser(RealmModel realm, UserModel user, boolean allowRoleless,
+                                 boolean allowLegacyPasswordAction) {
         var appId = System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT");
         var roleIds = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS");
         if (appId == null || roleIds == null || user == null || !user.isEnabled() ||
-                user.getServiceAccountClientLink() != null || user.getRequiredActionsStream().findAny().isPresent())
+                user.getServiceAccountClientLink() != null ||
+                user.getRequiredActionsStream().anyMatch(a ->
+                        !allowLegacyPasswordAction || !"UPDATE_PASSWORD".equals(a)))
             return false;
         var app = realm.getClientByClientId(appId);
         if (app == null) return false;
@@ -76,7 +96,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     static boolean staffLoginEnabled(RealmModel realm, String clientId) {
         var clients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
-        return realm != null && "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_LOGIN_ENABLED")) &&
+        return realm != null && !customerOtpOnly(clientId) && "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_LOGIN_ENABLED")) &&
                 "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED")) &&
                 clients != null && Arrays.asList(clients.split(",")).contains(clientId) &&
                 OtpBridgeClient.configured(realm.getName()) != null;
@@ -112,7 +132,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                     ("true".equals(auth.getAuthNote(RECOVERY_MODE)) && !staffRecoveryEnabled(context.getRealm(), e.clientId())) ||
                     !permittedStaff(context.getRealm(), context.getUser())) return null;
         } else if (!permittedUser(context.getRealm(), context.getUser(),
-                        "true".equals(auth.getAuthNote(PHONE_MODE)))) return null;
+                        "true".equals(auth.getAuthNote(PHONE_MODE)),
+                        legacyPasswordActionAllowed(e.clientId(), "true".equals(auth.getAuthNote(PHONE_MODE)),
+                                "true".equals(auth.getAuthNote(RECOVERY_MODE))))) return null;
         return e;
     }
 
@@ -124,12 +146,18 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     }
     private void deny(AuthenticationFlowContext c) {
         clear(c);
-        c.failure(AuthenticationFlowError.INVALID_CREDENTIALS);
+        if (c.getAuthenticationSession() != null && c.getAuthenticationSession().getClient() != null &&
+                OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())) {
+            c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, c.form()
+                    .setAttribute("otpCustomer", true).setAttribute("otpPhase", "error")
+                    .createForm("charkhoone-otp-login.ftl"));
+        } else c.failure(AuthenticationFlowError.INVALID_CREDENTIALS);
     }
     private void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
-        c.challenge(c.form().setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
-                .setAttribute("recoveryEnabled", "phone".equals(phase) && recoveryEnabled(c.getRealm()))
+        c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
+                .setAttribute("recoveryEnabled", "phone".equals(phase) && !customerOtpOnly(c.getAuthenticationSession().getClient().getClientId()) &&
+                        recoveryEnabled(c.getRealm()))
                 .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
                 .setAttribute("registrationEnabled", "phone".equals(phase) &&
                         RegistrationSession.enabled(c.getRealm(), c.getAuthenticationSession()))
@@ -249,7 +277,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if (c.getUser() != null || s.getAuthenticatedUser() != null ||
                 fields.get("operation") == null || fields.get("operation").size() != 1 ||
                 !("identify".equals(fields.getFirst("operation")) ||
-                    ("recover".equals(fields.getFirst("operation")) && recoveryEnabled(c.getRealm()))) ||
+                    ("recover".equals(fields.getFirst("operation")) &&
+                        !customerOtpOnly(s.getClient().getClientId()) && recoveryEnabled(c.getRealm()))) ||
                 fields.get("mobile") == null || fields.get("mobile").size() != 1) {
             deny(c); return;
         }
@@ -289,7 +318,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         } catch (IOException | RuntimeException ex) {
             // Generic response, never log the number or reveal account existence.
         }
-        if (staff ? permittedStaff(c.getRealm(), user) : permittedUser(c.getRealm(), user, true)) {
+        if (staff ? permittedStaff(c.getRealm(), user) : permittedUser(c.getRealm(), user, true,
+                legacyPasswordActionAllowed(s.getClient().getClientId(), true, recovery))) {
             if (staff) s.setAuthNote(STAFF_LOGIN, "true");
             // Server-owned, normalized identifier for this authentication session only.
             // Never expose it to the browser or logs; clear it with the other OTP notes.
@@ -329,7 +359,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 fields.get("code").size() != 1)) { deny(c); return; }
         boolean recovery = "true".equals(s.getAuthNote(RECOVERY_MODE));
         String purpose = recovery ? "PasswordRecovery" : "Login";
-        if (recovery && !recoveryEnabled(c.getRealm())) { deny(c); return; }
+        if (recovery && (customerOtpOnly(s.getClient().getClientId()) || !recoveryEnabled(c.getRealm()))) { deny(c); return; }
         String message = sending ? SEND_MESSAGE : INVALID_MESSAGE;
         if ("true".equals(s.getAuthNote(UNRESOLVED)) || "true".equals(s.getAuthNote(PHONE_BLOCKED))) {
             show(c, "code", message);
@@ -373,6 +403,32 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                         blockPhone(c, message); return;
                     }
                     boolean staffRecovery = recovery && "true".equals(s.getAuthNote(STAFF_LOGIN));
+                    if (customerOtpOnly(e.clientId()) && !recovery && !"true".equals(s.getAuthNote(STAFF_LOGIN))) {
+                        var user = c.getUser();
+                        // Remove ONLY the obsolete user action, after the verified login.
+                        // Any other action remains a denial; never alter staff accounts.
+                        if (user == null || !permittedUser(c.getRealm(), user, true, true)) {
+                            blockPhone(c, message); return;
+                        }
+                        // Only an exclusively customer/roleless identity is eligible
+                        // for credential migration, even if a broad allowlist exists.
+                        var app = c.getRealm().getClientByClientId(System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT"));
+                        var customer = app == null ? null : app.getRole("customer");
+                        var passwords = user.credentialManager().getStoredCredentialsByTypeStream("password").toList();
+                        if (customer == null || ((!passwords.isEmpty() || user.getRequiredActionsStream().findAny().isPresent()) &&
+                                RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(role -> !role.getId().equals(customer.getId())))) {
+                            blockPhone(c, message); return;
+                        }
+                        for (var password : passwords) {
+                            if (!user.credentialManager().removeStoredCredentialById(password.getId())) {
+                                blockPhone(c, message); return;
+                            }
+                        }
+                        user.removeRequiredAction(UserModel.RequiredAction.UPDATE_PASSWORD);
+                        if (!passwords.isEmpty())
+                            org.jboss.logging.Logger.getLogger(OtpLoginAuthenticator.class)
+                                    .info("Obsolete customer password removed after verified OTP");
+                    }
                     clear(c);
                     if (recovery) {
                         var action = c.getRealm().getRequiredActionProviderByAlias("UPDATE_PASSWORD");
