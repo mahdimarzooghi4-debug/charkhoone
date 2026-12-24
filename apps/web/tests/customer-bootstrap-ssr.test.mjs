@@ -9,6 +9,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 // These tokens exist only inside this test. Production validation is never mocked.
 test("built customer home uses gateway header, distinguishes failures, and never loops to login", async () => {
   const calls = [];
+  const tenantId="22222222-2222-4222-8222-222222222222",ownerId="33333333-3333-4333-8333-333333333333";
+  const stamp="2026-12-24T12:00:00Z";
   const api = createServer((request,response) => {
     const auth = request.headers.authorization;
     calls.push({path:request.url,auth});
@@ -19,6 +21,16 @@ test("built customer home uses gateway header, distinguishes failures, and never
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/financial-activity?page=1"){status=200;payload={page:1,pageSize:25,hasMore:false,items:[]};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/membership/purchases?page=1"){status=200;payload={page:1,hasMore:false,items:[],usageEnabled:false};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/properties?page=1"){status=200;payload={page:1,pageSize:20,hasMore:false,items:[]};}
+    if(auth==="Bearer fixture.rows"&&request.url==="/api/v1/mobile/bootstrap"){
+      status=200;payload={userId:"11111111-1111-4111-8111-111111111111",latestCreditApplication:null, payments:[],contracts:[
+        {contractId:tenantId,role:"Tenant",status:"Active",monthlyRentRial:"1000",updatedAtUtc:stamp,terms:null},
+        {contractId:ownerId,role:"Owner",status:"Settled",monthlyRentRial:"2000",updatedAtUtc:stamp,terms:null}]};
+    }
+    if(auth==="Bearer fixture.rows"&&request.url==="/api/v1/customer/financial-activity?page=1"){
+      status=200;payload={page:1,pageSize:25,hasMore:false,items:[
+        {paymentInstructionId:"44444444-4444-4444-8444-444444444444",contractId:tenantId,contractMonthNumber:1,role:"Tenant",kind:"BankInterest",dueAtUtc:stamp,amountRial:"10000",status:"Succeeded",updatedAtUtc:stamp,requiresReconciliation:false},
+        {paymentInstructionId:"55555555-5555-4555-8555-555555555555",contractId:ownerId,contractMonthNumber:1,role:"Owner",kind:"OwnerPayment",dueAtUtc:stamp,amountRial:"20000",status:"Unknown",updatedAtUtc:stamp,requiresReconciliation:true}]};
+    }
     if(auth==="Bearer fixture.new"){status=403;payload={code:"local_user_not_found"};}
     if(auth==="Bearer fixture.forbidden"){status=403;payload={code:"other"};}
     if(auth==="Bearer fixture.unavailable"){status=503;}
@@ -62,6 +74,13 @@ test("built customer home uses gateway header, distinguishes failures, and never
       assert(!html.includes("سعادت‌آباد")&&!html.includes("علی رضایی"));
     }
     assert.equal(calls.filter(c=>c.path==="/api/v1/mobile/bootstrap").length,14);
+    const rowsHeaders={"x-forwarded-access-token":"fixture.rows"};
+    const filtered=await fetch(base+"/user/contracts?role=Owner",{headers:rowsHeaders,redirect:"manual"});
+    assert.equal(filtered.status,200);const filteredHtml=await filtered.text();
+    assert(filteredHtml.includes('href="/user/receive-pay?contractId='+ownerId+'"'));
+    assert(!filteredHtml.includes('href="/user/receive-pay?contractId='+tenantId+'"'));
+    const activity=await fetch(base+"/user/receive-pay",{headers:rowsHeaders,redirect:"manual"});assert.equal(activity.status,200);
+    const activityHtml=await activity.text();assert(activityHtml.includes("<table")&&activityHtml.includes(tenantId)&&activityHtml.includes(ownerId)&&activityHtml.includes("نیازمند تطبیق مالی"));
     assert(calls.every(c=>c.auth!=="Bearer fixture.forged"));
     assert(!logs.includes("fixture.ready")&&!logs.includes("fixture.unauthorized")&&!logs.includes("fixture.forged"));
     assert(logs.includes('"result":"unauthorized"')&&logs.includes('"result":"activation_required"'));

@@ -65,10 +65,10 @@ export function ConfiguredRentEstimate({unit="rial"}:{unit?:"rial"|"toman"}={}) 
     }catch{setError("محاسبه انجام نشد. دوباره تلاش کنید.");}
     finally{setBusy(false);}
   }
-  return <section className={styles.resultsCard} dir="rtl" aria-label="برآورد براساس تنظیمات جاری">
+  return <section className={`${styles.resultsCard} ${unit==="toman"?styles.liveEstimate:""}`} dir="rtl" aria-label="برآورد براساس تنظیمات جاری">
     <div className={styles.cardHeader}><h2>برآورد رهن کامل براساس تنظیمات جاری</h2><p>مبلغ‌ها به {unitLabel} وارد می‌شوند. این برآورد به معنی تأیید وام نیست.</p></div>
     {loading&&<p role="status">در حال دریافت تنظیمات…</p>}
-    {policy&&<form onSubmit={submit}>
+    {policy&&<form className={unit==="toman"?styles.liveEstimateForm:undefined} onSubmit={submit}>
       <p>ضریب تبدیل: {(policy.conversionRatio*100).toLocaleString("fa-IR",{maximumFractionDigits:4})}٪</p>
       <label className={styles.bankRateField}>رهن نقدی ({unitLabel})
         <input className={styles.numberInput} inputMode="numeric" value={cash} disabled={busy} onChange={event=>{setCash(event.target.value);setQuote(null);setError("");}} required />
@@ -81,7 +81,7 @@ export function ConfiguredRentEstimate({unit="rial"}:{unit?:"rial"|"toman"}={}) 
       <button className={styles.planLink} type="submit" disabled={busy}>{busy?"در حال محاسبه…":"محاسبه رهن کامل"}</button>
     </form>}
     {error&&<p role="alert">{error}</p>}
-    {!loading&&<button type="button" disabled={busy} onClick={()=>setReload(n=>n+1)}>دریافت مجدد تنظیمات</button>}
+    {!loading&&<button className={unit==="toman"?styles.liveReload:undefined} type="button" disabled={busy} onClick={()=>setReload(n=>n+1)}>دریافت مجدد تنظیمات</button>}
     {quote&&<div className={styles.estimate} role="status"><span>رهن کامل معادل</span><strong>{displayMoney(quote.fullDepositRial)}</strong><small>ضریب اعمال‌شده: {(Number(quote.conversionRatio)*100).toLocaleString("fa-IR",{maximumFractionDigits:4})}٪</small></div>}
   </section>;
 }

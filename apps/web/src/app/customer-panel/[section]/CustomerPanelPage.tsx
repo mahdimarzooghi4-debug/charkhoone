@@ -20,6 +20,7 @@ import type { CustomerDashboard } from "@/lib/customerPanelApi";
 import contractStyles from "@/app/user/contracts/page.module.css";
 import paymentStyles from "@/app/user/receive-pay/page.module.css";
 import accountStyles from "@/app/user/account/page.module.css";
+import ui from "./LivePanel.module.css";
 
 const emptyMessage = "اطلاعات در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.";
 const statusLabels: Record<string, string> = {
@@ -29,30 +30,39 @@ const statusLabels: Record<string, string> = {
   Succeeded: "موفق", Reversed: "برگشت‌خورده", Open: "باز",
 };
 const statusLabel = (value: string) => Object.hasOwn(statusLabels, value) ? statusLabels[value] : "وضعیت ثبت‌شده: " + value;
-function ContractList({ dashboard }: { dashboard: CustomerDashboard }) {
+function PanelHeader({title,description,action}:{title:string;description:string;action?:{label:string;href:string}}){
+ return <header className={ui.header}><div><h1>{title}</h1><p>{description}</p></div>{action&&<a className={ui.primary} href={action.href}>{action.label}</a>}</header>;
+}
+function Stat({label,value,hint}:{label:string;value:number;hint?:string}){return <article className={ui.stat}><span>{label}</span><strong>{faCount(value)}</strong>{hint&&<small>{hint}</small>}</article>}
+function Empty({title,detail,action,icon="/brand/dashboard-quick-file.svg"}:{title:string;detail:string;action?:{label:string;href:string};icon?:string}){return <article className={ui.empty}><img src={icon} alt=""/><div className={ui.emptyBody}><strong>{title}</strong><p>{detail}</p></div>{action&&<a className={ui.primary} href={action.href}>{action.label}</a>}</article>}
+function ContractList({ dashboard,roleFilter,statusFilter }: { dashboard: CustomerDashboard;roleFilter?:string|string[];statusFilter?:string|string[] }) {
   const s = contractStyles;
+  const role=roleFilter==="Tenant"||roleFilter==="Owner"?roleFilter:"all";
+  const state=statusFilter==="Active"||statusFilter==="Other"?statusFilter:"all";
+  const url=(r:string,st:string)=>"/user/contracts?"+new URLSearchParams({role:r,state:st}).toString();
+  const visible=dashboard.contracts.filter(c=>(role==="all"||c.role===role)&&(state==="all"||(state==="Active"?c.status==="Active":c.status!=="Active")));
   return <>
-    <div className={s.pageHeader}><a href="/user/contracts/register" className={s.trackingButton}>ثبت قرارداد</a></div>
-    <section className={s.summaryGrid}>
-      <article className={s.summaryCard}><p>قراردادهای اخیر</p><strong>{faCount(dashboard.contracts.length)}</strong></article>
-      <article className={s.summaryCard}><p>به عنوان مستأجر</p><strong>{faCount(dashboard.contracts.filter(c => c.role === "Tenant").length)}</strong></article>
-      <article className={s.summaryCard}><p>به عنوان مالک</p><strong>{faCount(dashboard.contracts.filter(c => c.role === "Owner").length)}</strong></article>
+    <section className={ui.stats} aria-label="خلاصه ۲۰ قرارداد اخیر">
+      <Stat label="قراردادهای اخیر" value={dashboard.contracts.length} hint="حداکثر ۲۰ قرارداد"/>
+      <Stat label="قراردادهای فعال" value={dashboard.contracts.filter(c=>c.status==="Active").length} hint="از قراردادهای اخیر"/>
+      <Stat label="به‌عنوان مستأجر" value={dashboard.contracts.filter(c=>c.role==="Tenant").length}/>
+      <Stat label="به‌عنوان مالک" value={dashboard.contracts.filter(c=>c.role==="Owner").length}/>
     </section>
-    <p>حداکثر ۲۰ قرارداد اخیر</p>
-    <section className={s.contractList}>
-      {dashboard.contracts.length === 0 && <p className={s.emptyState}>قراردادی در این حساب ثبت نشده است.</p>}
-      {dashboard.contracts.map(c => <article className={s.contractCard} key={c.contractId}>
-        <div className={s.contractHeader}><strong>شناسه قرارداد <bdi>{c.contractId}</bdi></strong>
+    <section className={ui.section}><div className={ui.sectionHead}><h2 className={ui.title}>فهرست قراردادها</h2><small>از ۲۰ قرارداد اخیر</small></div>
+      <nav className={ui.filters} aria-label="فیلتر نقش قرارداد">{[["all","همه نقش‌ها"],["Tenant","مستأجر"],["Owner","مالک"]].map(([value,label])=><a key={value} className={`${ui.filter} ${role===value?ui.selected:""}`} aria-current={role===value?"true":undefined} href={url(value,state)}>{label}</a>)}</nav>
+      <nav className={ui.filters} aria-label="فیلتر وضعیت قرارداد">{[["all","همه وضعیت‌ها"],["Active","فعال"],["Other","سایر وضعیت‌ها"]].map(([value,label])=><a key={value} className={`${ui.filter} ${state===value?ui.selected:""}`} aria-current={state===value?"true":undefined} href={url(role,value)}>{label}</a>)}</nav>
+      {visible.length===0?<Empty title={dashboard.contracts.length===0?"هنوز قراردادی ثبت نشده است":"قراردادی در این فیلتر نیست"} detail={dashboard.contracts.length===0?"برای شروع، فایل PDF اصلی قرارداد خودنویس خود را بررسی کنید.":"فیلترهای نقش یا وضعیت را تغییر دهید."} action={dashboard.contracts.length===0?{label:"ثبت قرارداد",href:"/user/contracts/register"}:{label:"نمایش همه",href:"/user/contracts"}}/>:visible.map(c => <article className={s.contractCard} key={c.contractId}>
+        <div className={s.contractHeader}><strong>قرارداد <bdi>{c.contractId.slice(0,8)}</bdi></strong>
           <div className={s.badgeRow}><span className={`${s.badge} ${c.role === "Tenant" ? s.badge_tenant : s.badge_owner}`}>{c.role === "Tenant" ? "مستأجر" : "مالک"}</span>
-            <span className={`${s.badge} ${s.badge_ended}`}>{statusLabel(c.status)}</span></div></div>
+            <span className={`${ui.badge} ${c.status==="Active"?"":ui.warn}`}>{contractLifecycleLabel(c.status)}</span></div></div>
         <div className={s.divider} />
         <p>اجاره ماهانه: <strong>{toman(c.monthlyRentRial)}</strong></p>
         {c.terms && <><p>ودیعه نقدی: <strong>{toman(c.terms.cashDepositRial)}</strong></p>
           <p>معادل رهن کامل: <strong>{toman(c.terms.fullDepositEquivalentRial)}</strong></p>
           <p>مدت قرارداد: {faCount(c.terms.termMonths)} ماه</p></>}
-        <small>آخرین تغییر: {faDate(c.updatedAtUtc)}</small>
-        <a href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>وضعیت مالی قرارداد</a>
-        <a href={`/user/contracts?confirmation=${encodeURIComponent(c.contractId)}`}>بررسی و تأیید نهایی قرارداد</a>
+        <small>آخرین تغییر: {faDate(c.updatedAtUtc)}</small><div className={ui.actions}>
+        <a className={ui.secondary} href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>وضعیت مالی قرارداد</a>
+        <a className={ui.primary} href={`/user/contracts?confirmation=${encodeURIComponent(c.contractId)}`}>بررسی و تأیید نهایی قرارداد</a></div>
       </article>)}
     </section>
   </>;
@@ -167,23 +177,23 @@ async function PayList({ page, contribution, contractId }: { page: number; contr
       <small>این مبلغ، تعهد ثبت‌شده تأمین مالی است؛ تأیید پرداخت یا مانده حساب نیست.</small>
       <small>شناسه قرارداد: <bdi>{contribution.contractId}</bdi></small>
     </article>}
-    <p>{contractId?"سوابق مالی فقط برای قرارداد انتخاب‌شده نمایش داده می‌شوند.":"سوابق مالی همه قراردادهای قابل دسترسی شما نمایش داده می‌شوند."} وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
-    {activity.items.length === 0 ? <article className={s.overviewCard}>سابقه‌ای در این صفحه ثبت نشده است.</article> :
-      activity.items.map(p => <article className={s.overviewCard} key={p.paymentInstructionId}>
-        <div className={s.overviewTop}>
-          <span className={`${s.badge} ${p.role === "Tenant" ? s.badge_payment : s.badge_receipt}`}>
-            {p.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}
-          </span><span>{p.requiresReconciliation?"نیازمند تطبیق مالی":statusLabel(p.status)}</span></div>
-        <strong>{toman(p.amountRial)}</strong>
-        <small>سررسید: {faDate(p.dueAtUtc)} · ماه {faCount(p.contractMonthNumber)} قرارداد</small>
-        <small>آخرین تغییر: {faDate(p.updatedAtUtc)}</small>
-        <small>شناسه قرارداد: <bdi>{p.contractId}</bdi></small>
-      </article>)}
-    <nav aria-label="صفحات دریافت و پرداخت" className={s.overviewTop}>
+    <section className={ui.stats} aria-label="خلاصه سوابق این صفحه">
+      <Stat label="تمام سوابق" value={activity.items.length} hint="در همین صفحه"/>
+      <Stat label="پرداخت‌های مستأجر" value={activity.items.filter(p=>p.role==="Tenant").length} hint="دستورهای سود بانک"/>
+      <Stat label="دریافت‌های مالک" value={activity.items.filter(p=>p.role==="Owner").length} hint="دستورهای دریافت"/>
+      <Stat label="نیازمند تطبیق مالی" value={activity.items.filter(p=>p.requiresReconciliation).length} hint="از همین سوابق"/>
+    </section>
+    <section className={ui.section}><div className={ui.sectionHead}><h2 className={ui.title}>سوابق دریافت و پرداخت</h2>{contractId&&<a className={ui.secondary} href="/user/receive-pay">همه قراردادها</a>}</div>
+    <p className={ui.notice}>{contractId?"سوابق مالی فقط برای قرارداد انتخاب‌شده نمایش داده می‌شوند.":"سوابق مالی همه قراردادهای قابل دسترسی شما نمایش داده می‌شوند."} وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
+    {activity.items.length === 0 ? <Empty title="سابقه مالی در این صفحه ثبت نشده است" detail="پس از ایجاد تعهد مالی برای قراردادهای حساب، وضعیت دریافت و پرداخت در اینجا نمایش داده می‌شود." icon="/brand/dashboard-nav-card.svg" action={{label:"مشاهده قراردادها",href:"/user/contracts"}}/> :
+      <div className={ui.tableWrap}><table className={ui.table}><thead><tr><th>نوع</th><th>مبلغ</th><th>سررسید</th><th>وضعیت</th><th>قرارداد</th></tr></thead><tbody>
+      {activity.items.map(p => <tr key={p.paymentInstructionId+":"+p.kind}><td><span className={`${ui.badge} ${p.role==="Tenant"?ui.warn:""}`}>{p.role==="Tenant"?"پرداخت سود بانک":"دریافت مالک"}</span></td><td><strong>{toman(p.amountRial)}</strong></td><td>{faDate(p.dueAtUtc)}<br/><small>ماه {faCount(p.contractMonthNumber)}</small></td><td>{p.requiresReconciliation?"نیازمند تطبیق مالی":statusLabel(p.status)}<br/><small>تغییر: {faDate(p.updatedAtUtc)}</small></td><td><a href={`/user/receive-pay?contractId=${encodeURIComponent(p.contractId)}`}><bdi>{p.contractId.slice(0,8)}</bdi></a></td></tr>)}
+      </tbody></table></div>}
+    {(page>1||activity.hasMore)&&<nav aria-label="صفحات دریافت و پرداخت" className={ui.pagination}>
       {page > 1 && <a href={`/user/receive-pay?page=${page - 1}${contractId ? `&contractId=${encodeURIComponent(contractId)}` : ""}`}>صفحه قبل</a>}
       <span>صفحه {faCount(page)}</span>
       {activity.hasMore && page < 10000 && <a href={`/user/receive-pay?page=${page + 1}${contractId ? `&contractId=${encodeURIComponent(contractId)}` : ""}`}>صفحه بعد</a>}
-    </nav>
+    </nav>}</section>
   </>;
 }
 async function Account() {
@@ -194,23 +204,24 @@ async function Account() {
   const identity = await identityResponse?.json().catch(() => null);
   if (!response?.ok || !account || (account.preferredName !== null && typeof account.preferredName !== "string"))
     return <article className={s.card} role="status">{emptyMessage}</article>;
-  return <div className={s.columns}>
-    <aside className={s.secondaryColumn}><section className={s.settingsCard}><h2>تنظیمات</h2>
-      <div className={s.settingsList}><a className={s.settingsRow} href="/terms">قوانین و مقررات</a>
-        <div className={s.divider} /><a className={s.settingsRow} href="/privacy">حریم خصوصی</a></div>
-    </section></aside>
+  const verified=identityResponse?.ok && typeof identity?.verified === "boolean" ? identity.verified : null;
+  return <div className={`${s.columns} ${s.liveColumns}`}>
     <div className={s.primaryColumn}>
-      <section className={`${s.card} ${s.profileCard}`}><h2>مشخصات حساب</h2>
+      <section className={s.card}><div className={s.profileHeader}><span className={s.initialAvatar} aria-hidden="true"><img src="/brand/dashboard-nav-user.svg" alt="" width={32} height={32}/></span><div className={s.profileName}><strong>{account.preferredName||"حساب کاربری چارخونه"}</strong><p className={s.hint}>ورود با شماره موبایل و کد یک‌بارمصرف</p></div></div><div className={s.divider}/><h2>مشخصات حساب</h2>
         <AccountNameForm initialName={account.preferredName ?? ""} />
       </section>
-      <section className={s.card}><h2>احراز هویت</h2>
-        <p>{identityResponse?.ok && typeof identity?.verified === "boolean" ?
-          (identity.verified ? "تطبیق شماره موبایل و کد ملی تأیید شده است." : "تطبیق شماره موبایل و کد ملی هنوز تأیید نشده است.") : emptyMessage}</p>
+      <section className={s.card}><div className={ui.sectionHead}><h2>احراز هویت</h2><span className={`${ui.badge} ${verified===true?"":ui.warn}`}>{verified===true?"تأیید شده":verified===false?"تأیید نشده":"نامشخص"}</span></div>
+        <p className={s.hint}>{verified===true?"تطبیق شماره موبایل و کد ملی تأیید شده است.":verified===false?"تطبیق شماره موبایل و کد ملی هنوز تأیید نشده است. برای ورود به پنل نیازی به کد ملی نیست؛ بررسی هویت در مراحل قرارداد و تسهیلات انجام می‌شود.":emptyMessage}</p>
+        {verified===false&&<a className={ui.secondary} href="/user/contracts/register">مشاهده مراحل ثبت قرارداد</a>}
       </section>
     </div>
+    <aside className={s.secondaryColumn}><section className={s.settingsCard}><h2>تنظیمات و راهنما</h2>
+      <div className={s.settingsList}><a className={s.liveSettingsRow} href="/user/contracts/register/plans/membership"><span>طرح‌ها و عضویت‌های من</span><span aria-hidden="true">‹</span></a><div className={s.divider}/><a className={s.liveSettingsRow} href="/terms"><span>قوانین و مقررات</span><span aria-hidden="true">‹</span></a>
+        <div className={s.divider} /><a className={s.liveSettingsRow} href="/privacy"><span>حریم خصوصی</span><span aria-hidden="true">‹</span></a></div>
+    </section><section className={s.settingsCard}><h2>امنیت ورود</h2><p className={s.hint}>حساب مشتری رمز عبور شخصی ندارد. کد ورود را فقط در صفحه رسمی چارخونه وارد کنید.</p></section></aside>
   </div>;
 }
-export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[]; confirmation?: string | string[] }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[]; confirmation?: string | string[]; role?: string | string[]; state?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
   const query = await searchParams;
@@ -223,11 +234,11 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   if (dashboardResult.unauthorized) redirect("/user/home");
   if (dashboardResult.needsActivation) redirect("/user/home");
   if (section === "calculator") return <main className={calculatorStyles.page}><section className={calculatorStyles.mainContent}>
-    <header className={calculatorStyles.header}><h1>ماشین‌حساب</h1><p>محاسبه براساس تنظیمات واقعی چارخونه</p></header>
-    {dashboardResult.dashboard ? <><ConfiguredRentEstimate unit="toman" /><a className={calculatorStyles.planLink} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی</a><a href="/user/home">بازگشت به خانه</a></> : <p role="status">{emptyMessage}</p>}
+    <PanelHeader title="ماشین‌حساب" description="برآورد رهن کامل براساس تنظیمات جاری چارخونه"/>
+    {dashboardResult.dashboard ? <><ConfiguredRentEstimate unit="toman"/><div className={ui.actions}><a className={ui.primary} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی</a><a className={ui.secondary} href="/user/home">بازگشت به خانه</a></div></> : <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section="home" /></main>;
   if (section === "properties") return <main className={propertyStyles.page}><section className={propertyStyles.mainContent}>
-    <header className={propertyStyles.headerBar}><div className={propertyStyles.headerRight}><h1>املاک من</h1><p>خانه / املاک من</p></div></header>
+    <PanelHeader title="املاک من" description="املاک مرتبط با قراردادهای شما" action={{label:"ثبت قرارداد",href:"/user/contracts/register"}}/>
     {dashboardResult.dashboard ? <LiveProperties page={page}/> : <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section="home" /></main>;
   const trackingResult = section === "register" ? await readCustomerContractRegistration() : null;
@@ -235,11 +246,11 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const s = section === "contracts" || section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
-    <header className={section === "account" ? accountStyles.header : s.headerBar}><h1>{title}</h1></header>
+    <PanelHeader title={title} description={section==="contracts"?"مدیریت قراردادهای مالک و مستأجر":section==="receive-pay"?"پیگیری تعهدات و سوابق مالی قراردادها":section==="account"?"مشخصات، امنیت و عضویت حساب شما":section==="register"?"بررسی فایل اصلی خودنویس و پیگیری درخواست":section==="plans"?"طرح‌های منتشرشده تأمین مالی بانک‌ها":section==="membership"?"طرح‌ها و سابقه عضویت": "پیگیری اعتبارسنجی پرونده"} action={section==="contracts"?{label:"ثبت قرارداد",href:"/user/contracts/register"}:undefined}/>
     {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? (query.contractId !== undefined && !isContractFundingId(query.contractId) ? <p role="status">شناسه قرارداد انتخاب‌شده معتبر نیست؛ سوابق قراردادهای دیگر نمایش داده نمی‌شود.</p> : <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></>) : dashboardResult.dashboard ?
       query.confirmation !== undefined && !confirmationId(query.confirmation) ?
       <p role="status">شناسه قرارداد برای تأیید نهایی معتبر نیست؛ وضعیت قرارداد دیگری نمایش داده نمی‌شود.</p> :
-      <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} /></> :
+      <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} roleFilter={query.role} statusFilter={query.state} /></> :
       <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section={section === "receive-pay" ? "payments" : section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? "contracts" : section} /></main>;
 }

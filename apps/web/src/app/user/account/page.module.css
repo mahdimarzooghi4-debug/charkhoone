@@ -98,3 +98,17 @@
   unicode-bidi: isolate;
   text-align: right;
 }
+
+/* Live account: one compact form, labels and settings align RTL. */
+.liveColumns { direction:rtl; }
+.liveColumns .primaryColumn { flex:1; }
+.liveColumns .secondaryColumn { width:340px; flex-basis:340px; }
+.liveNameForm { display:flex; flex-direction:column; align-items:flex-start; gap:10px; width:100%; }
+.liveNameForm label { font-size:14px; font-weight:500; color:var(--ch-color-text); }
+.liveNameInput { width:100%; max-width:440px; min-height:48px; padding:10px 14px; font:inherit; border:1px solid var(--ch-color-border); border-radius:10px; background:#fff; text-align:right; }
+.liveNameInput:focus-visible { outline:2px solid var(--ch-color-primary); outline-offset:2px; }
+.liveSaveButton { min-height:44px; width:fit-content; padding:0 22px; background:var(--ch-color-primary); color:#fff; border:0; border-radius:12px; font:inherit; font-weight:600; }
+.liveSaveButton:disabled { opacity:.65; }
+.liveSettingsRow { display:flex; min-height:42px; gap:12px; justify-content:space-between; align-items:center; text-decoration:none; color:var(--ch-color-text); font-size:14px; }
+.liveSettingsRow:hover,.liveSettingsRow:focus-visible { color:var(--ch-color-primary); text-decoration:underline; }
+@media(max-width:920px){.liveColumns { flex-direction:column; }.liveColumns .secondaryColumn { width:100%; flex-basis:auto; }}

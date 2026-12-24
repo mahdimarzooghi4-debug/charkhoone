@@ -144,3 +144,13 @@
 .contributionSummary > span { color: var(--ch-color-text); font-size: 13px; font-weight: 600; }
 .contributionSummary > strong { color: var(--ch-color-primary); font-size: clamp(18px, 2vw, 23px); font-weight: 700; overflow-wrap: anywhere; }
 .contributionSummary > small { color: var(--ch-color-muted); font-size: 11px; line-height: 1.9; }
+
+/* Live configured calculator, sized for desktop and mobile independently of preview. */
+.liveEstimate { width:100%; flex:0 0 auto; max-width:900px; }
+.liveEstimateForm { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.liveEstimateForm > p,.liveEstimateForm > button { grid-column:1/-1; }
+.liveEstimateForm > p { margin:0; color:var(--ch-color-primary); }
+.liveEstimateForm .numberInput { min-height:46px; width:100%; }
+.liveEstimateForm > button { justify-self:start; width:fit-content; padding:0 22px; border:0; }
+.liveReload { width:fit-content; border:1px solid var(--ch-color-primary); color:var(--ch-color-primary); background:#fff; border-radius:10px; min-height:44px; padding:0 16px; font:inherit; }
+@media (max-width:640px) { .liveEstimateForm { grid-template-columns:1fr; } }

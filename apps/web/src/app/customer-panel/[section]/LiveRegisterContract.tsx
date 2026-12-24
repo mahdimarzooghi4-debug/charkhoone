@@ -8,6 +8,7 @@ import { registrationStatusLabel, type ContractRegistration } from "@/lib/contra
 import { createCustomerDraft } from "./actions";
 import styles from "@/app/user/contracts/register/page.module.css";
 import cards from "@/app/user/contracts/page.module.css";
+import ui from "./LivePanel.module.css";
 
 const fields = Object.keys(fieldLabels) as ContractField[];
 const digits = (value: string) => value.replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
@@ -23,6 +24,7 @@ const labels: Record<string, string> = {
 export function LiveRegisterContract({ registration, tracking }: { registration: { application: RegistrationApplication | null } | null; tracking: ContractRegistration | null }) {
   const [draft, setDraft] = useState<ContractDraft | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
   const [role, setRole] = useState<"owner" | "tenant" | null>(null);
   const [state, action, pending] = useActionState(createCustomerDraft, { message: "", ok: false });
@@ -39,16 +41,17 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
   }
   const application = registration?.application;
   return <>
-    <a className={styles.backLink} href="/user/contracts">بازگشت به قراردادها</a>
-    <section className={cards.contractCard}>
-      <h2>خواندن قرارداد خودنویس</h2>
+    <a className={ui.secondary} href="/user/contracts">بازگشت به قراردادها</a>
+    <section className={`${cards.contractCard} ${ui.formCard}`}>
+      <h2 className={ui.title}>خواندن قرارداد خودنویس</h2>
       <p>فایل فقط در مرورگر شما خوانده می‌شود و به سرور ارسال نمی‌شود. استخراج متن به معنای تأیید اصالت یا ثبت قرارداد نیست.</p>
-      <form className={styles.previewForm} onSubmit={event => void read(event)}>
-        <label htmlFor="live-contract-pdf">فایل PDF اصلی قرارداد</label>
-        <input id="live-contract-pdf" name="contractPdf" type="file" accept=".pdf,application/pdf" required disabled={busy}
-          className={styles.trackingInput} onChange={() => { setDraft(null); setRole(null); setError(""); }} />
+      <form className={ui.uploadForm} onSubmit={event => void read(event)}>
+        <span>فایل PDF اصلی قرارداد</span>
+        <div className={ui.filePicker}><input id="live-contract-pdf" name="contractPdf" type="file" accept=".pdf,application/pdf" required disabled={busy}
+          className={ui.fileInputHidden} onChange={event => { setFileName(event.target.files?.[0]?.name??""); setDraft(null); setRole(null); setError(""); }} />
+        <label htmlFor="live-contract-pdf" className={ui.secondary}>انتخاب فایل PDF</label><span className={ui.fileName} aria-live="polite">{fileName||"هنوز فایلی انتخاب نشده است"}</span></div>
         <p className={styles.previewHint}>حداکثر ۵ مگابایت؛ عکس و اسکن پذیرفته نمی‌شود.</p>
-        <button type="submit" disabled={busy} className={styles.primaryAction}>{busy ? "در حال خواندن فایل…" : "خواندن فایل"}</button>
+        <button type="submit" disabled={busy} className={ui.primary}>{busy ? "در حال خواندن فایل…" : "خواندن فایل"}</button>
         {error && <p role="alert" className={styles.previewError}>{error}</p>}
       </form>
     </section>
@@ -59,9 +62,9 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
         {draft[field] ? <>{digits(draft[field]!.value)} <small> (صفحه {digits(String(draft[field]!.page))})</small></> : "در فایل پیدا نشد"}
       </div>)}
     </section>}
-    <section className={cards.contractCard}>
-      <h2>ثبت و پیگیری قرارداد</h2>
-      <fieldset><legend>نقش شما در قرارداد</legend>
+    <section className={`${cards.contractCard} ${ui.formCard}`}>
+      <h2 className={ui.title}>ثبت و پیگیری قرارداد</h2>
+      <fieldset className={ui.roleField}><legend>نقش شما در قرارداد</legend>
         <label><input type="radio" name="reviewRole" checked={role === "owner"} onChange={() => setRole("owner")} /> مالک</label>
         <label><input type="radio" name="reviewRole" checked={role === "tenant"} onChange={() => setRole("tenant")} /> مستأجر</label>
       </fieldset>
@@ -75,9 +78,9 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
         {tracking.contractId && <a className={styles.backLink} href={`/user/receive-pay?contractId=${encodeURIComponent(tracking.contractId)}`}>مشاهده وضعیت قرارداد ثبت‌شده</a>}
         {!tracking.canLookupContract && <p>اتصال به سامانه رسمی خودنویس هنوز فعال نیست.</p>}
       </> : <p role="status">وضعیت استعلام در دسترس نیست.</p>}
-      <h2>آخرین درخواست تأمین مالی</h2>
-      <a className={styles.backLink} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی بانک‌ها</a>
-      <a className={styles.backLink} href="/user/contracts/register/plans/membership">طرح‌ها و عضویت‌های من</a>
+      <h2 className={ui.title}>آخرین درخواست تأمین مالی</h2>
+      <div className={ui.actions}><a className={ui.secondary} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی بانک‌ها</a>
+      <a className={ui.secondary} href="/user/contracts/register/plans/membership">طرح‌ها و عضویت‌های من</a></div>
       {!registration ? <p role="status">وضعیت درخواست در دسترس نیست.</p> : application ? <>
         <p>شناسه درخواست: <bdi>{application.creditApplicationId}</bdi></p>
         <p>وضعیت: {Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت ثبت‌شده: " + application.status}</p>
@@ -89,7 +92,7 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
         <button type="submit" className={styles.primaryAction} disabled={pending}>{pending ? "در حال ثبت…" : "ایجاد پیش‌نویس درخواست تأمین مالی"}</button>
       </form>}
       {state.message && <p role={state.ok ? "status" : "alert"}>{state.message}</p>}
-      <p role="note">برای ثبت قطعی قرارداد، سرویس رسمی خودنویس و تطبیق معتبر شماره موبایل و کد ملی لازم است. در این مرحله هیچ استعلام یا درخواست نهایی ارسال نمی‌شود.</p>
+      <p className={ui.notice} role="note">برای ثبت قطعی قرارداد، سرویس رسمی خودنویس و تطبیق معتبر شماره موبایل و کد ملی لازم است. در این مرحله هیچ استعلام یا درخواست نهایی ارسال نمی‌شود.</p>
     </section>
   </>;
 }
