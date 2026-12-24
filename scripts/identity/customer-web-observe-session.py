@@ -17,10 +17,11 @@ import struct
 import subprocess
 import time
 
-NAMES = ("charkhoone-release-customer-auth-1", "charkhoone-release-web-1", "charkhoone-release-api-1")
+NAMES = ("charkhoone-release-customer-auth-1", "charkhoone-release-web-1", "charkhoone-release-api-1",
+         "charkhoone-release-nginx-1")
 EXPECTED_ISSUER = "https://auth.char-khoone.ir/realms/charkhoone"
 MAX_HEADER = 32768
-DEADLINE = 45
+DEADLINE = 60
 
 def inspect(name):
     result = subprocess.run(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name],
@@ -89,11 +90,13 @@ def read_exact(fd, length, deadline):
         out.extend(chunk)
     return bytes(out)
 
-def observe(proxy, web_in, web_out, api):
+def observe(proxy, web_in, web_out, api, nginx_proxy, proxy_nginx, nginx_web, web_nginx):
     bpf = (f"tcp and ((host {proxy} and host {web_in} and port 3000) or "
-           f"(host {web_out} and host {api} and port 8080))")
+           f"(host {web_out} and host {api} and port 8080) or "
+           f"(host {nginx_proxy} and host {proxy_nginx} and port 4180) or "
+           f"(host {nginx_web} and host {web_nginx} and port 3000))")
     proc = subprocess.Popen(["tcpdump", "-i", "any", "-y", "LINUX_SLL", "-U", "-s", "65535",
-                             "-c", "1000", "-w", "-", bpf], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                             "-c", "5000", "-w", "-", bpf], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     stats = collections.Counter()
     seen = set()
     streams = {}
@@ -108,7 +111,7 @@ def observe(proxy, web_in, web_out, api):
         if struct.unpack_from(endian+"I",global_header,20)[0] != 113:
             print("CAPTURE_LINK_TYPE_UNSUPPORTED"); return
         print("READY: open /user/home in the existing authenticated browser now; no new OTP needed if session persists.", flush=True)
-        for _ in range(1000):
+        for _ in range(5000):
             rec = read_exact(fd, 16, deadline)
             if not rec:
                 break
@@ -118,12 +121,14 @@ def observe(proxy, web_in, web_out, api):
             pkt = read_exact(fd,caplen,deadline)
             if pkt is None:
                 break
+            stats["CAPTURE_PACKETS"] += 1
             parsed = packet_ipv4(pkt)
             if parsed is None:
                 continue
             key, seq, payload = parsed
             if not payload:
                 continue
+            stats["PAYLOAD_PACKETS"] += 1
             if len(streams) >= 128 and key not in streams:
                 continue
             old_seq, buf = streams.get(key,(seq,b""))
@@ -148,6 +153,11 @@ def observe(proxy, web_in, web_out, api):
             if len(first)<3:
                 continue
             src,sport,dst,dport=key
+            if first[0]==b"GET" and first[1].split(b"?",1)[0]==b"/user/home":
+                if src==nginx_proxy and dst==proxy_nginx and dport==4180:
+                    stats["NGINX_HOME_TO_PROXY"] += 1
+                if src==nginx_web and dst==web_nginx and dport==3000:
+                    stats["NGINX_HOME_DIRECT_WEB"] += 1
             if src==proxy and dst==web_in and dport==3000 and first[0]==b"GET" and first[1].split(b"?",1)[0]==b"/user/home":
                 stats["WEB_HOME_REQUEST"] += 1
                 token=header_map(header).get(b"x-forwarded-access-token",b"")
@@ -172,7 +182,7 @@ def observe(proxy, web_in, web_out, api):
                     if target:
                         status=first[1]
                         stats["BOOTSTRAP_HTTP_"+(status.decode("ascii") if re.fullmatch(rb"[1-5][0-9]{2}",status) else "OTHER")] += 1
-        for key in ["WEB_HOME_REQUEST","WEB_TOKEN_PRESENT","BOOTSTRAP_REQUEST","BOOTSTRAP_BEARER_PRESENT","SAME_TOKEN_AS_PROXY"]:
+        for key in ["CAPTURE_PACKETS","PAYLOAD_PACKETS","NGINX_HOME_TO_PROXY","NGINX_HOME_DIRECT_WEB","WEB_HOME_REQUEST","WEB_TOKEN_PRESENT","BOOTSTRAP_REQUEST","BOOTSTRAP_BEARER_PRESENT","SAME_TOKEN_AS_PROXY"]:
             print(f"{key}={stats.pop(key,0)}")
         for key,value in sorted(stats.items()):
             print(f"{key}={value}")
@@ -186,10 +196,17 @@ def main():
     if not shutil.which("tcpdump"):
         print("TCPDUMP_NOT_INSTALLED: no packages installed, no service changed.");return
     try:
-        a,w,b=map(inspect,NAMES)
+        a,w,b,n=map(inspect,NAMES)
         proxy,web_in=unique_pair(a,w)
         web_out,api=unique_pair(w,b)
-        observe(proxy,web_in,web_out,api)
+        nginx_proxy,proxy_nginx=unique_pair(n,a)
+        # Web and nginx can share two networks. Pick the actual default API-side
+        # address; retain only a pair that uses that exact network.
+        common=[(x,y) for net in n.keys() & w.keys()
+                for x,y in [(n[net].get("IPAddress"),w[net].get("IPAddress"))] if x and y==web_out]
+        if len(common)!=1: raise ValueError("ambiguous nginx/web network")
+        nginx_web,web_nginx=map(lambda x:str(ipaddress.IPv4Address(x)),common[0])
+        observe(proxy,web_in,web_out,api,nginx_proxy,proxy_nginx,nginx_web,web_nginx)
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         print("OBSERVATION_UNAVAILABLE: no raw data printed.")
 
