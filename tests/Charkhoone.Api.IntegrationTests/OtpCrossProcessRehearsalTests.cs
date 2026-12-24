@@ -377,15 +377,26 @@ public sealed class OtpCrossProcessRehearsalTests
             staffRecovery.Parameters.AddWithValue("subject", staffSubject!);
             Assert.Equal(1L, await staffRecovery.ExecuteScalarAsync());
         }
+        // Customer recovery is no longer enabled: even forged requests must
+        // not create a challenge. The staff recovery above remains unchanged.
         await using var recovery = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
-            WHERE purpose = 'PasswordRecovery' AND state = 'Consumed' AND attempts = 2 AND revision = 3
-              AND mobile = '09120000000' AND subject IS NOT NULL
+            WHERE purpose = 'PasswordRecovery'
+              AND mobile IN ('09120000000', '09120000001', '09120000002', '09120000003')
             """, setup);
-        Assert.Equal(1L, await recovery.ExecuteScalarAsync());
+        Assert.Equal(0L, await recovery.ExecuteScalarAsync());
         await using var recoveryTotal = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'PasswordRecovery'", setup);
-        Assert.Equal(staffEnabled ? 2L : 1L, await recoveryTotal.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 1L : 0L, await recoveryTotal.ExecuteScalarAsync());
+        // The rejected customer UPDATE_PASSWORD action uses one normal OTP
+        // login proof, not a recovery challenge or a credential operation.
+        await using var blockedActionLogin = new NpgsqlCommand("""
+            SELECT count(*) FROM identity_otp.challenges
+            WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 1 AND revision = 2
+              AND mobile = '09120000000' AND subject = @subject
+            """, setup);
+        blockedActionLogin.Parameters.AddWithValue("subject", subjects[0]);
+        Assert.Equal(1L, await blockedActionLogin.ExecuteScalarAsync());
         await using var check = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
@@ -393,7 +404,7 @@ public sealed class OtpCrossProcessRehearsalTests
         Assert.Equal(staffEnabled ? 5L : 4L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(staffEnabled ? 5L : 4L, await total.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 6L : 5L, await total.ExecuteScalarAsync());
         await using var registrations = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.mobile_bindings b
             JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
