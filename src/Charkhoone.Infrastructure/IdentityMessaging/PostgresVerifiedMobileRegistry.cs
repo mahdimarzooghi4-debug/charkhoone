@@ -305,6 +305,25 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         return await command.ExecuteScalarAsync(ct) is true;
     }
 
+    // Status notices use only completed customer registration bindings, never
+    // a staff password claim, an uncommitted reservation, or browser data.
+    public async Task<string?> FindRegisteredCustomerMobileAsync(string realm, string subject, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(realm) || string.IsNullOrWhiteSpace(subject)) return null;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT mobile FROM identity_otp.mobile_bindings
+            WHERE realm = @realm AND subject = @subject AND state = 'Bound'
+              AND binding_purpose = 'Registration' AND reserved_subject = subject
+            """, connection);
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("subject", subject);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var mobile = reader.GetString(0);
+        return !await reader.ReadAsync(ct) && ValidMobile(mobile) ? mobile : null;
+    }
+
     private async Task<string?> LookupAsync(string realm, string value, bool byMobile, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);

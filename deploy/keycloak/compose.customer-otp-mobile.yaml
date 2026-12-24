@@ -1,0 +1,7 @@
+# Optional additional overlay, applied AFTER compose.customer-otp.yaml.
+# Client-specific browser flow only; no administrator or realm-wide override.
+services:
+  keycloak:
+    environment:
+      CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile
+      CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile

@@ -13,7 +13,14 @@ const money = (rial: number | string) => {
 };
 const validPolicy = (p: Policy) => p && [p.minDepositRial,p.maxDepositRial,p.minRentRial,p.maxRentRial].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1e15)&&p.minDepositRial<=p.maxDepositRial&&p.minRentRial<=p.maxRentRial&&Number.isFinite(p.conversionRatio)&&p.conversionRatio>=0.000001&&p.conversionRatio<=1;
 
-export function ConfiguredRentEstimate() {
+export function ConfiguredRentEstimate({unit="rial"}:{unit?:"rial"|"toman"}={}) {
+  const unitLabel=unit==="toman"?"تومان":"ریال";
+  const displayMoney=(rial:number|string)=>{
+    if(unit==="rial")return money(rial);
+    if(!/^\d+$/.test(String(rial)))return "—";
+    const value=BigInt(rial), fraction=value%10n;
+    return (value/10n).toLocaleString("fa-IR")+(fraction?"٫"+Number(fraction).toLocaleString("fa-IR"):"")+" تومان";
+  };
   const [policy,setPolicy]=useState<Policy|null>(null);
   const [cash,setCash]=useState("");
   const [rent,setRent]=useState("");
@@ -41,9 +48,11 @@ export function ConfiguredRentEstimate() {
     event.preventDefault();
     if(!policy||busy)return;
     setQuote(null);setError("");
-    const c=normalize(cash),r=normalize(rent);
+    const rawC=normalize(cash),rawR=normalize(rent);
+    if(!/^\d{1,16}$/.test(rawC)||!/^\d{1,16}$/.test(rawR)){setError("مبلغ‌ها باید عدد صحیح باشند.");return;}
+    const c=unit==="toman"?(BigInt(rawC)*10n).toString():rawC,r=unit==="toman"?(BigInt(rawR)*10n).toString():rawR;
     if(!/^\d{1,16}$/.test(c)||!/^\d{1,16}$/.test(r)||Number(c)<policy.minDepositRial||Number(c)>policy.maxDepositRial||Number(r)<policy.minRentRial||Number(r)>policy.maxRentRial){
-      setError("مبلغ‌ها باید عدد صحیح ریالی و در محدوده مجاز باشند.");return;
+      setError("مبلغ‌ها باید عدد صحیح و در محدوده مجاز باشند.");return;
     }
     setBusy(true);
     try{
@@ -56,23 +65,23 @@ export function ConfiguredRentEstimate() {
     }catch{setError("محاسبه انجام نشد. دوباره تلاش کنید.");}
     finally{setBusy(false);}
   }
-  return <section className={styles.resultsCard} dir="rtl" aria-label="برآورد براساس تنظیمات جاری">
-    <div className={styles.cardHeader}><h2>برآورد رهن کامل براساس تنظیمات جاری</h2><p>مبلغ‌ها به ریال وارد می‌شوند. این برآورد به معنی تأیید وام نیست.</p></div>
+  return <section className={`${styles.resultsCard} ${unit==="toman"?styles.liveEstimate:""}`} dir="rtl" aria-label="برآورد براساس تنظیمات جاری">
+    <div className={styles.cardHeader}><h2>برآورد رهن کامل براساس تنظیمات جاری</h2><p>مبلغ‌ها به {unitLabel} وارد می‌شوند. این برآورد به معنی تأیید وام نیست.</p></div>
     {loading&&<p role="status">در حال دریافت تنظیمات…</p>}
-    {policy&&<form onSubmit={submit}>
+    {policy&&<form className={unit==="toman"?styles.liveEstimateForm:undefined} onSubmit={submit}>
       <p>ضریب تبدیل: {(policy.conversionRatio*100).toLocaleString("fa-IR",{maximumFractionDigits:4})}٪</p>
-      <label className={styles.bankRateField}>رهن نقدی (ریال)
+      <label className={styles.bankRateField}>رهن نقدی ({unitLabel})
         <input className={styles.numberInput} inputMode="numeric" value={cash} disabled={busy} onChange={event=>{setCash(event.target.value);setQuote(null);setError("");}} required />
-        <small>از {money(policy.minDepositRial)} تا {money(policy.maxDepositRial)}</small>
+        <small>از {displayMoney(policy.minDepositRial)} تا {displayMoney(policy.maxDepositRial)}</small>
       </label>
-      <label className={styles.bankRateField}>اجاره ماهانه (ریال)
+      <label className={styles.bankRateField}>اجاره ماهانه ({unitLabel})
         <input className={styles.numberInput} inputMode="numeric" value={rent} disabled={busy} onChange={event=>{setRent(event.target.value);setQuote(null);setError("");}} required />
-        <small>از {money(policy.minRentRial)} تا {money(policy.maxRentRial)}</small>
+        <small>از {displayMoney(policy.minRentRial)} تا {displayMoney(policy.maxRentRial)}</small>
       </label>
       <button className={styles.planLink} type="submit" disabled={busy}>{busy?"در حال محاسبه…":"محاسبه رهن کامل"}</button>
     </form>}
     {error&&<p role="alert">{error}</p>}
-    {!loading&&<button type="button" disabled={busy} onClick={()=>setReload(n=>n+1)}>دریافت مجدد تنظیمات</button>}
-    {quote&&<div className={styles.estimate} role="status"><span>رهن کامل معادل</span><strong>{money(quote.fullDepositRial)}</strong><small>ضریب اعمال‌شده: {(Number(quote.conversionRatio)*100).toLocaleString("fa-IR",{maximumFractionDigits:4})}٪</small></div>}
+    {!loading&&<button className={unit==="toman"?styles.liveReload:undefined} type="button" disabled={busy} onClick={()=>setReload(n=>n+1)}>دریافت مجدد تنظیمات</button>}
+    {quote&&<div className={styles.estimate} role="status"><span>رهن کامل معادل</span><strong>{displayMoney(quote.fullDepositRial)}</strong><small>ضریب اعمال‌شده: {(Number(quote.conversionRatio)*100).toLocaleString("fa-IR",{maximumFractionDigits:4})}٪</small></div>}
   </section>;
 }

@@ -10,7 +10,7 @@ export default function OtpResendPage() {
       <section className={styles.split} data-node-id="168:249" data-name="Split Container">
         <div className={styles.showcase} data-node-id="168:250" data-name="Brand Showcase">
           <p className={styles.brandName} data-node-id="168:251">چارخونه</p>
-          <h1 className={styles.tagline} data-node-id="168:252">همراه مستأجر، حامی مالک</h1>
+          <h1 className={styles.tagline} data-node-id="168:252">همراه مالک، حامی مستأجر</h1>
           <p className={styles.description} data-node-id="168:253">چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
         </div>
 

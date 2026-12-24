@@ -1,8 +1,5 @@
-<#import "template.ftl" as layout>
-<@layout.registrationLayout displayMessage=false; section>
-  <#if section = "header"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#elseif otpPhase?starts_with("staff-")>تأیید شماره کارکنان و مدیران<#else>ورود با رمز یک‌بارمصرف</#if>
-  <#elseif section = "form">
-    <div dir="rtl" lang="fa">
+<#macro otpForm>
+<div dir="rtl" lang="fa">
       <#if otpMessage?has_content><p role="status">${otpMessage}</p></#if>
       <form method="post" action="${url.loginAction}">
         <#if otpPhase == "phone">
@@ -30,7 +27,7 @@
           <label for="staff-code">رمز یک‌بارمصرف</label>
           <input id="staff-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
           <button type="submit" name="operation" value="verify">تأیید کد</button>
-          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+          <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
         <#elseif otpPhase == "staff-verified">
           <p id="staff-proof-verified" role="status">شماره موبایل تأیید شد. حساب هنوز فعال نیست.</p>
           <label for="staff-password-new">رمز عبور شخصی</label>
@@ -55,9 +52,9 @@
           <label for="otp-code">رمز یک‌بارمصرف</label>
           <input id="otp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
           <button type="submit" name="operation" value="verify">تأیید کد</button>
-          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+          <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
         <#elseif otpPhase == "resend">
-          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+          <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
         <#elseif otpPhase == "registration-phone">
           <label for="registration-mobile">شماره موبایل</label>
           <input id="registration-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
@@ -67,16 +64,53 @@
         <#elseif otpPhase == "registration-code">
           <label for="registration-code">رمز یک‌بارمصرف</label>
           <input id="registration-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
-          <label><input type="checkbox" name="setPassword" value="true" /> پس از ثبت‌نام رمز شخصی تعیین می‌کنم</label>
           <button type="submit" name="operation" value="verify">تأیید کد و ثبت‌نام</button>
-          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+          <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
         <#elseif otpPhase == "registration-resend">
-          <button type="submit" name="operation" value="resend">ارسال مجدد</button>
+          <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
         <#elseif otpPhase == "registration-created">
           <p>شماره شما تأیید شد. برای پایان ثبت‌نام ادامه دهید.</p>
           <button type="submit" name="operation" value="finish">پایان ثبت‌نام</button>
         </#if>
       </form>
     </div>
-  </#if>
-</@layout.registrationLayout>
+</#macro>
+<#if otpCustomer?? && otpCustomer>
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>چارخونه | ورود و ثبت‌نام</title>
+  <link rel="preload" href="${url.resourcesPath}/charkhoone-otp/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+  <link rel="stylesheet" href="${url.resourcesPath}/charkhoone-otp/customer.css">
+</head>
+<body>
+  <main class="ck-page">
+    <div class="ck-split">
+      <section class="ck-showcase">
+        <p>چارخونه</p>
+        <h1>همراه مالک، حامی مستأجر</h1>
+        <p>چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
+      </section>
+      <section class="ck-card" aria-labelledby="ck-heading">
+        <div class="ck-logo"><img src="${url.resourcesPath}/charkhoone-otp/login-card.png" width="140" height="60" alt="چارخونه"></div>
+        <h2 id="ck-heading"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#elseif otpPhase == "error">ورود انجام نشد<#elseif otpPhase == "code" || otpPhase == "resend">تأیید شماره موبایل<#else>به چارخونه خوش آمدید</#if></h2>
+        <#if otpPhase == "error">
+          <p role="alert">درخواست احراز هویت انجام نشد. لطفاً از صفحه ورود دوباره تلاش کنید.</p>
+        <#else>
+          <@otpForm/>
+        </#if>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
+<#else>
+  <#import "template.ftl" as layout>
+  <@layout.registrationLayout displayMessage=false; section>
+    <#if section = "header"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#elseif otpPhase?starts_with("staff-")>تأیید شماره کارکنان و مدیران<#else>ورود با رمز یک‌بارمصرف</#if>
+    <#elseif section = "form"><@otpForm/>
+    </#if>
+  </@layout.registrationLayout>
+</#if>

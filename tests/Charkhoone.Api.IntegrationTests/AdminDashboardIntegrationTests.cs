@@ -435,6 +435,19 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=99&monthlyRentRial=10")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=101")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync("/api/v1/public/calculator?cashDepositRial=100.5&monthlyRentRial=10")).StatusCode);
+        const string estimate="/api/v1/public/calculator/financing?cashDepositRial=100&monthlyRentRial=10&creditSubGrade=C3&annualInterestPercent=23";
+        using(var response=await anonymous.GetAsync(estimate))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl?.NoStore == true);
+            using var result=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());var x=result.RootElement;
+            Assert.True(x.GetProperty("estimateOnly").GetBoolean());
+            Assert.Equal("300",x.GetProperty("fullDepositRial").GetString());Assert.Equal("120",x.GetProperty("estimatedLoanRial").GetString());
+            Assert.Equal("180",x.GetProperty("tenantContributionRial").GetString());Assert.Equal("2",x.GetProperty("monthlyInterestRial").GetString());
+            Assert.Equal("15",x.GetProperty("ownerNetRial").GetString());Assert.Equal("0.05",x.GetProperty("conversionRatio").GetString());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync(estimate.Replace("C3","ZZ"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync(estimate.Replace("Percent=23","Percent=101"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await anonymous.GetAsync(estimate.Replace("Rial=100&","Rial=99&"))).StatusCode);
         using(var disabledFactory=isolated.Factory.WithWebHostBuilder(builder=>builder.UseSetting("PlatformSettings:Enabled","false")))
         using(var disabled=disabledFactory.CreateClient())
             Assert.Equal(HttpStatusCode.NotFound,(await disabled.GetAsync("/api/v1/public/calculator-policy")).StatusCode);

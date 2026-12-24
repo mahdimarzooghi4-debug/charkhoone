@@ -43,7 +43,63 @@ require("←" not in exit_code, "sidebar exit must not show a decorative arrow")
 
 sidebar_code = read(SIDEBAR)
 sidebar_css = read(SIDEBAR_CSS)
-require(sidebar_code.count("<UserPanelExit />") == 1, "one shared preview exit belongs inside shared sidebar")
+require(sidebar_code.count("<UserPanelExit") == 1 and
+        "<UserPanelExit live={live} />" in sidebar_code and
+        "live = false" in sidebar_code,
+        "one shared exit belongs inside sidebar; preview remains the default")
+require('if (live) return' in exit_code and
+        'href="/customer-auth/sign_out?rd=%2Flogin"' in exit_code and
+        "live = false" in exit_code,
+        "live logout must reach the isolated OAuth gateway; preview must not")
+live_home = read(USER_ROOT / "home/LiveCustomerHome.tsx")
+customer_api = read(ROOT / "apps/web/src/lib/customerPanelApi.ts")
+live_tabs = read(ROOT / "apps/web/src/app/customer-panel/[section]/CustomerPanelPage.tsx")
+route_guard = read(ROOT / "apps/web/src/proxy.ts")
+require(live_home.count("<UserPanelSidebar live />") == 1 and
+        "readCustomerDashboard()" in live_home and
+        "x-forwarded-access-token" in customer_api and
+        '"/api/v1/mobile/bootstrap"' in customer_api and
+        "demo=tenant" not in live_home,
+        "live dashboard must use shared live sidebar and real API, not preview data")
+require(live_tabs.count("<UserPanelSidebar live ") == 3 and
+        live_tabs.count('<UserPanelSidebar live section="home" />') == 2 and
+        '<LiveFinancingEstimate' in live_tabs and '<LiveProperties page={page}' in live_tabs and
+        "readCustomerDashboard()" in live_tabs and
+        "demo=tenant" not in live_tabs and
+        '"/api/v1/mobile/account"' in live_tabs and
+        '"/api/v1/mobile/account/identity-status"' in live_tabs and
+        '"/api/v1/mobile/account/name"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts"),
+        "shared owner/tenant tabs must use authoritative account and contract endpoints")
+require('NextResponse.next()' in route_guard and 'NextResponse.rewrite' not in route_guard and
+        'path === "/user/contracts"' in route_guard and
+        'path === "/user/receive-pay"' in route_guard and
+        'path === "/user/account"' in route_guard and
+        'path === "/user/calculator"' in route_guard and 'path === "/user/properties"' in route_guard and
+        'path.startsWith("/customer-panel/")' in route_guard and
+        'path !== "/user/home"' in route_guard,
+        "live tabs must bypass fixture pages and reject direct internal routes")
+live_plans = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveLoanPlans.tsx")
+live_plan_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/LoanPlanSelectionForm.tsx")
+live_actions = read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts")
+plan_reader = read(ROOT / "src/Charkhoone.Infrastructure/CreditApplications/EfBankLoanPlanReadService.cs")
+require('path === "/user/contracts/register/plans" ? "plans"' in route_guard and
+        '<LiveLoanPlans' in live_tabs and 'readCustomerLoanPlans' in live_plans and
+        'PlanSelectionPending' in live_plans and 'PlanSelectionPending' in live_actions and
+        'matchesPlanSelection' in live_actions and 'selectCustomerLoanPlan' in live_plan_form and
+        'confirmPlan' in live_plan_form and '/submit' not in live_actions and
+        'paid-credit-inquiry' not in live_actions,
+        "live plan selection must use authenticated current application and explicit version confirmation")
+require('ReadPublishedPublicAsync' in plan_reader and 'BankLoanPlanStatus.Published' in plan_reader and
+        'BankLoanPlanScope.Public' in plan_reader and 'x.ApplicantUserId == applicantUserId' in plan_reader,
+        "public catalog must share published public filter with subject-bound selection")
+live_membership = read(ROOT / "apps/web/src/app/customer-panel/[section]/LiveMembership.tsx")
+live_membership_form = read(ROOT / "apps/web/src/app/customer-panel/[section]/MembershipUseForm.tsx")
+require('path === "/user/contracts/register/plans/membership" ? "membership"' in route_guard and
+        '<LiveMembership' in live_tabs and 'readMembershipPlans' in live_membership and
+        'readMembershipPurchases' in live_membership and 'canUseMembership' in live_membership and
+        'confirmUse' in live_membership_form and 'parseMembershipUsage' in live_actions and
+        'membership-payment-success' not in live_membership,
+        "real membership screen must bypass fixture plans and only register evidenced usage")
 require('usePathname()' in sidebar_code and 'aria-current={selected ? "page" : undefined}' in sidebar_code,
         "shared sidebar must select the active tab from current route")
 require('width={200} height={86}' in sidebar_code and
@@ -61,7 +117,14 @@ require('alertBadge' not in sidebar_code and 'styles.profile' not in sidebar_cod
 require('hideOnMobile' in sidebar_code and ".hideOnMobile { display: none; }" in sidebar_css,
         "account dialog previews must be able to hide the sidebar on mobile")
 
-panel_pages = sorted(USER_ROOT.rglob("page.tsx"))
+# Preview implementations retain the approved visual design; actual pages choose live/preview at runtime.
+wrapped = ["calculator", "properties", "contracts", "contracts/register", "contracts/register/plans", "contracts/register/plans/membership", "receive-pay", "account"]
+for route in wrapped:
+    wrapper = read(USER_ROOT / route / "page.tsx")
+    require('CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true"' in wrapper and '<CustomerPanelPage' in wrapper and 'searchParams={searchParams}' in wrapper and '<PreviewPage' in wrapper, f"{route}: server-side live/preview separation")
+credit_wrapper = read(USER_ROOT / "contracts/register/credit-verification/page.tsx")
+require('notFound()' in credit_wrapper and '<CustomerPanelPage' in credit_wrapper and 'searchParams={searchParams}' in credit_wrapper, "credit verification must be live-only")
+panel_pages = sorted(p.with_name("PreviewPage.tsx") if p.relative_to(USER_ROOT).as_posix().removesuffix("/page.tsx") in wrapped else p for p in USER_ROOT.rglob("page.tsx") if p != USER_ROOT / "contracts/register/credit-verification/page.tsx")
 require(len(panel_pages) >= 36, "expected complete owner and tenant user web page set")
 modal_subpages = {
     "account/change-mobile/page.tsx",
@@ -84,7 +147,7 @@ for path in panel_pages + [SCAFFOLD]:
     require(text.count("<UserPanelSidebar") == 1, f"{name}: render exactly one shared sidebar")
     require('import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";' in text,
             f"{name}: import shared sidebar")
-    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit />" not in text,
+    require("<aside className={styles.sidebar}" not in text and "<UserPanelExit" not in text,
             f"{name}: do not duplicate sidebar markup or exit")
     require(not re.search(r"<div className=\{styles\.(?:profile|sidebarProfile)\}", text),
             f"{name}: remove static profile footer")
@@ -115,7 +178,7 @@ for modal in (
             f"account modal is not right-to-left: {modal}")
 
 
-account_text = read(USER_ROOT / "account/page.tsx")
+account_text = read(USER_ROOT / "account/PreviewPage.tsx")
 account_css = read(USER_ROOT / "account/page.module.css")
 modal_text = read(SCAFFOLD)
 modal_css = read(CSS_SCAFFOLD)
@@ -153,7 +216,7 @@ require('<Link href="/user/contracts/123456789012/owner/settlement-preference" c
         '<Link href="/user/contracts/123456789012/owner/final-confirmation" className={styles.actionButton}' not in home_text,
         "home owner review CTA must open settlement selection before final confirmation")
 
-contracts_text = read(USER_ROOT / "contracts/page.tsx")
+contracts_text = read(USER_ROOT / "contracts/PreviewPage.tsx")
 contracts_css = read(USER_ROOT / "contracts/page.module.css")
 require('"use client";' in contracts_text and "useState<RoleFilter>" in contracts_text and
         "useState<StatusFilter>" in contracts_text, "contracts filters must keep interactive selection state")
@@ -195,7 +258,7 @@ for name, filename in contracts_assets.items():
 require("figma.com/api/mcp/asset/" not in contracts_text,
         "contracts page must not depend on expiring Figma image URLs")
 
-register_text = read(USER_ROOT / "contracts/register/page.tsx")
+register_text = read(USER_ROOT / "contracts/register/PreviewPage.tsx")
 register_css = read(USER_ROOT / "contracts/register/page.module.css")
 require("<UserPanelSidebar" in register_text and 'alertBadge' not in sidebar_code,
         "register tracking code route must use the shared sidebar without count")
@@ -271,7 +334,7 @@ require("display: grid;" in review_rule(".officialNotice") and
         "min-width: 0;" in review_rule(".noticeText"),
         "lookup bottom notice icon must stay in rightmost grid cell and Persian copy next to it")
 
-plans_page = read(USER_ROOT / "contracts/register/plans/page.tsx")
+plans_page = read(USER_ROOT / "contracts/register/plans/PreviewPage.tsx")
 plans_css = read(USER_ROOT / "contracts/register/plans/page.module.css")
 plans_confirmation = read(USER_ROOT / "contracts/register/plans/confirmation/page.tsx")
 summary_pairs = (
@@ -391,7 +454,7 @@ require('const isNationalId = label === "کد ملی مستأجر" || label === 
 # Keep the sample financing flow inside bank review, decision and membership.
 approved_page = read(USER_ROOT / "contracts/register/plans/approved/page.tsx")
 approved_css = read(USER_ROOT / "contracts/register/plans/approved/page.module.css")
-membership_page = read(USER_ROOT / "contracts/register/plans/membership/page.tsx")
+membership_page = read(USER_ROOT / "contracts/register/plans/membership/PreviewPage.tsx")
 require('href={`/user/contracts/register/plans/approved?plan=${plan}`}' in review_page and
         'href={`/user/contracts/register/plans/not-approved?plan=${plan}`}' in review_page and
         'پیش‌نمایش نتیجه: تأیید درخواست' in review_page and
@@ -655,7 +718,7 @@ require('className={styles.ownerFinalConsentRow}' in owner_final_consent and
 owner_settlement = read(USER_ROOT / "contracts/123456789012/owner/settlement-preference/page.tsx")
 owner_active = read(USER_ROOT / "contracts/123456789012/owner/page.tsx")
 owner_active_css = read(USER_ROOT / "contracts/123456789012/owner/page.module.css")
-receive_pay = read(USER_ROOT / "receive-pay/page.tsx")
+receive_pay = read(USER_ROOT / "receive-pay/PreviewPage.tsx")
 shared_sidebar = read(ROOT / "apps/web/src/components/user/UserPanelSidebar.tsx")
 shared_exit = read(ROOT / "apps/web/src/components/user/UserPanelExit.tsx")
 require('<section id="owner-property-info" className={styles.card} data-node-id="161:190">' in owner_active and
@@ -787,7 +850,7 @@ require('<span>نوع</span><span>قرارداد</span><span>شرح</span><span>
 
 # Figma Web App / Calculator (150:588) was previously a fully static image
 # fixture, despite the home quick link and financing-plan discovery route.
-calculator_page = read(USER_ROOT / "calculator/page.tsx")
+calculator_page = read(USER_ROOT / "calculator/PreviewPage.tsx")
 calculator_css = read(USER_ROOT / "calculator/page.module.css")
 require('"use client";' in calculator_page and
         'useState(EXAMPLE_DEPOSIT)' in calculator_page and
@@ -848,6 +911,56 @@ require('"use client";' in calculator_page and
         'href="/user/calculator"' in plans_page,
         "calculator must use Persian editable digits and explicit mock external grade and bank rate without self-selected grade")
 
+
+# The public login must not offer a demo account or simulated OTP.
+login = read(ROOT / "apps/web/src/app/login/page.tsx")
+require("همراه مالک، حامی مستأجر" in login and
+        "همراه مستأجر، حامی مالک" not in login and
+        "پیش‌نمایش" not in login and "نمایشی" not in login and
+        "demo=tenant" not in login and 'action="/otp-verification"' not in login and
+        'href="/customer-auth/start?rd=%2Fuser%2Fhome"' in login and
+        'CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true"' in login and
+        '<Button type="button" disabled' in login,
+        "public login must use the approved slogan and real OTP entry only")
+
+# A supplied malformed contractId must never silently become the all-contract history.
+require('query.contractId !== undefined && !isContractFundingId(query.contractId)' in live_tabs and
+        'شناسه قرارداد انتخاب‌شده معتبر نیست' in live_tabs and
+        'contractId={isContractFundingId(query.contractId)?query.contractId:undefined}' in live_tabs,
+        "customer financial panel must fail closed on malformed selected contract")
+require(all(token in live_tabs for token in (
+        "CustomerMonthlyProgressCard", "CustomerLifecycleCard",
+        "CustomerSettlementCard", "ContractFundingCard", "PayList")),
+        "financial panel must retain all role-scoped financial evidence cards")
+history_api = read(ROOT / "src/Charkhoone.Api/Endpoints/CustomerFinancialActivityEndpoints.cs")
+require('Guid? contractId = null' in history_api and
+        'IsolationLevel.RepeatableRead' in history_api and
+        'x.TenantUserId == id || x.OwnerUserId == id' in history_api and
+        'Results.NotFound()' in history_api and
+        'ExternalTransactionStatus.Unknown' in history_api,
+        "financial history must enforce contract ownership, consistent reads and unknown external reconciliation")
+
+# Malformed or repeated confirmation IDs must not fall through to a normal
+# contract list where the selected item silently disappears.
+require('query.confirmation !== undefined && !confirmationId(query.confirmation)' in live_tabs and
+        'شناسه قرارداد برای تأیید نهایی معتبر نیست' in live_tabs,
+        "customer contract confirmation must fail closed on invalid selection")
+
+# Direct wrappers preserve original query values, including repeated invalid IDs.
+require('searchParams={searchParams}' in read(USER_ROOT / "receive-pay/page.tsx") and
+        'searchParams={searchParams}' in read(USER_ROOT / "contracts/page.tsx") and
+        'NextResponse.rewrite' not in route_guard,
+        "live pages must preserve selected contract and confirmation without external rewrite")
+
+# Login and application use the very same locally bundled, pinned font.
+import hashlib
+font_web = ROOT / "apps/web/src/app/fonts/Vazirmatn.woff2"
+font_spi = ROOT / "deploy/keycloak/otp-spi/src/main/resources/theme-resources/resources/charkhoone-otp/Vazirmatn.woff2"
+require(font_web.is_file() and font_spi.is_file() and
+        hashlib.sha256(font_web.read_bytes()).hexdigest() == hashlib.sha256(font_spi.read_bytes()).hexdigest() ==
+        "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92",
+        "customer web and login font must match the pinned local Vazirmatn")
+require('next/font/local' in read(ROOT / "apps/web/src/app/layout.tsx"), "web font must not depend on Google build downloads")
 
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))

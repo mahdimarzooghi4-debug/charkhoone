@@ -11,7 +11,8 @@ final class RegistrationSession {
     static final String MOBILE = "charkhoone.registration.mobile";
     static final String PHASE = "charkhoone.registration.phase";
     static final String SUBJECT = "charkhoone.registration.created-subject";
-    static final String PASSWORD = "charkhoone.registration.set-password";
+    // Clean up the old note even for browser sessions created before the upgrade.
+    static final String LEGACY_PASSWORD = "charkhoone.registration.set-password";
     static final String ID = "charkhoone.registration.challenge";
     static final String REV = "charkhoone.registration.revision";
 
@@ -53,6 +54,7 @@ final class RegistrationSession {
     static boolean enabled(RealmModel realm, AuthenticationSessionModel auth) {
         String clients = System.getenv("CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS");
         return realm != null && auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
+                OtpLoginAuthenticator.customerOtpOnly(auth.getClient().getClientId()) &&
                 "true".equals(System.getenv("CHARKHOONE_OTP_REGISTRATION_ENABLED")) && clients != null &&
                 java.util.Arrays.asList(clients.split(",")).contains(auth.getClient().getClientId()) &&
                 OtpBridgeClient.configured(realm.getName()) != null;

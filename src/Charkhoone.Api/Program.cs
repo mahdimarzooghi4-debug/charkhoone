@@ -71,6 +71,7 @@ builder.Services
         // Preserve standard OIDC claim names rather than mapping them to WS-* claim URIs.
         options.MapInboundClaims = false;
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.Events.OnChallenge = CustomerBootstrapAuthDiagnostics.OnChallenge;
     });
 var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(pilotOperationsOptions);
@@ -107,6 +108,8 @@ builder.Services.AddInfrastructure(
     allowDevelopmentMocks: builder.Environment.IsDevelopment(),
     databasePoolName: "Charkhoone.Api.Postgres");
 var otpRegistrationEnabled = builder.Services.AddOtpRegistrationRuntime(builder.Configuration);
+if (builder.Configuration.GetValue<bool>("CustomerStatusSms:Enabled"))
+    builder.Services.AddHostedService<CustomerStatusSmsDispatcher>();
 builder.Services.AddCharkhooneObservability(builder.Configuration, "Charkhoone.Api");
 builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
 {
@@ -191,6 +194,8 @@ api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
+api.MapCustomerFinancialActivityEndpoints();
+api.MapCustomerPropertyEndpoints();
 api.MapMobileAccountEndpoints();
 MembershipReadEndpoints.Map(api);
 api.MapContractEndpoints();

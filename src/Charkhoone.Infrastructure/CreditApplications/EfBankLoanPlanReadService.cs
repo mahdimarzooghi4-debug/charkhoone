@@ -50,7 +50,19 @@ public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
                 []);
         }
 
-        var plans = await dbContext.BankLoanPlanVersions
+        var plans = await ReadPublishedPublicAsync(dbContext, cancellationToken);
+
+        return new ListBankLoanPlansResult(
+            ListBankLoanPlansOutcome.Available,
+            application.Id,
+            application.Status,
+            plans);
+    }
+
+    // Published public plans are browsable without advancing a credit application.
+    public static async Task<IReadOnlyList<BankLoanPlanListItem>> ReadPublishedPublicAsync(
+        CharkhooneDbContext dbContext, CancellationToken cancellationToken = default)
+        => await dbContext.BankLoanPlanVersions
             .AsNoTracking()
             .Where(x =>
                 x.Status == BankLoanPlanStatus.Published
@@ -69,11 +81,4 @@ public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
                 x.InterestTerms,
                 x.TermMonths))
             .ToListAsync(cancellationToken);
-
-        return new ListBankLoanPlansResult(
-            ListBankLoanPlansOutcome.Available,
-            application.Id,
-            application.Status,
-            plans);
-    }
 }

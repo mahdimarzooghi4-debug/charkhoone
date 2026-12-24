@@ -82,3 +82,12 @@
   .navItem { width: auto; flex: 0 0 auto; }
   .hideOnMobile { display: none; }
 }
+
+/* Live mobile navigation must expose all four destinations without a hidden
+   horizontal strip. Preview metrics and desktop layout remain unchanged. */
+@media (max-width: 920px) {
+  .liveSidebar .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; overflow: visible; }
+  .liveSidebar .navItem { width: 100%; min-width: 0; gap: 8px; padding: 10px 12px; }
+  .liveSidebar .navSpacer { display: none; }
+  .liveSidebar .navText { line-height: 1.5; }
+}

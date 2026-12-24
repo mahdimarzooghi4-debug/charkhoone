@@ -138,6 +138,7 @@ public static class OtpIssuerBridge
                      principal.FindAll("azp").Any(c => c.Value == settings.ServiceClientId) ||
                      principal.FindAll("aud").Any(c => c.Value == settings.Audience)))
                 {
+                    context.HttpContext.Items[CustomerBootstrapAuthDiagnostics.BridgeCredentialRejected] = true;
                     context.Fail("Issuer bridge identity is not an application user.");
                     return;
                 }

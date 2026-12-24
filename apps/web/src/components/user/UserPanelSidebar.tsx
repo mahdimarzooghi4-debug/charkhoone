@@ -26,16 +26,21 @@ export function UserPanelSidebar({
   nodeId,
   name,
   hideOnMobile = false,
+  live = false,
+  section,
 }: {
   nodeId?: string;
   name?: string;
   hideOnMobile?: boolean;
+  live?: boolean;
+  section?: Section;
 }) {
-  const activeSection = sectionFor(usePathname() ?? "/user/home");
+  const currentPath = usePathname();
+  const activeSection = section ?? sectionFor(currentPath ?? "/user/home");
 
   return (
     <aside
-      className={`${styles.sidebar} ${hideOnMobile ? styles.hideOnMobile : ""}`}
+      className={`${styles.sidebar} ${hideOnMobile ? styles.hideOnMobile : ""} ${live ? styles.liveSidebar : ""}`}
       data-node-id={nodeId}
       data-name={name}
     >
@@ -61,7 +66,7 @@ export function UserPanelSidebar({
           })}
         </nav>
       </div>
-      <UserPanelExit />
+      <UserPanelExit live={live} />
     </aside>
   );
 }

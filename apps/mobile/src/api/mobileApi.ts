@@ -1,3 +1,12 @@
+import { parseMonthlyProgress } from "./monthlyProgressData";
+import { parseFinancialLifecycle } from "./financialLifecycleData";
+import { parseCustomerSettlement } from "./customerSettlementData";
+import { confirmationId, confirmationRevision, confirmedResult, parseFinalConfirmation } from "./finalConfirmationData";
+import { parseContractRegistration, parseCustomerDraft } from "./contractRegistrationData";
+import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
+import { parseFinancialActivity } from "./financialActivityData";
+import { parseMembershipPlans, parseMembershipPurchases, parseMembershipUsage, type MembershipPlan, type MembershipPurchase, type MembershipPage } from "./membershipData";
+
 export type MobileSelectedPlanSummary = {
   planId: string;
   version: string;
@@ -173,13 +182,97 @@ export function formatRial(value: string) {
   return `${exact} ریال`;
 }
 
-export type MobileMembershipPlan={id:string;revision:number;name:string;uses:number;capRial:string;feeRial:string};
-export type MobileMembershipPurchase={id:string;planId:string;planRevision:number;name:string;uses:number;capRial:string;feeRial:string;capturedAtUtc:string;status:"Active"|"AwaitingPayment"|"Refunded"|"RequiresActivation";paidAtUtc:string|null;usedCount:number;remainingUses:number};
-export type MobileMembershipPage<T>={page:number;hasMore:boolean;usageEnabled?:boolean;items:T[]};
-export const getMobileMembershipPlans=(request:ApiRequest,page:number,signal?:AbortSignal)=>
-  request<MobileMembershipPage<MobileMembershipPlan>>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal});
-export const getMobileMembershipPurchases=(request:ApiRequest,page:number,signal?:AbortSignal)=>
-  request<MobileMembershipPage<MobileMembershipPurchase>>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal});
+export type MobileMembershipPlan=MembershipPlan;
+export type MobileMembershipPurchase=MembershipPurchase;
+export type MobileMembershipPage<T>=MembershipPage<T> & {usageEnabled?:boolean};
+export async function getMobileMembershipPlans(request:ApiRequest,page:number,signal?:AbortSignal) {
+  const result=parseMembershipPlans(await request<unknown>(`/api/v1/mobile/membership/plans?page=${page}`,{cache:"no-store",signal}),page);
+  if(!result)throw new Error("membership_plans_invalid");
+  return result;
+}
+export async function getMobileMembershipPurchases(request:ApiRequest,page:number,signal?:AbortSignal) {
+  const result=parseMembershipPurchases(await request<unknown>(`/api/v1/mobile/membership/purchases?page=${page}`,{cache:"no-store",signal}),page);
+  if(!result)throw new Error("membership_purchases_invalid");
+  return result;
+}
+export async function useMobileMembership(request:ApiRequest,purchaseId:string,applicationId:string) {
+  const result=parseMembershipUsage(await request<unknown>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})}));
+  if(!result)throw new Error("membership_usage_unconfirmed");
+  return result;
+}
 
-export const useMobileMembership=(request:ApiRequest,purchaseId:string,applicationId:string)=>
-  request<{outcome:"Used"|"Existing";usageId:string;remainingUses:number}>(`/api/v1/mobile/membership/purchases/${encodeURIComponent(purchaseId)}/use`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId})});
+// Credit bureau OTP is independent of the login OTP. This is a read-only
+// capability check until the actual provider protocol and billing are approved.
+export async function getCreditVerificationStatus(request: ApiRequest, applicationId: string, signal?: AbortSignal) {
+  const value = await request<unknown>(`/api/v1/credit-applications/${encodeURIComponent(applicationId)}/credit-verification/status`, { cache: "no-store", signal });
+  if (!value || typeof value !== "object") throw new Error("credit_verification_status_invalid");
+  const v = value as Record<string, unknown>;
+  if (v.applicationId !== applicationId || typeof v.applicationStatus !== "string" ||
+      v.providerOtpRequired !== true || v.availability !== "ProviderUnavailable" ||
+      v.canStart !== false || v.canVerify !== false) throw new Error("credit_verification_status_invalid");
+  return { applicationStatus: v.applicationStatus, availability: "ProviderUnavailable" as const };
+}
+
+export async function getMobileFinancialActivity(request: ApiRequest, page: number, signal?: AbortSignal, contractId?:string) {
+  if(contractId !== undefined && !isContractFundingId(contractId))throw new Error("contract_id_invalid");
+  const path=`/api/v1/customer/financial-activity?page=${page}${contractId?`&contractId=${encodeURIComponent(contractId)}`:""}`;
+  const result = parseFinancialActivity(await request<unknown>(path, { cache: "no-store", signal }), page, contractId);
+  if (!result) throw new Error("financial_activity_invalid");
+  return result;
+}
+
+export async function getMobileContractFundingStatus(request: ApiRequest, contractId: string, signal?: AbortSignal) {
+  if (!isContractFundingId(contractId)) throw new Error("contract_id_invalid");
+  const result = parseContractFundingStatus(await request<unknown>(`/api/v1/customer/contracts/${contractId}/funding-status`, { cache: "no-store", signal }), contractId);
+  if (!result) throw new Error("contract_funding_status_invalid");
+  return result;
+}
+
+export async function getMobileContractRegistration(request: ApiRequest, signal?: AbortSignal) {
+  const result = parseContractRegistration(await request<unknown>("/api/v1/customer/contract-registration", {cache:"no-store",signal}));
+  if (!result) throw new Error("contract_registration_invalid");
+  return result;
+}
+export async function ensureMobileCustomerDraft(request: ApiRequest) {
+  const result = parseCustomerDraft(await request<unknown>("/api/v1/customer/contract-registration/draft", {
+    method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({role:"Tenant",confirm:true})
+  }));
+  if (!result) throw new Error("customer_draft_unconfirmed");
+  return result;
+}
+
+export async function getMobileFinalConfirmation(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const result=parseFinalConfirmation(await request<unknown>(`/api/v1/customer/contracts/${contractId}/final-confirmation`,{cache:"no-store",signal}),contractId);
+  if(!result)throw new Error("final_confirmation_invalid");
+  return result;
+}
+export async function recordMobileFinalConfirmation(request:ApiRequest,contractId:string,revision:string) {
+  if(!confirmationId(contractId)||!confirmationRevision(revision))throw new Error("final_confirmation_identity_invalid");
+  const result=await request<unknown>(`/api/v1/customer/contracts/${contractId}/final-confirmation`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true,revision})});
+  if(!confirmedResult(result,contractId))throw new Error("final_confirmation_unconfirmed");
+}
+
+export async function getMobileCustomerSettlement(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/normal-settlement-status`,{cache:"no-store",signal});
+  const result=parseCustomerSettlement(payload,contractId);
+  if(!result)throw new Error("normal_settlement_status_invalid");
+  return result;
+}
+
+export async function getMobileFinancialLifecycle(request:ApiRequest,contractId:string,signal?:AbortSignal) {
+  if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+  const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/financial-lifecycle`,{cache:"no-store",signal});
+  const result=parseFinancialLifecycle(payload,contractId);
+  if(!result)throw new Error("financial_lifecycle_invalid");
+  return result;
+}
+
+export async function getMobileMonthlyProgress(request:ApiRequest,contractId:string,signal?:AbortSignal){
+ if(!confirmationId(contractId))throw new Error("contract_id_invalid");
+ const payload=await request<unknown>(`/api/v1/customer/contracts/${contractId}/monthly-progress`,{cache:"no-store",signal});
+ const result=parseMonthlyProgress(payload,contractId);
+ if(!result)throw new Error("monthly_progress_invalid");
+ return result;
+}

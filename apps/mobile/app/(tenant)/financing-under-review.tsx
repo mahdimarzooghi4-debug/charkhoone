@@ -111,6 +111,9 @@ export default function FinancingUnderReviewScreen() {
               </View>
             ) : null}
 
+            {(application.status === "ExternalChecksPending" || application.status === "ExternalCheckIndeterminate") &&
+              <AppButton onPress={() => router.push("/(tenant)/credit-verification")}>اعتبارسنجی و کد تأیید شرکت</AppButton>}
+
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
                 اپ فقط state و evidence ذخیره‌شده را نمایش می‌دهد و هیچ نتیجه بانک، مبلغ یا مرحله بعدی را حدس نمی‌زند.

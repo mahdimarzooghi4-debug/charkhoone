@@ -1,0 +1,20 @@
+# Explicit customer-only opt-in overlay. Preserve admin/mobile flows.
+services:
+  keycloak:
+    environment:
+      CHARKHOONE_OTP_LOGIN_ENABLED: "true"
+      CHARKHOONE_OTP_PHONE_LOGIN_ENABLED: "true"
+      CHARKHOONE_OTP_REGISTRATION_ENABLED: "true"
+      CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS: charkhoone-customer-web
+      CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS: ${CHARKHOONE_OTP_ALLOWED_ROLE_IDS:?set reviewed role IDs}
+      CHARKHOONE_OTP_LOGIN_ISSUER: ${CHARKHOONE_CUSTOMER_OIDC_ISSUER:?set HTTPS realm}
+      CHARKHOONE_OTP_LOGIN_BRIDGE: ${CHARKHOONE_OTP_PRIVATE_BRIDGE_URL:?set private HTTPS bridge URL ending /internal/identity/otp/}
+      CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT: ${CHARKHOONE_OTP_SERVICE_CLIENT:?set dedicated service client}
+      CHARKHOONE_OTP_LOGIN_SERVICE_SECRET: ${CHARKHOONE_OTP_SERVICE_SECRET:?set dedicated service secret}
+      CHARKHOONE_OTP_EVIDENCE_REALM: charkhoone
+      CHARKHOONE_OTP_EVIDENCE_CLIENT: ${CHARKHOONE_OTP_EVIDENCE_CLIENT:?set independent evidence client}
+      CHARKHOONE_OTP_EVIDENCE_AUDIENCE: ${CHARKHOONE_OTP_EVIDENCE_AUDIENCE:?set dedicated evidence audience}
+      CHARKHOONE_OTP_EVIDENCE_APP_CLIENT: ${CHARKHOONE_OTP_APP_CLIENT:?set existing resource client ID}
+      CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS: charkhoone-customer-web
+    volumes:
+      - ${CHARKHOONE_OTP_PROVIDER_JAR:?set absolute path to reviewed SPI jar}:/opt/keycloak/providers/charkhoone-otp.jar:ro
