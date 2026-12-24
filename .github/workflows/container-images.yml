@@ -6,6 +6,7 @@ on:
       - main
       - feature/customer-otp-production-compatible-20261224
       - feature/customer-session-repair-20261224
+      - feature/customer-live-dashboard-20261224
   pull_request:
   workflow_dispatch:
 
@@ -101,7 +102,7 @@ jobs:
           grep -i -F "X-Charkhoone-Release-Sha: ${GITHUB_SHA}" /tmp/charkhoone-api-headers
 
       - name: Package exact customer OTP candidate API image (manual release only)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224')
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/customer-otp-api"
@@ -115,7 +116,7 @@ jobs:
             "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
           (cd "$out" && sha256sum charkhoone-api.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Upload candidate API image only
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: charkhoone-customer-otp-api-${{ github.sha }}
@@ -262,7 +263,7 @@ jobs:
           if grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-runtime.html; then exit 1; fi
 
       - name: Package exact customer session candidate Web image (manual release only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/customer-session-repair-20261224'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224')
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/customer-session-web"
@@ -276,7 +277,7 @@ jobs:
             "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
           (cd "$out" && sha256sum charkhoone-web.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Upload candidate Web image only
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/customer-session-repair-20261224'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: charkhoone-customer-session-web-${{ github.sha }}

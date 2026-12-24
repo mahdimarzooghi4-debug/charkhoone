@@ -11,6 +11,10 @@ import { LiveMembership } from "./LiveMembership";
 import { LiveCreditVerification } from "./LiveCreditVerification";
 import { LiveLoanPlans } from "./LiveLoanPlans";
 import { LiveRegisterContract } from "./LiveRegisterContract";
+import { LiveProperties } from "./LiveProperties";
+import { ConfiguredRentEstimate } from "@/app/user/calculator/ConfiguredRentEstimate";
+import calculatorStyles from "@/app/user/calculator/page.module.css";
+import propertyStyles from "@/app/user/properties/page.module.css";
 import { AccountNameForm } from "./AccountNameForm";
 import type { CustomerDashboard } from "@/lib/customerPanelApi";
 import contractStyles from "@/app/user/contracts/page.module.css";
@@ -214,10 +218,18 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const rawPlansPage = query.plansPage;
   const plansPage = typeof rawPlansPage === "string" && /^[1-9]\d{0,4}$/.test(rawPlansPage) && Number(rawPlansPage) <= 10000 ? Number(rawPlansPage) : 1;
   const page = typeof rawPage === "string" && /^[1-9]\d{0,4}$/.test(rawPage) && Number(rawPage) <= 10000 ? Number(rawPage) : 1;
-  if (section !== "contracts" && section !== "register" && section !== "plans" && section !== "membership" && section !== "credit-verification" && section !== "receive-pay" && section !== "account") notFound();
+  if (section !== "contracts" && section !== "register" && section !== "plans" && section !== "membership" && section !== "credit-verification" && section !== "receive-pay" && section !== "account" && section !== "properties" && section !== "calculator") notFound();
   const dashboardResult = await readCustomerDashboard();
-  if (dashboardResult.unauthorized) redirect("/login");
+  if (dashboardResult.unauthorized) redirect("/user/home");
   if (dashboardResult.needsActivation) redirect("/user/home");
+  if (section === "calculator") return <main className={calculatorStyles.page}><section className={calculatorStyles.mainContent}>
+    <header className={calculatorStyles.header}><h1>ماشین‌حساب</h1><p>محاسبه براساس تنظیمات واقعی چارخونه</p></header>
+    {dashboardResult.dashboard ? <><ConfiguredRentEstimate unit="toman" /><a className={calculatorStyles.planLink} href="/user/contracts/register/plans">مشاهده طرح‌های تأمین مالی</a><a href="/user/home">بازگشت به خانه</a></> : <p role="status">{emptyMessage}</p>}
+  </section><UserPanelSidebar live section="home" /></main>;
+  if (section === "properties") return <main className={propertyStyles.page}><section className={propertyStyles.mainContent}>
+    <header className={propertyStyles.headerBar}><div className={propertyStyles.headerRight}><h1>املاک من</h1><p>خانه / املاک من</p></div></header>
+    {dashboardResult.dashboard ? <LiveProperties page={page}/> : <p role="status">{emptyMessage}</p>}
+  </section><UserPanelSidebar live section="home" /></main>;
   const trackingResult = section === "register" ? await readCustomerContractRegistration() : null;
   if (trackingResult?.unauthorized) redirect("/login");
   const s = section === "contracts" || section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;

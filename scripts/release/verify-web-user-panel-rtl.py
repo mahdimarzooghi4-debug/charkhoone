@@ -53,7 +53,7 @@ require('if (live) return' in exit_code and
         "live logout must reach the isolated OAuth gateway; preview must not")
 live_home = read(USER_ROOT / "home/LiveCustomerHome.tsx")
 customer_api = read(ROOT / "apps/web/src/lib/customerPanelApi.ts")
-live_tabs = read(ROOT / "apps/web/src/app/customer-panel/[section]/page.tsx")
+live_tabs = read(ROOT / "apps/web/src/app/customer-panel/[section]/CustomerPanelPage.tsx")
 route_guard = read(ROOT / "apps/web/src/proxy.ts")
 require(live_home.count("<UserPanelSidebar live />") == 1 and
         "readCustomerDashboard()" in live_home and
@@ -61,17 +61,20 @@ require(live_home.count("<UserPanelSidebar live />") == 1 and
         '"/api/v1/mobile/bootstrap"' in customer_api and
         "demo=tenant" not in live_home,
         "live dashboard must use shared live sidebar and real API, not preview data")
-require(live_tabs.count("<UserPanelSidebar live ") == 1 and
+require(live_tabs.count("<UserPanelSidebar live ") == 3 and
+        live_tabs.count('<UserPanelSidebar live section="home" />') == 2 and
+        '<ConfiguredRentEstimate unit="toman"' in live_tabs and '<LiveProperties page={page}' in live_tabs and
         "readCustomerDashboard()" in live_tabs and
         "demo=tenant" not in live_tabs and
         '"/api/v1/mobile/account"' in live_tabs and
         '"/api/v1/mobile/account/identity-status"' in live_tabs and
         '"/api/v1/mobile/account/name"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts"),
         "shared owner/tenant tabs must use authoritative account and contract endpoints")
-require('NextResponse.rewrite(url)' in route_guard and
+require('NextResponse.next()' in route_guard and 'NextResponse.rewrite' not in route_guard and
         'path === "/user/contracts"' in route_guard and
         'path === "/user/receive-pay"' in route_guard and
         'path === "/user/account"' in route_guard and
+        'path === "/user/calculator"' in route_guard and 'path === "/user/properties"' in route_guard and
         'path.startsWith("/customer-panel/")' in route_guard and
         'path !== "/user/home"' in route_guard,
         "live tabs must bypass fixture pages and reject direct internal routes")
@@ -114,7 +117,14 @@ require('alertBadge' not in sidebar_code and 'styles.profile' not in sidebar_cod
 require('hideOnMobile' in sidebar_code and ".hideOnMobile { display: none; }" in sidebar_css,
         "account dialog previews must be able to hide the sidebar on mobile")
 
-panel_pages = sorted(USER_ROOT.rglob("page.tsx"))
+# Preview implementations retain the approved visual design; actual pages choose live/preview at runtime.
+wrapped = ["calculator", "properties", "contracts", "contracts/register", "contracts/register/plans", "contracts/register/plans/membership", "receive-pay", "account"]
+for route in wrapped:
+    wrapper = read(USER_ROOT / route / "page.tsx")
+    require('CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true"' in wrapper and '<CustomerPanelPage' in wrapper and 'searchParams={searchParams}' in wrapper and '<PreviewPage' in wrapper, f"{route}: server-side live/preview separation")
+credit_wrapper = read(USER_ROOT / "contracts/register/credit-verification/page.tsx")
+require('notFound()' in credit_wrapper and '<CustomerPanelPage' in credit_wrapper and 'searchParams={searchParams}' in credit_wrapper, "credit verification must be live-only")
+panel_pages = sorted(p.with_name("PreviewPage.tsx") if p.relative_to(USER_ROOT).as_posix().removesuffix("/page.tsx") in wrapped else p for p in USER_ROOT.rglob("page.tsx") if p != USER_ROOT / "contracts/register/credit-verification/page.tsx")
 require(len(panel_pages) >= 36, "expected complete owner and tenant user web page set")
 modal_subpages = {
     "account/change-mobile/page.tsx",
@@ -168,7 +178,7 @@ for modal in (
             f"account modal is not right-to-left: {modal}")
 
 
-account_text = read(USER_ROOT / "account/page.tsx")
+account_text = read(USER_ROOT / "account/PreviewPage.tsx")
 account_css = read(USER_ROOT / "account/page.module.css")
 modal_text = read(SCAFFOLD)
 modal_css = read(CSS_SCAFFOLD)
@@ -206,7 +216,7 @@ require('<Link href="/user/contracts/123456789012/owner/settlement-preference" c
         '<Link href="/user/contracts/123456789012/owner/final-confirmation" className={styles.actionButton}' not in home_text,
         "home owner review CTA must open settlement selection before final confirmation")
 
-contracts_text = read(USER_ROOT / "contracts/page.tsx")
+contracts_text = read(USER_ROOT / "contracts/PreviewPage.tsx")
 contracts_css = read(USER_ROOT / "contracts/page.module.css")
 require('"use client";' in contracts_text and "useState<RoleFilter>" in contracts_text and
         "useState<StatusFilter>" in contracts_text, "contracts filters must keep interactive selection state")
@@ -248,7 +258,7 @@ for name, filename in contracts_assets.items():
 require("figma.com/api/mcp/asset/" not in contracts_text,
         "contracts page must not depend on expiring Figma image URLs")
 
-register_text = read(USER_ROOT / "contracts/register/page.tsx")
+register_text = read(USER_ROOT / "contracts/register/PreviewPage.tsx")
 register_css = read(USER_ROOT / "contracts/register/page.module.css")
 require("<UserPanelSidebar" in register_text and 'alertBadge' not in sidebar_code,
         "register tracking code route must use the shared sidebar without count")
@@ -324,7 +334,7 @@ require("display: grid;" in review_rule(".officialNotice") and
         "min-width: 0;" in review_rule(".noticeText"),
         "lookup bottom notice icon must stay in rightmost grid cell and Persian copy next to it")
 
-plans_page = read(USER_ROOT / "contracts/register/plans/page.tsx")
+plans_page = read(USER_ROOT / "contracts/register/plans/PreviewPage.tsx")
 plans_css = read(USER_ROOT / "contracts/register/plans/page.module.css")
 plans_confirmation = read(USER_ROOT / "contracts/register/plans/confirmation/page.tsx")
 summary_pairs = (
@@ -444,7 +454,7 @@ require('const isNationalId = label === "کد ملی مستأجر" || label === 
 # Keep the sample financing flow inside bank review, decision and membership.
 approved_page = read(USER_ROOT / "contracts/register/plans/approved/page.tsx")
 approved_css = read(USER_ROOT / "contracts/register/plans/approved/page.module.css")
-membership_page = read(USER_ROOT / "contracts/register/plans/membership/page.tsx")
+membership_page = read(USER_ROOT / "contracts/register/plans/membership/PreviewPage.tsx")
 require('href={`/user/contracts/register/plans/approved?plan=${plan}`}' in review_page and
         'href={`/user/contracts/register/plans/not-approved?plan=${plan}`}' in review_page and
         'پیش‌نمایش نتیجه: تأیید درخواست' in review_page and
@@ -708,7 +718,7 @@ require('className={styles.ownerFinalConsentRow}' in owner_final_consent and
 owner_settlement = read(USER_ROOT / "contracts/123456789012/owner/settlement-preference/page.tsx")
 owner_active = read(USER_ROOT / "contracts/123456789012/owner/page.tsx")
 owner_active_css = read(USER_ROOT / "contracts/123456789012/owner/page.module.css")
-receive_pay = read(USER_ROOT / "receive-pay/page.tsx")
+receive_pay = read(USER_ROOT / "receive-pay/PreviewPage.tsx")
 shared_sidebar = read(ROOT / "apps/web/src/components/user/UserPanelSidebar.tsx")
 shared_exit = read(ROOT / "apps/web/src/components/user/UserPanelExit.tsx")
 require('<section id="owner-property-info" className={styles.card} data-node-id="161:190">' in owner_active and
@@ -840,7 +850,7 @@ require('<span>نوع</span><span>قرارداد</span><span>شرح</span><span>
 
 # Figma Web App / Calculator (150:588) was previously a fully static image
 # fixture, despite the home quick link and financing-plan discovery route.
-calculator_page = read(USER_ROOT / "calculator/page.tsx")
+calculator_page = read(USER_ROOT / "calculator/PreviewPage.tsx")
 calculator_css = read(USER_ROOT / "calculator/page.module.css")
 require('"use client";' in calculator_page and
         'useState(EXAMPLE_DEPOSIT)' in calculator_page and
@@ -936,13 +946,11 @@ require('query.confirmation !== undefined && !confirmationId(query.confirmation)
         'شناسه قرارداد برای تأیید نهایی معتبر نیست' in live_tabs,
         "customer contract confirmation must fail closed on invalid selection")
 
-# A live rewrite must retain contract selection and final confirmation query
-# parameters. In particular malformed contract IDs must reach fail-closed UI.
-require('searchParams.getAll("contractId")' in route_guard and
-        'url.searchParams.append("contractId", contractId)' in route_guard and
-        'searchParams.getAll("confirmation")' in route_guard and
-        'url.searchParams.append("confirmation", confirmation)' in route_guard,
-        "live proxy must preserve selected contract and confirmation across rewrite")
+# Direct wrappers preserve original query values, including repeated invalid IDs.
+require('searchParams={searchParams}' in read(USER_ROOT / "receive-pay/page.tsx") and
+        'searchParams={searchParams}' in read(USER_ROOT / "contracts/page.tsx") and
+        'NextResponse.rewrite' not in route_guard,
+        "live pages must preserve selected contract and confirmation without external rewrite")
 
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))

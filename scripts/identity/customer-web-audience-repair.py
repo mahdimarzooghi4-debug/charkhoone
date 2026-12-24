@@ -40,7 +40,10 @@ def target(m):
     if m.get("protocolMapper") != "oidc-audience-mapper":
         return None
     c = m.get("config", {})
-    return c.get("included.client.audience") or c.get("included.custom.audience")
+    # Keycloak prioritizes the client audience even when it is an empty
+    # string; do not treat an empty client-audience key as a custom audience.
+    client_audience = c.get("included.client.audience")
+    return client_audience if client_audience is not None else c.get("included.custom.audience")
 
 def granted(m, lightweight):
     c = m.get("config", {})
@@ -48,9 +51,16 @@ def granted(m, lightweight):
         not lightweight or c.get("lightweight.claim") == "true")
 
 def exact(m):
-    return m.get("name") == NAME and m.get("protocol") == MAPPER["protocol"] and (
-        m.get("protocolMapper") == MAPPER["protocolMapper"] and
-        m.get("config", {}) == MAPPER["config"])
+    c=m.get("config", {})
+    # Keycloak may canonicalize its representation and add built-in mapper
+    # keys. Check only the exact semantic identity and required token flags;
+    # reject an alternate configured audience, even with our unique name.
+    return (m.get("name") == NAME and m.get("protocol") == MAPPER["protocol"] and
+            m.get("protocolMapper") == MAPPER["protocolMapper"] and target(m)==API and
+            c.get("included.custom.audience") in (None, API) and
+            c.get("included.client.audience") in (None, API) and
+            c.get("access.token.claim")=="true" and c.get("id.token.claim","false")=="false" and
+            c.get("lightweight.claim")=="true")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

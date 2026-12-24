@@ -44,6 +44,17 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(len(self.operations),1)
         self.assertIn("ROLLED_BACK_DEDICATED",self.run_mode("--rollback"))
         self.assertEqual(len(self.operations),2)
+    def test_keycloak_normalized_mapper_is_not_duplicated_and_can_rollback(self):
+        self.direct=[{**repair.MAPPER,"id":"new-mapper","config":{**repair.MAPPER["config"],
+                      "introspection.token.claim":"true","userinfo.token.claim":"false"}}]
+        self.assertIn("NO_CHANGE_DIRECT",self.run_mode("--apply"))
+        self.assertEqual(self.operations,[])
+        self.assertIn("ROLLED_BACK_DEDICATED",self.run_mode("--rollback"))
+        self.assertEqual(len(self.operations),1)
+    def test_conflicting_client_audience_fails_closed(self):
+        self.direct=[{**repair.MAPPER,"id":"new-mapper","config":{**repair.MAPPER["config"],"included.client.audience":""}}]
+        with self.assertRaises(RuntimeError): self.run_mode("--rollback")
+        self.assertEqual(self.operations,[])
     def test_bridge_conflict_fails_closed(self):
         self.scope.append({"protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":repair.BRIDGE,"access.token.claim":"true"}})
         with self.assertRaises(RuntimeError): self.run_mode("--apply")

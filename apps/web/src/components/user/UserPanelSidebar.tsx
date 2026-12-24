@@ -40,7 +40,7 @@ export function UserPanelSidebar({
 
   return (
     <aside
-      className={`${styles.sidebar} ${hideOnMobile ? styles.hideOnMobile : ""}`}
+      className={`${styles.sidebar} ${hideOnMobile ? styles.hideOnMobile : ""} ${live ? styles.liveSidebar : ""}`}
       data-node-id={nodeId}
       data-name={name}
     >

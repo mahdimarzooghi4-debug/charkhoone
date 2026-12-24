@@ -531,3 +531,10 @@
 .navItem > span { direction: rtl; text-align: right; }
 .navItem img { flex: 0 0 20px; }
 .sidebarLogo { justify-content: center; }
+
+/* Live cards use the approved home layout with real bounded data and actions. */
+.liveCardLink { color: var(--ch-color-primary); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; direction: rtl; }
+.membershipInfo { flex-wrap: wrap; direction: rtl; }
+.quickItem:hover, .quickItem:focus-visible { border-color: var(--ch-color-primary); }
+.actionButton:hover, .actionButton:focus-visible { filter: brightness(1.16); }
+.overviewCard .primaryValue, .overviewCard .accentValue { overflow-wrap: anywhere; }

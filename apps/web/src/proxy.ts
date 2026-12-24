@@ -18,38 +18,22 @@ async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  // Internal implementation routes are only reached by server-side rewrite.
+  // Internal implementation components are not public routes.
   if (path === "/customer-panel" || path.startsWith("/customer-panel/"))
     return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
-    const section = path === "/user/contracts" ? "contracts" :
+    const section = path === "/user/calculator" ? "calculator" :
+      path === "/user/properties" ? "properties" :
+      path === "/user/contracts" ? "contracts" :
       path === "/user/contracts/register" ? "register" :
       path === "/user/contracts/register/plans" ? "plans" :
       path === "/user/contracts/register/plans/membership" ? "membership" :
       path === "/user/contracts/register/credit-verification" ? "credit-verification" :
       path === "/user/receive-pay" ? "receive-pay" : path === "/user/account" ? "account" : null;
     if (section) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/customer-panel/" + section;
-      const page = request.nextUrl.searchParams.get("page");
-      url.search = "";
-      if ((section === "receive-pay" || section === "membership") && page && /^[1-9]\d{0,4}$/.test(page) && Number(page) <= 10000)
-        url.searchParams.set("page", page);
-      const plansPage = request.nextUrl.searchParams.get("plansPage");
-      if (section === "membership" && plansPage && /^[1-9]\d{0,4}$/.test(plansPage) && Number(plansPage) <= 10000)
-        url.searchParams.set("plansPage", plansPage);
-      // Keep contract selection and confirmation across the internal rewrite.
-      // Preserve malformed values too: the live page must reject them rather
-      // than silently downgrade to unfiltered history.
-      const contractIds = request.nextUrl.searchParams.getAll("contractId");
-      if (section === "receive-pay" && contractIds.length > 0) {
-        for (const contractId of contractIds) url.searchParams.append("contractId", contractId);
-      }
-      const confirmations = request.nextUrl.searchParams.getAll("confirmation");
-      if (section === "contracts" && confirmations.length > 0) {
-        for (const confirmation of confirmations) url.searchParams.append("confirmation", confirmation);
-      }
-      const response = NextResponse.rewrite(url);
+      // Real routes render the shared server component directly; no host-dependent
+      // internal rewrite or second middleware traversal. Preserve query values as-is.
+      const response = NextResponse.next();
       response.headers.set("cache-control", "private, no-store");
       return response;
     }

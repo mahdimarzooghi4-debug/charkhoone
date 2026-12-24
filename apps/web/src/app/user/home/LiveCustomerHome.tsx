@@ -1,4 +1,5 @@
-import { customerApi, readCustomerDashboard, faCount } from "@/lib/customerPanelApi";
+import { customerApi, readCustomerDashboard, readFinancialActivity, readMembershipPurchases } from "@/lib/customerPanelApi";
+import { CustomerHomeContent } from "./CustomerHomeContent";
 import { ActivateCustomerAccount } from "./ActivateCustomerAccount";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import styles from "./page.module.css";
@@ -18,7 +19,9 @@ async function activateAccount(): Promise<boolean> {
 }
 
 export async function LiveCustomerHome() {
-  const { dashboard, state, needsActivation } = await readCustomerDashboard();
+  const { dashboard, state, needsActivation, registration } = await readCustomerDashboard();
+  // Additional data is requested only after the actual bootstrap was accepted.
+  const [financial,membership] = dashboard ? await Promise.all([readFinancialActivity(1),readMembershipPurchases(1)]) : [null,null];
   // Do not redirect a still-authenticated OAuth2 proxy session back to login:
   // a rejected application token is not proof that the OTP session ended.
   return (
@@ -28,14 +31,8 @@ export async function LiveCustomerHome() {
           <h1>خانه</h1><p>به چارخونه خوش آمدید</p>
         </div></header>
         {dashboard ? (
-          <section className={styles.overviewGrid}>
-            <article className={styles.overviewCard}><p className={styles.cardLabel}>قراردادهای اخیر</p>
-              <strong className={styles.primaryValue}>{faCount(dashboard.contracts.length)}</strong></article>
-            <article className={styles.overviewCard}><p className={styles.cardLabel}>دستورهای باز مرتبط با قرارداد مستأجر</p>
-              <strong className={styles.primaryValue}>{faCount(dashboard.payments.length)}</strong></article>
-            <article className={styles.overviewCard}><p className={styles.cardLabel}>عضویت چارخونه</p>
-              <a className={styles.actionButton} href="/user/contracts/register/plans/membership">مشاهده عضویت‌ها</a></article>
-          </section>
+          <CustomerHomeContent dashboard={dashboard} financial={financial?.activity??null}
+            membership={membership?.data??null} registration={registration} />
         ) : needsActivation ? (
           <article className={styles.overviewCard}>
             <ActivateCustomerAccount activate={activateAccount} buttonClass={styles.actionButton} />

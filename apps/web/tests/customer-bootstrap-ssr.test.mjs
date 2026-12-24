@@ -16,6 +16,9 @@ test("built customer home uses gateway header, distinguishes failures, and never
     response.setHeader("x-trace-id","b".repeat(32));
     let status=401,payload={};
     if(auth==="Bearer fixture.ready"){status=200;payload={userId:"11111111-1111-4111-8111-111111111111",latestCreditApplication:null,contracts:[],payments:[]};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/financial-activity?page=1"){status=200;payload={page:1,pageSize:25,hasMore:false,items:[]};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/membership/purchases?page=1"){status=200;payload={page:1,hasMore:false,items:[],usageEnabled:false};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/properties?page=1"){status=200;payload={page:1,pageSize:20,hasMore:false,items:[]};}
     if(auth==="Bearer fixture.new"){status=403;payload={code:"local_user_not_found"};}
     if(auth==="Bearer fixture.forbidden"){status=403;payload={code:"other"};}
     if(auth==="Bearer fixture.unavailable"){status=503;}
@@ -48,9 +51,16 @@ test("built customer home uses gateway header, distinguishes failures, and never
       const html=await response.text();
       assert(html.includes(expected),expected);
       if(token!=="fixture.ready")assert(!html.includes("قراردادهای اخیر"));
+      if(token==="fixture.ready") for(const href of ["/user/calculator","/user/properties","/user/contracts/register","/user/receive-pay","/user/contracts/register/plans/membership"]) assert(html.includes('href="'+href+'"'),href);
       assert(!html.includes("fixture.forged"));
     }
-    assert.equal(calls.filter(c=>c.path==="/api/v1/mobile/bootstrap").length,5);
+    for(const [path,expected] of [["/user/calculator","برآورد رهن کامل براساس تنظیمات جاری"],["/user/properties","هنوز ملک مرتبطی ثبت نشده است"],["/user/contracts","قراردادها"],["/user/contracts/register","ثبت قرارداد"],["/user/contracts/register/plans","طرح‌های تأمین مالی"],["/user/contracts/register/plans/membership","عضویت چارخونه"],["/user/contracts/register/credit-verification","اعتبارسنجی"],["/user/account","حساب من"],["/user/receive-pay","دریافت و پرداخت"]]){
+      const response=await fetch(base+path,{redirect:"manual",headers:{"x-forwarded-access-token":"fixture.ready"}});
+      assert.equal(response.status,200,path);assert.equal(response.headers.get("location"),null,path);
+      const html=await response.text();assert(html.includes(expected),path+": "+expected);
+      assert(!html.includes("سعادت‌آباد")&&!html.includes("علی رضایی"));
+    }
+    assert.equal(calls.filter(c=>c.path==="/api/v1/mobile/bootstrap").length,14);
     assert(calls.every(c=>c.auth!=="Bearer fixture.forged"));
     assert(!logs.includes("fixture.ready")&&!logs.includes("fixture.unauthorized")&&!logs.includes("fixture.forged"));
     assert(logs.includes('"result":"unauthorized"')&&logs.includes('"result":"activation_required"'));
