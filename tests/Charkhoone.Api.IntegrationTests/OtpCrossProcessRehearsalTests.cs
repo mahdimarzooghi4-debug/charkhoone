@@ -39,7 +39,7 @@ public sealed class OtpCrossProcessRehearsalTests
         var clients = Required("OTP_FIXTURE_CLIENTS").Split(',');
         var subjects = Required("OTP_FIXTURE_SUBJECTS").Split(',');
         Assert.Equal(2, subjects.Length);
-        Assert.Equal(2, clients.Length);
+        Assert.Equal(3, clients.Length);
         await using var isolated = new IsolatedQueueDatabase(Required("CHARKHOONE_INTEGRATION_POSTGRES"));
         await isolated.Factory.MigrateAsync();
         await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
@@ -180,6 +180,8 @@ public sealed class OtpCrossProcessRehearsalTests
         var activated = false;
         var permissionsVerified = false;
         var permissionTokenPath = Environment.GetEnvironmentVariable("OTP_FIXTURE_PERMISSION_TOKEN");
+        var customerTokenPath = Required("OTP_FIXTURE_CUSTOMER_TOKENS");
+        var customerPanelVerified = false;
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
         {
             if (staffEnabled && !activated && File.Exists(Required("OTP_FIXTURE_ACTIVATE")))
@@ -252,6 +254,50 @@ public sealed class OtpCrossProcessRehearsalTests
                 Assert.Equal(1, await ageStaff.ExecuteNonQueryAsync(timeout.Token));
                 await File.WriteAllTextAsync(age + ".staff.done", "done", timeout.Token);
                 staffAged = true;
+            }
+            if (!customerPanelVerified && File.Exists(customerTokenPath))
+            {
+                // Real JWT handler, actual API and PostgreSQL. No test header
+                // authentication or mocked account bootstrap is permitted here.
+                using var host = isolated.Factory.WithWebHostBuilder(web =>
+                {
+                    web.UseSetting("Authentication:Authority", authority);
+                    web.UseSetting("Authentication:Audience", "charkhoone-api");
+                    web.ConfigureServices(services => services.AddAuthentication(auth =>
+                    {
+                        auth.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+                        auth.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
+                    }));
+                });
+                using var customer = host.CreateClient();
+                var tokens = System.Text.Json.JsonSerializer.Deserialize<string[]>(
+                    await File.ReadAllTextAsync(customerTokenPath, timeout.Token))!;
+                File.Delete(customerTokenPath);
+                Assert.Equal(4, tokens.Length);
+                var ids = new List<Guid>();
+                Assert.Equal(HttpStatusCode.Unauthorized,
+                    (await customer.GetAsync("/api/v1/mobile/bootstrap", timeout.Token)).StatusCode);
+                foreach (var token in tokens)
+                {
+                    customer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    Assert.Equal(HttpStatusCode.NoContent,
+                        (await customer.PostAsync("/api/v1/mobile/account/activate", null, timeout.Token)).StatusCode);
+                    using var bootstrap = await customer.GetAsync("/api/v1/mobile/bootstrap", timeout.Token);
+                    Assert.Equal(HttpStatusCode.OK, bootstrap.StatusCode);
+                    using var json = System.Text.Json.JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync(timeout.Token));
+                    ids.Add(json.RootElement.GetProperty("userId").GetGuid());
+                    Assert.Equal(HttpStatusCode.OK,
+                        (await customer.GetAsync("/api/v1/mobile/account", timeout.Token)).StatusCode);
+                    Assert.Equal(HttpStatusCode.OK,
+                        (await customer.GetAsync("/api/v1/mobile/account/identity-status", timeout.Token)).StatusCode);
+                }
+                Assert.NotEqual(ids[0], ids[1]);
+                Assert.Equal(ids[0], ids[2]);
+                Assert.Equal(ids[1], ids[3]);
+                await File.WriteAllTextAsync(customerTokenPath + ".done", "done", timeout.Token);
+                customerPanelVerified = true;
             }
             if (staffEnabled && !permissionsVerified && !string.IsNullOrEmpty(permissionTokenPath) && File.Exists(permissionTokenPath))
             {
@@ -341,6 +387,7 @@ public sealed class OtpCrossProcessRehearsalTests
         Assert.Equal(staffEnabled ? 10 : 7, sms.Calls);
         Assert.Equal(staffEnabled, staffAged);
         Assert.Equal(staffEnabled && !string.IsNullOrEmpty(permissionTokenPath), permissionsVerified);
+        Assert.True(customerPanelVerified);
         Assert.Equal(staffEnabled, activated);
         if (staffEnabled)
         {
@@ -377,15 +424,26 @@ public sealed class OtpCrossProcessRehearsalTests
             staffRecovery.Parameters.AddWithValue("subject", staffSubject!);
             Assert.Equal(1L, await staffRecovery.ExecuteScalarAsync());
         }
+        // Customer recovery is no longer enabled: even forged requests must
+        // not create a challenge. The staff recovery above remains unchanged.
         await using var recovery = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
-            WHERE purpose = 'PasswordRecovery' AND state = 'Consumed' AND attempts = 2 AND revision = 3
-              AND mobile = '09120000000' AND subject IS NOT NULL
+            WHERE purpose = 'PasswordRecovery'
+              AND mobile IN ('09120000000', '09120000001', '09120000002', '09120000003')
             """, setup);
-        Assert.Equal(1L, await recovery.ExecuteScalarAsync());
+        Assert.Equal(0L, await recovery.ExecuteScalarAsync());
         await using var recoveryTotal = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'PasswordRecovery'", setup);
-        Assert.Equal(staffEnabled ? 2L : 1L, await recoveryTotal.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 1L : 0L, await recoveryTotal.ExecuteScalarAsync());
+        // The rejected customer UPDATE_PASSWORD action uses one normal OTP
+        // login proof, not a recovery challenge or a credential operation.
+        await using var blockedActionLogin = new NpgsqlCommand("""
+            SELECT count(*) FROM identity_otp.challenges
+            WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 1 AND revision = 2
+              AND mobile = '09120000000' AND subject = @subject
+            """, setup);
+        blockedActionLogin.Parameters.AddWithValue("subject", subjects[0]);
+        Assert.Equal(1L, await blockedActionLogin.ExecuteScalarAsync());
         await using var check = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
@@ -393,7 +451,7 @@ public sealed class OtpCrossProcessRehearsalTests
         Assert.Equal(staffEnabled ? 5L : 4L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(staffEnabled ? 5L : 4L, await total.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 6L : 5L, await total.ExecuteScalarAsync());
         await using var registrations = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.mobile_bindings b
             JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id

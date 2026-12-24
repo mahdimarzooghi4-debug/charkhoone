@@ -55,7 +55,8 @@ public static class OtpRegistrationRuntime
         });
         services.AddSingleton<IOtpIssuerOperations, OtpIssuerOperations>();
         services.AddSingleton(sp => new KeycloakOtpLoginFlowResolver(settings, evidenceClient, evidenceSecret,
-            customerRole, allowedRoles, sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
+            customerRole, allowedRoles, sp.GetRequiredService<PostgresVerifiedMobileRegistry>(),
+            sp.GetRequiredService<ILogger<KeycloakOtpLoginFlowResolver>>()));
         if (config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
         {
             if (!config.GetValue<bool>("CentralAccountProvisioning:Enabled"))

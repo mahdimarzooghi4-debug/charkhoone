@@ -1,6 +1,6 @@
 # Unified identity and login policy — owner-approved product direction
 
-Date: 2026-12-15. The product owner agreed to the proposed mobile/web login direction, inclusion of owners and tenants, and explicit forgotten-password and change-password capabilities. This product contract on a draft branch is not implemented authentication or release authorization.
+Date: 2026-12-15. **2026-12-24 clarification:** customer registration and login in the dedicated owner/tenant web and mobile clients use OTP only; no password setup, change or recovery in those clients. Staff/manager policy stays intact. The original decision below is historical where it conflicts; see `otp-self-registration-v1.md` for the release candidate. The product owner agreed to the proposed mobile/web login direction, inclusion of owners and tenants, and explicit forgotten-password and change-password capabilities. This product contract on a draft branch is not implemented authentication or release authorization.
 
 ## Identity and scope
 

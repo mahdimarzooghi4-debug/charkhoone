@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Domain.Contracts;
@@ -218,6 +220,18 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
                 return AdvancedOrNotReady(contract,appliedTransitions);
             }
 
+            if (configuration?.GetValue<bool>("ContractFinalConfirmation:Enabled") == true)
+            {
+                var finalTerms = await BuildConfirmationTermsAsync(contract, allocation, cancellationToken);
+                if (finalTerms is null || contract.TenantUserId == contract.OwnerUserId ||
+                    !await HasPartyConfirmationAsync(contract, contract.TenantUserId, finalTerms.Revision, cancellationToken) ||
+                    !await HasPartyConfirmationAsync(contract, contract.OwnerUserId, finalTerms.Revision, cancellationToken))
+                {
+                    await CommitAsync(cancellationToken);
+                    return AdvancedOrNotReady(contract, appliedTransitions);
+                }
+            }
+
             ApplyTransition(
                 contract,
                 LeaseContractStatus.Active,
@@ -260,6 +274,117 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
             await transaction.CommitAsync(token);
         }
     }
+
+
+    private const string ConfirmationAction = "contract_party_final_confirmation_v1";
+    private bool ConfirmationEnabled => configuration?.GetValue<bool>("ContractFinalConfirmation:Enabled") == true;
+
+    public async Task<FinalConfirmationView?> ReadFinalConfirmationAsync(Guid contractId, Guid userId, CancellationToken ct = default)
+    {
+        await using var tx = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var contract = await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contractId && (x.TenantUserId == userId || x.OwnerUserId == userId), ct);
+        if (contract is null || contract.TenantUserId == contract.OwnerUserId) return null;
+        var view = await BuildConfirmationViewAsync(contract, userId, ct);
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    public async Task<string> ConfirmFinalTermsAsync(Guid contractId, Guid userId, string revision, DateTimeOffset now, CancellationToken ct = default)
+    {
+        if (!ConfirmationEnabled) return "Disabled";
+        await using var tx = await dbContext.Database.BeginTransactionAsync(ct);
+        // Only serialize consent writes; activation remains in the financial worker.
+        // The worker cannot activate until both immutable audit receipts are committed.
+        var key = BitConverter.ToInt64(contractId.ToByteArray(), 0) ^ 0x43484B46494E414CL;
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
+        var contract = await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contractId && (x.TenantUserId == userId || x.OwnerUserId == userId), ct);
+        if (contract is null || contract.TenantUserId == contract.OwnerUserId) return "NotFound";
+        var view = await BuildConfirmationViewAsync(contract, userId, ct);
+        if (view.Revision is null || view.Revision != revision) return "Stale";
+        if (view.SelfConfirmed) return "AlreadyConfirmed";
+        if (!view.CanConfirm) return "NotReady";
+
+        dbContext.AuditEvents.Add(new AuditEventRow
+        {
+            Id = Guid.NewGuid(), AggregateType = "LeaseContract", AggregateId = contract.Id,
+            ActorId = userId.ToString("D"), Action = ConfirmationAction,
+            Reason = $"terms-sha256:{revision}", OccurredAtUtc = now,
+        });
+        await dbContext.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return "Confirmed";
+    }
+
+    private async Task<FinalConfirmationView> BuildConfirmationViewAsync(LeaseContractRow contract, Guid userId, CancellationToken ct)
+    {
+        var tenant = contract.TenantUserId == userId;
+        var otherId = tenant ? contract.OwnerUserId : contract.TenantUserId;
+        var allocation = await dbContext.FundingAllocations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.ContractId == contract.Id && x.CreditApplicationId == contract.CreditApplicationId, ct);
+        var terms = allocation is null ? null : await BuildConfirmationTermsAsync(contract, allocation, ct);
+        var self = terms is not null && await HasPartyConfirmationAsync(contract, userId, terms.Revision, ct);
+        var other = terms is not null && await HasPartyConfirmationAsync(contract, otherId, terms.Revision, ct);
+        var ready = ConfirmationEnabled && !self && terms is not null && allocation is not null &&
+            contract.Status == LeaseContractStatus.AwaitingCompletion &&
+            await ReadyForFinalConfirmationAsync(contract, allocation, ct);
+        return new FinalConfirmationView(contract.Id, tenant ? "Tenant" : "Owner", contract.Status.ToString(),
+            ConfirmationEnabled, ready, self, other, terms?.Revision,
+            terms is null ? null : new FinalConfirmationTerms(terms.Terms.PersianStartYear, terms.Terms.PersianStartMonth,
+                terms.Terms.PersianStartDay, terms.Terms.TermMonths, Money(terms.Terms.CashDepositRial),
+                Money(terms.Terms.MonthlyRentRial), Money(terms.Terms.FullDepositEquivalentRial),
+                tenant ? Money(allocation!.BankApprovedLoanRial) : null,
+                tenant ? Money(allocation!.TenantContributionRial) : null,
+                terms.Schedule.Select(x => new FinalConfirmationMonth(x.ContractMonthNumber, x.DueAtUtc,
+                    Money(tenant ? x.BankInterestRial : x.OwnerPaymentRial))).ToArray()));
+    }
+
+    private async Task<bool> ReadyForFinalConfirmationAsync(LeaseContractRow contract, FundingAllocationRow allocation, CancellationToken ct)
+    {
+        var application = await dbContext.CreditApplications.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == contract.CreditApplicationId && x.ApplicantUserId == contract.TenantUserId, ct);
+        if (application?.Status != CreditApplicationStatus.ApprovedFunded) return false;
+        var principal = await dbContext.FrozenPrincipals.AsNoTracking().SingleOrDefaultAsync(x => x.ContractId == contract.Id, ct);
+        var freeze = await dbContext.FundPrincipalFreezes.AsNoTracking().SingleOrDefaultAsync(x => x.FundingAllocationId == allocation.Id, ct);
+        if (principal is null || freeze is null || !HasValidFrozenPrincipalEvidence(allocation, principal, freeze)) return false;
+        var contribution = allocation.TenantContributionRial == 0m
+            ? await ValidateZeroContributionStateAsync(allocation, contract.Id, ct)
+            : await ValidatePositiveContributionStateAsync(allocation, contract.Id, ct);
+        if (contribution != FundingReadiness.Ready) return false;
+        return configuration?.GetValue<bool>("MembershipUsage:Enabled") != true ||
+            await EfMembershipUsageService.HasValidBindingAsync(dbContext, allocation, contract.TenantUserId, ct);
+    }
+
+    private async Task<ConfirmationTermsBinding?> BuildConfirmationTermsAsync(LeaseContractRow contract, FundingAllocationRow allocation, CancellationToken ct)
+    {
+        if (!HasValidAllocationBinding(contract, allocation) ||
+            await ValidateContractTermsSnapshotAsync(allocation, contract.Id, ct) != FundingReadiness.Ready) return null;
+        var terms = await dbContext.LeaseContractTerms.AsNoTracking().SingleAsync(x => x.ContractId == contract.Id, ct);
+        var schedule = await dbContext.LeaseContractScheduleMonths.AsNoTracking().Where(x => x.ContractId == contract.Id)
+            .OrderBy(x => x.ContractMonthNumber).ToListAsync(ct);
+        // Bind consent to exact parties, bank plan, immutable terms, and schedule.
+        // Never expose the private source/beneficiary identifiers in the response.
+        var canonical = JsonSerializer.Serialize(new
+        {
+            ContractId = contract.Id, contract.TenantUserId, contract.OwnerUserId, contract.PropertyId, contract.CreditApplicationId,
+            AllocationId = allocation.Id, allocation.BankLoanPlanId, allocation.BankLoanPlanVersion, allocation.BankId,
+            allocation.BankApprovedLoanRial, allocation.TenantContributionRial,
+            terms.Calendar, terms.PersianStartYear, terms.PersianStartMonth, terms.PersianStartDay, terms.TermMonths,
+            terms.CashDepositRial, terms.MonthlyRentRial, terms.FullDepositEquivalentRial, terms.SourceReference,
+            terms.OwnerBeneficiaryId, terms.BankBeneficiaryId,
+            Schedule = schedule.Select(x => new { x.ContractMonthNumber, x.DueAtUtc, x.OwnerPaymentRial, x.BankInterestRial })
+        });
+        var revision = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        return new ConfirmationTermsBinding(revision, terms, schedule);
+    }
+
+    private Task<bool> HasPartyConfirmationAsync(LeaseContractRow contract, Guid userId, string revision, CancellationToken ct) =>
+        dbContext.AuditEvents.AsNoTracking().AnyAsync(x => x.AggregateType == "LeaseContract" && x.AggregateId == contract.Id &&
+            x.ActorId == userId.ToString("D") && x.Action == ConfirmationAction && x.Reason == $"terms-sha256:{revision}", ct);
+
+    private static string Money(decimal amount) => amount.ToString("0.############################", CultureInfo.InvariantCulture);
+    private sealed record ConfirmationTermsBinding(string Revision, LeaseContractTermsRow Terms, IReadOnlyList<LeaseContractScheduleMonthRow> Schedule);
 
     private async Task<FundingReadiness> ValidateContractTermsSnapshotAsync(
         FundingAllocationRow allocation,
@@ -390,7 +515,9 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
                 StringComparison.Ordinal)
             && external.Status == ExternalTransactionStatus.Succeeded
             && journal.ReferenceType == "ExternalTransaction"
-            && journal.ReferenceId == external.Id;
+            && journal.ReferenceId == external.Id
+            && journal.ReversalOfJournalEntryId is null
+            && !await dbContext.JournalEntries.AsNoTracking().AnyAsync(x => x.ReversalOfJournalEntryId == journal.Id, cancellationToken);
 
         return valid ? FundingReadiness.Ready : FundingReadiness.Invalid;
     }
@@ -518,3 +645,10 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
         Invalid,
     }
 }
+
+public sealed record FinalConfirmationMonth(int Month, DateTimeOffset DueAtUtc, string AmountRial);
+public sealed record FinalConfirmationTerms(int PersianStartYear, int PersianStartMonth, int PersianStartDay, int TermMonths,
+    string CashDepositRial, string MonthlyRentRial, string FullDepositEquivalentRial,
+    string? BankApprovedLoanRial, string? TenantContributionRial, IReadOnlyList<FinalConfirmationMonth> Schedule);
+public sealed record FinalConfirmationView(Guid ContractId, string Role, string ContractStatus,
+    bool Enabled, bool CanConfirm, bool SelfConfirmed, bool OtherConfirmed, string? Revision, FinalConfirmationTerms? Terms);

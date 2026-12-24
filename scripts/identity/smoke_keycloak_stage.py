@@ -24,7 +24,10 @@ from urllib.request import (HTTPSHandler, HTTPRedirectHandler, HTTPCookieProcess
 
 REALM = 'charkhoone-stage'
 API = 'charkhoone-api'
-MOBILE = 'charkhoone-mobile-stage'
+# Exercise the exact production mobile client ID in the disposable OTP lane.
+# The separate baseline stage smoke retains its original stage identifier.
+MOBILE = 'charkhoone-mobile' if '--otp-session-rehearsal' in sys.argv else 'charkhoone-mobile-stage'
+CUSTOMER_WEB = 'charkhoone-customer-web'
 CALLBACK = 'charkhoone://auth/callback'
 OTP_SERVICE = 'charkhoone-otp-issuer-rehearsal'
 OTP_AUDIENCE = 'charkhoone-otp-bridge-rehearsal'
@@ -53,7 +56,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     realm_json = ROOT / 'deploy/keycloak/charkhoone-stage-realm.json'
     imported = instance / 'data/import'
     imported.mkdir(parents=True)
-    shutil.copy2(realm_json, imported / realm_json.name)
+    if otp_session_rehearsal:
+        fixture_realm = json.loads(realm_json.read_text())
+        for client in fixture_realm['clients']:
+            if client['clientId'] == 'charkhoone-mobile-stage':
+                client['clientId'] = MOBILE
+        (imported / realm_json.name).write_text(json.dumps(fixture_realm))
+    else:
+        shutil.copy2(realm_json, imported / realm_json.name)
     base = f'https://localhost:{port}'
     issuer = f'{base}/realms/{REALM}'
     admin_name, admin_password = 'temporary-bootstrap', secrets.token_urlsafe(27)
@@ -234,7 +244,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         assert len(roles) == len(set(roles)), 'Duplicate application role claims'
         return claims['sub'], set(roles)
 
-    def register(client, callback, secret, mobile, code_file, set_password):
+    def register(client, callback, secret, mobile, code_file, forged_password_flag=False, token_capture=None):
         browser = opener()
         verifier = secrets.token_urlsafe(55)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
@@ -260,12 +270,27 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
         try:
             page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser).read().decode()
+            for asset in ('customer.css', 'login-card.png'):
+                match = re.search(r'(?:href|src)="([^"]+/charkhoone-otp/' + re.escape(asset) + r')"', page)
+                assert match, 'Customer design asset missing'
+                asset_url = unescape(match[1])
+                if asset_url.startswith('/'):
+                    asset_url = base + asset_url
+                with call(asset_url, browser=browser) as response:
+                    body = response.read()
+                    assert response.status == 200 and body
+                    if asset.endswith('.png'):
+                        assert body == (ROOT / 'apps/web/public/brand/login-card.png').read_bytes()
+                    else:
+                        assert b'#0d3b36' in body and b'#ff8a00' in body and b'440px' in body
+            assert 'lang="fa"' in page and 'ck-card' in page
             page = call(action(page), form=dict(operation='register'), browser=browser).read().decode()
             assert 'registration-mobile' in page
             page = call(action(page), form=dict(operation='identify', mobile=mobile), browser=browser).read().decode()
             assert not code_file.exists(), 'No implicit registration SMS'
             page = call(action(page), form=dict(operation='send'), browser=browser).read().decode()
             assert 'registration-code' in page and code_file.exists()
+            assert 'setPassword' not in page and 'password-new' not in page
             code = code_file.read_text()
             code_file.unlink()
             assert re.fullmatch(r'[0-9]{6}', code)
@@ -273,19 +298,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             page = call(action(page), form=dict(operation='verify', code=wrong), browser=browser).read().decode()
             assert 'کد واردشده معتبر نیست.' in page
             fields = dict(operation='verify', code=code)
-            if set_password:
+            if forged_password_flag:
                 fields['setPassword'] = 'true'
             page = call(action(page), form=fields, browser=browser).read().decode()
             assert 'operation' in page and 'finish' in page
             with finish(page) as response:
-                page = response.read().decode()
-                assert set_password, ('Unexpected registration required action',
-                                      re.findall(r' name="([^"]+)"', page)[:20])
-            assert 'password-new' in page and 'password-confirm' in page
-            password = secrets.token_urlsafe(28)
-            with call(action(page), form={'password-new': password, 'password-confirm': password},
-                      browser=browser):
-                raise AssertionError('Expected OAuth redirect after password setup')
+                raise AssertionError('Registration must redirect directly without a password action')
         except HTTPError as err:
             assert err.code == 302, f'Registration failed with {err.code}'
             location = err.headers['Location']
@@ -299,11 +317,13 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         if secret:
             form['client_secret'] = secret
         token = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))['access_token']
+        if token_capture is not None:
+            token_capture['access_token'] = token
         payload = token.split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
         assert claims['iss'] == issuer and claims['azp'] == client
         assert claims.get('charkhoone_roles', []) == []
-        return claims['sub'], password if set_password else None
+        return claims['sub']
 
     settings = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME=admin_name,
                     KC_BOOTSTRAP_ADMIN_PASSWORD=admin_password,
@@ -311,7 +331,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     CHARKHOONE_OTP_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
                     CHARKHOONE_OTP_EVIDENCE_AUDIENCE=EVIDENCE_AUDIENCE,
                     CHARKHOONE_OTP_EVIDENCE_APP_CLIENT=API,
-                    CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS=MOBILE + ',charkhoone-partner-web-rehearsal')
+                    CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS=MOBILE + ',charkhoone-partner-web-rehearsal,' + CUSTOMER_WEB)
     with (work / 'server.log').open('w+') as log:
         proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
                                  '--import-realm', '--http-port=0', '--http-host=127.0.0.1',
@@ -339,7 +359,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             assert len(clients) == 1
             client_id = clients[0]['id']
             # Create an isolated confidential web client at runtime; no production URL or secret.
-            mobile_template = next(c for c in json.loads(realm_json.read_text())['clients']
+            mobile_template = next(c for c in json.loads((imported / realm_json.name).read_text())['clients']
                                    if c['clientId'] == MOBILE)
             web_client = 'charkhoone-partner-web-rehearsal'
             web_callback = base + '/fixture-web-callback'
@@ -350,6 +370,11 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                            protocol='openid-connect', protocolMapper='charkhoone-staff-verified-phone',
                            config={'access.token.claim': 'true', 'id.token.claim': 'false'})])
             assert call(f'{admin}/clients', token=token, body=web).status == 201
+            customer_callback = base + '/fixture-customer-callback'
+            customer_secret = secrets.token_urlsafe(32)
+            customer = dict(mobile_template, clientId=CUSTOMER_WEB, publicClient=False,
+                            secret=customer_secret, redirectUris=[customer_callback], webOrigins=[])
+            assert call(f'{admin}/clients', token=token, body=customer).status == 201
             # Disposable dedicated OTP service identity: no browser or password grants,
             # no full scope, no application or admin roles, one explicit audience.
             # Keycloak >= 26.6.2 requires the introspecting client to be in aud.
@@ -502,7 +527,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     execution = next(x for x in executions if x.get('providerId') == provider)
                     execution['requirement'] = 'REQUIRED'
                     assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
-                for target in (MOBILE, web_client):
+                for target in (MOBILE, web_client, CUSTOMER_WEB):
                     found = decode(call(f'{admin}/clients?clientId={target}', token=token))
                     assert len(found) == 1
                     config = found[0]
@@ -534,7 +559,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     execution = next(x for x in executions if x.get('providerId') == provider)
                     execution['requirement'] = 'REQUIRED'
                     assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
-                for target in (MOBILE, web_client):
+                for target in (MOBILE, web_client, CUSTOMER_WEB):
                     found = decode(call(f'{admin}/clients?clientId={target}', token=token))
                     assert len(found) == 1
                     config = found[0]
@@ -604,7 +629,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
                                 CHARKHOONE_OTP_LOGIN_SERVICE_SECRET=otp_secret,
-                                CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client,
+                                CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
                                 CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS=role_ids,
                                 JAVA_OPTS_APPEND=f'-Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=fixture-trust-only')
                 log.seek(0, os.SEEK_END)
@@ -635,13 +660,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_AUDIENCE=OTP_AUDIENCE, OTP_FIXTURE_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
                     OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
                     OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
-                    OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client,
+                    OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
                     OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
                     OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
                     OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'),
-                    OTP_FIXTURE_PERMISSION_TOKEN=str(work / 'fixture-permission-token'))
+                    OTP_FIXTURE_PERMISSION_TOKEN=str(work / 'fixture-permission-token'),
+                    OTP_FIXTURE_CUSTOMER_TOKENS=str(work / 'fixture-customer-tokens'))
                 bridge_log = (work / 'bridge.log').open('w+')
                 bridge_proc = subprocess.Popen(['dotnet', 'test',
                     str(ROOT / 'tests/Charkhoone.Api.IntegrationTests/Charkhoone.Api.IntegrationTests.csproj'),
@@ -820,25 +846,112 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
 
-                new_mobile, _ = register(MOBILE, CALLBACK, None, '۰۹۱۲۰۰۰۰۰۰۲', code_file, False)
-                new_web, web_password = register(web_client, web_callback, web_secret, '09120000003', code_file, True)
+                new_mobile_session, new_web_session = {}, {}
+                new_mobile = register(MOBILE, CALLBACK, None, '۰۹۱۲۰۰۰۰۰۰۲', code_file, token_capture=new_mobile_session)
+                new_web = register(CUSTOMER_WEB, customer_callback, customer_secret, '09120000003', code_file, True, new_web_session)
                 assert new_mobile != new_web and new_mobile not in (plain_id, second_id)
-                for mobile, subject, password_set in (('09120000002', new_mobile, False),
-                                                      ('09120000003', new_web, True)):
+                for mobile, subject in (('09120000002', new_mobile), ('09120000003', new_web)):
                     assert decode(call(lookup_url, body=dict(lookup, mobile=mobile),
                                        token=lookup_token)) == {'subject': subject}
                     account = decode(call(f'{admin}/users/{subject}', token=fresh_admin_token))
                     assert account['enabled'] and account['username'] == mobile
                     credentials = decode(call(f'{admin}/users/{subject}/credentials', token=fresh_admin_token))
-                    assert any(c['type'] == 'password' for c in credentials) == password_set
+                    assert not any(c['type'] == 'password' for c in credentials)
+                    assert not account.get('requiredActions')
+                # Reproduce the exact roleless, bound, enabled legacy customer
+                # with UPDATE_PASSWORD reported on production. Only the disposable realm.
+                legacy_password = secrets.token_urlsafe(24)
+                assert call(f'{admin}/users/{new_web}/reset-password', method='PUT', token=fresh_admin_token,
+                            body=dict(type='password', value=legacy_password, temporary=True)).status == 204
+                legacy = decode(call(f'{admin}/users/{new_web}', token=fresh_admin_token))
+                assert legacy.get('requiredActions') == ['UPDATE_PASSWORD']
+                assert any(c['type'] == 'password' for c in decode(call(
+                    f'{admin}/users/{new_web}/credentials', token=fresh_admin_token)))
                 age.touch()
                 deadline = time.monotonic() + 15
                 while not Path(str(age) + '.done').exists() and time.monotonic() < deadline:
                     time.sleep(0.2)
                 assert Path(str(age) + '.done').exists()
-                assert login(None, None, otp_code_file=code_file, mobile='09120000002') == (new_mobile, set())
-                assert login(None, None, web_client, web_callback, web_secret,
-                             otp_code_file=code_file, mobile='09120000003') == (new_web, set())
+                cross_mobile, cross_web = {}, {}
+                assert login(None, None, CUSTOMER_WEB, customer_callback, customer_secret,
+                             otp_code_file=code_file, mobile='09120000002', token_capture=cross_mobile) == (new_mobile, set())
+                assert login(None, None, otp_code_file=code_file, mobile='09120000003', token_capture=cross_web) == (new_web, set())
+                token_path = work / 'fixture-customer-tokens'
+                pending_path = work / 'fixture-customer-tokens.pending'
+                pending_path.write_text(json.dumps([new_mobile_session['access_token'], new_web_session['access_token'],
+                                                    cross_mobile['access_token'], cross_web['access_token']]))
+                pending_path.chmod(0o600)
+                pending_path.rename(token_path)
+                deadline = time.monotonic() + 30
+                while not Path(str(token_path) + '.done').exists() and time.monotonic() < deadline:
+                    assert bridge_proc.poll() is None, 'Customer panel bearer rehearsal failed'
+                    time.sleep(0.2)
+                assert Path(str(token_path) + '.done').exists()
+                print('PASS: real signed customer web/mobile tokens activate and read same isolated customer panel account')
+                assert not decode(call(f'{admin}/users/{new_web}', token=fresh_admin_token)).get('requiredActions')
+                assert not any(c['type'] == 'password' for c in decode(call(
+                    f'{admin}/users/{new_web}/credentials', token=fresh_admin_token)))
+                assert decode(call(lookup_url, body=dict(lookup, mobile='09120000003'),
+                                   token=lookup_token)) == {'subject': new_web}
+                print('PASS: roleless bound legacy UPDATE_PASSWORD customer signs in with OTP and obsolete password is removed')
+                print('PASS: passwordless mobile and web registration, forged flag ignored, cross-client OTP sign-in and stable subject')
+                # Dedicated customer clients use the OTP-only flow, not password or direct grants.
+                for client, callback, secret in ((MOBILE, CALLBACK, None),
+                                                  (CUSTOMER_WEB, customer_callback, customer_secret)):
+                    client_config = decode(call(f'{admin}/clients?clientId={client}', token=fresh_admin_token))[0]
+                    assert not client_config['directAccessGrantsEnabled'] and not client_config['implicitFlowEnabled']
+                    assert client_config['authenticationFlowBindingOverrides']['browser'] == flow_id
+                    browser = opener()
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    customer_params = dict(client_id=client, response_type='code', scope='openid',
+                        state=secrets.token_urlsafe(18), redirect_uri=callback,
+                        code_challenge=pkce, code_challenge_method='S256')
+                    page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(customer_params)}', browser=browser).read().decode()
+                    assert 'otp-mobile' in page and 'name="password"' not in page
+                    direct = dict(client_id=client, grant_type='password', username='ordinary', password=plain_password)
+                    if secret: direct['client_secret'] = secret
+                    try:
+                        with call(endpoint, form=direct):
+                            raise AssertionError('Customer password grant unexpectedly enabled')
+                    except HTTPError as err:
+                        assert err.code in (400, 401) and 'access_token' not in decode(err)
+                print('PASS: both customer clients require OTP browser flow, direct password grant disabled')
+
+                # Attempt a native password action through the customer web client after actual OTP proof.
+                # The earlier fixture admission for this number was aged before cross-client sign-in.
+                browser = opener()
+                verifier = secrets.token_urlsafe(55)
+                pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                action_params = dict(client_id=CUSTOMER_WEB, response_type='code', scope='openid',
+                    state=secrets.token_urlsafe(18), redirect_uri=customer_callback,
+                    code_challenge=pkce, code_challenge_method='S256', kc_action='UPDATE_PASSWORD', prompt='login')
+                page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(action_params)}', browser=browser).read().decode()
+                page = call(staff_form(page), form=dict(operation='identify', mobile='09120000000'), browser=browser).read().decode()
+                page = call(staff_form(page), form=dict(operation='send'), browser=browser).read().decode()
+                assert 'otp-code' in page and code_file.exists()
+                code = code_file.read_text()
+                code_file.unlink()
+                credentials_before = decode(call(f'{admin}/users/{plain_id}/credentials', token=fresh_admin_token))
+                try:
+                    result = call(staff_form(page), form=dict(operation='verify', code=code), browser=browser)
+                    assert 'password-new' not in result.read().decode()
+                except HTTPError as err:
+                    target = err.headers.get('Location', '')
+                    if err.code == 302 and target.startswith(issuer + '/login-actions/required-action?'):
+                        try:
+                            result = call(target, browser=browser)
+                            assert 'password-new' not in result.read().decode()
+                        except HTTPError as next_err:
+                            err = next_err
+                            target = err.headers.get('Location', '')
+                    if err.code == 302 and target.startswith(customer_callback + '?'):
+                        assert parse_qs(urlsplit(target).query).get('kc_action_status') != ['success']
+                    elif err.code not in (400, 401, 403) and not target.startswith(issuer + '/login-actions/required-action?'):
+                        raise
+                credentials_after = decode(call(f'{admin}/users/{plain_id}/credentials', token=fresh_admin_token))
+                assert credentials_before == credentials_after
+                print('PASS: direct customer UPDATE_PASSWORD action cannot present a password form or change credentials')
                 staff_otp_session = {}
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='09120000004', token_capture=staff_otp_session) == (staff_id, set())
@@ -847,8 +960,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert staff_otp_claims['phone_number'] == '09120000004' and staff_otp_claims['phone_number_verified'] is True
                 assert not staff_otp_claims.get('charkhoone_roles')
                 print('PASS: internal staff OTP login with verified phone and no automatic role')
-                # The standard Keycloak password form can use the verified
-                # mobile as username after the user chose a private password.
+                # Staff/partner native password form and lifecycle remain intact.
                 config = decode(call(f'{admin}/clients?clientId={web_client}', token=fresh_admin_token))[0]
                 browser_flow = next(f for f in decode(call(flows, token=fresh_admin_token))
                                     if f['alias'] == 'browser')
@@ -899,18 +1011,18 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert call(partner_mapping, body=[roles['bank-staff']], token=fresh_admin_token).status == 204
                 print('PASS: existing partner role, exact verified phone category and cross-category denial')
                 previous_session = {}
-                assert login('09120000003', web_password, web_client, web_callback, web_secret,
-                             token_capture=previous_session) == (new_web, set())
-                assert 'phone_number_verified' not in jwt_payload(previous_session['access_token'])
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
+                             token_capture=previous_session) == (partner_subject, {'bank-staff'})
+                assert jwt_payload(previous_session['access_token'])['phone_number_verified'] is True
                 refresh_form = dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
                                     refresh_token=previous_session['refresh_token'])
                 refreshed = decode(call(f'{issuer}/protocol/openid-connect/token', form=refresh_form))
                 refresh_form['refresh_token'] = refreshed['refresh_token']
                 new_password = secrets.token_urlsafe(28)
                 current_session = {}
-                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
                              change_password=new_password, expect_password_rejection=False,
-                             token_capture=current_session) == (new_web, set())
+                             token_capture=current_session) == (partner_subject, {'bank-staff'})
                 # Server-side policy must invalidate an
                 # independently established, previously refreshable session.
                 try:
@@ -922,11 +1034,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     form=dict(client_id=web_client, client_secret=web_secret, grant_type='refresh_token',
                               refresh_token=current_session['refresh_token'])))['access_token']
                 print('PASS: password change without sign-out form field revokes old refresh session; current session remains valid')
-                assert login('09120000003', web_password, web_client, web_callback, web_secret,
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
                              expect_password_rejection=True) is None
-                assert login('09120000003', new_password, web_client, web_callback, web_secret) == (new_web, set())
+                assert login('partner-manager-fixture', new_password, web_client, web_callback, web_secret) == (partner_subject, {'bank-staff'})
                 print('PASS: native Keycloak user-owned password update, fresh authentication and unchanged subject')
-                print('PASS: mobile and web self-registration, verified unique binding and optional private password')
 
                 # An unknown number sees the same start/code/wrong-code form.
                 # No SMS is emitted and the flow never returns an OAuth code.
@@ -962,12 +1073,30 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
                 assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
-                # Recovery on a different client uses the verified mobile and
-                # native password action, never an OAuth login on completion.
-                prior = {}
-                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
-                             token_capture=prior) == (plain_id, {'customer'})
-                def recovery_page(mobile, client=MOBILE, callback=CALLBACK):
+                # Forged recovery requests must not send a code or start password setup on customer clients.
+                def customer_recovery_denied(client, callback):
+                    browser = opener()
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    recovery_params = dict(params, client_id=client, redirect_uri=callback,
+                                           state=secrets.token_urlsafe(18), code_challenge=pkce)
+                    with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(recovery_params)}', browser=browser) as r:
+                        page = r.read().decode()
+                    assert 'otp-mobile' in page and 'رمز عبورم را فراموش کرده‌ام' not in page
+                    try:
+                        with call(form_action(page), form=dict(operation='recover', mobile='09120000003'), browser=browser) as r:
+                            denied = r.read().decode()
+                            assert 'ارسال کد بازیابی' not in denied and 'password-new' not in denied
+                    except HTTPError as err:
+                        assert err.code in (400, 401, 403, 302)
+                        if err.code == 302:
+                            assert 'code' not in parse_qs(urlsplit(err.headers.get('Location', '')).query)
+                    assert not code_file.exists()
+                customer_recovery_denied(MOBILE, CALLBACK)
+                customer_recovery_denied(CUSTOMER_WEB, customer_callback)
+                print('PASS: customer mobile and web recovery absent and forged recovery denied')
+
+                def recovery_page(mobile, client, callback):
                     browser = opener()
                     verifier = secrets.token_urlsafe(55)
                     pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
@@ -984,40 +1113,6 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert 'otp-code' in page
                     return browser, page
 
-                unknown_browser, unknown_page = recovery_page('09120000009')
-                assert not code_file.exists()
-                with call(form_action(unknown_page), form=dict(operation='verify', code='123456'),
-                          browser=unknown_browser) as r:
-                    assert 'کد واردشده معتبر نیست.' in r.read().decode()
-                browser, page = recovery_page('09120000000')
-                assert code_file.exists()
-                code = code_file.read_text()
-                code_file.unlink()
-                wrong = ('1' if code[0] == '0' else '0') + code[1:]
-                with call(form_action(page), form=dict(operation='verify', code=wrong), browser=browser) as r:
-                    page = r.read().decode()
-                assert 'otp-code' in page and 'password-new' not in page
-                try:
-                    page = call(form_action(page), form=dict(operation='verify', code=code), browser=browser).read().decode()
-                except HTTPError as err:
-                    target = err.headers.get('Location', '')
-                    assert err.code == 302 and target.startswith(issuer + '/login-actions/required-action?')
-                    page = call(target, browser=browser).read().decode()
-                assert 'password-new' in page and 'password-confirm' in page
-                recovered = secrets.token_urlsafe(28)
-                # No redirect carrying an OAuth code is acceptable after recovery.
-                with call(form_action(page), form={'password-new': recovered, 'password-confirm': recovered}, browser=browser) as r:
-                    assert r.status == 200 and 'password-new' not in r.read().decode()
-                try:
-                    with call(f'{issuer}/protocol/openid-connect/token', form=dict(client_id=web_client,
-                              client_secret=web_secret, grant_type='refresh_token', refresh_token=prior['refresh_token'])):
-                        raise AssertionError('Prior refresh survived recovery')
-                except HTTPError as err:
-                    assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
-                assert login('ordinary', plain_password, web_client, web_callback, web_secret,
-                             expect_password_rejection=True) is None
-                assert login('ordinary', recovered, web_client, web_callback, web_secret) == (plain_id, {'customer'})
-                print('PASS: purpose-bound password recovery, no automatic OAuth login, previous refresh revoked')
                 # Staff recovery is available on the configured web client only.
                 # Age the disposable staff login admission timestamp, not its
                 # consumption or expiry, to preserve the shared send budget.
@@ -1027,10 +1122,6 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 while not Path(str(staff_age) + '.done').exists() and time.monotonic() < deadline:
                     time.sleep(0.2)
                 assert Path(str(staff_age) + '.done').exists()
-                wrong_client, wrong_page = recovery_page('09120000004')
-                assert not code_file.exists()
-                with call(form_action(wrong_page), form=dict(operation='verify', code='123456'), browser=wrong_client) as r:
-                    assert 'کد واردشده معتبر نیست.' in r.read().decode()
                 # Switch only the disposable web client to the OTP form.
                 config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
                 assert call(f"{admin}/clients/{config['id']}", method='PUT',
