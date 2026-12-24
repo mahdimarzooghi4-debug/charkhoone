@@ -6,8 +6,9 @@ import { contractLifecycleLabel } from "@/lib/contractFundingData";
 import styles from "./page.module.css";
 
 const access=[
-  {label:"ماشین‌حساب",href:"/user/calculator",icon:"/brand/dashboard-calculator.svg"},
   {label:"ثبت قرارداد خودنویس",href:"/user/contracts/register",icon:"/brand/dashboard-quick-file.svg"},
+  {label:"قراردادهای من",href:"/user/contracts",icon:"/brand/dashboard-nav-file.svg"},
+  {label:"ماشین‌حساب",href:"/user/calculator",icon:"/brand/dashboard-calculator.svg"},
   {label:"املاک من",href:"/user/properties",icon:"/brand/dashboard-quick-home.svg"},
   {label:"طرح‌های تأمین مالی",href:"/user/contracts/register/plans",icon:"/brand/dashboard-quick-file.svg"},
   {label:"طرح‌های عضویت",href:"/user/contracts/register/plans/membership",icon:"/brand/dashboard-nav-card.svg"},
@@ -41,6 +42,12 @@ export function CustomerHomeContent({dashboard,financial,membership,registration
     <article className={styles.overviewCard}><p className={styles.cardLabel}>پرونده تأمین مالی</p><strong className={styles.primaryValue}>{registration===null?"در دسترس نیست":application?applicationStatus[application.status]??"وضعیت ثبت‌شده":"بدون پرونده"}</strong>
       <a className={styles.liveCardLink} href="/user/contracts/register">پیگیری پرونده</a></article>
   </section>
+  <section className={styles.liveQuickSection} aria-labelledby="live-quick-title">
+    <h2 id="live-quick-title">دسترسی سریع</h2>
+    <nav className={styles.liveQuickGrid} aria-label="دسترسی سریع حساب">
+      {access.map(x=><a key={x.href} href={x.href} className={styles.liveQuickItem}><span className={styles.quickIcon}><img src={x.icon} alt="" width={20} height={20}/></span><span className={styles.liveQuickLabel}>{x.label}</span><span className={styles.chevron} aria-hidden="true">‹</span></a>)}
+    </nav>
+  </section>
   <section className={styles.actionsSection} data-node-id="144:186">
     <h2>اقدام‌های موردنیاز</h2>
     <article className={styles.actionCard}><a className={styles.actionButton} href="/user/contracts/register">{application?"ادامه و پیگیری":"ثبت قرارداد"}</a>
@@ -56,18 +63,14 @@ export function CustomerHomeContent({dashboard,financial,membership,registration
       <a className={styles.liveCardLink} href="/user/contracts/register/plans/membership">مشاهده عضویت‌ها</a>
     </div>
   </section>
-  <section className={styles.contractsSplit} data-node-id="144:201">
-    <div className={styles.quickBlock}><h2>دسترسی سریع</h2><div className={styles.quickList}>
-      {access.map(x=><a key={x.href} href={x.href} className={styles.quickItem}><span className={styles.chevron}>‹</span><span className={styles.quickLabel}><span>{x.label}</span><span className={styles.quickIcon}><img src={x.icon} alt="" width={16} height={16}/></span></span></a>)}
-    </div></div>
-    <div className={styles.recentBlock}><div className={styles.sectionHeader}><a className={styles.liveCardLink} href="/user/contracts">مشاهده همه قراردادها</a><h2>قراردادهای اخیر</h2></div>
+  <section className={styles.recentBlock} aria-label="قراردادهای اخیر" data-node-id="144:201">
+    <div className={styles.sectionHeader}><a className={styles.liveCardLink} href="/user/contracts">مشاهده همه قراردادها</a><h2>قراردادهای اخیر</h2></div>
       <div className={styles.contractList}>
        {dashboard.contracts.length===0?<article className={styles.contractCard}><p>هنوز قراردادی در این حساب ثبت نشده است.</p><a className={styles.actionButton} href="/user/contracts/register">ثبت قرارداد</a></article>:dashboard.contracts.slice(0,3).map(c=><article key={c.contractId} className={styles.contractCard}>
         <div className={styles.contractHeader}><div className={styles.badgeRow}><Badge tone={c.role==="Tenant"?"blue":"green"}>{c.role==="Tenant"?"مستأجر":"مالک"}</Badge><Badge tone={c.status==="Active"?"green":"gray"}>{contractLifecycleLabel(c.status)}</Badge></div><strong>قرارداد <bdi>{c.contractId.slice(0,8)}</bdi></strong></div>
         <div className={styles.divider}/><div className={styles.contractMeta}><strong>اجاره ماهانه: {toman(c.monthlyRentRial)}</strong><span>به‌روزرسانی: {faDate(c.updatedAtUtc)}</span></div>
         <a className={styles.liveCardLink} href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>جزئیات مالی قرارداد</a>
        </article>)}</div>
-    </div>
   </section>
   <section className={styles.financialSection} data-node-id="144:252">
     <div className={styles.sectionHeader}><a className={styles.liveCardLink} href="/user/receive-pay">مشاهده همه</a><h2>دریافت و پرداخت</h2></div>

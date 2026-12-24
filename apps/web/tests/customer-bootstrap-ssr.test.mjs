@@ -51,6 +51,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
       const html=await response.text();
       assert(html.includes(expected),expected);
       if(token!=="fixture.ready")assert(!html.includes("قراردادهای اخیر"));
+      if(token==="fixture.ready") assert(html.includes('aria-label="دسترسی سریع حساب"'));
       if(token==="fixture.ready") for(const href of ["/user/calculator","/user/properties","/user/contracts/register","/user/receive-pay","/user/contracts/register/plans/membership"]) assert(html.includes('href="'+href+'"'),href);
       assert(!html.includes("fixture.forged"));
     }
