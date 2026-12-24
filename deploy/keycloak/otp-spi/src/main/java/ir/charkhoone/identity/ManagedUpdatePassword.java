@@ -31,7 +31,19 @@ public final class ManagedUpdatePassword extends UpdatePassword {
         return super.getMaxAuthAge(session);
     }
 
+    private static boolean customerClient(RequiredActionContext context) {
+        var auth = context.getAuthenticationSession();
+        return auth != null && auth.getClient() != null &&
+                OtpLoginAuthenticator.customerOtpOnly(auth.getClient().getClientId());
+    }
+
+    @Override public void requiredActionChallenge(RequiredActionContext context) {
+        if (customerClient(context)) { context.failure(); return; }
+        super.requiredActionChallenge(context);
+    }
+
     @Override public void processAction(RequiredActionContext context) {
+        if (customerClient(context)) { context.failure(); return; }
         var auth = context.getAuthenticationSession();
         var subject = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_SUBJECT);
         var mobile = auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_PROVEN_MOBILE);

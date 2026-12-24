@@ -56,7 +56,16 @@ jobs:
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
       - name: Rehearse real Keycloak issuer and brokerage manager claim
         shell: bash
+        env:
+          CHARKHOONE_OTP_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/otp-provider
         run: bash scripts/identity/ci-keycloak-rehearsal.sh
+      - name: Upload rehearsed OTP provider for manual release review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: charkhoone-otp-provider-${{ github.sha }}
+          path: artifacts/otp-provider/
+          if-no-files-found: error
+          retention-days: 7
       - name: Test
         run: dotnet test Charkhoone.slnx --configuration Release --no-build
       - name: Run minimum real PostgreSQL pilot scenario cohort

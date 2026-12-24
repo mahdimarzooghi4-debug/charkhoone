@@ -30,3 +30,14 @@ touch "$work/probe/META-INF/beans.xml"
 jar --create --file "$work/otp-rehearsal-probe.jar" -C "$work/probe" .
 cp "$work/otp-rehearsal-probe.jar" "$work/keycloak-$version/providers/"
 python3 "$root/scripts/identity/smoke_keycloak_stage.py" "$work/keycloak-$version" --otp-session-rehearsal
+
+# Export only the exact production provider built and rehearsed above. No probe,
+# fixture realm/database, credentials or runtime configuration are included.
+if [[ -n "${CHARKHOONE_OTP_ARTIFACT_DIR:-}" ]]; then
+  out="$CHARKHOONE_OTP_ARTIFACT_DIR"
+  mkdir -p "$out"
+  cp "$work/charkhoone-otp.jar" "$out/charkhoone-otp.jar"
+  printf 'git_sha=%s\nkeycloak_version=%s\nkeycloak_archive_sha256=%s\nrehearsal=passed\ndeployment=none\n' \
+    "$(git -C "$root" rev-parse HEAD)" "$version" "$digest" > "$out/release-manifest.txt"
+  (cd "$out" && sha256sum charkhoone-otp.jar release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+fi
