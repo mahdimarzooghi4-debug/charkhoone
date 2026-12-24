@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.BankFunding;
@@ -5,6 +6,7 @@ using Charkhoone.Application.Contracts;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Application.CreditEligibility;
 using Charkhoone.Infrastructure.IdentityVerification;
+using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Application.IdentityVerification;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
@@ -17,6 +19,13 @@ public static class CreditApplicationEndpoints
 {
     public static RouteGroupBuilder MapCreditApplicationEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/customer/contract-registration", ReadCustomerRegistrationAsync)
+            .RequireAuthorization().WithName("ReadCustomerContractRegistration");
+        api.MapPost("/customer/contract-registration/draft", EnsureCustomerDraftAsync)
+            .AddEndpointFilter(RuntimeIntakeGate.NewCaseFilter)
+            .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
+            .WithName("EnsureCustomerRegistrationDraft");
+
         api.MapPost("/credit-applications", CreateCreditApplicationAsync)
             .AddEndpointFilter(RuntimeIntakeGate.NewCaseFilter)
             .RequireAuthorization()
@@ -37,6 +46,11 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapGet("/customer/loan-plans", BrowsePublicLoanPlansAsync)
+            .RequireAuthorization()
+            .WithName("BrowseCustomerPublicLoanPlans")
+            .Produces<BankLoanPlanListItemResponse[]>(StatusCodes.Status200OK);
 
         api.MapGet("/credit-applications/{id:guid}/loan-plans", ListBankLoanPlansAsync)
             .RequireAuthorization()
@@ -78,6 +92,10 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        api.MapGet("/credit-applications/{id:guid}/credit-verification/status", ReadCreditVerificationStatusAsync)
+            .RequireAuthorization()
+            .WithName("ReadCreditVerificationStatus");
+
         api.MapPost("/credit-applications/{id:guid}/paid-credit-inquiry/consent", RecordPaidInquiryConsentAsync)
             .RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation)
@@ -110,6 +128,101 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         return api;
+    }
+
+
+    private static Task<CreditApplicationRow?> LatestCustomerApplicationAsync(
+        CharkhooneDbContext db, Guid id, CancellationToken ct) =>
+        db.CreditApplications.AsNoTracking().Where(x => x.ApplicantUserId == id)
+            .OrderByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+
+    private sealed record CustomerDraftRequest(string? Role, bool Confirm);
+
+    private static async Task<IResult> EnsureCustomerDraftAsync(
+        CustomerDraftRequest request, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext db, ICreditApplicationService applications, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (request.Role != "Tenant" || !request.Confirm)
+            return Results.BadRequest(new { code = "explicit_tenant_draft_confirmation_required" });
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        var userId = identity.UserId!.Value;
+
+        // Serialize the shared customer intake route across web/mobile retries.
+        // Keep the older multi-application API's semantics unchanged.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var key = BitConverter.ToInt64(userId.ToByteArray(), 0);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
+        var existing = await LatestCustomerApplicationAsync(db, userId, ct);
+        if (existing is not null)
+        {
+            await tx.CommitAsync(ct);
+            if (existing.Status != CreditApplicationStatus.Draft)
+                return Results.Conflict(new { code = "customer_application_already_exists" });
+            return Results.Ok(new CreditApplicationResponse(existing.Id, existing.Status.ToString(),
+                existing.CreatedAtUtc, existing.UpdatedAtUtc));
+        }
+
+        var created = await applications.CreateDraftAsync(userId, timeProvider.GetUtcNow(), ct);
+        await tx.CommitAsync(ct);
+        return Results.Json(ToResponse(created), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ReadCustomerRegistrationAsync(
+        ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup, CharkhooneDbContext db,
+        IPhoneNationalMatchService matches, CancellationToken ct)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, ct);
+        if (identity.Error is not null) return identity.Error;
+        var userId = identity.UserId!.Value;
+        var phone = principal.FindFirst("phone_number")?.Value;
+        var phoneVerified = string.Equals(principal.FindFirst("phone_number_verified")?.Value,
+            "true", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(phone);
+        var verified = phoneVerified && await matches.IsVerifiedForPhoneAsync(userId, phone!, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var app = await LatestCustomerApplicationAsync(db, userId, ct);
+        var state = app is null ? "NoApplication" : "AwaitingPlan";
+        Guid? confirmedContractId = null;
+        if (app is not null)
+        {
+            var request = await db.VerificationRequests.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.CreditApplicationId == app.Id && x.Type == "PropertyContract" &&
+                x.IdempotencyKey == $"property-contract:{app.Id:D}:v1", ct);
+            if (request?.Status == "Confirmed")
+            {
+                var contract = await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x =>
+                    x.CreditApplicationId == app.Id && x.TenantUserId == userId &&
+                    x.BankLoanPlanId == app.BankLoanPlanId && x.BankLoanPlanVersion == app.BankLoanPlanVersion, ct);
+                var terms = contract is null ? null : await db.LeaseContractTerms.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.ContractId == contract.Id, ct);
+                var validSchedule = terms is not null && await db.LeaseContractScheduleMonths.AsNoTracking()
+                    .CountAsync(x => x.ContractId == terms.ContractId, ct) == 12;
+                if (contract is not null && terms is not null && validSchedule &&
+                    app.BankLoanPlanId is not null && !string.IsNullOrWhiteSpace(app.BankLoanPlanVersion) &&
+                    app.Status is not (CreditApplicationStatus.Draft or CreditApplicationStatus.IdentityPending or
+                        CreditApplicationStatus.OrganizationCheckPending or CreditApplicationStatus.PlanSelectionPending or CreditApplicationStatus.PropertyContractPending) &&
+                    !string.IsNullOrWhiteSpace(request.ExternalReference) &&
+                    terms.SourceReference == request.ExternalReference.Trim())
+                {
+                    state = "Confirmed";
+                    confirmedContractId = contract.Id;
+                }
+                else state = "NeedsReview";
+            }
+            else if (request?.Status == "NeedsDocuments") state = "NeedsDocuments";
+            else if (request?.ReasonCode == "property_contract_evidence_adapter_unconfigured") state = "ProviderUnavailable";
+            else if (request is not null) state = "NeedsReview";
+            else if (app.Status == CreditApplicationStatus.PropertyContractPending) state = "ProviderUnavailable";
+            else if (app.Status is CreditApplicationStatus.ExternalChecksPending or CreditApplicationStatus.ApprovedFunded)
+                state = "NeedsReview";
+        }
+        await tx.CommitAsync(ct);
+        // No real registry or identity-match provider adapter is shipped yet.
+        // This is a read path, not a provider inquiry, identity claim or charge.
+        return Results.Ok(new CustomerRegistrationStatus(
+            app is null ? null : new CustomerRegistrationApplication(app.Id, app.Status.ToString(), app.UpdatedAtUtc),
+            verified, phoneVerified, app is null, false, false, state, confirmedContractId));
     }
 
     private static async Task<IResult> CreateCreditApplicationAsync(
@@ -202,6 +315,17 @@ public static class CreditApplicationEndpoints
                     }),
             _ => throw new InvalidOperationException("Unsupported credit application submission outcome."),
         };
+    }
+
+    private static async Task<IResult> BrowsePublicLoanPlansAsync(
+        ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+        var plans = await EfBankLoanPlanReadService.ReadPublishedPublicAsync(dbContext, cancellationToken);
+        return Results.Ok(plans.Select(plan => new BankLoanPlanListItemResponse(
+            plan.PlanId, plan.Version, plan.BankId, plan.Title, plan.InterestTerms, plan.TermMonths)).ToArray());
     }
 
     private static async Task<IResult> ListBankLoanPlansAsync(
@@ -448,6 +572,29 @@ public static class CreditApplicationEndpoints
                     }),
             _ => throw new InvalidOperationException("Unsupported property-contract reconciliation outcome."),
         };
+    }
+
+    // The credit provider's OTP protocol has not been supplied. No start, resend,
+    // verify, consent, billing or result mutation is exposed by this status endpoint.
+    private static async Task<IResult> ReadCreditVerificationStatusAsync(
+        Guid id, ClaimsPrincipal principal, IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
+        if (identity.Error is not null) return identity.Error;
+        var application = await dbContext.CreditApplications.AsNoTracking()
+            .Where(x => x.Id == id && x.ApplicantUserId == identity.UserId!.Value)
+            .Select(x => new { x.Id, x.Status }).SingleOrDefaultAsync(cancellationToken);
+        if (application is null) return Results.NotFound();
+        return Results.Ok(new
+        {
+            applicationId = application.Id,
+            applicationStatus = application.Status.ToString(),
+            providerOtpRequired = true,
+            availability = "ProviderUnavailable",
+            canStart = false,
+            canVerify = false,
+        });
     }
 
     private sealed record PaidInquiryConsentRequest(bool Confirm, Guid PlanId, string PlanVersion);
@@ -799,3 +946,7 @@ public sealed record BankFundingResponse(
     decimal? TenantContributionRial,
     string? FundReference,
     DateTimeOffset? UpdatedAtUtc);
+
+public sealed record CustomerRegistrationApplication(Guid CreditApplicationId, string Status, DateTimeOffset UpdatedAtUtc);
+public sealed record CustomerRegistrationStatus(CustomerRegistrationApplication? Application, bool IdentityVerified,
+    bool PhoneVerified, bool CanCreateDraft, bool CanVerifyIdentity, bool CanLookupContract, string RegistrationStatus, Guid? ContractId);

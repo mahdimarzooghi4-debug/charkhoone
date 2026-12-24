@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      - feature/customer-otp-production-compatible-20261224
+      - feature/customer-session-repair-20261224
   pull_request:
   workflow_dispatch:
 
@@ -97,6 +99,29 @@ jobs:
           done
           test "$ready" = true
           grep -i -F "X-Charkhoone-Release-Sha: ${GITHUB_SHA}" /tmp/charkhoone-api-headers
+
+      - name: Package exact customer OTP candidate API image (manual release only)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224')
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/customer-otp-api"
+          mkdir -p "$out"
+          image="charkhoone-api:${GITHUB_SHA}"
+          test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
+          docker save "$image" | gzip -1 > "$out/charkhoone-api.tar.gz"
+          gzip -t "$out/charkhoone-api.tar.gz"
+          image_id="$(docker image inspect "$image" --format '{{.Id}}')"
+          printf 'git_sha=%s\nimage=%s\nimage_id=%s\nkeycloak_version=26.7.3\nweb_tree_sha=%s\ndeployment=none\n' \
+            "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
+          (cd "$out" && sha256sum charkhoone-api.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Upload candidate API image only
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: charkhoone-customer-otp-api-${{ github.sha }}
+          path: ${{ runner.temp }}/customer-otp-api/
+          if-no-files-found: error
+          retention-days: 7
 
   worker-image:
     runs-on: ubuntu-latest
@@ -235,6 +260,29 @@ jobs:
           start -e CHARKHOONE_ADMIN_INTERNAL_STAFF_ENABLED=true
           if grep -Fq 'این قابلیت هنوز در محیط اجرا فعال نشده است' /tmp/admin-runtime.html; then exit 1; fi
           if grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-runtime.html; then exit 1; fi
+
+      - name: Package exact customer session candidate Web image (manual release only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/customer-session-repair-20261224'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/customer-session-web"
+          mkdir -p "$out"
+          image="charkhoone-web:${GITHUB_SHA}"
+          test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
+          docker save "$image" | gzip -1 > "$out/charkhoone-web.tar.gz"
+          gzip -t "$out/charkhoone-web.tar.gz"
+          image_id="$(docker image inspect "$image" --format '{{.Id}}')"
+          printf 'git_sha=%s\nimage=%s\nimage_id=%s\nweb_tree_sha=%s\ndeployment=none\n' \
+            "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
+          (cd "$out" && sha256sum charkhoone-web.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Upload candidate Web image only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/customer-session-repair-20261224'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: charkhoone-customer-session-web-${{ github.sha }}
+          path: ${{ runner.temp }}/customer-session-web/
+          if-no-files-found: error
+          retention-days: 7
 
   container-release-evidence:
     name: container-release-gate

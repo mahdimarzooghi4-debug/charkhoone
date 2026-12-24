@@ -17,10 +17,12 @@ internal sealed class KeycloakOtpEvidenceClient : IDisposable
     private readonly Uri evidenceUri;
     private readonly string clientId;
     private readonly string clientSecret;
+    private readonly ILogger? logger;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public KeycloakOtpEvidenceClient(OtpIssuerBridgeOptions settings, string clientId, string clientSecret)
+    public KeycloakOtpEvidenceClient(OtpIssuerBridgeOptions settings, string clientId, string clientSecret, ILogger? logger = null)
     {
+        this.logger = logger;
         if (string.IsNullOrWhiteSpace(clientId) || clientId == settings.ServiceClientId ||
             settings.IsAllowedClient(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             throw new ArgumentException("Missing isolated evidence caller.");
@@ -44,7 +46,11 @@ internal sealed class KeycloakOtpEvidenceClient : IDisposable
                 }),
             };
             using var tokenResponse = await http.SendAsync(request, ct);
-            if (!tokenResponse.IsSuccessStatusCode) return null;
+            if (!tokenResponse.IsSuccessStatusCode)
+            {
+                logger?.LogWarning("OTP reverse channel token request denied: HTTP {Status}", (int)tokenResponse.StatusCode);
+                return null;
+            }
             var token = await tokenResponse.Content.ReadFromJsonAsync<TokenResponse>(Json, ct);
             if (token is null || string.IsNullOrWhiteSpace(token.AccessToken) ||
                 !string.Equals(token.TokenType, "Bearer", StringComparison.OrdinalIgnoreCase)) return null;
@@ -54,12 +60,16 @@ internal sealed class KeycloakOtpEvidenceClient : IDisposable
             };
             evidenceRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
             using var response = await http.SendAsync(evidenceRequest, ct);
-            return response.IsSuccessStatusCode
-                ? await response.Content.ReadFromJsonAsync<T>(Json, ct) : null;
+            if (!response.IsSuccessStatusCode)
+            {
+                logger?.LogWarning("OTP reverse evidence denied: HTTP {Status}", (int)response.StatusCode);
+                return null;
+            }
+            return await response.Content.ReadFromJsonAsync<T>(Json, ct);
         }
-        catch (HttpRequestException) { return null; }
-        catch (JsonException) { return null; }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (HttpRequestException) { logger?.LogWarning("OTP reverse channel transport failure"); return null; }
+        catch (JsonException) { logger?.LogWarning("OTP reverse channel JSON rejected"); return null; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { logger?.LogWarning("OTP reverse channel timed out"); return null; }
     }
 
     public void Dispose() => http.Dispose();

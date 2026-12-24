@@ -71,6 +71,7 @@ builder.Services
         // Preserve standard OIDC claim names rather than mapping them to WS-* claim URIs.
         options.MapInboundClaims = false;
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.Events.OnChallenge = CustomerBootstrapAuthDiagnostics.OnChallenge;
     });
 var pilotOperationsOptions = PilotOperationsOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(pilotOperationsOptions);
@@ -191,6 +192,7 @@ api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();
 api.MapPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
+api.MapCustomerFinancialActivityEndpoints();
 api.MapMobileAccountEndpoints();
 MembershipReadEndpoints.Map(api);
 api.MapContractEndpoints();

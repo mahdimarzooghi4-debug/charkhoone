@@ -56,7 +56,16 @@ jobs:
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
       - name: Rehearse real Keycloak issuer and brokerage manager claim
         shell: bash
+        env:
+          CHARKHOONE_OTP_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/otp-provider
         run: bash scripts/identity/ci-keycloak-rehearsal.sh
+      - name: Upload rehearsed OTP provider for manual release review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: charkhoone-otp-provider-${{ github.sha }}
+          path: artifacts/otp-provider/
+          if-no-files-found: error
+          retention-days: 7
       - name: Test
         run: dotnet test Charkhoone.slnx --configuration Release --no-build
       - name: Run minimum real PostgreSQL pilot scenario cohort
@@ -202,6 +211,8 @@ jobs:
           node-version: 22.13.1
       - name: Verify consistent web user-panel RTL and preview exit
         run: python3 ../../scripts/release/verify-web-user-panel-rtl.py
+      - name: Verify live shared customer data and exact money formatting
+        run: node --experimental-strip-types ../../scripts/release/verify-customer-panel-data.mjs
       - name: Verify user-panel financing matches calculator C3 mock
         run: python3 ../../scripts/release/verify-web-user-finance-preview.py
       - name: Install from lockfile
@@ -212,8 +223,12 @@ jobs:
         run: node --experimental-strip-types --test tests/khodnevis-fields.test.mjs
       - name: Verify exact scoped admin route policy
         run: node --experimental-strip-types --test tests/admin-route-policy.test.mjs
+      - name: Verify customer gateway token and bootstrap outcomes
+        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs
       - name: Build
         run: npm run build
+      - name: Verify built Next customer home session outcomes
+        run: node --test tests/customer-bootstrap-ssr.test.mjs
 
   mobile:
     runs-on: ubuntu-latest

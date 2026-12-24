@@ -14,10 +14,11 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
     private readonly string customerRoleId;
     private readonly HashSet<string> allowedRoleIds;
     private readonly PostgresVerifiedMobileRegistry registry;
+    private readonly ILogger<KeycloakOtpLoginFlowResolver>? logger;
 
     public KeycloakOtpLoginFlowResolver(OtpIssuerBridgeOptions settings, string evidenceClientId,
         string evidenceClientSecret, string customerRoleId, IEnumerable<string> allowedRoleIds,
-        PostgresVerifiedMobileRegistry registry)
+        PostgresVerifiedMobileRegistry registry, ILogger<KeycloakOtpLoginFlowResolver>? logger = null)
     {
         if (string.IsNullOrWhiteSpace(evidenceClientId) ||
             evidenceClientId == settings.ServiceClientId || settings.IsAllowedClient(evidenceClientId) ||
@@ -26,10 +27,19 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
         this.allowedRoleIds = new HashSet<string>(allowedRoleIds, StringComparer.Ordinal);
         if (!this.allowedRoleIds.Contains(customerRoleId) || this.allowedRoleIds.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Explicit customer role allowlist required.");
-        this.evidenceClient = new KeycloakOtpEvidenceClient(settings, evidenceClientId, evidenceClientSecret);
+        this.evidenceClient = new KeycloakOtpEvidenceClient(settings, evidenceClientId, evidenceClientSecret, logger);
+        this.logger = logger;
         this.customerRoleId = customerRoleId;
         this.registry = registry;
         realm = settings.Realm;
+    }
+
+    // Only bounded static reason codes. Never include request values, identifiers
+    // or exception messages. Public responses and rejection status are unchanged.
+    private OtpBinding? Denied(string reason)
+    {
+        logger?.LogWarning("OTP login admission denied: {Reason}", reason);
+        return null;
     }
 
     public async Task<OtpBinding?> ResolveAsync(OtpIssuerFlow flow, CancellationToken ct)
@@ -39,21 +49,24 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
         if (flow.Realm != realm || (!recovery && flow.Purpose != nameof(OtpPurpose.Login)) ||
             string.IsNullOrWhiteSpace(flow.ClientId) || string.IsNullOrWhiteSpace(flow.SessionId) ||
             flow.SessionId.Length > 2048)
-            return null;
+            return Denied("invalid-flow");
         try
         {
             var evidence = await evidenceClient.ReadAsync<SessionEvidence>(flow, "resolve", ct);
-            if (evidence is null || evidence.Realm != flow.Realm || evidence.ClientId != flow.ClientId ||
+            if (evidence is null) return Denied("reverse-evidence-unavailable");
+            if (evidence.Realm != flow.Realm || evidence.ClientId != flow.ClientId ||
                 evidence.SessionId != flow.SessionId || evidence.Purpose != flow.Purpose ||
-                string.IsNullOrWhiteSpace(evidence.Subject) || evidence.CustomerRoleId != customerRoleId ||
-                (recovery && evidence.IdentifiedMobile is null) || evidence.RoleIds is null ||
-                evidence.RoleIds.Any(role => !allowedRoleIds.Contains(role)))
-                return null;
+                string.IsNullOrWhiteSpace(evidence.Subject) ||
+                (recovery && evidence.IdentifiedMobile is null))
+                return Denied("session-claim-mismatch");
+            if (evidence.CustomerRoleId != customerRoleId) return Denied("customer-role-id-mismatch");
+            if (evidence.RoleIds is null || evidence.RoleIds.Any(role => !allowedRoleIds.Contains(role)))
+                return Denied("effective-role-policy");
             // A roleless account is accepted only for phone login when it was
             // created by the verified registration protocol. No role is granted.
             if (!evidence.RoleIds.Contains(customerRoleId, StringComparer.Ordinal) &&
                 !(evidence.RoleIds.Length == 0 && evidence.IdentifiedMobile is not null &&
-                  await registry.IsProvisionedSubjectAsync(flow.Realm, evidence.Subject, ct))) return null;
+                  await registry.IsProvisionedSubjectAsync(flow.Realm, evidence.Subject, ct))) return Denied("roleless-provisioning-not-proven");
             var mobile = await registry.FindBoundMobileAsync(flow.Realm, evidence.Subject, ct);
             // Standalone phone login must not silently switch to a different number
             // if the subject binding changes after identification. Legacy identified
@@ -62,14 +75,14 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
                 (evidence.IdentifiedMobile is not null &&
                     !string.Equals(mobile, evidence.IdentifiedMobile, StringComparison.Ordinal)) ||
                 await registry.FindBoundSubjectAsync(flow.Realm, mobile, ct) != evidence.Subject)
-                return null;
+                return Denied("bound-subject-or-mobile-mismatch");
             return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId,
                 recovery ? OtpPurpose.PasswordRecovery : OtpPurpose.Login,
                 evidence.Subject, mobile);
         }
-        catch (HttpRequestException) { return null; }
-        catch (JsonException) { return null; }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (HttpRequestException) { return Denied("transport-failure"); }
+        catch (JsonException) { return Denied("invalid-evidence-json"); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Denied("evidence-timeout"); }
     }
 
     public void Dispose() => evidenceClient.Dispose();

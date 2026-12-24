@@ -34,6 +34,12 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
     private static Response deny(int status) {
         return Response.status(status).header("Cache-Control", "no-store").build();
     }
+    private static Response loginDenied(String reason) {
+        org.jboss.logging.Logger.getLogger(OtpSessionEvidenceResource.class)
+                .warn("OTP login evidence denied: " + reason);
+        return deny(403);
+    }
+
     private static String decode(String encoded) {
         var value = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
         if (!Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8)).equals(encoded))
@@ -84,47 +90,50 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                 !(input.get("clientId") instanceof String clientId) ||
                 !Arrays.asList(allowed.split(",")).contains(clientId) ||
                 !(input.get("sessionId") instanceof String handle) || handle.length() > 2048)
-            return deny(403);
+            return loginDenied("request-policy");
         try {
             var parts = handle.split("\\.", -1);
-            if (parts.length != 3) return deny(403);
+            if (parts.length != 3) return loginDenied("handle-shape");
             var rootId = decode(parts[0]);
             var clientUuid = decode(parts[1]);
             var tabId = decode(parts[2]);
             var client = realm.getClientById(clientUuid);
-            if (client == null || !client.isEnabled() || !clientId.equals(client.getClientId())) return deny(403);
+            if (client == null || !client.isEnabled() || !clientId.equals(client.getClientId())) return loginDenied("client-policy");
             var root = session.authenticationSessions().getRootAuthenticationSession(realm, rootId);
-            if (root == null) return deny(403);
+            if (root == null) return loginDenied("root-session-missing");
             var auth = root.getAuthenticationSession(client, tabId);
             if (auth == null || !input.get("purpose").equals(auth.getAuthNote(PURPOSE_NOTE)) ||
                     auth.getAuthenticatedUser() == null ||
-                    "true".equals(auth.getAuthNote(OtpLoginAuthenticator.STAFF_LOGIN))) return deny(403);
+                    "true".equals(auth.getAuthNote(OtpLoginAuthenticator.STAFF_LOGIN))) return loginDenied("session-purpose-or-user");
             boolean recovery = "PasswordRecovery".equals(input.get("purpose"));
             if (recovery != "true".equals(auth.getAuthNote(OtpLoginAuthenticator.RECOVERY_MODE)) ||
-                    (recovery && !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE)))) return deny(403);
+                    (recovery && !"true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE)))) return loginDenied("recovery-policy");
             var subject = auth.getAuthenticatedUser().getId();
             var e = new ActiveOtpSession.Evidence(realm.getName(), clientId, rootId, clientUuid, tabId, subject);
-            if (!handle.equals(e.handle()) || ActiveOtpSession.resolve(session, realm, e) == null) return deny(403);
+            if (!handle.equals(e.handle()) || ActiveOtpSession.resolve(session, realm, e) == null) return loginDenied("active-session-mismatch");
             var user = session.users().getUserById(realm, subject);
             var app = realm.getClientByClientId(appId);
-            if (user == null || user.getServiceAccountClientLink() != null ||
-                    user.getRequiredActionsStream().findAny().isPresent() || app == null) return deny(403);
-            var customer = app.getRole("customer");
             boolean phone = "true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE));
+            boolean legacyAction = OtpLoginAuthenticator.legacyPasswordActionAllowed(clientId, phone, recovery);
+            if (user == null || user.getServiceAccountClientLink() != null ||
+                    user.getRequiredActionsStream().anyMatch(a -> !legacyAction || !"UPDATE_PASSWORD".equals(a)) ||
+                    app == null) return loginDenied("account-policy");
+            var customer = app.getRole("customer");
             if (customer == null || (!user.hasRole(customer) &&
-                    !(phone && RoleUtils.getDeepUserRoleMappings(user).isEmpty()))) return deny(403);
+                    !(phone && RoleUtils.getDeepUserRoleMappings(user).isEmpty())))
+                return loginDenied("customer-role-policy");
             var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
             var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,
                     "sessionId", handle, "purpose", input.get("purpose"), "subject", subject, "customerRoleId", customer.getId(), "roleIds", roles));
             // Only the authenticated reverse service can see this session-bound identifier.
             if ("true".equals(auth.getAuthNote(OtpLoginAuthenticator.PHONE_MODE))) {
                 var original = auth.getAuthNote(OtpLoginAuthenticator.IDENTIFIED_MOBILE);
-                if (original == null || !original.matches("09[0-9]{9}")) return deny(403);
+                if (original == null || !original.matches("09[0-9]{9}")) return loginDenied("identified-mobile-missing");
                 evidence.put("identifiedMobile", original);
             }
             return Response.ok(evidence).header("Cache-Control", "no-store").build();
         } catch (IllegalArgumentException ex) {
-            return deny(403);
+            return loginDenied("invalid-evidence");
         }
     }
 

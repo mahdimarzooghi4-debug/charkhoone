@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.UUID;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
-import org.keycloak.models.UserModel;
 
 /** Optional customer registration inside the existing OTP browser execution. */
 final class RegistrationFlow {
@@ -25,20 +24,25 @@ final class RegistrationFlow {
 
     private static void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(RegistrationSession.PHASE, phase);
-        c.challenge(c.form().setAttribute("otpPhase", "registration-" + phase)
+        c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", "registration-" + phase)
                 .setAttribute("otpMessage", message).createForm("charkhoone-otp-login.ftl"));
     }
 
     private static void clear(AuthenticationFlowContext c) {
         var s = c.getAuthenticationSession();
         for (String note : List.of(RegistrationSession.MOBILE, RegistrationSession.PHASE,
-                RegistrationSession.SUBJECT, RegistrationSession.PASSWORD, RegistrationSession.ID,
+                RegistrationSession.SUBJECT, RegistrationSession.LEGACY_PASSWORD, RegistrationSession.ID,
                 RegistrationSession.REV, OtpSessionEvidenceResource.PURPOSE_NOTE)) s.removeAuthNote(note);
     }
 
     private static void deny(AuthenticationFlowContext c) {
         clear(c);
-        c.failure(AuthenticationFlowError.INVALID_CREDENTIALS);
+        if (c.getAuthenticationSession() != null && c.getAuthenticationSession().getClient() != null &&
+                OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())) {
+            c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, c.form()
+                    .setAttribute("otpCustomer", true).setAttribute("otpPhase", "error")
+                    .createForm("charkhoone-otp-login.ftl"));
+        } else c.failure(AuthenticationFlowError.INVALID_CREDENTIALS);
     }
 
     private static String digits(String value) {
@@ -85,10 +89,8 @@ final class RegistrationFlow {
                         !bridge.complete(handle, UUID.fromString(s.getAuthNote(RegistrationSession.ID)))) {
                     deny(c); return;
                 }
-                boolean password = "true".equals(s.getAuthNote(RegistrationSession.PASSWORD));
                 clear(c);
                 clearLogin.run();
-                if (password) user.addRequiredAction(UserModel.RequiredAction.UPDATE_PASSWORD);
                 c.success();
                 return;
             }
@@ -114,8 +116,7 @@ final class RegistrationFlow {
                 return;
             }
             if (!"code".equals(phase) || !"verify".equals(op) || id == null ||
-                    (fields.get("code") != null && fields.get("code").size() != 1) ||
-                    (fields.get("setPassword") != null && fields.get("setPassword").size() != 1)) {
+                    (fields.get("code") != null && fields.get("code").size() != 1)) {
                 deny(c); return;
             }
             String result = bridge.verifyRegistration(handle, id, revision, digits(fields.getFirst("code")));
@@ -138,7 +139,8 @@ final class RegistrationFlow {
             user.setEnabled(true);
             if (!OtpLoginAuthenticator.permittedUser(c.getRealm(), user, true)) { deny(c); return; }
             s.setAuthNote(RegistrationSession.SUBJECT, subject);
-            s.setAuthNote(RegistrationSession.PASSWORD, "true".equals(fields.getFirst("setPassword")) ? "true" : "false");
+            // Ignore any legacy/forged setPassword parameter. Customer registration is OTP-only.
+            s.removeAuthNote(RegistrationSession.LEGACY_PASSWORD);
             c.setUser(user);
             // A new HTTP action lets Keycloak commit the account and session before binding.
             show(c, "created", "");
