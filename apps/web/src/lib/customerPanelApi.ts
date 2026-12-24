@@ -5,6 +5,7 @@ import { confirmationId, parseFinalConfirmation } from "./finalConfirmationData"
 import { parseContractRegistration } from "./contractRegistrationData";
 import { isContractFundingId, parseContractFundingStatus } from "./contractFundingData";
 import { headers } from "next/headers";
+import { requestCustomerApi, bootstrapState, bootstrapDiagnostic } from "./customerBootstrapPolicy";
 import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseCustomerContribution, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
 import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData";
 export { faCount, faDate, toman } from "./customerPanelData";
@@ -18,32 +19,33 @@ type CustomerEndpoint = "/api/v1/customer/contract-registration" | "/api/v1/cust
   `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
   `/api/v1/mobile/membership/purchases/${string}/use`;
 
+async function customerApiOutcome(path: CustomerEndpoint, method = "GET", body?: unknown) {
+  const enabled = process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true";
+  return requestCustomerApi({ enabled,
+    forwardedToken: enabled ? (await headers()).get("x-forwarded-access-token") : null,
+    baseUrl: process.env.CHARKHOONE_API_BASE_URL ?? "", path, method, body });
+}
+
 export async function customerApi(path: CustomerEndpoint, method = "GET", body?: unknown): Promise<Response | null> {
-  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return null;
-  const token = (await headers()).get("x-forwarded-access-token")?.trim();
-  if (!token || !/^[A-Za-z0-9._~-]+$/.test(token)) return null;
-  try {
-    const base = new URL(process.env.CHARKHOONE_API_BASE_URL ?? "");
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password ||
-        base.pathname !== "/" || base.search || base.hash) return null;
-    return await fetch(new URL(path, base), { method, headers: {
-      authorization: `Bearer ${token}`, accept: "application/json",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    }, body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
-  } catch { return null; }
+  const outcome = await customerApiOutcome(path, method, body);
+  return outcome.kind === "http" ? outcome.response : null;
 }
 
 export async function readCustomerDashboard() {
-  const response = await customerApi("/api/v1/mobile/bootstrap");
+  const outcome = await customerApiOutcome("/api/v1/mobile/bootstrap");
+  const response = outcome.kind === "http" ? outcome.response : null;
   const payload: unknown = await response?.json().catch(() => null);
-  return { dashboard: response?.ok ? parseCustomerDashboard(payload) : null,
+  const dashboard = response?.ok ? parseCustomerDashboard(payload) : null;
+  const state = bootstrapState(outcome, payload, dashboard !== null);
+  // Scoped and safe for production logs even when authentication fails.
+  // Never print header contents, claims, account IDs, response body or cookies.
+  console.info("[customer-auth]", JSON.stringify(bootstrapDiagnostic(outcome, state)));
+  return { dashboard,
     registration: response?.ok ? parseRegistrationState(payload) : null,
     approvedFunding: response?.ok ? parseApprovedFunding(payload) : null,
     contribution: response?.ok ? parseCustomerContribution(payload) : null,
     selectedPlan: response?.ok ? parseSelectedLoanPlan(payload) : null,
-    unauthorized: response?.status === 401, needsActivation: response?.status === 403 &&
-      record(payload) && payload.code === "local_user_not_found" };
+    state, unauthorized: state === "unauthorized", needsActivation: state === "activation_required" };
 }
 
 export async function readFinancialActivity(page: number, contractId?: string) {

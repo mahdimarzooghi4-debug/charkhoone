@@ -1,5 +1,6 @@
 /* Approved web login dimensions/colors: apps/web/src/app/login/page.module.css.
    Deliberately standalone from the installed realm's template and stylesheet. */
+@font-face{font-family:Vazirmatn;src:url("./Vazirmatn.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
 :root{color-scheme:light;--green:#0d3b36;--orange:#ff8a00;--ink:#1f2937;--border:#e5e7e6;font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;background:var(--green);color:var(--ink)}

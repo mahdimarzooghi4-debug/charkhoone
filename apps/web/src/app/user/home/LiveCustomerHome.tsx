@@ -1,21 +1,26 @@
 import { customerApi, readCustomerDashboard, faCount } from "@/lib/customerPanelApi";
-import { redirect } from "next/navigation";
+import { ActivateCustomerAccount } from "./ActivateCustomerAccount";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import styles from "./page.module.css";
 
-async function activateAccount() {
+async function activateAccount(): Promise<boolean> {
   "use server";
-  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return;
-  // Same-origin Server Action; the API binds the local record to the validated
-  // issuer subject. No mobile, role, or account ID is accepted from the browser.
+  if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") return false;
+  // Recheck the exact authenticated subject and local-user-not-found response
+  // before the idempotent API activation. The browser supplies no data.
+  const before = await readCustomerDashboard();
+  if (before.dashboard) return true;
+  if (!before.needsActivation) return false;
   const response = await customerApi("/api/v1/mobile/account/activate", "POST");
-  if (response?.ok) redirect("/user/home");
-  throw new Error("Account activation unavailable");
+  if (!response?.ok) return false;
+  const after = await readCustomerDashboard();
+  return after.dashboard !== null;
 }
 
 export async function LiveCustomerHome() {
-  const { dashboard, unauthorized, needsActivation } = await readCustomerDashboard();
-  if (unauthorized) redirect("/login");
+  const { dashboard, state, needsActivation } = await readCustomerDashboard();
+  // Do not redirect a still-authenticated OAuth2 proxy session back to login:
+  // a rejected application token is not proof that the OTP session ended.
   return (
     <main className={styles.page}>
       <section className={styles.mainContent}>
@@ -33,8 +38,16 @@ export async function LiveCustomerHome() {
           </section>
         ) : needsActivation ? (
           <article className={styles.overviewCard}>
-            <p>برای نخستین ورود، حساب کاربری چارخونه را تکمیل کنید.</p>
-            <form action={activateAccount}><button className={styles.actionButton}>فعال‌سازی حساب کاربری</button></form>
+            <ActivateCustomerAccount activate={activateAccount} buttonClass={styles.actionButton} />
+          </article>
+        ) : state === "unauthorized" || state === "missing_token" || state === "malformed_token" ? (
+          <article className={styles.overviewCard} role="alert">
+            نشست شما برای ورود به پنل پذیرفته نشد. برای تلاش دوباره ابتدا از نشست خارج شوید.
+            <a className={styles.actionButton} href="/customer-auth/sign_out?rd=%2Flogin">خروج و ورود مجدد</a>
+          </article>
+        ) : state === "forbidden" ? (
+          <article className={styles.overviewCard} role="alert">
+            دسترسی به حساب مجاز نیست. با پشتیبانی چارخونه تماس بگیرید.
           </article>
         ) : (
           <article className={styles.overviewCard} role="status">

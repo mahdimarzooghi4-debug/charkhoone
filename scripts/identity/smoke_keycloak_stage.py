@@ -18,7 +18,7 @@ import tempfile
 import time
 from html import unescape
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urljoin
 from urllib.request import (HTTPSHandler, HTTPRedirectHandler, HTTPCookieProcessor,
                             ProxyHandler, Request, build_opener)
 
@@ -283,6 +283,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                         assert body == (ROOT / 'apps/web/public/brand/login-card.png').read_bytes()
                     else:
                         assert b'#0d3b36' in body and b'#ff8a00' in body and b'440px' in body
+                        assert b'@font-face' in body and b'./Vazirmatn.woff2' in body
+                        with call(urljoin(asset_url, 'Vazirmatn.woff2'), browser=browser) as font:
+                            assert font.status == 200
+                            assert font.read() == (ROOT / 'deploy/keycloak/otp-spi/src/main/resources/theme-resources/resources/charkhoone-otp/Vazirmatn.woff2').read_bytes()
             assert 'lang="fa"' in page and 'ck-card' in page
             page = call(action(page), form=dict(operation='register'), browser=browser).read().decode()
             assert 'registration-mobile' in page
@@ -316,9 +320,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     code=query['code'][0], code_verifier=verifier)
         if secret:
             form['client_secret'] = secret
-        token = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))['access_token']
+        token_result = decode(call(f'{issuer}/protocol/openid-connect/token', form=form))
+        token = token_result['access_token']
         if token_capture is not None:
-            token_capture['access_token'] = token
+            token_capture.update(token_result)
         payload = token.split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
         assert claims['iss'] == issuer and claims['azp'] == client
@@ -374,6 +379,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             customer_secret = secrets.token_urlsafe(32)
             customer = dict(mobile_template, clientId=CUSTOMER_WEB, publicClient=False,
                             secret=customer_secret, redirectUris=[customer_callback], webOrigins=[])
+            # Reproduce the observed missing API audience only for the isolated
+            # customer web client; mobile and staff keep their original mappers.
+            if otp_session_rehearsal:
+                customer['protocolMappers'] = [m for m in customer['protocolMappers']
+                    if not (m.get('protocolMapper')=='oidc-audience-mapper' and
+                            m.get('config',{}).get('included.custom.audience')==API)]
             assert call(f'{admin}/clients', token=token, body=customer).status == 201
             # Disposable dedicated OTP service identity: no browser or password grants,
             # no full scope, no application or admin roles, one explicit audience.
@@ -850,6 +861,29 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 new_mobile = register(MOBILE, CALLBACK, None, '۰۹۱۲۰۰۰۰۰۰۲', code_file, token_capture=new_mobile_session)
                 new_web = register(CUSTOMER_WEB, customer_callback, customer_secret, '09120000003', code_file, True, new_web_session)
                 assert new_mobile != new_web and new_mobile not in (plain_id, second_id)
+                # Genuine issuer token after successful OTP/PKCE, but exactly the
+                # production failure: its API audience is absent. Add the scoped
+                # direct mapper and obtain a newly issued token via refresh.
+                def claims_of(token):
+                    segment=token.split('.')[1]
+                    return json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
+                def audiences_of(token):
+                    aud=claims_of(token).get('aud',[])
+                    return [aud] if isinstance(aud,str) else aud
+                missing_audience_token=new_web_session['access_token']
+                assert API not in audiences_of(missing_audience_token) and claims_of(missing_audience_token)['sub']==new_web
+                web_id=decode(call(f'{admin}/clients?clientId={CUSTOMER_WEB}',token=fresh_admin_token))[0]['id']
+                mapper=dict(name='charkhoone-api customer web access-token audience',
+                    protocol='openid-connect',protocolMapper='oidc-audience-mapper',consentRequired=False,
+                    config={'included.custom.audience':API,'access.token.claim':'true','id.token.claim':'false','lightweight.claim':'true'})
+                assert call(f'{admin}/clients/{web_id}/protocol-mappers/models',token=fresh_admin_token,body=mapper).status==201
+                new_web_session=decode(call(endpoint,form=dict(client_id=CUSTOMER_WEB,client_secret=customer_secret,
+                    grant_type='refresh_token',refresh_token=new_web_session['refresh_token'])))
+                assert API in audiences_of(new_web_session['access_token'])
+                assert OTP_AUDIENCE not in audiences_of(new_web_session['access_token'])
+                assert claims_of(new_web_session['access_token'])['sub']==new_web
+                print('PASS: isolated OTP-authenticated web token reproduced missing API audience; scoped mapper restores newly issued token')
+
                 for mobile, subject in (('09120000002', new_mobile), ('09120000003', new_web)):
                     assert decode(call(lookup_url, body=dict(lookup, mobile=mobile),
                                        token=lookup_token)) == {'subject': subject}
@@ -879,7 +913,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 token_path = work / 'fixture-customer-tokens'
                 pending_path = work / 'fixture-customer-tokens.pending'
                 pending_path.write_text(json.dumps([new_mobile_session['access_token'], new_web_session['access_token'],
-                                                    cross_mobile['access_token'], cross_web['access_token']]))
+                                                    cross_mobile['access_token'], cross_web['access_token'],missing_audience_token]))
                 pending_path.chmod(0o600)
                 pending_path.rename(token_path)
                 deadline = time.monotonic() + 30

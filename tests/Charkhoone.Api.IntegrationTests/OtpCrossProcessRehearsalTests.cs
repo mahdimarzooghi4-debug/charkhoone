@@ -275,11 +275,19 @@ public sealed class OtpCrossProcessRehearsalTests
                 var tokens = System.Text.Json.JsonSerializer.Deserialize<string[]>(
                     await File.ReadAllTextAsync(customerTokenPath, timeout.Token))!;
                 File.Delete(customerTokenPath);
-                Assert.Equal(4, tokens.Length);
+                Assert.Equal(5, tokens.Length);
+                // The genuine web OTP token without the expected audience must
+                // fail both bootstrap and writes, before the repaired tokens.
+                using var invalidAudience = host.CreateClient();
+                invalidAudience.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[4]);
+                Assert.Equal(HttpStatusCode.Unauthorized,
+                    (await invalidAudience.GetAsync("/api/v1/mobile/bootstrap", timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized,
+                    (await invalidAudience.PostAsync("/api/v1/mobile/account/activate", null, timeout.Token)).StatusCode);
                 var ids = new List<Guid>();
                 Assert.Equal(HttpStatusCode.Unauthorized,
                     (await customer.GetAsync("/api/v1/mobile/bootstrap", timeout.Token)).StatusCode);
-                foreach (var token in tokens)
+                foreach (var token in tokens.Take(4))
                 {
                     customer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
                     Assert.Equal(HttpStatusCode.NoContent,
