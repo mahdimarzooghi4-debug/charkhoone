@@ -24,7 +24,9 @@ from urllib.request import (HTTPSHandler, HTTPRedirectHandler, HTTPCookieProcess
 
 REALM = 'charkhoone-stage'
 API = 'charkhoone-api'
-MOBILE = 'charkhoone-mobile-stage'
+# Exercise the exact production mobile client ID in the disposable OTP lane.
+# The separate baseline stage smoke retains its original stage identifier.
+MOBILE = 'charkhoone-mobile' if '--otp-session-rehearsal' in sys.argv else 'charkhoone-mobile-stage'
 CUSTOMER_WEB = 'charkhoone-customer-web'
 CALLBACK = 'charkhoone://auth/callback'
 OTP_SERVICE = 'charkhoone-otp-issuer-rehearsal'
@@ -54,7 +56,14 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     realm_json = ROOT / 'deploy/keycloak/charkhoone-stage-realm.json'
     imported = instance / 'data/import'
     imported.mkdir(parents=True)
-    shutil.copy2(realm_json, imported / realm_json.name)
+    if otp_session_rehearsal:
+        fixture_realm = json.loads(realm_json.read_text())
+        for client in fixture_realm['clients']:
+            if client['clientId'] == 'charkhoone-mobile-stage':
+                client['clientId'] = MOBILE
+        (imported / realm_json.name).write_text(json.dumps(fixture_realm))
+    else:
+        shutil.copy2(realm_json, imported / realm_json.name)
     base = f'https://localhost:{port}'
     issuer = f'{base}/realms/{REALM}'
     admin_name, admin_password = 'temporary-bootstrap', secrets.token_urlsafe(27)
@@ -350,7 +359,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             assert len(clients) == 1
             client_id = clients[0]['id']
             # Create an isolated confidential web client at runtime; no production URL or secret.
-            mobile_template = next(c for c in json.loads(realm_json.read_text())['clients']
+            mobile_template = next(c for c in json.loads((imported / realm_json.name).read_text())['clients']
                                    if c['clientId'] == MOBILE)
             web_client = 'charkhoone-partner-web-rehearsal'
             web_callback = base + '/fixture-web-callback'

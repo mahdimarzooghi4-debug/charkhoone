@@ -94,6 +94,22 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                 roles.stream().allMatch(r -> allowed.contains(r.getId()));
     }
 
+    // Keycloak's intrinsic, non-application default account roles are not
+    // staff privilege. Check their actual container and names, in addition to
+    // the existing configured role-ID allowlist and effective composite check.
+    private static boolean customerMigrationRole(RealmModel realm, org.keycloak.models.RoleModel customer,
+                                                  org.keycloak.models.RoleModel role) {
+        if (role.getId().equals(customer.getId())) return true;
+        if (!role.isClientRole() && realm.getId().equals(role.getContainerId())) {
+            var defaultRole = realm.getDefaultRole();
+            return (defaultRole != null && role.getId().equals(defaultRole.getId())) ||
+                    Set.of("offline_access", "uma_authorization").contains(role.getName());
+        }
+        var account = realm.getClientByClientId("account");
+        return role.isClientRole() && account != null && account.getId().equals(role.getContainerId()) &&
+                Set.of("manage-account", "manage-account-links", "view-profile").contains(role.getName());
+    }
+
     static boolean staffLoginEnabled(RealmModel realm, String clientId) {
         var clients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
         return realm != null && !customerOtpOnly(clientId) && "true".equals(System.getenv("CHARKHOONE_OTP_STAFF_LOGIN_ENABLED")) &&
@@ -416,7 +432,8 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                         var customer = app == null ? null : app.getRole("customer");
                         var passwords = user.credentialManager().getStoredCredentialsByTypeStream("password").toList();
                         if (customer == null || ((!passwords.isEmpty() || user.getRequiredActionsStream().findAny().isPresent()) &&
-                                RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(role -> !role.getId().equals(customer.getId())))) {
+                                RoleUtils.getDeepUserRoleMappings(user).stream().anyMatch(role ->
+                                        !customerMigrationRole(c.getRealm(), customer, role)))) {
                             blockPhone(c, message); return;
                         }
                         for (var password : passwords) {
