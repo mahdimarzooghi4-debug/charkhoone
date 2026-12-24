@@ -9,7 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ROOT / "apps/web/src/app/user"
-CALCULATOR = (PAGES / "calculator/page.tsx").read_text(encoding="utf-8")
+CALCULATOR = (PAGES / "calculator/PreviewPage.tsx").read_text(encoding="utf-8")
 ENGINE = (ROOT / "apps/web/src/lib/sharedFinanceCalculator.ts").read_text(encoding="utf-8")
 
 def demand(condition: bool, message: str) -> None:
@@ -50,21 +50,21 @@ sample = {
     "owner_net": "۳۴٬۸۲۵٬۰۰۰",
 }
 pages = {
-    "contracts/register/plans/page.tsx": ("full", "loan", "tenant", "monthly"),
+    "contracts/register/plans/PreviewPage.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/confirmation/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/review/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/approved/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/contribution/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/final-confirmation/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/register/plans/waiting-owner/page.tsx": ("full", "loan", "tenant"),
-    "contracts/register/plans/membership/page.tsx": ("full", "loan"),
+    "contracts/register/plans/membership/PreviewPage.tsx": ("full", "loan"),
     "contracts/123456789012/page.tsx": ("full", "loan", "tenant", "monthly"),
     "contracts/123456789012/owner/final-confirmation/page.tsx": ("full", "loan"),
     "home/page.tsx": ("monthly",),
-    "properties/page.tsx": ("monthly",),
-    "receive-pay/page.tsx": ("monthly",),
+    "properties/PreviewPage.tsx": ("monthly",),
+    "receive-pay/PreviewPage.tsx": ("monthly",),
     "receive-pay/demo-transactions.ts": ("monthly",),
-    "contracts/page.tsx": ("monthly",),
+    "contracts/PreviewPage.tsx": ("monthly",),
 }
 for relative, required in pages.items():
     body = (PAGES / relative).read_text(encoding="utf-8")
@@ -74,7 +74,7 @@ for relative, required in pages.items():
            "۴۵۰٬۰۰۰٬۰۰۰" not in body and "۴۰۰٬۰۰۰٬۰۰۰" not in body,
            relative + ": legacy sample financing amounts remain")
 
-for relative in ("contracts/register/plans/page.tsx",
+for relative in ("contracts/register/plans/PreviewPage.tsx",
                  "contracts/register/plans/confirmation/page.tsx",
                  "contracts/register/plans/approved/page.tsx",
                  "contracts/register/plans/contribution/page.tsx",
@@ -88,7 +88,7 @@ demand('label="مدت زمان قرارداد" value="۱۲ ماه"' in contract,
        "lease length must remain 12 months, independent of bank principal settlement")
 
 # Guard the split between the financing-plan key and the membership choice.
-membership = (PAGES / "contracts/register/plans/membership/page.tsx").read_text(encoding="utf-8")
+membership = (PAGES / "contracts/register/plans/membership/PreviewPage.tsx").read_text(encoding="utf-8")
 membership_result = (PAGES / "contracts/register/plans/membership/result/page.tsx").read_text(encoding="utf-8")
 contribution_page = (PAGES / "contracts/register/plans/contribution/page.tsx").read_text(encoding="utf-8")
 final_page = (PAGES / "contracts/register/plans/final-confirmation/page.tsx").read_text(encoding="utf-8")
@@ -106,7 +106,7 @@ demand("financingPlan}&membership=${selectedPlan}" in membership and
 
 owner_active = (PAGES / "contracts/123456789012/owner/page.tsx").read_text(encoding="utf-8")
 owner_final = (PAGES / "contracts/123456789012/owner/final-confirmation/page.tsx").read_text(encoding="utf-8")
-payments = (PAGES / "receive-pay/page.tsx").read_text(encoding="utf-8")
+payments = (PAGES / "receive-pay/PreviewPage.tsx").read_text(encoding="utf-8")
 owner_choice = (PAGES / "contracts/123456789012/owner/settlement-preference/page.tsx").read_text(encoding="utf-8")
 home = (PAGES / "home/page.tsx").read_text(encoding="utf-8")
 demand(sample["loan"] in owner_active and "۴۵۰٬۰۰۰٬۰۰۰" not in owner_active and
