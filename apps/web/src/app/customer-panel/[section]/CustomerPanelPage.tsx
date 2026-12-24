@@ -21,6 +21,8 @@ import contractStyles from "@/app/user/contracts/page.module.css";
 import paymentStyles from "@/app/user/receive-pay/page.module.css";
 import accountStyles from "@/app/user/account/page.module.css";
 import ui from "./LivePanel.module.css";
+import { CustomerReportExport } from "./CustomerReportExport";
+import { contractReport, financialReport } from "@/lib/customerReportExport";
 
 const emptyMessage = "اطلاعات در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.";
 const statusLabels: Record<string, string> = {
@@ -51,6 +53,7 @@ function ContractList({ dashboard,roleFilter,statusFilter }: { dashboard: Custom
     <section className={ui.section}><div className={ui.sectionHead}><h2 className={ui.title}>فهرست قراردادها</h2><small>از ۲۰ قرارداد اخیر</small></div>
       <nav className={ui.filters} aria-label="فیلتر نقش قرارداد">{[["all","همه نقش‌ها"],["Tenant","مستأجر"],["Owner","مالک"]].map(([value,label])=><a key={value} className={`${ui.filter} ${role===value?ui.selected:""}`} aria-current={role===value?"true":undefined} href={url(value,state)}>{label}</a>)}</nav>
       <nav className={ui.filters} aria-label="فیلتر وضعیت قرارداد">{[["all","همه وضعیت‌ها"],["Active","فعال"],["Other","سایر وضعیت‌ها"]].map(([value,label])=><a key={value} className={`${ui.filter} ${state===value?ui.selected:""}`} aria-current={state===value?"true":undefined} href={url(role,value)}>{label}</a>)}</nav>
+      <CustomerReportExport report={contractReport(visible,`آخرین ۲۰ قرارداد قابل دسترسی؛ نقش: ${role==="Tenant"?"مستأجر":role==="Owner"?"مالک":"همه"}؛ وضعیت: ${state==="Active"?"فعال":state==="Other"?"سایر وضعیت‌ها":"همه"}`,contractLifecycleLabel)}/>
       {visible.length===0?<Empty title={dashboard.contracts.length===0?"هنوز قراردادی ثبت نشده است":"قراردادی در این فیلتر نیست"} detail={dashboard.contracts.length===0?"برای شروع، فایل PDF اصلی قرارداد خودنویس خود را بررسی کنید.":"فیلترهای نقش یا وضعیت را تغییر دهید."} action={dashboard.contracts.length===0?{label:"ثبت قرارداد",href:"/user/contracts/register"}:{label:"نمایش همه",href:"/user/contracts"}}/>:visible.map(c => <article className={s.contractCard} key={c.contractId}>
         <div className={s.contractHeader}><strong>قرارداد <bdi>{c.contractId.slice(0,8)}</bdi></strong>
           <div className={s.badgeRow}><span className={`${s.badge} ${c.role === "Tenant" ? s.badge_tenant : s.badge_owner}`}>{c.role === "Tenant" ? "مستأجر" : "مالک"}</span>
@@ -185,6 +188,7 @@ async function PayList({ page, contribution, contractId }: { page: number; contr
     </section>
     <section className={ui.section}><div className={ui.sectionHead}><h2 className={ui.title}>سوابق دریافت و پرداخت</h2>{contractId&&<a className={ui.secondary} href="/user/receive-pay">همه قراردادها</a>}</div>
     <p className={ui.notice}>{contractId?"سوابق مالی فقط برای قرارداد انتخاب‌شده نمایش داده می‌شوند.":"سوابق مالی همه قراردادهای قابل دسترسی شما نمایش داده می‌شوند."} وضعیت‌ها از سامانه مالی خوانده می‌شوند.</p>
+    <CustomerReportExport report={financialReport(activity.items,`سوابق همین صفحه (${faCount(page)})؛ ${contractId?`قرارداد ${contractId}`:"همه قراردادهای قابل دسترسی"}`,statusLabel)}/>
     {activity.items.length === 0 ? <Empty title="سابقه مالی در این صفحه ثبت نشده است" detail="پس از ایجاد تعهد مالی برای قراردادهای حساب، وضعیت دریافت و پرداخت در اینجا نمایش داده می‌شود." icon="/brand/dashboard-nav-card.svg" action={{label:"مشاهده قراردادها",href:"/user/contracts"}}/> :
       <div className={ui.tableWrap}><table className={ui.table}><thead><tr><th>نوع</th><th>مبلغ</th><th>سررسید</th><th>وضعیت</th><th>قرارداد</th></tr></thead><tbody>
       {activity.items.map(p => <tr key={p.paymentInstructionId+":"+p.kind}><td><span className={`${ui.badge} ${p.role==="Tenant"?ui.warn:""}`}>{p.role==="Tenant"?"پرداخت سود بانک":"دریافت مالک"}</span></td><td><strong>{toman(p.amountRial)}</strong></td><td>{faDate(p.dueAtUtc)}<br/><small>ماه {faCount(p.contractMonthNumber)}</small></td><td>{p.requiresReconciliation?"نیازمند تطبیق مالی":statusLabel(p.status)}<br/><small>تغییر: {faDate(p.updatedAtUtc)}</small></td><td><a href={`/user/receive-pay?contractId=${encodeURIComponent(p.contractId)}`}><bdi>{p.contractId.slice(0,8)}</bdi></a></td></tr>)}

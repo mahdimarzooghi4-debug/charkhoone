@@ -82,6 +82,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>چارخونه | ورود و ثبت‌نام</title>
+  <link rel="preload" href="${url.resourcesPath}/charkhoone-otp/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin="anonymous">
   <link rel="stylesheet" href="${url.resourcesPath}/charkhoone-otp/customer.css">
 </head>
 <body>

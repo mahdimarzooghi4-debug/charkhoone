@@ -224,7 +224,7 @@ jobs:
       - name: Verify exact scoped admin route policy
         run: node --experimental-strip-types --test tests/admin-route-policy.test.mjs
       - name: Verify customer gateway token and bootstrap outcomes
-        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs
+        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs tests/customer-report-export.test.mjs
       - name: Build
         run: npm run build
       - name: Verify built Next customer home session outcomes

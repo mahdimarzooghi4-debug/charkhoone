@@ -3,7 +3,8 @@
 @font-face{font-family:Vazirmatn;src:url("./Vazirmatn.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
 :root{color-scheme:light;--green:#0d3b36;--orange:#ff8a00;--ink:#1f2937;--border:#e5e7e6;font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0;background:var(--green);color:var(--ink)}
+body{margin:0;background:var(--green);color:var(--ink);font-family:Vazirmatn,Tahoma,Arial,sans-serif}
+.ck-page,.ck-card,.ck-card :is(input,button,select,textarea){font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 .ck-page{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:56px clamp(32px,8.333vw,120px)}
 .ck-split{display:flex;width:100%;max-width:1200px;gap:49px;align-items:center;direction:ltr}
 .ck-showcase{width:711px;flex:1 1 711px;min-width:0;display:flex;flex-direction:column;gap:24px;direction:rtl;text-align:right}

@@ -952,6 +952,16 @@ require('searchParams={searchParams}' in read(USER_ROOT / "receive-pay/page.tsx"
         'NextResponse.rewrite' not in route_guard,
         "live pages must preserve selected contract and confirmation without external rewrite")
 
+# Login and application use the very same locally bundled, pinned font.
+import hashlib
+font_web = ROOT / "apps/web/src/app/fonts/Vazirmatn.woff2"
+font_spi = ROOT / "deploy/keycloak/otp-spi/src/main/resources/theme-resources/resources/charkhoone-otp/Vazirmatn.woff2"
+require(font_web.is_file() and font_spi.is_file() and
+        hashlib.sha256(font_web.read_bytes()).hexdigest() == hashlib.sha256(font_spi.read_bytes()).hexdigest() ==
+        "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92",
+        "customer web and login font must match the pinned local Vazirmatn")
+require('next/font/local' in read(ROOT / "apps/web/src/app/layout.tsx"), "web font must not depend on Google build downloads")
+
 if failures:
     print("\n".join("ERROR: " + issue for issue in failures))
     raise SystemExit(1)

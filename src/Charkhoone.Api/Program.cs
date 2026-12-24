@@ -108,6 +108,8 @@ builder.Services.AddInfrastructure(
     allowDevelopmentMocks: builder.Environment.IsDevelopment(),
     databasePoolName: "Charkhoone.Api.Postgres");
 var otpRegistrationEnabled = builder.Services.AddOtpRegistrationRuntime(builder.Configuration);
+if (builder.Configuration.GetValue<bool>("CustomerStatusSms:Enabled"))
+    builder.Services.AddHostedService<CustomerStatusSmsDispatcher>();
 builder.Services.AddCharkhooneObservability(builder.Configuration, "Charkhoone.Api");
 builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
 {

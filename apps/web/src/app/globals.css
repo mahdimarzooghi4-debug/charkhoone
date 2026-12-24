@@ -1588,3 +1588,12 @@ button:disabled {
     font-size: 28px;
   }
 }
+
+/* The explicitly requested customer report is the only printed content. */
+@page customer-report { size:A4 landscape; margin:12mm; }
+@media print {
+  body[data-ck-report-print] { background:#fff!important; margin:0!important; padding:0!important; }
+  body[data-ck-report-print] > * { display:none!important; }
+  body[data-ck-report-print="contracts"] > [data-ck-report="contracts"],
+  body[data-ck-report-print="finance"] > [data-ck-report="finance"] { display:block!important; }
+}

@@ -1,0 +1,8 @@
+# Explicit opt-in; use with customer-otp overlay only after reviewed migration and grants.
+services:
+  api:
+    environment:
+      CustomerStatusSms__Enabled: "true"
+      CustomerStatusSms__ApiKey: ${CHARKHOONE_STATUS_SMSIR_API_KEY:?set approved status SMS key}
+      CustomerStatusSms__TemplateId: ${CHARKHOONE_STATUS_SMSIR_TEMPLATE_ID:?set separate approved status SMS template}
+      CustomerStatusSms__FromUtc: ${CHARKHOONE_STATUS_SMS_FROM_UTC:?set explicit enable time in yyyy-MM-ddTHH:mm:ssZ UTC}

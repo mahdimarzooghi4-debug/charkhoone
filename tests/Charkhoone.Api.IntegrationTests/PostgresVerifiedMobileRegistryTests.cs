@@ -55,6 +55,7 @@ public sealed class PostgresVerifiedMobileRegistryTests
         Assert.False(await registry.ReserveStaffInitialPasswordAsync(id, staff));
         Assert.Null(await registry.FindBoundSubjectAsync(staff.Realm, staff.Mobile));
         Assert.Null(await registry.FindBoundMobileAsync(staff.Realm, subject));
+        Assert.Null(await registry.FindRegisteredCustomerMobileAsync(staff.Realm, subject));
         Assert.False(await registry.IsProvisionedSubjectAsync(staff.Realm, subject));
         var customer = new OtpBinding(staff.Realm, "web", "registration-a", OtpPurpose.Registration, null, staff.Mobile);
         await AgeAdmission();
@@ -74,12 +75,15 @@ public sealed class PostgresVerifiedMobileRegistryTests
         var collision = staff with { Mobile = customerFirst.Mobile, Subject = Guid.NewGuid().ToString("D"), AuthenticationSessionId = "initial-c" };
         Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(collision), collision));
         Assert.Equal(customerSubject, await registry.FindBoundSubjectAsync(customerFirst.Realm, customerFirst.Mobile));
+        Assert.Equal(customerFirst.Mobile, await registry.FindRegisteredCustomerMobileAsync(customerFirst.Realm, customerSubject!));
+        Assert.Null(await registry.FindRegisteredCustomerMobileAsync("foreign-realm", customerSubject!));
 
         var legacy = customer with { Mobile = "09120000004", AuthenticationSessionId = "legacy-registration" };
         var legacyId = await Consume(legacy);
         var legacySubject = Guid.NewGuid().ToString("D");
         Assert.True(await registry.ReserveNewRegistrationAsync(legacyId, legacy));
         Assert.True(await registry.CompleteNewRegistrationAsync(legacyId, legacy, legacySubject));
+        Assert.Null(await registry.FindRegisteredCustomerMobileAsync(legacy.Realm, legacySubject)); // legacy binding is not completed provisioning evidence
         var dashboardWindow = DateTimeOffset.UtcNow;
         var dashboard = await registry.ReadDashboardSummaryAsync(staff.Realm, dashboardWindow.AddDays(-1), dashboardWindow.AddDays(1));
         Assert.Equal(1L, dashboard.RegisteredCustomers); // excludes staff reservation and legacy bindings
@@ -134,6 +138,7 @@ public sealed class PostgresVerifiedMobileRegistryTests
         var subject = Assert.Single(subjects, x => x is not null)!;
         Assert.True(Guid.TryParseExact(subject, "D", out _));
         Assert.Null(await registry.FindBoundSubjectAsync(binding.Realm, binding.Mobile));
+        Assert.Null(await registry.FindRegisteredCustomerMobileAsync(binding.Realm, subject));
         Assert.False(await registry.CompleteNewRegistrationAsync(id, binding, subject));
         Assert.False(await registry.CompleteProvisioningAsync(id, binding, Guid.NewGuid().ToString("D")));
         Assert.False(await registry.CompleteProvisioningAsync(id, binding with { AuthenticationSessionId = "other" }, subject));

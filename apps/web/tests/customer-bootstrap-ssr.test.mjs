@@ -79,8 +79,10 @@ test("built customer home uses gateway header, distinguishes failures, and never
     assert.equal(filtered.status,200);const filteredHtml=await filtered.text();
     assert(filteredHtml.includes('href="/user/receive-pay?contractId='+ownerId+'"'));
     assert(!filteredHtml.includes('href="/user/receive-pay?contractId='+tenantId+'"'));
+    assert(filteredHtml.includes('دریافت Excel')&&filteredHtml.includes('چاپ / ذخیره PDF'));
+    assert(!filteredHtml.includes(tenantId), 'filtered report must not serialize other rows');
     const activity=await fetch(base+"/user/receive-pay",{headers:rowsHeaders,redirect:"manual"});assert.equal(activity.status,200);
-    const activityHtml=await activity.text();assert(activityHtml.includes("<table")&&activityHtml.includes(tenantId)&&activityHtml.includes(ownerId)&&activityHtml.includes("نیازمند تطبیق مالی"));
+    const activityHtml=await activity.text();assert(activityHtml.includes("<table")&&activityHtml.includes(tenantId)&&activityHtml.includes(ownerId)&&activityHtml.includes("نیازمند تطبیق مالی")&&activityHtml.includes("دریافت Excel"));
     assert(calls.every(c=>c.auth!=="Bearer fixture.forged"));
     assert(!logs.includes("fixture.ready")&&!logs.includes("fixture.unauthorized")&&!logs.includes("fixture.forged"));
     assert(logs.includes('"result":"unauthorized"')&&logs.includes('"result":"activation_required"'));
