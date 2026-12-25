@@ -28,6 +28,18 @@ auth = read("apps/mobile/src/auth/MobileAuthProvider.tsx")
 runtime = read("apps/mobile/src/auth/runtimeConfig.ts")
 api = read("apps/mobile/src/api/mobileApi.ts")
 
+callback = read("apps/mobile/app/auth/callback.tsx")
+completion = read("apps/mobile/src/auth/mobileAuthorization.ts")
+require("callbackDestination(status, signInPending)" in callback and
+        'href="/(tenant)/home"' in callback and 'href="/(auth)/login"' in callback,
+        "native charkhoone://auth/callback must handle success and failure")
+require("useLocalSearchParams" not in callback and "useGlobalSearchParams" not in callback,
+        "callback screen must never read raw auth query parameters")
+require("await promptAsync()" in auth and "completeMobileAuthorization" in auth and
+        "signInInFlight" in auth and "await persist(token)" in completion and
+        "result.params?.state !== state" in completion,
+        "native auth must bind one validated browser result to PKCE and secure storage")
+
 required_dependencies = {
     "expo-auth-session": "~57.0.12",
     "expo-crypto": "~57.0.3",

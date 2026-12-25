@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
@@ -15,6 +16,8 @@ import {
   readMobileRuntimeConfig,
   type MobileRuntimeConfig,
 } from "@/auth/runtimeConfig";
+
+import { completeMobileAuthorization } from "@/auth/mobileAuthorization";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -29,6 +32,7 @@ type StoredToken = AuthSession.TokenResponseConfig;
 type MobileAuthContextValue = {
   status: AuthStatus;
   error: string | null;
+  signInPending: boolean;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   apiRequest: <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -71,6 +75,8 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     runtime.error ? "config-error" : "loading",
   );
   const [error, setError] = useState<string | null>(runtime.error);
+  const [signInPending, setSignInPending] = useState(false);
+  const signInInFlight = useRef(false);
 
   useEffect(() => {
     if (!config) return;
@@ -107,7 +113,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     };
   }, [config, redirectUri]);
 
-  const [request, response, promptAsync] = AuthSession.useAuthRequest(
+  const [request, , promptAsync] = AuthSession.useAuthRequest(
     authRequestConfig,
     discovery,
   );
@@ -175,59 +181,45 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     };
   }, [config, runtime.error]);
 
-  useEffect(() => {
-    if (!config || !discovery || !request || !response) return;
-
-    if (response.type === "error") {
-      setError(response.error?.code ?? "mobile_oidc_authorization_failed");
-      setStatus("unauthenticated");
-      return;
-    }
-
-    if (response.type !== "success") return;
-
-    const code = response.params.code;
-    if (!code || !request.codeVerifier) {
-      setError("mobile_oidc_code_exchange_invalid");
-      setStatus("unauthenticated");
-      return;
-    }
-
-    let active = true;
-    setStatus("loading");
-    AuthSession.exchangeCodeAsync(
-      {
-        clientId: config.oidcClientId,
-        code,
-        redirectUri,
-        scopes: ["openid", "profile", "offline_access"],
-        extraParams: { code_verifier: request.codeVerifier },
-      },
-      discovery,
-    )
-      .then((next) => {
-        if (active) return persistToken(next);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError("mobile_oidc_code_exchange_failed");
-        setStatus("unauthenticated");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [config, discovery, persistToken, redirectUri, request, response]);
-
+  // Keep the initiating AuthRequest and its PKCE verifier bound to the single
+  // native browser session. The router's callback page never reads URL params.
   const signIn = useCallback(async () => {
     if (!config || !discovery || !request) {
       setError("mobile_oidc_not_ready");
       return;
     }
-
+    if (signInInFlight.current) return;
+    signInInFlight.current = true;
+    setSignInPending(true);
     setError(null);
-    await promptAsync();
-  }, [config, discovery, promptAsync, request]);
+    try {
+      const result = await promptAsync();
+      if (result.type === "success") setStatus("loading");
+      const outcome = await completeMobileAuthorization({
+        result,
+        state: request.state,
+        verifier: request.codeVerifier,
+        exchange: (code, verifier) => AuthSession.exchangeCodeAsync({
+          clientId: config.oidcClientId,
+          code,
+          redirectUri,
+          scopes: ["openid", "profile", "offline_access"],
+          extraParams: { code_verifier: verifier },
+        }, discovery),
+        persist: persistToken,
+      });
+      if (outcome !== "authenticated") {
+        setStatus("unauthenticated");
+        if (outcome !== "cancelled") setError("mobile_oidc_authorization_failed");
+      }
+    } catch {
+      setError("mobile_oidc_code_exchange_failed");
+      setStatus("unauthenticated");
+    } finally {
+      signInInFlight.current = false;
+      setSignInPending(false);
+    }
+  }, [config, discovery, persistToken, promptAsync, redirectUri, request]);
 
   const signOut = useCallback(async () => {
     setError(null);
@@ -310,8 +302,8 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo<MobileAuthContextValue>(
-    () => ({ status, error, signIn, signOut, apiRequest }),
-    [apiRequest, error, signIn, signOut, status],
+    () => ({ status, error, signInPending, signIn, signOut, apiRequest }),
+    [apiRequest, error, signInPending, signIn, signOut, status],
   );
 
   return <MobileAuthContext.Provider value={value}>{children}</MobileAuthContext.Provider>;
