@@ -24,7 +24,7 @@ test('opt-in separated bank proxy drops spoofed headers and legacy routes redire
  const overlay=readFileSync(new URL('../../../deploy/compose.bank-web-ingress.yaml',import.meta.url),'utf8');
  const conf=readFileSync(new URL('../../../deploy/nginx/bank-routes.conf',import.meta.url),'utf8');
  const staff=readFileSync(new URL('../src/app/partner/[kind]/[id]/staff/staffApi.ts',import.meta.url),'utf8');
- assert.match(staff,/kind !== "bank" \|\| bankIngress \|\| process.env.NODE_ENV === "development"/);
+ assert.match(staff,/bankIngress\|\|orgIngress\|\|process.env.NODE_ENV === "development"/);
  assert.match(overlay,/--client-id=charkhoone-bank-web/);assert.match(overlay,/--allowed-role=charkhoone-api:bank-staff/);
  assert.match(overlay,/--code-challenge-method=S256/);assert.match(overlay,/__Host-charkhoone_bank/);
  assert.match(overlay,/CHARKHOONE_BANK_WEB_INGRESS_ENABLED: "true"/);

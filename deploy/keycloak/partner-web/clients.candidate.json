@@ -1,0 +1,282 @@
+{
+  "realm": "charkhoone",
+  "status": "disabled-review-candidate",
+  "clients": [
+    {
+      "kind": "bank",
+      "requiredScopeRole": {
+        "client": "charkhoone-api",
+        "role": "bank-staff"
+      },
+      "client": {
+        "clientId": "charkhoone-bank-web",
+        "protocol": "openid-connect",
+        "enabled": false,
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": false,
+        "implicitFlowEnabled": false,
+        "serviceAccountsEnabled": false,
+        "fullScopeAllowed": false,
+        "redirectUris": [
+          "https://char-khoone.ir/bank-auth/callback"
+        ],
+        "webOrigins": [],
+        "defaultClientScopes": [
+          "basic",
+          "profile"
+        ],
+        "optionalClientScopes": [],
+        "attributes": {
+          "pkce.code.challenge.method": "S256"
+        },
+        "protocolMappers": [
+          {
+            "name": "charkhoone-api audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.custom.audience": "charkhoone-api"
+            }
+          },
+          {
+            "name": "portal audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.client.audience": "charkhoone-bank-web"
+            }
+          },
+          {
+            "name": "charkhoone application roles",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "charkhoone_roles"
+            }
+          },
+          {
+            "name": "scoped proxy role",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "resource_access.charkhoone-api.roles"
+            }
+          },
+          {
+            "name": "registry verified staff phone",
+            "protocol": "openid-connect",
+            "protocolMapper": "charkhoone-staff-verified-phone",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "brokerage",
+      "requiredScopeRole": {
+        "client": "charkhoone-api",
+        "role": "brokerage-staff-manager"
+      },
+      "client": {
+        "clientId": "charkhoone-brokerage-web",
+        "protocol": "openid-connect",
+        "enabled": false,
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": false,
+        "implicitFlowEnabled": false,
+        "serviceAccountsEnabled": false,
+        "fullScopeAllowed": false,
+        "redirectUris": [
+          "https://char-khoone.ir/brokerage-auth/callback"
+        ],
+        "webOrigins": [],
+        "defaultClientScopes": [
+          "basic",
+          "profile"
+        ],
+        "optionalClientScopes": [],
+        "attributes": {
+          "pkce.code.challenge.method": "S256"
+        },
+        "protocolMappers": [
+          {
+            "name": "charkhoone-api audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.custom.audience": "charkhoone-api"
+            }
+          },
+          {
+            "name": "portal audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.client.audience": "charkhoone-brokerage-web"
+            }
+          },
+          {
+            "name": "charkhoone application roles",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "charkhoone_roles"
+            }
+          },
+          {
+            "name": "scoped proxy role",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "resource_access.charkhoone-api.roles"
+            }
+          },
+          {
+            "name": "registry verified staff phone",
+            "protocol": "openid-connect",
+            "protocolMapper": "charkhoone-staff-verified-phone",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "organization",
+      "requiredScopeRole": {
+        "client": "charkhoone-api",
+        "role": "organization-staff"
+      },
+      "client": {
+        "clientId": "charkhoone-organization-web",
+        "protocol": "openid-connect",
+        "enabled": false,
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": false,
+        "implicitFlowEnabled": false,
+        "serviceAccountsEnabled": false,
+        "fullScopeAllowed": false,
+        "redirectUris": [
+          "https://char-khoone.ir/organization-auth/callback"
+        ],
+        "webOrigins": [],
+        "defaultClientScopes": [
+          "basic",
+          "profile"
+        ],
+        "optionalClientScopes": [],
+        "attributes": {
+          "pkce.code.challenge.method": "S256"
+        },
+        "protocolMappers": [
+          {
+            "name": "charkhoone-api audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.custom.audience": "charkhoone-api"
+            }
+          },
+          {
+            "name": "portal audience",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "included.client.audience": "charkhoone-organization-web"
+            }
+          },
+          {
+            "name": "charkhoone application roles",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "charkhoone_roles"
+            }
+          },
+          {
+            "name": "scoped proxy role",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false",
+              "userinfo.token.claim": "false",
+              "usermodel.clientRoleMapping.clientId": "charkhoone-api",
+              "jsonType.label": "String",
+              "multivalued": "true",
+              "claim.name": "resource_access.charkhoone-api.roles"
+            }
+          },
+          {
+            "name": "registry verified staff phone",
+            "protocol": "openid-connect",
+            "protocolMapper": "charkhoone-staff-verified-phone",
+            "config": {
+              "access.token.claim": "true",
+              "id.token.claim": "false"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

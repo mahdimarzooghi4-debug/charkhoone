@@ -1,3 +1,4 @@
+import { OrganizationPanel } from "../../OrganizationPanel";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
@@ -21,6 +22,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   searchParams:Promise<{page?:string|string[];requestsPage?:string|string[]}>;
 }){
   const {kind,id,section}=await params;
+  if(kind==="organization")return <OrganizationPanel id={id} section={section} page={staffNominationPage((await searchParams).page)}/>;
   const nav=sections.find(s=>s[0]===section);
   if(kind!=="bank"||!isStaffNominationId(id)||!nav)notFound();
   const query=await searchParams;

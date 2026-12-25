@@ -2,7 +2,7 @@ name: supply-chain-evidence
 
 on:
   push:
-    branches: [main, feature/customer-ux-polish-20261225, feature/bank-panel-operations-20261225, feature/brokerage-panel-operations-20261225]
+    branches: [main, feature/customer-ux-polish-20261225, feature/bank-panel-operations-20261225, feature/brokerage-panel-operations-20261225, feature/organization-panel-operations-20261225]
   pull_request:
     branches: [main]
   workflow_dispatch:

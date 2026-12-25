@@ -5,7 +5,7 @@ import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import type {BankAdminCapability,BankAdminGrant,BankAdminGrantAction} from "@/lib/bankAdminGrantData";
-import { bankAdminGrant,bankGrantWebEnabled,currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
+import { bankAdminGrant,bankGrantWebEnabled,organizationAdminGrant,organizationGrantWebEnabled,currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
 
 type Query = Record<string, string | string[] | undefined>;
 function first(value: Query[string]) { return Array.isArray(value) ? value[0] : value; }
@@ -36,6 +36,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     try{bankSummary=await bankAdminGrant(partner,manager.id,manager.userId,"summary");}catch(e){bankSummaryError=!missing(e);}
     try{bankRequests=await bankAdminGrant(partner,manager.id,manager.userId,"request-references");}catch(e){bankRequestsError=!missing(e);}
   }
+  let orgGrant:{authorizedAtUtc:string;revokedAtUtc:string|null}|undefined;let orgGrantError=false;
+  const orgGrantVisible=kind==="organizations"&&organizationGrantWebEnabled();
+  if(orgGrantVisible&&manager){try{orgGrant=await organizationAdminGrant(partner,manager.id,manager.userId);}catch(e){orgGrantError=!missing(e);}}
   const scopedId = first(q.provisioningId);
   const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
     scopedId !== undefined ? {id:scopedId,kind,partner} : undefined);
@@ -99,6 +102,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         </form>}
       </> : <><p>مدیر معرفی‌شده قابل مشاهده نیست؛ ممکن است رکوردی وجود نداشته باشد یا قابلیت غیرفعال باشد.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>
+    {orgGrantVisible&&manager?<section className="admin-users__create"><h2>مجوز مشاهده پنل سازمان</h2><p>مختص همین سازمان و مدیر فعلی؛ هیچ اختیار پرداخت یا معرفی مالی ایجاد نمی‌کند.</p>{orgGrantError?<p role="alert">وضعیت مجوز در دسترس نیست.</p>:orgGrant?.revokedAtUtc?<p>مجوز لغو شده است.</p>:<form method="post" action="/admin/api/partners/people">{hidden(orgGrant?"organization-read-revoke":"organization-read-grant",manager.id)}<label><input type="checkbox" name="confirm" value="true" required/> تأیید تغییر مجوز</label><button className="admin-users__toggle" type="submit">{orgGrant?"لغو مشاهده پنل سازمان":"اعطای مشاهده پنل سازمان"}</button></form>}</section>:null}
     {bankGrantVisible&&manager?<section className="admin-users__create">
       <h2>دسترسی عملیاتی بانک</h2>
       <p>این مجوزها مستقل از مدیریت کارکنان‌اند و فقط برای بانک انتخاب‌شده هستند. هیچ اختیار تأیید وام، پرداخت یا تسویه ایجاد نمی‌کنند.</p>

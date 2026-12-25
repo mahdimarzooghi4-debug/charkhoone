@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      OrganizationPanel__ReadEnabled: "${CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:-false}"
+      OrganizationPanel__GrantAdministrationEnabled: "${CHARKHOONE_ORGANIZATION_GRANT_ADMIN_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED: "${CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:-false}"
+      CHARKHOONE_ADMIN_ORGANIZATION_READ_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_ORGANIZATION_READ_GRANTS_ENABLED:-false}"
