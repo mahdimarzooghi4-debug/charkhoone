@@ -84,7 +84,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
           <h2 className={shell.sectionTitle} id="bank-quick-links">دسترسی سریع</h2>
           <div className={shell.quickGrid}>
             {shortcuts.map(([route,title,summary,icon])=><Link key={route} href={prefix+"/"+route} className={shell.quickCard}>
-              <span className={shell.quickIcon}><img src={"/brand/bank-preview-"+icon+".svg"} width={20} height={20} alt=""/></span>
+              <span className={shell.quickIcon} data-bank-quick={icon}><img src={"/brand/bank-preview-"+icon+".svg"} width={20} height={20} alt=""/></span>
               <span className={shell.quickCopy}><strong>{title}</strong><small>{summary}</small></span>
               <span className={shell.quickArrow} aria-hidden="true">‹</span>
             </Link>)}
@@ -140,7 +140,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
       {section==="settings"&&<article className={styles.notice}><h2>تنظیمات و دسترسی</h2><p>این دسترسی برای مشاهده خلاصه ثبت‌شده و فقط خواندنی است. تغییرات دسترسی توسط مدیریت مرکزی بررسی می‌شود.</p><p>معرفی کارکنان، مجوز مستقل لازم دارد.</p><Link href={prefix+"/staff"}>معرفی کارکنان (در صورت دسترسی مستقل)</Link></article>}
     </section>
     <aside className={shell.sidebar}><div className={shell.brand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/><div className={shell.bankIdentity}><strong>{data.bankName}</strong><span>دسترسی مشاهده اطلاعات</span></div></div>
-      <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
+      <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
         {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=/" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
       </nav>
     </aside>

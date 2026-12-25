@@ -23,3 +23,8 @@
 @media(max-width:760px){.brokerage-live{flex-direction:column-reverse}.brokerage-live .brokerage-dashboard{min-height:0}.brokerage-live .brokerage-sidebar{overflow:hidden}.brokerage-live .brokerage-sidebar__nav{max-width:100%;padding-bottom:4px}}
 
 .brokerage-empty-row{padding:24px;text-align:center;direction:rtl;margin:0;color:#586763;font-size:14px}
+
+/* Identity-neutral header badge: keep the original round avatar footprint
+   without showing an unverified stock portrait. */
+.brokerage-live .brokerage-operator__avatar--generic{display:grid;place-items:center;background:var(--ch-color-page);border:1px solid var(--ch-color-border)}
+.brokerage-live .brokerage-operator__avatar--generic img{display:block;filter:brightness(.55)}
