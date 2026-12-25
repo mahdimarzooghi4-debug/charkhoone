@@ -470,10 +470,31 @@ public sealed class OtpCrossProcessRehearsalTests
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
             """, setup);
-        Assert.Equal(staffEnabled ? 5L : 4L, await check.ExecuteScalarAsync());
+        // The extra mobile re-login is intentional: it proves that the
+        // reviewed offline_access-only account still passes OTP admission.
+        // Demand one further consumed login, not merely a larger range.
+        Assert.Equal(staffEnabled ? 6L : 5L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(staffEnabled ? 6L : 5L, await total.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 7L : 6L, await total.ExecuteScalarAsync());
+        // The roleless mobile registration then logs in through web and mobile
+        // with two distinct bound authentication sessions, not one replay.
+        await using var offlineRepeat = new NpgsqlCommand("""
+            SELECT count(*) FROM (
+                SELECT c.subject FROM identity_otp.challenges c
+                JOIN identity_otp.mobile_bindings b
+                  ON b.realm = c.realm AND b.mobile = c.mobile AND b.subject = c.subject
+                WHERE c.realm = @realm AND c.mobile = '09120000002' AND b.state = 'Bound'
+                  AND b.binding_purpose = 'Registration' AND c.purpose = 'Login'
+                  AND c.state = 'Consumed' AND c.attempts = 2 AND c.revision = 3
+                  AND c.client_id IN ('charkhoone-customer-web', 'charkhoone-mobile')
+                GROUP BY c.subject
+                HAVING count(*) = 2 AND count(DISTINCT c.client_id) = 2
+                    AND count(DISTINCT c.auth_session_id) = 2
+            ) exact
+            """, setup);
+        offlineRepeat.Parameters.AddWithValue("realm", realm);
+        Assert.Equal(1L, await offlineRepeat.ExecuteScalarAsync());
         await using var registrations = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.mobile_bindings b
             JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id
