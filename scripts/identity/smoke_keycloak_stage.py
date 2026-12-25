@@ -959,9 +959,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert got['step'] == ('registration-code' if registration else 'code')
                     assert code_file.exists()
                     code = code_file.read_text(); code_file.unlink()
+                    assert re.fullmatch(r'[0-9]{6}', code)
                     deny(dict(auth_session=identified['auth_session'], operation='send'))
-                    done = post(dict(auth_session=got['auth_session'], operation='verify', code=code))
-                    deny(dict(auth_session=got['auth_session'], operation='verify', code=code))
+                    # Preserve the prior persisted-state proof, not a weaker
+                    # success-only exercise. Native transport also proves the
+                    # immediate resend budget and records a wrong attempt.
+                    if not registration:
+                        got = post(dict(auth_session=got['auth_session'], operation='resend'))
+                        assert got['step'] == 'code' and not code_file.exists()
+                    wrong = ('1' if code[0] == '0' else '0') + code[1:]
+                    incorrect = post(dict(auth_session=got['auth_session'], operation='verify', code=wrong))
+                    assert incorrect['step'] == ('registration-code' if registration else 'code')
+                    assert 'کد واردشده معتبر نیست.' in incorrect['message']
+                    deny(dict(auth_session=got['auth_session'], operation='verify', code=wrong))
+                    done = post(dict(auth_session=incorrect['auth_session'], operation='verify', code=code))
+                    deny(dict(auth_session=incorrect['auth_session'], operation='verify', code=code))
                     if registration:
                         assert done['step'] == 'registration-created'
                         created = done
