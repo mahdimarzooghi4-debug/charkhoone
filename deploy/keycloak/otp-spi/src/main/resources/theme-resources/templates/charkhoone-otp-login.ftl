@@ -1,11 +1,13 @@
 <#macro otpForm>
-<div dir="rtl" lang="fa">
-      <#if otpMessage?has_content><p role="status">${otpMessage}</p></#if>
-      <form method="post" action="${url.loginAction}">
+<#local customer = otpCustomer?? && otpCustomer>
+<#local autoSend = customer && otpAutoSend?? && otpAutoSend && (otpPhase == "start" || otpPhase == "registration-start")>
+<div dir="rtl" lang="fa" <#if customer>class="ck-form-area"</#if>>
+      <#if otpMessage?has_content && !autoSend><p role="status">${otpMessage}</p></#if>
+      <form method="post" action="${url.loginAction}"<#if autoSend> data-otp-auto-send="true"</#if>>
         <#if otpPhase == "phone">
           <label for="otp-mobile">شماره موبایل</label>
           <input id="otp-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
-          <button type="submit" name="operation" value="identify">ادامه</button>
+          <button type="submit" name="operation" value="identify"><#if customer>دریافت کد تأیید<#else>ادامه</#if></button>
           <#if recoveryEnabled?? && recoveryEnabled>
             <button type="submit" name="operation" value="recover">رمز عبورم را فراموش کرده‌ام</button>
           </#if>
@@ -41,15 +43,18 @@
         <#elseif otpPhase == "staff-password-confirmed">
           <p id="staff-password-confirmed" role="status">رمز عبور ثبت شد. حساب هنوز فعال نیست.</p>
         <#elseif otpPhase == "start">
-          <#if recoveryMode?? && recoveryMode>
-            <p>در صورت امکان، کد بازیابی به شماره ثبت‌شده ارسال می‌شود.</p>
+          <#if autoSend>
+            <p class="ck-progress" role="status" data-otp-progress>برای دریافت کد تأیید ادامه دهید.</p>
+            <button type="submit" name="operation" value="send" data-otp-send-button>دریافت کد تأیید</button>
+          <#elseif recoveryMode?? && recoveryMode>
+            <p><#if customer>برای دریافت کد بازیابی اقدام کنید.<#else>در صورت امکان، کد بازیابی به شماره ثبت‌شده ارسال می‌شود.</#if></p>
             <button type="submit" name="operation" value="send">ارسال کد بازیابی</button>
           <#else>
-            <p>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</p>
-            <button type="submit" name="operation" value="send">ارسال کد ورود</button>
+            <p><#if customer>برای دریافت کد تأیید اقدام کنید.<#else>در صورت امکان، کد ورود به شماره ثبت‌شده ارسال می‌شود.</#if></p>
+            <button type="submit" name="operation" value="send"><#if customer>دریافت کد تأیید<#else>ارسال کد ورود</#if></button>
           </#if>
         <#elseif otpPhase == "code">
-          <label for="otp-code">رمز یک‌بارمصرف</label>
+          <label for="otp-code"><#if customer>کد تأیید ۶ رقمی<#else>رمز یک‌بارمصرف</#if></label>
           <input id="otp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
           <button type="submit" name="operation" value="verify">تأیید کد</button>
           <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
@@ -58,11 +63,16 @@
         <#elseif otpPhase == "registration-phone">
           <label for="registration-mobile">شماره موبایل</label>
           <input id="registration-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" required />
-          <button type="submit" name="operation" value="identify">ادامه</button>
+          <button type="submit" name="operation" value="identify"><#if customer>دریافت کد تأیید<#else>ادامه</#if></button>
         <#elseif otpPhase == "registration-start">
-          <button type="submit" name="operation" value="send">ارسال کد ثبت‌نام</button>
+          <#if autoSend>
+            <p class="ck-progress" role="status" data-otp-progress>برای دریافت کد تأیید ادامه دهید.</p>
+            <button type="submit" name="operation" value="send" data-otp-send-button>دریافت کد تأیید</button>
+          <#else>
+            <button type="submit" name="operation" value="send">ارسال کد ثبت‌نام</button>
+          </#if>
         <#elseif otpPhase == "registration-code">
-          <label for="registration-code">رمز یک‌بارمصرف</label>
+          <label for="registration-code"><#if customer>کد تأیید ۶ رقمی<#else>رمز یک‌بارمصرف</#if></label>
           <input id="registration-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
           <button type="submit" name="operation" value="verify">تأیید کد و ثبت‌نام</button>
           <button type="submit" name="operation" value="resend" formnovalidate>ارسال مجدد</button>
@@ -84,24 +94,29 @@
   <title>چارخونه | ورود و ثبت‌نام</title>
   <link rel="preload" href="${url.resourcesPath}/charkhoone-otp/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin="anonymous">
   <link rel="stylesheet" href="${url.resourcesPath}/charkhoone-otp/customer.css">
+  <#if otpAutoSend?? && otpAutoSend && (otpPhase == "start" || otpPhase == "registration-start")>
+    <script defer src="${url.resourcesPath}/charkhoone-otp/auto-send.js"></script>
+  </#if>
 </head>
 <body>
   <main class="ck-page">
     <div class="ck-split">
       <section class="ck-showcase">
         <p>چارخونه</p>
-        <h1>همراه مالک، حامی مستأجر</h1>
+        <h2>همراه مالک، حامی مستأجر</h2>
         <p>چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
       </section>
-      <section class="ck-card" aria-labelledby="ck-heading">
-        <div class="ck-logo"><img src="${url.resourcesPath}/charkhoone-otp/login-card.png" width="140" height="60" alt="چارخونه"></div>
-        <h2 id="ck-heading"><#if otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#elseif otpPhase == "error">ورود انجام نشد<#elseif otpPhase == "code" || otpPhase == "resend">تأیید شماره موبایل<#else>به چارخونه خوش آمدید</#if></h2>
-        <#if otpPhase == "error">
-          <p role="alert">درخواست احراز هویت انجام نشد. لطفاً از صفحه ورود دوباره تلاش کنید.</p>
-        <#else>
-          <@otpForm/>
-        </#if>
-      </section>
+      <div class="ck-panel">
+        <div class="ck-logo"><img src="${url.resourcesPath}/charkhoone-otp/wordmark.png" width="1616" height="388" alt="چارخونه – همراه مالک، حامی مستأجر"></div>
+        <section class="ck-card" aria-labelledby="ck-heading">
+          <h1 id="ck-heading"><#if otpPhase == "error">ورود انجام نشد<#elseif otpPhase == "code" || otpPhase == "resend" || otpPhase == "registration-code" || otpPhase == "registration-resend">تأیید شماره موبایل<#elseif otpAutoSend?? && otpAutoSend && (otpPhase == "start" || otpPhase == "registration-start")>دریافت کد تأیید<#elseif otpPhase?starts_with("registration-")>ثبت‌نام با شماره موبایل<#else>ورود به چارخونه</#if></h1>
+          <#if otpPhase == "error">
+            <p role="alert">درخواست احراز هویت انجام نشد. لطفاً از صفحه ورود دوباره تلاش کنید.</p>
+          <#else>
+            <@otpForm/>
+          </#if>
+        </section>
+      </div>
     </div>
   </main>
 </body>

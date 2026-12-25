@@ -94,6 +94,35 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
     def decode(response):
         return json.load(response)
 
+    auto_send_script_checked = False
+    customer_code_message = 'کد تأیید را وارد کنید. اگر پیامک دریافت نکردید، ارسال مجدد را انتخاب کنید.'
+
+    def assert_auto_send(page, browser, expected=True):
+        """The second POST crosses the real issuer's transaction boundary;
+        it is automatically initiated by the local script, never a GET or
+        direct API call. The HTTP rehearsal follows the same form action."""
+        nonlocal auto_send_script_checked
+        marker = 'data-otp-auto-send="true"'
+        asset = re.search(r'<script defer src="([^"]+/charkhoone-otp/auto-send\.js)"></script>', page)
+        assert (marker in page) == expected, 'Unexpected auto-send phase'
+        assert bool(asset) == expected, 'Unexpected auto-send script'
+        if not expected:
+            return
+        assert re.search(r'<form method="post" action="[^"]+" data-otp-auto-send="true">', page)
+        assert re.search(r'<button type="submit" name="operation" value="send" data-otp-send-button>', page)
+        asset_url = urljoin(base, unescape(asset[1]))
+        assert asset_url.startswith(base + '/')
+        with call(asset_url, browser=browser) as response:
+            assert response.status == 200
+            body = response.read()
+        assert body == (ROOT / 'deploy/keycloak/otp-spi/src/main/resources/theme-resources/resources/charkhoone-otp/auto-send.js').read_bytes()
+        if not auto_send_script_checked:
+            # Execute the actual served script against a minimal form boundary.
+            # Verify fresh navigation, preserved submitter, duplicate guards,
+            # reload/history and unrelated forms. No credentials are involved.
+            subprocess.run(['node', str(ROOT/'scripts/identity/test-auto-send.js')], input=body, check=True)
+            auto_send_script_checked = True
+
     def login(name, password, client=MOBILE, callback=CALLBACK, client_secret=None, evidence_token=None,
               wrong_token=None, otp_code_file=None, mobile=None, change_password=None,
               expect_password_rejection=False, token_capture=None):
@@ -136,6 +165,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             credentials = dict(username=name, password=password, credentialId='')
             if mobile is not None:
                 assert 'otp-mobile' in html
+                assert_auto_send(html, browser, False)
+                if otp_code_file is not None:
+                    assert not otp_code_file.exists()
                 credentials = dict(operation='identify', mobile=mobile)
             response = (submit_password_action(form_url, credentials) if change_password is not None
                         else call(form_url, form=credentials, browser=browser))
@@ -162,13 +194,17 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                         return action
 
                     start_page = response.read().decode()
-                    assert 'ارسال کد ورود' in start_page
-                    assert not otp_code_file.exists(), 'No implicit SMS on form display'
+                    auto_customer = mobile is not None and client in (MOBILE, CUSTOMER_WEB)
+                    assert_auto_send(start_page, browser, auto_customer)
+                    if not auto_customer:
+                        assert 'ارسال کد ورود' in start_page
+                    assert not otp_code_file.exists(), 'No SMS until committed session-bound POST'
                     with call(otp_action(start_page), form={'operation': 'send'}, browser=browser) as r:
                         code_page = r.read().decode()
                     assert 'otp-code' in code_page and otp_code_file.exists()
+                    assert_auto_send(code_page, browser, False)
                     if mobile is not None:
-                        assert 'در صورت امکان، کد ورود ارسال می‌شود.' in code_page
+                        assert (customer_code_message if auto_customer else 'در صورت امکان، کد ورود ارسال می‌شود.') in code_page
                     code = otp_code_file.read_text()
                     otp_code_file.unlink()
                     assert re.fullmatch(r'[0-9]{6}', code)
@@ -176,8 +212,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     with call(otp_action(code_page), form={'operation': 'resend'}, browser=browser) as r:
                         code_page = r.read().decode()
                     assert 'otp-code' in code_page and not otp_code_file.exists()
+                    assert_auto_send(code_page, browser, False)
                     if mobile is not None:
-                        assert 'در صورت امکان، کد ورود ارسال می‌شود.' in code_page
+                        assert (customer_code_message if auto_customer else 'در صورت امکان، کد ورود ارسال می‌شود.') in code_page
                     wrong = ('1' if code[0] == '0' else '0') + code[1:]
                     with call(otp_action(code_page), form={'operation': 'verify', 'code': wrong}, browser=browser) as r:
                         code_page = r.read().decode()
@@ -270,7 +307,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
         try:
             page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser).read().decode()
-            for asset in ('customer.css', 'login-card.png'):
+            for asset in ('customer.css', 'wordmark.png'):
                 match = re.search(r'(?:href|src)="([^"]+/charkhoone-otp/' + re.escape(asset) + r')"', page)
                 assert match, 'Customer design asset missing'
                 asset_url = unescape(match[1])
@@ -280,7 +317,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     body = response.read()
                     assert response.status == 200 and body
                     if asset.endswith('.png'):
-                        assert body == (ROOT / 'apps/web/public/brand/login-card.png').read_bytes()
+                        assert body == (ROOT / 'deploy/keycloak/otp-spi/src/main/resources/theme-resources/resources/charkhoone-otp/wordmark.png').read_bytes()
                     else:
                         assert b'#0d3b36' in body and b'#ff8a00' in body and b'440px' in body
                         assert b'@font-face' in body and b'./Vazirmatn.woff2' in body
@@ -291,9 +328,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             page = call(action(page), form=dict(operation='register'), browser=browser).read().decode()
             assert 'registration-mobile' in page
             page = call(action(page), form=dict(operation='identify', mobile=mobile), browser=browser).read().decode()
-            assert not code_file.exists(), 'No implicit registration SMS'
+            assert_auto_send(page, browser)
+            assert not code_file.exists(), 'No registration SMS until committed session-bound POST'
             page = call(action(page), form=dict(operation='send'), browser=browser).read().decode()
             assert 'registration-code' in page and code_file.exists()
+            assert_auto_send(page, browser, False)
+            assert customer_code_message in page
             assert 'setPassword' not in page and 'password-new' not in page
             code = code_file.read_text()
             code_file.unlink()
@@ -1080,6 +1120,28 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
                 params = dict(client_id=MOBILE, response_type='code', scope='openid', state=secrets.token_urlsafe(18),
                               redirect_uri=CALLBACK, code_challenge=pkce, code_challenge_method='S256')
+                # Optional local browser smoke: the identical real Keycloak
+                # page must advance from a single phone submission to OTP.
+                # Unknown fixture phone emits no SMS or OAuth token. CI keeps
+                # the independent HTTP + served-script execution checks below.
+                if os.environ.get('CHARKHOONE_OTP_BROWSER_REHEARSAL') == 'true':
+                    from playwright.sync_api import sync_playwright
+                    with sync_playwright() as pw:
+                        executable = shutil.which('chromium') or shutil.which('google-chrome')
+                        assert executable, 'Browser rehearsal requires local Chromium'
+                        chromium = pw.chromium.launch(executable_path=executable, args=['--no-sandbox'])
+                        context = chromium.new_context(ignore_https_errors=True)
+                        browser_page = context.new_page()
+                        browser_page.goto(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}')
+                        browser_page.locator('#otp-mobile').fill('09120000009')
+                        browser_page.locator('button[name="operation"][value="identify"]').click()
+                        browser_page.locator('#otp-code').wait_for(timeout=15000)
+                        assert customer_code_message in browser_page.locator('body').inner_text()
+                        assert not code_file.exists(), 'Unknown phone must not dispatch SMS'
+                        assert browser_page.locator('form[data-otp-auto-send="true"]').count() == 0
+                        context.close()
+                        chromium.close()
+                    print('PASS: real browser reaches customer OTP after single phone submission, no SMS for unknown')
                 with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser) as r:
                     page = r.read().decode()
                 def form_action(page):
@@ -1090,15 +1152,18 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     return action
                 with call(form_action(page), form=dict(operation='identify', mobile='09120000009'), browser=browser) as r:
                     page = r.read().decode()
-                assert 'ارسال کد ورود' in page
+                assert_auto_send(page, browser)
+                assert not code_file.exists()
                 with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
-                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                assert_auto_send(page, browser, False)
+                assert customer_code_message in page
                 with call(form_action(page), form=dict(operation='resend'), browser=browser) as r:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
-                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                assert customer_code_message in page
+                assert_auto_send(page, browser, False)
                 for _ in range(6):
                     with call(form_action(page), form=dict(operation='verify', code='123456'), browser=browser) as r:
                         page = r.read().decode()
@@ -1106,7 +1171,19 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 with call(form_action(page), form=dict(operation='resend'), browser=browser) as r:
                     page = r.read().decode()
                 assert 'otp-code' in page and not code_file.exists()
-                assert 'در صورت امکان، کد ورود ارسال می‌شود.' in page
+                assert customer_code_message in page
+                assert_auto_send(page, browser, False)
+                # A stale/repeated initial send operation from the code phase
+                # cannot be replayed as a new send; it is not a resend action.
+                try:
+                    with call(form_action(page), form=dict(operation='send'), browser=browser) as r:
+                        denied = r.read().decode()
+                        assert 'otp-code' not in denied and 'data-otp-auto-send="true"' not in denied
+                except HTTPError as err:
+                    assert err.code in (400, 401, 403, 302)
+                    if err.code == 302:
+                        assert 'code' not in parse_qs(urlsplit(err.headers.get('Location', '')).query)
+                assert not code_file.exists()
                 # Forged recovery requests must not send a code or start password setup on customer clients.
                 def customer_recovery_denied(client, callback):
                     browser = opener()

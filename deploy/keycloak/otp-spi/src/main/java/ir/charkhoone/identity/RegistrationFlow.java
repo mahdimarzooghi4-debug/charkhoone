@@ -23,9 +23,13 @@ final class RegistrationFlow {
     }
 
     private static void show(AuthenticationFlowContext c, String phase, String message) {
+        show(c, phase, message, false);
+    }
+
+    private static void show(AuthenticationFlowContext c, String phase, String message, boolean autoSend) {
         c.getAuthenticationSession().setAuthNote(RegistrationSession.PHASE, phase);
         c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", "registration-" + phase)
-                .setAttribute("otpMessage", message).createForm("charkhoone-otp-login.ftl"));
+                .setAttribute("otpAutoSend", autoSend).setAttribute("otpMessage", message).createForm("charkhoone-otp-login.ftl"));
     }
 
     private static void clear(AuthenticationFlowContext c) {
@@ -74,7 +78,10 @@ final class RegistrationFlow {
                 show(c, "phone", "شماره موبایل را به صورت ۱۱ رقم وارد کنید."); return;
             }
             s.setAuthNote(RegistrationSession.MOBILE, mobile);
-            show(c, "start", "");
+            // Commit the normalized number before the browser POSTs the
+            // existing session-bound send action. NotAdmitted/resend responses
+            // deliberately do not auto-submit, which would form a retry loop.
+            show(c, "start", "", OtpLoginAuthenticator.customerOtpOnly(s.getClient().getClientId()));
             return;
         }
         var handle = RegistrationSession.capture(s, c.getRealm());
@@ -111,8 +118,11 @@ final class RegistrationFlow {
                         show(c, "resend", "ارسال کد تأیید نشد."); return;
                     }
                 }
-                show(c, id == null && "NotAdmitted".equals(receipt.status()) ? "start" : "code",
-                        "در صورت امکان، کد ارسال می‌شود.");
+                boolean needsRetry = id == null && "NotAdmitted".equals(receipt.status());
+                String message = OtpLoginAuthenticator.customerOtpOnly(s.getClient().getClientId())
+                        ? (needsRetry ? "برای دریافت کد دوباره تلاش کنید." : OtpLoginAuthenticator.CUSTOMER_CODE_MESSAGE)
+                        : "در صورت امکان، کد ارسال می‌شود.";
+                show(c, needsRetry ? "start" : "code", message);
                 return;
             }
             if (!"code".equals(phase) || !"verify".equals(op) || id == null ||

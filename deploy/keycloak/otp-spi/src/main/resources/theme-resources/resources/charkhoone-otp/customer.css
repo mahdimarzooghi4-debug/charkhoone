@@ -1,28 +1,33 @@
-/* Approved web login dimensions/colors: apps/web/src/app/login/page.module.css.
-   Deliberately standalone from the installed realm's template and stylesheet. */
+/* Standalone customer-only theme; no staff or realm layout/stylesheet changes. */
 @font-face{font-family:Vazirmatn;src:url("./Vazirmatn.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
-:root{color-scheme:light;--green:#0d3b36;--orange:#ff8a00;--ink:#1f2937;--border:#e5e7e6;font-family:Vazirmatn,Tahoma,Arial,sans-serif}
+:root{color-scheme:light;--green:#0d3b36;--orange:#ff8a00;--ink:#1f2937;--border:#dce4e1;font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;background:var(--green);color:var(--ink);font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 .ck-page,.ck-card,.ck-card :is(input,button,select,textarea){font-family:Vazirmatn,Tahoma,Arial,sans-serif}
-.ck-page{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:56px clamp(32px,8.333vw,120px)}
-.ck-split{display:flex;width:100%;max-width:1200px;gap:49px;align-items:center;direction:ltr}
-.ck-showcase{width:711px;flex:1 1 711px;min-width:0;display:flex;flex-direction:column;gap:24px;direction:rtl;text-align:right}
-.ck-showcase p,.ck-showcase h1,.ck-card h2,.ck-card p{margin:0}
-.ck-showcase p{font-size:16px;line-height:30px;color:rgba(255,255,255,.8)}
-.ck-showcase p:first-child{font-size:14px;color:rgba(255,255,255,.7)}
-.ck-showcase h1{color:var(--orange);font-size:40px;font-weight:700;line-height:60px}
-.ck-card{flex:0 0 440px;width:440px;max-width:100%;padding:40px;display:flex;flex-direction:column;gap:32px;direction:rtl;background:white;border-radius:24px;box-shadow:0 16px 20px rgba(0,0,0,.15)}
-.ck-logo{height:72px;width:100%;display:flex;align-items:center;justify-content:center;border-radius:24px 24px 0 0;background:var(--green)}
-.ck-logo img{display:block;width:140px;height:60px;object-fit:contain}
-.ck-card h2{text-align:center;font-size:22px;font-weight:700}
-.ck-card form{width:100%;display:flex;flex-direction:column;gap:16px}
-.ck-card p{font-size:14px;line-height:24px;text-align:center;overflow-wrap:anywhere}
-.ck-card [role=status],.ck-card [role=alert]{padding:12px;background:#fff3e6;border-radius:12px}
-.ck-card label{font-size:14px;font-weight:500}
-.ck-card input{appearance:none;min-width:0;width:100%;min-height:48px;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:#fff;color:var(--ink);font:inherit;direction:ltr;text-align:center}
-.ck-card button{appearance:none;min-height:48px;width:100%;padding:12px 20px;border:0;border-radius:12px;cursor:pointer;background:var(--orange);color:white;font:inherit;font-weight:600;line-height:24px}
-.ck-card button[value=register],.ck-card button[value=resend]{background:white;color:var(--green);border:1px solid var(--border)}
-.ck-card button:focus-visible,.ck-card input:focus-visible{outline:3px solid rgba(255,138,0,.45);outline-offset:2px}
-@media(max-width:960px){.ck-page{padding:56px 32px}.ck-split{max-width:640px;flex-direction:column-reverse;gap:48px}.ck-showcase,.ck-card{width:100%;flex-basis:auto}.ck-showcase{text-align:center;align-items:center}}
-@media(max-width:620px){.ck-page{align-items:flex-start;padding:24px 16px}.ck-split{gap:32px}.ck-card{padding:24px 20px;gap:24px}.ck-showcase{gap:12px}.ck-showcase h1{font-size:28px;line-height:1.55}.ck-showcase p{font-size:14px;line-height:26px}}
+.ck-page{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:clamp(24px,5vw,56px) clamp(20px,8vw,120px)}
+.ck-split{display:flex;width:100%;max-width:1120px;gap:clamp(32px,6vw,80px);align-items:center;direction:ltr}
+.ck-showcase{flex:1 1 540px;min-width:0;display:flex;flex-direction:column;gap:16px;direction:rtl;text-align:right}
+.ck-showcase p,.ck-showcase h2,.ck-card h1,.ck-card p{margin:0}
+.ck-showcase p{max-width:565px;font-size:16px;line-height:30px;color:rgba(255,255,255,.82)}
+.ck-showcase p:first-child{display:none}
+.ck-showcase h2{color:var(--orange);font-size:clamp(28px,3vw,40px);font-weight:700;line-height:1.55}
+.ck-panel{flex:0 0 440px;width:440px;max-width:100%;display:flex;flex-direction:column;gap:24px;direction:rtl}
+.ck-logo{width:100%;display:flex;align-items:center;justify-content:center}
+.ck-logo img{display:block;width:min(240px,72%);height:auto;object-fit:contain}
+.ck-card{width:100%;padding:32px;display:flex;flex-direction:column;gap:24px;direction:rtl;background:white;border-radius:20px;box-shadow:0 12px 32px rgba(0,0,0,.12)}
+.ck-card h1{text-align:center;font-size:24px;font-weight:700;line-height:1.6}
+.ck-card form,.ck-form-area{width:100%;display:flex;flex-direction:column;gap:14px}
+.ck-card p{font-size:14px;line-height:24px;text-align:center;overflow-wrap:anywhere;color:#374151}
+.ck-card [role=status]{padding:10px 12px;background:#f0f7f6;border-radius:10px}
+.ck-card [role=alert]{padding:12px;background:#fff3e6;border-radius:10px}
+.ck-card label{font-size:14px;font-weight:600;line-height:1.5;margin-bottom:-6px}
+.ck-card input{appearance:none;min-width:0;width:100%;min-height:52px;padding:12px 16px;border:1px solid var(--border);border-radius:11px;background:#fff;color:var(--ink);font:inherit;font-size:18px;direction:ltr;text-align:center}
+.ck-card input[autocomplete=one-time-code]{font-variant-numeric:tabular-nums;letter-spacing:.25em}
+.ck-card button{appearance:none;min-height:50px;width:100%;padding:12px 16px;border:0;border-radius:11px;cursor:pointer;background:var(--orange);color:var(--green);font:inherit;font-weight:700;line-height:24px}
+.ck-card button[value=register],.ck-card button[value=resend]{background:white;color:var(--green);border:1px solid var(--border);font-weight:600}
+.ck-card button:focus-visible,.ck-card input:focus-visible{outline:3px solid rgba(255,138,0,.65);outline-offset:2px}
+.ck-card .ck-progress{padding:10px 0;background:transparent}
+form[data-otp-posting=true] [data-otp-send-button]{display:none}
+@media(max-width:960px){.ck-page{padding:40px 24px}.ck-split{max-width:440px;justify-content:center}.ck-showcase{display:none}.ck-panel{width:100%;flex-basis:auto}}
+@media(max-width:620px){.ck-page{padding:32px 18px;align-items:center}.ck-panel{gap:20px}.ck-card{padding:24px 20px;gap:20px;border-radius:18px}.ck-card h1{font-size:21px}.ck-logo img{width:min(230px,76%)}.ck-card form,.ck-form-area{gap:12px}}
+@media(max-height:570px) and (max-width:960px){.ck-page{align-items:flex-start;padding-top:20px;padding-bottom:20px}.ck-panel{gap:16px}}

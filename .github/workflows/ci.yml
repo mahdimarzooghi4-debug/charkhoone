@@ -54,6 +54,9 @@ jobs:
         run: dotnet restore Charkhoone.slnx
       - name: Build
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.1
       - name: Rehearse real Keycloak issuer and brokerage manager claim
         shell: bash
         env:
@@ -252,6 +255,8 @@ jobs:
         run: node --experimental-strip-types --test tests/rent-estimate.test.mjs
       - name: Verify native OTP callback and session persistence
         run: node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs
+      - name: Verify safe OTP auto-continuation browser behavior
+        run: node --test ../../scripts/identity/test-otp-auto-send.mjs
 
   release-evidence:
     name: release-ci-gate
