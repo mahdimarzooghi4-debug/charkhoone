@@ -246,7 +246,7 @@ require(
 )
 
 for prohibited in (
-    "/(tenant)/membership",
+    '"/(tenant)/membership"',
     "کد رهگیری",
     "سعادت‌آباد",
     "شرایط ویژه",
@@ -392,8 +392,10 @@ for route in (
 
 
 registration_screen = read("apps/mobile/app/(shared)/contract-tracking.tsx")
-for token in ("getMobileContractRegistration", "ensureMobileCustomerDraft", "useMobileAuth", "data.canCreateDraft", 'role === "Tenant"'):
+for token in ("getMobileContractRegistration", "readMobileIntake", "saveMobileIntake", "advanceMobileIntake", "completeSummary(draft)", "confirmed", "useMobileAuth", 'role === "Tenant"'):
     require(token in registration_screen, f"contract registration missing authoritative path: {token}")
+require('router.push("/(tenant)/membership-status")' in financing_approved and 'authoritativeApproved && application && allocation' in financing_approved, "approved bank result must route to real membership only after authoritative approval")
+require("sameSummary(summary,result.summary)" in api and "revision:intake.revision,confirmIdentity" in api,"intake must bind exact confirmed summary and continuation revision")
 for prohibited in ("LegacyMobileRouteUnavailable", "MockPreview", "khodnevis/reconcile", "identity/verify", "paid-credit-inquiry"):
     require(prohibited not in registration_screen, f"contract registration cannot enter unconfigured provider or mock route: {prohibited}")
 
