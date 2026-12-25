@@ -12,6 +12,7 @@ export type StaffNominationOperation =
 export type StaffNominationContext = {
   enabled: boolean; authorization: string | null; apiBaseUrl: string;
   browserOrigin: string | null; configuredBrowserOrigin: string; allowLocalHttp: boolean;
+  allowPrivateBankApi?: boolean;
 };
 export type StaffNominationResult = { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination };
 
@@ -66,7 +67,11 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
   fetcher: typeof fetch = fetch): Promise<StaffNominationResult | null> {
   if (!context.enabled || !isPartnerStaffKind(kind) || !isStaffNominationId(partnerId) ||
     !context.authorization || !/^Bearer [A-Za-z0-9._-]+$/i.test(context.authorization)) return null;
-  const base = origin(context.apiBaseUrl, context.allowLocalHttp);
+  // The only non-TLS production hop is the exact internal service on the
+  // private release network; browser origin validation below remains HTTPS.
+  const base = kind === "bank" && context.allowPrivateBankApi &&
+    ["http://api:8080", "http://api:8080/"].includes(context.apiBaseUrl)
+    ? new URL("http://api:8080/") : origin(context.apiBaseUrl, context.allowLocalHttp);
   if (!base) return null;
   const path = "/api/v1/partners/" + (kind === "bank" ? "banks" : "organizations") + "/" + partnerId + "/staff-nominations";
   let target: URL, method:string, body: string | undefined;

@@ -1,0 +1,15 @@
+.notice { margin: 0; padding: 16px; color: var(--ch-color-primary); background: #fff; border: 1px solid var(--ch-color-border); border-radius: 16px; line-height: 1.9; }
+.table { width: 100%; border-collapse: collapse; min-width: 620px; direction: rtl; }
+.table th, .table td { padding: 14px 16px; text-align: right; border-bottom: 1px solid var(--ch-color-border); overflow-wrap: anywhere; }
+.table th { color: var(--ch-color-primary); background: var(--ch-color-page); }
+.table tbody tr:last-child td { border-bottom: 0; }
+.pagination { display: flex; gap: 20px; align-items: center; justify-content: center; }
+.pagination a { color: var(--ch-color-primary); }
+/* Preserve the original bank shell/table geometry for genuine, read-only rows. */
+.tableEmpty { margin:0; padding:28px 24px; color:#6b7280; text-align:center; direction:rtl; }
+.noAction { text-align:center !important; color:#6b7280; }
+.reference { overflow-wrap:anywhere; font-size:12px; }
+.smallNote { margin:0; color:#6b7280; font-size:13px; }
+.terms { position:relative; direction:rtl; font-size:12px; overflow-wrap:anywhere; text-align:right; }
+.terms summary { cursor:pointer; color:var(--ch-color-primary); font-weight:600; }
+.terms[open] span { display:block; padding:10px 0; }

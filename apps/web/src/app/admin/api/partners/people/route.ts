@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isPeopleKind, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
+import { bankGrantOperation } from "@/lib/bankAdminGrantData";
+import { isPeopleKind,bankGrantWebEnabled, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
 
-const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke"];
+const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke","bank-summary-grant","bank-summary-revoke","bank-requests-grant","bank-requests-revoke"];
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
   let origin: URL;
@@ -14,10 +15,12 @@ export async function POST(request: NextRequest) {
   const kind = form.get("kind"), partner = form.get("partner"), nominationId = form.get("nominationId"), action = form.get("action");
   if (!isPeopleKind(kind) || !isUuid(partner) || !isUuid(nominationId) || typeof action !== "string" || !actions.includes(action))
     return new NextResponse(null,{status:400});
+  const bankOp=bankGrantOperation(action);
+  if(bankOp && (kind!=="banks"||!bankGrantWebEnabled()||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
   const nominate = action === "manager-nominate" || action === "staff-nominate";
   const grant = action === "grant";
   const fields = ["canList","canNominate","canCancel"];
-  const allowed = new Set(["kind","partner","nominationId","action",...(nominate ? ["userId"] : []),...(grant ? fields : [])]);
+  const allowed = new Set(["kind","partner","nominationId","action",...(nominate ? ["userId"] : []),...(grant ? fields : []),...(bankOp ? ["confirm"] : [])]);
   if ([...form.keys()].some(key => !allowed.has(key) || form.getAll(key).length !== 1))
     return new NextResponse(null,{status:400});
   const userId = form.get("userId");
