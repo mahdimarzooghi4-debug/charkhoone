@@ -30,3 +30,13 @@ test('production bank entry and all historical sample URLs cannot render fixture
     assert.doesNotMatch(await forbidden.text(),/بانک نمونه|محمد رضایی|سارا کریمی/);
   }finally{child.kill();}
 });
+
+test('production brokerage sample paths are redirected to protected own portal',async()=>{
+  const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));const base='http://127.0.0.1:'+port;
+  const child=spawn(process.execPath,['.next/standalone/server.js'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),CHARKHOONE_BROKERAGE_PREVIEW_ENABLED:'true',CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED:'false',CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED:'false',NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+  let logs='';child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
+  try {let ready=false;for(let i=0;i<60;i++){try{const r=await fetch(base+'/login',{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}assert(ready,logs.slice(-2000));
+    for(const path of ['/brokerage','/brokerage/login','/brokerage/cases','/brokerage/cases/1405-8321','/brokerage/receive-transfer','/brokerage/receive-transfer/TRX-A4238','/brokerage/resources-profit','/brokerage/settings/sync-errors']){const r=await fetch(base+path,{redirect:'manual'});assert.equal(r.status,303,path);assert.equal(new URL(r.headers.get('location'),base).pathname,'/partner/brokerage');assert.match(r.headers.get('cache-control')??'',/no-store/);assert.doesNotMatch(await r.text(),/کارگزاری نمونه|۶۵۰٬۰۰۰٬۰۰۰/)}
+    assert.equal((await fetch(base+'/partner/brokerage',{redirect:'manual'})).status,404);
+  }finally{child.kill()}
+});

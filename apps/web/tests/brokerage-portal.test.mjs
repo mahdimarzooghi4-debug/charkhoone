@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { brokerageAuthorization,brokerageApiOrigin } from "../src/lib/brokerageWebTransport.ts";
+import { readFileSync } from "node:fs";
+import { parseBrokerageOverview, parseOwnBrokeragePage, parseBrokerageAgreementPage, brokerageId, brokeragePageNumber } from "../src/lib/brokeragePortalData.ts";
+const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
+const own="11111111-1111-4111-8111-111111111111";
+const foreign="22222222-2222-4222-8222-222222222222";
+const agreementId="33333333-3333-4333-8333-333333333333";
+
+test("page and partner IDs are strict, bounded and own-list parser drops unrelated fields",()=>{
+  for (const x of ["", "0", "-1", "01", "1.2", "1e2", "10001", ["1"]]) assert.equal(brokeragePageNumber(x),null);
+  assert.equal(brokeragePageNumber(undefined),1);assert.equal(brokeragePageNumber("10000"),10000);
+  assert.equal(brokerageId("00000000-0000-0000-0000-000000000000"),false);
+  const row={brokerageId:own,name:"کارگزاری",fundBalance:"fake",otherName:"foreign"};
+  assert.deepEqual(parseOwnBrokeragePage({page:1,hasMore:false,items:[row]},1),{page:1,hasMore:false,items:[{brokerageId:own,name:"کارگزاری"}]});
+  assert.equal(parseOwnBrokeragePage({page:1,hasMore:false,items:[row,row]},1),null);
+  assert.equal(parseOwnBrokeragePage({page:1,hasMore:true,items:[row]},1),null);
+});
+
+test("overview accepts only matched brokerage and internally consistent actual roster counts",()=>{
+  const value={brokerageId:own,name:"کارگزاری",staffCount:4,activeStaffCount:3,activeManagerCount:1,agreementReadAvailable:false,receivedRial:"private"};
+  assert.equal(parseBrokerageOverview(value,foreign),null);
+  assert.equal(parseBrokerageOverview({...value,activeStaffCount:5},own),null);
+  assert.equal(parseBrokerageOverview({...value,activeManagerCount:0},own),null);
+  assert.equal(parseBrokerageOverview({...value,agreementReadAvailable:"true"},own),null);
+  assert.deepEqual(parseBrokerageOverview(value,own),{brokerageId:own,name:"کارگزاری",staffCount:4,activeStaffCount:3,activeManagerCount:1,agreementReadAvailable:false});
+});
+
+test("agreement payload retains exact fractional rate and dates; no balances or receipt details",()=>{
+  const row={agreementId,contractReference:"قرارداد ۱",ratePercent:"12.3456",startsOn:"2026-01-01",endsOn:null,receipt:"private",amountRial:"123"};
+  const value={brokerageId:own,name:"کارگزاری",page:1,hasMore:false,items:[row]};
+  const result=parseBrokerageAgreementPage(value,own,1);
+  assert.deepEqual(result.items,[{agreementId,contractReference:"قرارداد ۱",ratePercent:"12.3456",startsOn:"2026-01-01",endsOn:null}]);
+  assert.equal(parseBrokerageAgreementPage(value,foreign,1),null);
+  assert.equal(parseBrokerageAgreementPage(value,own,2),null);
+  for (const invalid of [{ratePercent:"100.0001"},{ratePercent:"-1"},{ratePercent:"2e1"},{startsOn:"2026-02-31"},{endsOn:"2025-12-31"},{agreementId:"not-id"}]) {
+    assert.equal(parseBrokerageAgreementPage({...value,items:[{...row,...invalid}]},own,1),null);
+  }
+});
+
+test("protected portal uses signed bearer, exact default-off gates, read-only no-store calls and never fixture routing",()=>{
+  const api=read("../src/app/partner/brokerage/portalApi.ts");
+  assert.match(api,/CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED !== "true"/);
+  assert.match(api,/CHARKHOONE_BROKERAGE_AGREEMENTS_WEB_ENABLED!=="true"/);
+  assert.match(api,/brokerageAuthorization\(ingress,development/);
+  assert.match(api,/method:"GET",headers:\{authorization,accept:"application\/json"\},cache:"no-store",redirect:"error"/);
+  assert.doesNotMatch(api, /method:"(?:PUT|DELETE|PATCH)"|localStorage|fixture/);
+  assert.match(api,/initial-activation\/confirm/);
+  assert.match(api,/h.get\("origin"\)!=="https:\/\/char-khoone.ir"/);
+  for (const file of ["page.tsx","[id]/page.tsx","[id]/agreements/page.tsx","BrokeragePortalFrame.tsx"]) {
+    const code=read(`../src/app/partner/brokerage/${file}`);
+    assert.doesNotMatch(code, /href=["']\/brokerage(?:\/|["\'])|caseRows|preview-transactions|baseUsers/);
+  }
+});
+
+test("isolated brokerage issuer token rejects header spoof and public HTTP",()=>{
+ assert.equal(brokerageAuthorization(true,false,"Bearer forged","fixture.token"),"Bearer fixture.token");
+ assert.equal(brokerageAuthorization(true,false,"Bearer forged",null),null);
+ assert.equal(brokerageAuthorization(false,false,"Bearer forged","fixture.token"),null);
+ assert.equal(brokerageAuthorization(false,true,"Bearer dev",null),"Bearer dev");
+ assert.equal(brokerageApiOrigin("http://api:8080",true,false)?.origin,"http://api:8080");
+ for(const value of ["http://other:8080","http://api:8080/x","https://user@api:8080"]) assert.equal(brokerageApiOrigin(value,true,false),null);
+ const conf=read("../../../deploy/nginx/brokerage-routes.conf");assert.match(conf,/proxy_set_header Authorization ""/);assert.match(conf,/proxy_set_header X-Forwarded-Access-Token ""/);
+ const admin=read("../src/app/admin/api/partners/brokerage-people/route.ts");assert.match(admin,/form.get\("confirm"\)!=="true"/);
+});

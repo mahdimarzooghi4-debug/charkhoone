@@ -16,6 +16,7 @@ public static class BrokerageStaffEndpoints
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("", ListAsync);
         route.MapPut("/{userId:guid}", UpdateAsync);
+        BrokeragePortalEndpoints.Map(api);
         return api;
     }
 
@@ -51,7 +52,7 @@ public static class BrokerageStaffEndpoints
 
     private static IResult Missing() => Results.NotFound(new { code = "brokerage_staff_not_found" });
 
-    private static Task<Guid?> ResolveManagerAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
+    internal static Task<Guid?> ResolveManagerAsync(ClaimsPrincipal principal, IUserIdentityLookup users, CancellationToken ct) =>
         principal.Identity?.IsAuthenticated == true && principal.Claims.Any(claim =>
             string.Equals(claim.Type, ApplicationRolesClaim, StringComparison.Ordinal) &&
             string.Equals(claim.Value, ManagerClaim, StringComparison.Ordinal))

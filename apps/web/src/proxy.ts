@@ -19,6 +19,11 @@ async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  if ((path === "/brokerage" || path.startsWith("/brokerage/")) && !mayExposeBankFixture(process.env.NODE_ENV,process.env.CHARKHOONE_BROKERAGE_PREVIEW_ENABLED)) {
+    const target=request.nextUrl.clone();target.pathname="/partner/brokerage";target.search="";
+    const response=NextResponse.redirect(target,303);response.headers.set("cache-control","private, no-store");return response;
+  }
+
   if ((path === "/bank" || path.startsWith("/bank/")) &&
       !mayExposeBankFixture(process.env.NODE_ENV, process.env.CHARKHOONE_BANK_PREVIEW_ENABLED)) {
     const target = request.nextUrl.clone();
@@ -74,4 +79,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/bank", "/bank/:path*", "/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*", "/customer-panel", "/customer-panel/:path*"] };
+export const config = { matcher: ["/brokerage", "/brokerage/:path*", "/bank", "/bank/:path*", "/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*", "/customer-panel", "/customer-panel/:path*"] };
