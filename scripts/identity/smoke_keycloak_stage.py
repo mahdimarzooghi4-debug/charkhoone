@@ -313,7 +313,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         try:
             page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=browser).read().decode()
             for asset in ('customer.css', 'wordmark.png'):
-                match = re.search(r'(?:href|src)="([^"]+/charkhoone-otp/' + re.escape(asset) + r')"', page)
+                match = re.search(r'(?:href|src)="([^"]+/charkhoone-otp/' + re.escape(asset) + r'(?:\?[^"]*)?)"', page)
                 assert match, 'Customer design asset missing'
                 asset_url = unescape(match[1])
                 if asset_url.startswith('/'):

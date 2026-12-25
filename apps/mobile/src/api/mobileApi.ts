@@ -179,7 +179,7 @@ export function formatRial(value: string) {
   const exact = fractionPart === undefined
     ? `${sign}${grouped}`
     : `${sign}${grouped}.${fractionPart}`;
-  return `${exact} ریال`;
+  return `${exact.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(/,/g, "٬").replace(/\./g, "٫")} ریال`;
 }
 
 export type MobileMembershipPlan=MembershipPlan;

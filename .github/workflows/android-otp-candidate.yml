@@ -42,7 +42,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run typecheck
-          node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs tests/mobile-offline-session.test.mjs
+          node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs tests/mobile-offline-session.test.mjs tests/mobile-customer-ui.test.mjs
       - name: Generate Android native project
         run: npx expo prebuild --platform android --clean --non-interactive
       - name: Verify the approved launcher source and generated assets

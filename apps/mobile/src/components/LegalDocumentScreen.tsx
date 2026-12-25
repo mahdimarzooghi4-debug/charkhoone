@@ -1,5 +1,6 @@
-import { useRouter } from "expo-router";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRouter, useSegments } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { colors, fonts, radii } from "@/theme";
 
@@ -112,13 +113,14 @@ const documents: Record<LegalDocumentKind, LegalDocument> = {
 export function LegalDocumentScreen({ document }: { document: LegalDocumentKind }) {
   const router = useRouter();
   const content = documents[document];
+  const segments = useSegments();
 
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
       return;
     }
-    router.replace("/(auth)/login");
+    router.replace(segments[0] === "preview" ? "/preview/login" : "/(auth)/login");
   };
 
   return (

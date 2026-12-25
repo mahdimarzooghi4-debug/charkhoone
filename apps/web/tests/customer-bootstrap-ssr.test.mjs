@@ -79,6 +79,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
       assert.equal(response.status,200,path);assert.equal(response.headers.get("location"),null,path);
       const html=await response.text();assert(html.includes(expected),path+": "+expected);
       assert(!html.includes("سعادت‌آباد")&&!html.includes("علی رضایی"));
+      for(const technical of ["همه مبالغ در بک‌اند", "وضعیت‌ها از سامانه مالی خوانده می‌شوند", "وضعیت ثبت‌شده: "]) assert(!html.includes(technical),path+": developer text shown");
       if(path==="/user/account") {
         assert(html.includes('href="/terms?from=account"'));
         assert(html.includes('href="/privacy?from=account"'));
@@ -89,7 +90,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
         assert(html.includes('scope="row">وضعیت ثبت رسمی'));
         assert(html.includes("تأیید نشده")&&html.includes("درخواستی ثبت نشده است"));
         assert(html.includes("هنوز برای بررسی بانک ارسال نشده است"));
-        assert(html.includes("بررسی رسمی خودنویس توسط کارشناس بانک در مرحله بررسی پرونده انجام می‌شود"));
+        assert(html.includes("ثبت قطعی پس از تطبیق شماره موبایل و کد ملی و بررسی رسمی خودنویس توسط کارشناس بانک انجام می‌شود"));
       }
     }
     for(const legal of ["/terms","/privacy"]){

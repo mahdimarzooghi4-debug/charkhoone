@@ -3,8 +3,11 @@ import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import SettingsTabs from "./SettingsTabs";
 import { readSettingsHealth, settingsHealthLabel, readGeneralSettings, type SettingsSnapshot, type GeneralSettings, type SettingsHealth } from "@/lib/adminSettings";
 
+const environmentNames: Record<string, string> = { Production: "عملیاتی", Staging: "آزمایشی", Development: "توسعه" };
+const environmentName = (value: string | undefined) => value && Object.hasOwn(environmentNames, value) ? environmentNames[value] : "نامشخص";
+
 const previewMetrics = [
-  { label: "محیط عملیاتی", value: "Production", note: "محیط نمونه در طرح مرجع" },
+  { label: "محیط عملیاتی", value: "عملیاتی", note: "محیط نمونه در طرح مرجع" },
   { label: "وضعیت پلتفرم", value: "آنلاین", note: "وضعیت نمونه در طرح مرجع" },
   { label: "حالت نگهداری", value: "غیرفعال", note: "آخرین نگهداری نمونه: ۱۴۰۵/۰۵/۲۱" },
   { label: "نیازمند اقدام", value: "۲ مورد", note: "نمونه هشدار سرویس و کلید دسترسی" },
@@ -26,14 +29,14 @@ export default async function AdminSettingsPage({searchParams}:{searchParams:Pro
   if(general) return <LiveGeneral general={general} health={health} result={(await searchParams).result}/>;
   const checkedAt = health ? new Date(health.checkedAtUtc).toLocaleString("fa-IR", {timeZone:"Asia/Tehran"}) : unavailable;
   const checks = health ? [health.postgres, health.rabbitmq].filter(status => status !== "Disabled") : [];
-  const liveMetrics = health ? [health.environment, checks.length && checks.every(x => x === "Healthy") ? "آماده‌به‌کار" : checks.some(x => x === "Unhealthy" || x === "Degraded") ? "نیازمند بررسی" : "نامشخص", unavailable, checks.length && checks.every(x => ["Healthy","Degraded","Unhealthy"].includes(x)) ? checks.filter(x => x !== "Healthy").length.toLocaleString("fa-IR") : unavailable] : null;
+  const liveMetrics = health ? [environmentName(health.environment), checks.length && checks.every(x => x === "Healthy") ? "آماده‌به‌کار" : checks.some(x => x === "Unhealthy" || x === "Degraded") ? "نیازمند بررسی" : "نامشخص", unavailable, checks.length && checks.every(x => ["Healthy","Degraded","Unhealthy"].includes(x)) ? checks.filter(x => x !== "Healthy").length.toLocaleString("fa-IR") : unavailable] : null;
   return (
     <section className="admin-settings admin-settings--general" data-node-id="721:12" data-name="Admin / Settings">
       <header className="admin-settings__header"><h1>تنظیمات عمومی</h1><p>اطلاعات پایه پلتفرم، سلامت سرویس‌ها، دسترسی سراسری و حالت نگهداری چارخونه</p></header>
       <SettingsTabs activePath="/admin/settings" />
-      <p className="admin-settings__availability" role="note">{previewMode ? "پیش‌نمایش طراحی؛ همه وضعیت‌ها و اطلاعات زیر نمونه‌اند و هیچ تغییری ثبت نمی‌شود." : "اطلاعات سلامت زیر فقط از بررسی واقعی زیرساخت دریافت می‌شود. تنظیمات پشتیبانی، نگهداری و کنترل دسترسی هنوز منبع قابل‌ویرایش ندارند."}</p>
+      <p className="admin-settings__availability" role="note">{previewMode ? "پیش‌نمایش طراحی؛ همه وضعیت‌ها و اطلاعات زیر نمونه‌اند و هیچ تغییری ثبت نمی‌شود." : "وضعیت آخرین بررسی خدمات. امکان ویرایش تنظیمات عمومی فعلاً در دسترس نیست."}</p>
       <section className="admin-settings__metrics" aria-label="وضعیت عمومی">
-        {previewMetrics.map((item,index) => <article key={item.label}><span>{item.label}</span><strong>{previewMode ? item.value : liveMetrics?.[index] ?? unavailable}</strong><small>{previewMode ? item.note : health && index !== 2 ? (index === 0 ? "محیط اجرا از API" : "فقط بررسی زیرساخت") : "داده تأییدشده در دسترس نیست"}</small></article>)}
+        {previewMetrics.map((item,index) => <article key={item.label}><span>{item.label}</span><strong>{previewMode ? item.value : liveMetrics?.[index] ?? unavailable}</strong><small>{previewMode ? item.note : health && index !== 2 ? (index === 0 ? "محیط کاری" : "آخرین بررسی") : "در دسترس نیست"}</small></article>)}
       </section>
       <section className="admin-settings__panel">
         <div className="admin-settings__panel-heading"><h2>اطلاعات پلتفرم و پشتیبانی</h2><p>اطلاعات پایه برای کانال‌های عمومی، پشتیبانی و پیام‌های سیستمی</p></div>
@@ -46,7 +49,7 @@ export default async function AdminSettingsPage({searchParams}:{searchParams:Pro
         <button className="admin-settings__primary" type="button" disabled>ذخیره اطلاعات</button>
       </section>
       <section className="admin-settings__panel">
-        <div className="admin-settings__panel-heading"><h2>کنترل سرویس‌های اصلی</h2><p>مشاهده وضعیت سرویس‌ها و کنترل دسترسی پس از اتصال منبع معتبر</p></div>
+        <div className="admin-settings__panel-heading"><h2>کنترل سرویس‌های اصلی</h2><p>مشاهده وضعیت سرویس‌ها و مدیریت دسترسی</p></div>
         <div className="admin-settings__service-table" role="table" aria-label="سرویس‌های اصلی">
           <div className="admin-settings__service-row admin-settings__service-row--head" role="row"><span role="columnheader">اقدام</span><span role="columnheader">وضعیت</span><span role="columnheader">آخرین بررسی</span><span role="columnheader">سرویس</span></div>
           {services.map(item => <div className="admin-settings__service-row" role="row" key={item.name}>
@@ -68,7 +71,7 @@ export default async function AdminSettingsPage({searchParams}:{searchParams:Pro
           <button className="admin-settings__primary" type="button" disabled>ذخیره دسترسی‌ها</button>
         </section>
       </div>
-      <p className="admin-settings__audit">{previewMode ? "آخرین تغییر نمونه: امروز ۱۳:۵۵" : "سابقه تغییر تنظیمات عمومی هنوز به این صفحه متصل نیست."}</p>
+      <p className="admin-settings__audit">{previewMode ? "آخرین تغییر نمونه: امروز ۱۳:۵۵" : "سابقه تغییر تنظیمات عمومی در دسترس نیست."}</p>
     </section>
   );
 }
@@ -77,13 +80,13 @@ function LiveGeneral({general,health,result}:{general:SettingsSnapshot<GeneralSe
   const g=general.value;
   return <section className="admin-settings admin-settings--general" dir="rtl"><header className="admin-settings__header"><h1>تنظیمات عمومی</h1><p>اطلاعات پایه، سلامت و پذیرش درخواست‌های جدید</p></header><SettingsTabs activePath="/admin/settings"/>
     {result==="saved"?<p role="status">تنظیمات ثبت شد.</p>:result==="error"?<p role="alert">ثبت تأیید نشد؛ اطلاعات را دوباره بررسی کنید.</p>:null}
-    <section className="admin-settings__metrics"><article><span>محیط اجرا</span><strong>{health?.environment??"نامشخص"}</strong></article><article><span>پایگاه داده</span><strong>{settingsHealthLabel(health?.postgres)}</strong></article><article><span>صف پیام</span><strong>{settingsHealthLabel(health?.rabbitmq)}</strong></article><article><span>نگهداری پذیرش</span><strong>{g.maintenance?"فعال":"غیرفعال"}</strong></article></section>
+    <section className="admin-settings__metrics"><article><span>محیط اجرا</span><strong>{environmentName(health?.environment)}</strong></article><article><span>پایگاه داده</span><strong>{settingsHealthLabel(health?.postgres)}</strong></article><article><span>صف پیام</span><strong>{settingsHealthLabel(health?.rabbitmq)}</strong></article><article><span>نگهداری پذیرش</span><strong>{g.maintenance?"فعال":"غیرفعال"}</strong></article></section>
     <form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="general"/><input type="hidden" name="revision" value={general.revision}/>
       <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>اطلاعات پلتفرم و پشتیبانی</h2></div><div className="admin-settings__fields admin-settings__fields--four">
       <label><span>نام پلتفرم</span><input name="name" required maxLength={120} defaultValue={g.name}/></label>
       <label><span>ایمیل پشتیبانی</span><input name="supportEmail" required type="email" dir="ltr" maxLength={160} defaultValue={g.supportEmail}/></label>
       <label><span>شماره پشتیبانی (بین‌المللی)</span><input name="supportPhone" required dir="ltr" maxLength={16} defaultValue={g.supportPhone}/></label>
-      <label><span>منطقه زمانی مالی</span><input disabled value="Asia/Tehran" readOnly/></label></div></section>
+      <label><span>منطقه زمانی مالی</span><input disabled value="تهران" readOnly/></label></div></section>
       <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>کنترل پذیرش و پیام نگهداری</h2><p>فقط ثبت‌نام و ایجاد پرونده جدید محدود می‌شوند؛ ورود مدیر، تکمیل ثبت‌نام رزروشده و تسویه‌های جاری برقرار می‌مانند.</p></div><div className="admin-settings__fields">
       <label><span>ایجاد پرونده جدید</span><select name="acceptNewCases" defaultValue={String(g.acceptNewCases)}><option value="true">مجاز</option><option value="false">متوقف</option></select></label>
       <label><span>ثبت‌نام جدید</span><select name="acceptNewRegistration" defaultValue={String(g.acceptNewRegistration)}><option value="true">مجاز</option><option value="false">متوقف</option></select></label>

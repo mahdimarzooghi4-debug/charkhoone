@@ -16,7 +16,7 @@ export const paymentStatusFilters = [
 export function formatPaymentStatus(value: string | null) {
   if (!value) return "—";
   return Object.hasOwn(paymentStatusLabels, value)
-    ? paymentStatusLabels[value as keyof typeof paymentStatusLabels] : "وضعیت ثبت‌شده: " + value;
+    ? paymentStatusLabels[value as keyof typeof paymentStatusLabels] : "وضعیت نامشخص";
 }
 const paymentKindLabels: Record<string, string> = {
   OwnerPayment: "پرداخت به مالک",
@@ -26,7 +26,7 @@ const paymentKindLabels: Record<string, string> = {
   BankFunding: "تأمین مالی بانکی",
 };
 export function formatPaymentKind(value: string) {
-  return Object.hasOwn(paymentKindLabels, value) ? paymentKindLabels[value] : "نوع ثبت‌شده: " + value;
+  return Object.hasOwn(paymentKindLabels, value) ? paymentKindLabels[value] : "نوع نامشخص";
 }
 export function paymentStatusTone(value: string | null): "success" | "warning" | "danger" | "neutral" {
   if (value === "Succeeded") return "success";

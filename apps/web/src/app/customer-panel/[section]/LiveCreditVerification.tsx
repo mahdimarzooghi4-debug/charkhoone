@@ -12,9 +12,9 @@ export async function LiveCreditVerification({ application }: { application: Reg
     <a className={ui.secondary} href="/user/contracts/register">بازگشت به درخواست</a>
     <section className={styles.contractCard}>
       <h2>تأیید کد شرکت اعتبارسنجی</h2>
-      <p>پس از اتصال شرکت اعتبارسنجی، ابتدا درخواست و هزینه استعلام را تأیید می‌کنید. سپس شرکت کد را برای موبایل شما می‌فرستد؛ این کد مستقل از کد ورود چارخونه است.</p>
+      <p>پس از فعال‌شدن اعتبارسنجی و تأیید هزینه، شرکت اعتبارسنجی کد جداگانه‌ای به شماره موبایل شما ارسال می‌کند.</p>
       <p className={ui.notice} role="status">{!application ? "درخواست تأمین مالی ثبت نشده است." :
-        result?.state ? "سرویس ارسال کد شرکت اعتبارسنجی هنوز متصل نیست." : "وضعیت سرویس در دسترس نیست."}</p>
+        result?.state ? "ارسال کد اعتبارسنجی هنوز فعال نیست." : "اعتبارسنجی در حال حاضر در دسترس نیست."}</p>
       <div className={ui.uploadForm}>
         <button type="button" className={ui.primary} disabled>ارسال کد اعتبارسنجی (غیرفعال)</button>
         <label htmlFor="credit-provider-otp">کد پیامک شرکت اعتبارسنجی</label>

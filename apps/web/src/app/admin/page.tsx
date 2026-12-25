@@ -3,6 +3,7 @@ import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { partnerRegistrationEnabled } from "@/lib/adminPartnerDirectory";
 import { readAdminDashboard } from "@/lib/adminDashboard";
+import { activityActionLabel, activitySectionLabel } from "@/lib/adminActivityLabels";
 import { dashboardCount, dashboardRial } from "@/lib/adminDashboardValues";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +77,7 @@ export default async function AdminDashboardPage() {
         </div>
       </header>
 
-      {!data ? <p className="admin-dashboard__data-note" role="alert">{previewMode ? "پیش‌نمایش طراحی؛ داده عملیاتی خوانده نمی‌شود." : "داده‌های داشبورد در دسترس نیستند. اتصال یا مجوز سرویس را بررسی کنید."} <a href="/admin">تلاش مجدد</a></p> : null}
+      {!data ? <p className="admin-dashboard__data-note" role="alert">{previewMode ? "پیش‌نمایش طراحی؛ داده عملیاتی خوانده نمی‌شود." : "داده‌های داشبورد در دسترس نیستند. لطفاً دوباره تلاش کنید."} <a href="/admin">تلاش مجدد</a></p> : null}
       <section className="admin-dashboard__metrics" data-node-id="675:54" aria-label="شاخص‌های مدیریتی">
         {metrics.map(metric => <SummaryMetric key={metric.title} {...metric} />)}
       </section>
@@ -93,8 +94,8 @@ export default async function AdminDashboardPage() {
           <SectionTitle title="نیازمند اقدام" note="هشدارهای مالی و زیرساختی که تیم چارخونه باید پیگیری کند" />
           <div className="admin-dashboard__list">
             <ActionRow title="مغایرت مالی باز" note={dashboardCount(data?.openReconciliation) + " · پرداخت نیازمند تطبیق"} badge="مالی" tone={data?.openReconciliation ? "warning" : "neutral"} href="/admin/payments?status=ReconciliationRequired" />
-            <ActionRow title="اتصال API" note={data ? "پاسخ داشبورد دریافت شد؛ سلامت شرکای بیرونی تأیید نشده است" : "اتصال یا مجوز نیازمند بررسی"} badge="API" tone={data ? "neutral" : "danger"} href="/admin/settings/integrations" />
-            <ActionRow title="پیامک ناموفق" note={dashboardCount(data?.unconfirmedOtpSends) + " · ارسال OTP با وضعیت عدم تأیید امروز"} badge="SMS" tone={data?.unconfirmedOtpSends ? "warning" : "neutral"} href="/admin/settings/sms" />
+            <ActionRow title="اتصال سرویس‌ها" note={data ? "وضعیت اتصال شرکا هنوز تأیید نشده است" : "نیازمند بررسی اتصال"} badge="اتصال" tone={data ? "neutral" : "danger"} href="/admin/settings/integrations" />
+            <ActionRow title="پیامک ناموفق" note={dashboardCount(data?.unconfirmedOtpSends) + " · پیامک‌های ورود تأییدنشده امروز"} badge="پیامک" tone={data?.unconfirmedOtpSends ? "warning" : "neutral"} href="/admin/settings/sms" />
           </div>
         </section>
       </div>
@@ -109,28 +110,28 @@ export default async function AdminDashboardPage() {
           ]} />
         </section>
         <section className="admin-dashboard__panel">
-          <SectionTitle title="سلامت سرویس‌ها" note="وضعیت مشاهده‌شده؛ پاسخ API یا ارسال تأییدنشده به‌تنهایی تضمین سلامت نیست" />
+          <SectionTitle title="سلامت سرویس‌ها" note="وضعیت آخرین بررسی خدمات" />
           <MiniGrid items={[
             {label: "ماشین‌حساب", value: "نامشخص", href: "/admin/settings/calculator"},
             {label: "سایت", value: "مشاهده", href: "/"},
             {label: "پیامک تأییدنشده", value: dashboardCount(data?.unconfirmedOtpSends), href: "/admin/settings/sms"},
-            {label: "API", value: data ? "پاسخ‌گو" : "نامشخص", href: "/admin/settings/integrations"},
+            {label: "ارتباط پنل", value: data ? "پاسخ‌گو" : "نامشخص", href: "/admin/settings/integrations"},
           ]} />
         </section>
       </div>
 
       <section className="admin-dashboard__panel admin-dashboard__activity-panel">
-        <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="۱۰ رویداد آخر ثبت‌شده در تاریخچه ممیزی" />
+        <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="۱۰ فعالیت آخر ثبت‌شده" />
         <div className="admin-dashboard__table-wrap">
           <table className="admin-dashboard__activity-table" aria-label="آخرین فعالیت‌های عملیاتی">
             <thead><tr>{["رویداد", "شناسه", "بخش", "زمان", "وضعیت"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{data && Array.isArray(data.activities) ? data.activities.length ? data.activities.map(item => <tr key={item.id}>
-              <td>{item.action}</td><td dir="ltr"><bdi>{item.aggregateId}</bdi></td><td>{item.aggregateType}</td><td>{activityTime(item.occurredAtUtc)}</td><td>ثبت‌شده</td>
-            </tr>) : <tr><td colSpan={5} className="admin-dashboard__empty-activity">هنوز رویدادی ثبت نشده است.</td></tr> : <tr><td colSpan={5} className="admin-dashboard__empty-activity">منبع رویدادهای عملیاتی در دسترس نیست.</td></tr>}</tbody>
+              <td>{activityActionLabel(item.action)}</td><td dir="ltr"><bdi>{item.aggregateId}</bdi></td><td>{activitySectionLabel(item.aggregateType)}</td><td>{activityTime(item.occurredAtUtc)}</td><td>ثبت‌شده</td>
+            </tr>) : <tr><td colSpan={5} className="admin-dashboard__empty-activity">هنوز رویدادی ثبت نشده است.</td></tr> : <tr><td colSpan={5} className="admin-dashboard__empty-activity">فهرست فعالیت‌ها در دسترس نیست.</td></tr>}</tbody>
           </table>
         </div>
       </section>
-      <p className="admin-dashboard__data-note">صفر یعنی منبع داده با موفقیت خوانده شده و رکوردی مطابق شاخص یافت نشده است. «نامشخص» یعنی داده یا وضعیت قابل تأیید نیست.</p>
+      <p className="admin-dashboard__data-note">صفر یعنی موردی ثبت نشده است؛ «نامشخص» یعنی اطلاعات در دسترس نیست.</p>
     </section>
   );
 }

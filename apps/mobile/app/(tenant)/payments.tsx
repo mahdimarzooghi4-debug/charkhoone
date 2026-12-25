@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { PrimaryNavigation } from "@/components/PrimaryNavigation";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
 import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement, getMobileFinancialLifecycle, getMobileMonthlyProgress } from "@/api/mobileApi";
@@ -108,11 +110,11 @@ export default function PaymentsScreen() {
   );
   return (
     <SafeAreaView style={styles.safe}>
-      <AppHeader title="دریافت و پرداخت" />
+      {contractId ? <AppHeader title="دریافت و پرداخت" /> : <View style={styles.titleBar}><Text style={styles.screenTitle}>دریافت و پرداخت</Text></View>}
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.noteCard}>
           <Text style={styles.noteTitle}>سوابق مالی قراردادها</Text>
-          <Text style={styles.noteText}>{contractId?"سوابق مالی قرارداد انتخاب‌شده":"سوابق مالی همه قراردادهای قابل دسترسی"}؛ وضعیت پرداخت از سامانه مالی خوانده می‌شود.</Text>
+          <Text style={styles.noteText}>{contractId?"سوابق مالی قرارداد انتخاب‌شده":"سوابق مالی همه قراردادهای قابل دسترسی"}</Text>
         </View>
         {activationFailed&&<View style={styles.emptyCard}>
           <Text style={styles.errorText}>فعال‌سازی حساب برای دریافت اطلاعات مالی ناموفق بود.</Text>
@@ -196,7 +198,7 @@ export default function PaymentsScreen() {
           <AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton>
         </View> : null}
         {activity?.items.length === 0 ? <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>سابقه‌ای در این صفحه ثبت نشده است</Text>
+          <Text style={styles.emptyTitle}>هنوز سابقه دریافت یا پرداختی ثبت نشده است</Text>
         </View> : null}
         {activity?.items.map(payment => (
           <View key={`${payment.paymentInstructionId}:${payment.role}`} style={styles.paymentCard}>
@@ -206,19 +208,21 @@ export default function PaymentsScreen() {
             <View style={styles.row}><Text style={styles.value}>ماه {payment.contractMonthNumber.toLocaleString("fa-IR")}</Text><Text style={styles.label}>ماه قرارداد</Text></View>
             <View style={styles.row}><Text style={styles.value}>{formatDue(payment.dueAtUtc)}</Text><Text style={styles.label}>سررسید</Text></View>
             <View style={styles.row}><Text style={styles.value}>{formatDue(payment.updatedAtUtc)}</Text><Text style={styles.label}>آخرین تغییر</Text></View>
-            <Text selectable style={styles.id}>شناسه قرارداد: {payment.contractId}</Text>
           </View>
         ))}
-        <Text style={styles.stateText}>صفحه {page.toLocaleString("fa-IR")}</Text>
+        {(page > 1 || activity?.hasMore) ? <Text style={styles.stateText}>صفحه {page.toLocaleString("fa-IR")}</Text> : null}
         {page > 1 ? <AppButton variant="outline" onPress={() => setPage(value => value - 1)}>صفحه قبل</AppButton> : null}
         {activity?.hasMore && page < 10000 ? <AppButton variant="outline" onPress={() => setPage(value => value + 1)}>صفحه بعد</AppButton> : null}
       </ScrollView>
+      {!contractId && <PrimaryNavigation active="payments" />}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
+  titleBar: { paddingHorizontal: 16, paddingTop: 18 },
+  screenTitle: { color: colors.page, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
   scroll: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 12 },
   noteCard: { backgroundColor: colors.successSoft, borderRadius: radii.md, padding: 14, gap: 6 },
   noteTitle: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 14, textAlign: "right", writingDirection: "rtl" },

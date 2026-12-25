@@ -54,7 +54,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
     <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">عملیات توسط سرویس تأیید شد.</p> : null}
-    {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">عملیات تأیید نشد؛ وضعیت را بررسی کنید. شناسه تلاش قبلی برای معرفی حفظ می‌شود.</p> : null}
+    {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">عملیات تأیید نشد. لطفاً وضعیت را بررسی کنید.</p> : null}
     <section className="admin-users__create"><h2>مدیر معرفی‌شده</h2>
       {managerError ? <Unavailable /> : manager ? <>
         <p>شناسه کاربر: <bdi>{manager.userId}</bdi></p>
@@ -70,7 +70,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
           <label><input type="checkbox" name="canNominate" value="true" /> معرفی کارکنان</label>
           <label><input type="checkbox" name="canCancel" value="true" /> لغو معرفی کارکنان</label>
           <button type="submit">ثبت صریح اختیار</button>
-          <small>نبود رکورد مجوز و غیرفعال بودن API ممکن است پاسخ یکسان داشته باشند؛ ثبت فقط با تأیید سرویس انجام می‌شود.</small>
+          <small>ثبت اختیار توسط سامانه تأیید می‌شود.</small>
         </form>}
       </> : <><p>مدیر معرفی‌شده قابل مشاهده نیست؛ ممکن است رکوردی وجود نداشته باشد یا قابلیت غیرفعال باشد.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>

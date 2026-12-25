@@ -93,7 +93,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>چارخونه | ورود و ثبت‌نام</title>
   <link rel="preload" href="${url.resourcesPath}/charkhoone-otp/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin="anonymous">
-  <link rel="stylesheet" href="${url.resourcesPath}/charkhoone-otp/customer.css">
+  <link rel="stylesheet" href="${url.resourcesPath}/charkhoone-otp/customer.css?v=customer-visual-2">
   <#if otpAutoSend?? && otpAutoSend && (otpPhase == "start" || otpPhase == "registration-start")>
     <script defer src="${url.resourcesPath}/charkhoone-otp/auto-send.js"></script>
   </#if>
@@ -101,11 +101,6 @@
 <body>
   <main class="ck-page">
     <div class="ck-split">
-      <section class="ck-showcase">
-        <p>چارخونه</p>
-        <h2>همراه مالک، حامی مستأجر</h2>
-        <p>چارخونه مسیر قرارداد، تأمین مالی مستأجر و تسویه مالک را در یک تجربه یکپارچه و شفاف کنار هم قرار می‌دهد.</p>
-      </section>
       <div class="ck-panel">
         <div class="ck-logo"><img src="${url.resourcesPath}/charkhoone-otp/wordmark.png" width="1616" height="388" alt="چارخونه – همراه مالک، حامی مستأجر"></div>
         <section class="ck-card" aria-labelledby="ck-heading">

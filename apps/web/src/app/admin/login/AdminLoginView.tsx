@@ -39,35 +39,35 @@ export function AdminLoginView({ failed = false }: { failed?: boolean }) {
       <aside className="admin-login__identity">
         <BrandLogo className="admin-login__logo" />
         <div className="admin-login__identity-copy">
-          <h1>پنل عملیات پایلوت چارخونه</h1>
-          <strong>{previewMode ? "حالت پیش‌نمایش Stage فعال است" : "دسترسی فقط با OIDC واقعی"}</strong>
+          <h1>پنل مدیریت چارخونه</h1>
+          <strong>{previewMode ? "محیط آزمایشی" : "ورود امن مدیران"}</strong>
           <p>
             {previewMode
-              ? "این محیط برای QA رابط کاربری، داده نمایشی کنترل‌شده دارد. Production همچنان فقط OIDC واقعی را می‌پذیرد."
-              : "backend فقط subject دقیق allowlist‌شده را می‌پذیرد. این وب هیچ رمز عبور محلی، role fallback یا impersonation ایجاد نمی‌کند."}
+              ? "اطلاعات این محیط نمونه است و برای انجام عملیات واقعی نیست."
+              : "برای ورود به پنل، از حساب مجاز خود استفاده کنید."}
           </p>
         </div>
         <div className="admin-login__security-note">
-          <strong>مرز امنیتی</strong>
-          <p>{previewMode ? "Preview Mode فقط با متغیر سروری Stage فعال می‌شود و هیچ credential واقعی ایجاد نمی‌کند." : "bearer دریافتی از مرز OIDC فقط سمت سرور به /api/v1/pilot پاس داده می‌شود."}</p>
+          <strong>امنیت حساب</strong>
+          <p>{previewMode ? "در محیط آزمایشی از اطلاعات واقعی ورود استفاده نکنید." : "اطلاعات ورود خود را در اختیار دیگران قرار ندهید."}</p>
         </div>
       </aside>
 
       <main className="admin-login__main">
-        <section className="admin-login__card" aria-label="ورود OIDC اپراتور">
+        <section className="admin-login__card" aria-label="ورود مدیران">
           <header>
             <h2>ورود اپراتور</h2>
-            <p>{previewMode ? "برای QA این محیط، ورود مستقیم به پیش‌نمایش ادمین فعال است." : "احراز هویت باید توسط provider واقعی OIDC انجام شود؛ فرم password محلی وجود ندارد."}</p>
+            <p>{previewMode ? "به محیط آزمایشی مدیریت وارد شوید." : "برای ورود به پنل ادامه دهید."}</p>
           </header>
 
           <div className="admin-login__form admin-login__form--oidc">
             {failed ? (
               <p className="admin-login__error" role="alert">
-                ورود OIDC یا authorization اپراتور پذیرفته نشد. subject باید دقیقاً در allowlist PilotOperations باشد.
+                ورود انجام نشد. با حساب مجاز دوباره تلاش کنید.
               </p>
             ) : (
               <p className="admin-login__hint">
-                {previewMode ? "این مسیر فقط داده نمایشی Stage را نمایش می‌دهد و هیچ دسترسی واقعی backend ایجاد نمی‌کند." : "پس از ورود موفق، reverse proxy یا OIDC gateway باید Authorization: Bearer را برای درخواست پنل حفظ کند."}
+                {previewMode ? "این محیط فقط برای بررسی آزمایشی است." : "پس از ورود به حساب مجاز، به پنل منتقل می‌شوید."}
               </p>
             )}
 
@@ -77,11 +77,11 @@ export function AdminLoginView({ failed = false }: { failed?: boolean }) {
               </Link>
             ) : oidcLoginUrl ? (
               <a className="admin-login__submit" href={oidcLoginUrl}>
-                ادامه با OIDC
+                ورود به حساب
               </a>
             ) : (
               <p className="admin-login__error" role="alert">
-                OIDC این محیط هنوز پیکربندی نشده است.
+                ورود در حال حاضر در دسترس نیست. لطفاً بعداً دوباره تلاش کنید.
               </p>
             )}
           </div>
@@ -89,11 +89,11 @@ export function AdminLoginView({ failed = false }: { failed?: boolean }) {
           <div className="admin-login__divider" />
           <p className="admin-login__account-note">
             {previewMode
-              ? "Preview Mode فقط برای Stage و QA است و با CHARKHOONE_ADMIN_PREVIEW_MODE کنترل می‌شود."
-              : "متغیر CHARKHOONE_ADMIN_OIDC_LOGIN_URL فقط مقصد login provider را تعیین می‌کند؛ credential یا token در repo ذخیره نمی‌شود."}
+              ? "این محیط هیچ تغییری در حساب‌های واقعی ایجاد نمی‌کند."
+              : "برای دریافت دسترسی به پنل با مدیر سامانه تماس بگیرید."}
           </p>
         </section>
-        <p className="admin-login__footer">چارخونه — پنل عملیات پایلوت</p>
+        <p className="admin-login__footer">چارخونه — پنل مدیریت</p>
       </main>
     </section>
   );

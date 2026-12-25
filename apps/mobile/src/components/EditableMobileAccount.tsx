@@ -3,6 +3,8 @@ import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-nativ
 import * as ImagePicker from "expo-image-picker";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { activateMobileAccount, getMobileAccount, removeMobileAccountPhoto, updateMobileAccountName, updateMobileAccountPhoto, type MobileAccount } from "@/api/mobileApi";
+import { FigmaSvg } from "@/components/FigmaSvg";
+import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts, radii } from "@/theme";
 
 export function EditableMobileAccount() {
@@ -52,11 +54,11 @@ export function EditableMobileAccount() {
   };
 
   return <View style={styles.card}>
-    <Text style={styles.title}>اطلاعات قابل ویرایش حساب</Text>
+    <Text style={styles.title}>اطلاعات حساب</Text>
     <View style={styles.avatar}>{account?.avatarDataUrl
       ? <Image source={{ uri: account.avatarDataUrl }} style={styles.avatarImage} accessibilityLabel="عکس پروفایل" />
-      : <Text style={styles.avatarInitial}>حساب من</Text>}</View>
-    <Pressable accessibilityRole="button" disabled={working || !account} onPress={pickPhoto} style={styles.action}><Text style={styles.actionText}>انتخاب و ذخیره عکس</Text></Pressable>
+      : <FigmaSvg uri={figmaAssets.user} width={34} height={34} tintColor={colors.primary} />}</View>
+    <Pressable accessibilityRole="button" disabled={working || !account} onPress={pickPhoto} style={styles.action}><Text style={styles.actionText}>انتخاب عکس پروفایل</Text></Pressable>
     {account?.avatarDataUrl ? <Pressable accessibilityRole="button" disabled={working} onPress={deletePhoto} style={styles.action}><Text style={styles.actionText}>حذف عکس</Text></Pressable> : null}
     <Text style={styles.label}>نام نمایشی</Text>
     <TextInput accessibilityLabel="نام نمایشی" value={name} onChangeText={setName} maxLength={120} placeholder="نامی که در حساب نمایش داده می‌شود" style={styles.input} />

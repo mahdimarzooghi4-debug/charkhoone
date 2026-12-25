@@ -3,7 +3,7 @@ import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
 export type SettingsHealth = { environment: string; checkedAtUtc: string; postgres: string; rabbitmq: string };
 export type SettingsPlan = { id: string; planId: string; version: string; title: string; scope: string; status: string; termMonths: number };
 export type SettingsPlans = { page: number; hasMore: boolean; items: SettingsPlan[] };
-export const settingsHealthLabels: Record<string, string> = { Healthy: "سالم", Degraded: "نیازمند بررسی", Unhealthy: "ناسالم", Disabled: "غیرفعال در پیکربندی", Unknown: "نامشخص" };
+export const settingsHealthLabels: Record<string, string> = { Healthy: "سالم", Degraded: "نیازمند بررسی", Unhealthy: "ناسالم", Disabled: "غیرفعال", Unknown: "نامشخص" };
 export function settingsHealthLabel(value: string | undefined) {
   return value && Object.hasOwn(settingsHealthLabels,value) ? settingsHealthLabels[value] : "نامشخص";
 }

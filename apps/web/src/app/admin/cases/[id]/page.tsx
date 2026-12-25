@@ -132,9 +132,6 @@ function FailureState({ error, backPath }: { error: unknown; backPath: "/admin" 
             ? "پرونده با این شناسه یافت نشد."
             : "ارتباط با سرویس پرونده‌ها برقرار نیست. دوباره تلاش کنید."}
       </p>
-      <small>
-        {pilotError ? `کد: ${pilotError.code} • HTTP ${pilotError.status}` : "کد: pilot_web_unexpected_error"}
-      </small>
       <Link className="admin-case-detail__back" href={backPath}>
         بازگشت
       </Link>

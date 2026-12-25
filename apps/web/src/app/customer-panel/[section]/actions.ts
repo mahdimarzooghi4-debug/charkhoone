@@ -41,7 +41,7 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
   const application = registration?.application;
   if (!application || application.status !== "PlanSelectionPending" ||
       form.get("applicationId") !== application.creditApplicationId)
-    return { ok: false, message: "مرحله یا شناسه درخواست تغییر کرده است. صفحه را دوباره بارگذاری کنید." };
+    return { ok: false, message: "وضعیت درخواست تغییر کرده است. لطفاً صفحه را تازه‌سازی کنید." };
   const { plans } = await readCustomerLoanPlans(application.creditApplicationId);
   if (!plans?.some(p => p.planId === choice.planId && p.version === choice.version))
     return { ok: false, message: "این نسخه طرح اکنون قابل انتخاب نیست." };
@@ -53,7 +53,7 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
   revalidatePath("/customer-panel/register");
   if (!response?.ok || !matchesPlanSelection(payload, application.creditApplicationId, choice))
     return { ok: false, message: "انتخاب طرح تأیید نشد. وضعیت درخواست را قبل از تلاش دوباره بررسی کنید." };
-  return { ok: true, message: "نسخه طرح در درخواست ثبت شد؛ تأیید وام و ثبت قرارداد هنوز انجام نشده است." };
+  return { ok: true, message: "طرح انتخابی ثبت شد؛ تأیید وام و ثبت قرارداد هنوز انجام نشده است." };
 }
 
 export async function useCustomerMembership(_previous: { message: string; ok: boolean }, form: FormData) {

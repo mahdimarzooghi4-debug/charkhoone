@@ -1,23 +1,15 @@
 import { useEffect, useState } from "react";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { getPhoneNationalIdentityStatus, type PhoneNationalIdentityStatus } from "@/api/mobileApi";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
-import { FigmaSvg } from "@/components/FigmaSvg";
+import { PrimaryNavigation } from "@/components/PrimaryNavigation";
+import { applicationStatusLabel } from "@/api/contractRegistrationData";
 import { EditableMobileAccount } from "@/components/EditableMobileAccount";
 import { MobileNotifications } from "@/components/MobileNotifications";
-import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts, radii } from "@/theme";
-
-function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={styles.navItem}>
-      <FigmaSvg uri={icon} width={24} height={24} tintColor={active ? colors.accent : undefined} />
-      <Text style={[styles.navLabel, active && styles.navActive]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -45,84 +37,76 @@ export default function ProfileScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.screenTitle}>حساب من</Text>
+        <EditableMobileAccount />
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>حساب احراز هویت‌شده</Text>
+          <Text style={styles.cardTitle}>خلاصه حساب</Text>
           {loading ? <Text style={styles.value}>در حال دریافت...</Text> : null}
-          {error ? <Text style={styles.error}>دریافت اطلاعات حساب ناموفق بود: {error}</Text> : null}
+          {error ? <Text style={styles.error}>دریافت اطلاعات حساب ناموفق بود. دوباره تلاش کنید.</Text> : null}
           {data ? (
             <>
-              <Text selectable style={styles.id}>User ID: {data.userId}</Text>
               <View style={styles.row}>
-                <Text style={styles.value}>{data.latestCreditApplication?.status ?? "ثبت نشده"}</Text>
+                <Text style={styles.value}>{data.latestCreditApplication ? applicationStatusLabel(data.latestCreditApplication.status) : "ثبت نشده"}</Text>
                 <Text style={styles.label}>آخرین درخواست</Text>
               </View>
               <View style={styles.row}>
                 <Text style={styles.value}>{data.contracts.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>قرارداد قابل دسترسی</Text>
+                <Text style={styles.label}>قراردادهای من</Text>
               </View>
               <View style={styles.row}>
                 <Text style={styles.value}>{data.payments.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>PaymentInstruction قابل مشاهده</Text>
+                <Text style={styles.label}>سوابق مالی قابل مشاهده</Text>
               </View>
             </>
           ) : null}
-          <Text style={styles.note}>
-            شماره موبایل، کد ملی، سقف عضویت یا شماره شبا در bootstrap فعلی وجود ندارد؛ بنابراین این صفحه آن‌ها را حدس یا جعل نمی‌کند.
-          </Text>
         </View>
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>تطبیق مالکیت موبایل و کد ملی</Text>
           <Text style={styles.value}>
-            {identityUnavailable ? "وضعیت از سرویس قابل دریافت نیست" : identity?.verified
-              ? "تأیید شده توسط ارائه‌دهنده معتبر"
+            {identityUnavailable ? "وضعیت در دسترس نیست" : identity?.verified
+              ? "تأیید شده"
               : identity ? "هنوز تأیید نشده" : "در حال بررسی وضعیت..."}
           </Text>
           {identity?.requiresVerifiedPhone ? (
-            <Text style={styles.note}>تأیید شماره توسط ارائه‌دهنده ورود برای استعلام مالکیت ضروری است.</Text>
+            <Text style={styles.note}>برای بررسی مالکیت، ابتدا شماره موبایل خود را تأیید کنید.</Text>
           ) : null}
-          <Text style={styles.note}>این نمایش فقط وضعیت ذخیره‌شده را می‌خواند؛ استعلام پولی جدیدی انجام نمی‌دهد. پیش از اقدامات مالی و قراردادی باید تطبیق واقعی تأیید شود.</Text>
+          <Text style={styles.note}>برای استفاده از خدمات مالی و قراردادی، تطبیق شماره موبایل و کد ملی لازم است.</Text>
         </View>
 
-        <EditableMobileAccount />
         <View style={styles.card}>
           <Text style={styles.cardTitle}>اعلان‌های حساب</Text>
           <MobileNotifications data={data} />
           <Text style={styles.note}>برای مشاهده وضعیت درخواست، قرارداد و پرداخت، زنگوله را لمس کنید.</Text>
         </View>
 
+        <View style={styles.card}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/terms")} style={styles.legalRow}><Text style={styles.legalLabel}>قوانین استفاده</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/privacy")} style={styles.legalRow}><Text style={styles.legalLabel}>حریم خصوصی</Text></Pressable>
+        </View>
         <Pressable style={styles.signOut} onPress={() => router.push("/(shared)/sign-out")}>
           <Text style={styles.signOutText}>خروج از حساب</Text>
         </Pressable>
       </ScrollView>
 
-      <View style={styles.bottomNav}>
-        <NavItem icon={figmaAssets.profileUser} label="حساب من" active onPress={() => router.replace("/(shared)/profile")} />
-        <NavItem icon={figmaAssets.profileFileText} label="قراردادها" onPress={() => router.push("/(shared)/contracts")} />
-        <NavItem icon={figmaAssets.profileCreditCard} label="دریافت و پرداخت" onPress={() => router.push("/(tenant)/payments")} />
-        <NavItem icon={figmaAssets.profileHome} label="خانه" onPress={() => router.push("/(tenant)/home")} />
-      </View>
+      <PrimaryNavigation active="profile" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingHorizontal: 16, paddingTop: 54, paddingBottom: 32, gap: 24 },
+  scroll: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 32, gap: 24 },
   screenTitle: { color: colors.page, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: 16, gap: 12 },
   cardTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, textAlign: "right", writingDirection: "rtl" },
   row: { minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
+  label: { color: "#58645F", fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
   value: { color: colors.text, fontFamily: fonts.medium, fontSize: 12 },
-  id: { color: colors.muted, fontFamily: fonts.regular, fontSize: 9, textAlign: "left" },
-  note: { color: colors.muted, fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
+  note: { color: "#58645F", fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
   error: { color: "#B91C1C", fontFamily: fonts.medium, fontSize: 11, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
   signOut: { alignItems: "center", paddingVertical: 14 },
   signOutText: { color: "#FF383C", fontFamily: fonts.semibold, fontSize: 14, writingDirection: "rtl" },
-  bottomNav: { height: 80, backgroundColor: colors.page, borderTopWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row" },
-  navItem: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 },
-  navLabel: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, textAlign: "center", writingDirection: "rtl" },
-  navActive: { color: colors.accent },
+  legalRow: { minHeight: 44, justifyContent: "center" },
+  legalLabel: { color: colors.primary, fontFamily: fonts.semibold, textAlign: "right", writingDirection: "rtl", fontSize: 14 },
 });

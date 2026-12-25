@@ -925,7 +925,7 @@ require("همراه مالک، حامی مستأجر" in login and
 
 # A supplied malformed contractId must never silently become the all-contract history.
 require('query.contractId !== undefined && !isContractFundingId(query.contractId)' in live_tabs and
-        'شناسه قرارداد انتخاب‌شده معتبر نیست' in live_tabs and
+        'قرارداد انتخاب‌شده معتبر نیست' in live_tabs and
         'contractId={isContractFundingId(query.contractId)?query.contractId:undefined}' in live_tabs,
         "customer financial panel must fail closed on malformed selected contract")
 require(all(token in live_tabs for token in (
@@ -943,7 +943,7 @@ require('Guid? contractId = null' in history_api and
 # Malformed or repeated confirmation IDs must not fall through to a normal
 # contract list where the selected item silently disappears.
 require('query.confirmation !== undefined && !confirmationId(query.confirmation)' in live_tabs and
-        'شناسه قرارداد برای تأیید نهایی معتبر نیست' in live_tabs,
+        'قرارداد انتخاب‌شده برای تأیید نهایی معتبر نیست' in live_tabs,
         "customer contract confirmation must fail closed on invalid selection")
 
 # Direct wrappers preserve original query values, including repeated invalid IDs.

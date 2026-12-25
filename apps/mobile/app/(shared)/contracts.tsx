@@ -1,8 +1,11 @@
 import { useEffect } from "react";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { formatRial } from "@/api/mobileApi";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
+import { PrimaryNavigation } from "@/components/PrimaryNavigation";
+import { contractLifecycleLabel } from "@/api/contractFundingData";
 import { colors, fonts, radii } from "@/theme";
 
 export default function ContractsOverviewScreen() {
@@ -21,7 +24,7 @@ export default function ContractsOverviewScreen() {
         <View style={styles.headerArea}>
           <Text style={styles.title}>قراردادهای من</Text>
           <Text style={styles.subtitle}>
-            فقط قراردادهایی که backend برای subject احراز هویت‌شده قابل دسترسی می‌داند.
+            قراردادهای مالک و مستأجر شما
           </Text>
         </View>
 
@@ -29,12 +32,12 @@ export default function ContractsOverviewScreen() {
           <Text style={styles.ownerLinkText}>ثبت و پیگیری قرارداد</Text>
         </Pressable>
         {loading ? <Text style={styles.stateText}>در حال دریافت قراردادها...</Text> : null}
-        {error ? <Text style={styles.errorText}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
+        {error ? <Text style={styles.errorText}>دریافت قراردادها ناموفق بود. دوباره تلاش کنید.</Text> : null}
 
         {!loading && !error && data?.contracts.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>قراردادی ثبت نشده است</Text>
-            <Text style={styles.stateText}>هیچ قرارداد نمونه یا ساختگی نمایش داده نمی‌شود.</Text>
+            <Text style={styles.stateText}>برای شروع، قرارداد خود را ثبت کنید.</Text>
           </View>
         ) : null}
 
@@ -44,19 +47,16 @@ export default function ContractsOverviewScreen() {
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{contract.role === "Tenant" ? "مستأجر" : "مالک"}</Text>
               </View>
-              <Text style={styles.status}>{contract.status}</Text>
+              <Text style={styles.status}>{contractLifecycleLabel(contract.status)}</Text>
             </View>
 
-            <View style={styles.row}>
-              <Text selectable style={styles.id}>{contract.contractId}</Text>
-              <Text style={styles.label}>شناسه قرارداد</Text>
-            </View>
+
 
             <View style={styles.row}>
               <Text style={styles.value}>
                 {contract.monthlyRentRial ? formatRial(contract.monthlyRentRial) : "ثبت نشده"}
               </Text>
-              <Text style={styles.label}>اجاره ماهانه persisted</Text>
+              <Text style={styles.label}>اجاره ماهانه</Text>
             </View>
 
             {contract.role === "Owner" ? (
@@ -77,19 +77,18 @@ export default function ContractsOverviewScreen() {
             <Pressable accessibilityRole="button" style={styles.ownerLink} onPress={() => router.push({ pathname: "/(shared)/contract-confirmation", params: { contractId: contract.contractId } })}>
               <Text style={styles.ownerLinkText}>بررسی و تأیید نهایی قرارداد</Text>
             </Pressable>
-            <Text style={styles.note}>
-              اطلاعات ملک، شهر یا کد رهگیری تا زمانی که read-model واقعی آن‌ها به mobile API اضافه نشود در این صفحه ساخته نمی‌شود.
-            </Text>
+
           </View>
         ))}
       </ScrollView>
+      <PrimaryNavigation active="contracts" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingHorizontal: 16, paddingTop: 48, paddingBottom: 32, gap: 14 },
+  scroll: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 32, gap: 14 },
   headerArea: { gap: 6, alignItems: "flex-end", marginBottom: 8 },
   title: { color: colors.page, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
   subtitle: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, lineHeight: 20, textAlign: "right", writingDirection: "rtl" },

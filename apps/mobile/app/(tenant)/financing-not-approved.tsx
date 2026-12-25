@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
+import { applicationStatusLabel, bankApprovalStatusLabel } from "@/api/contractRegistrationData";
 import { AppHeader } from "@/components/AppHeader";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { formatRial } from "@/api/mobileApi";
@@ -34,42 +36,42 @@ export default function FinancingNotApprovedScreen() {
     <SafeAreaView style={styles.safe}>
       <AppHeader title="وضعیت درخواست" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {loading ? <Text style={styles.stateText}>در حال دریافت نتیجه persisted...</Text> : null}
+        {loading ? <Text style={styles.stateText}>در حال دریافت نتیجه…</Text> : null}
 
         {error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>دریافت نتیجه ناموفق بود</Text>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>لطفاً دوباره تلاش کنید.</Text>
           </View>
         ) : null}
 
         {!loading && !error && !rejected ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>نتیجه رد authoritative موجود نیست</Text>
+            <Text style={styles.cardTitle}>نتیجه رد درخواست ثبت نشده است</Text>
             <Text style={styles.body}>
-              این صفحه فقط وقتی ردشدن را نمایش می‌دهد که application واقعی status برابر Rejected داشته باشد.
+              برای بررسی وضعیت، به صفحه درخواست خود مراجعه کنید.
             </Text>
-            {application ? <Row label="وضعیت فعلی" value={application.status} /> : null}
+            {application ? <Row label="وضعیت فعلی" value={applicationStatusLabel(application.status)} /> : null}
           </View>
         ) : null}
 
         {rejected && application ? (
           <>
             <View style={styles.hero}>
-              <View style={styles.badge}><Text style={styles.badgeText}>Rejected</Text></View>
-              <Text style={styles.heroTitle}>درخواست در backend رد شده است</Text>
+              <View style={styles.badge}><Text style={styles.badgeText}>رد شده</Text></View>
+              <Text style={styles.heroTitle}>درخواست تأمین مالی پذیرفته نشد</Text>
               <Text style={styles.heroText}>
-                علت یا منبع فقط در صورتی نمایش داده می‌شود که evidence persisted برای همین application وجود داشته باشد.
+                جزئیات ثبت‌شده درخواست را در ادامه ببینید.
               </Text>
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>درخواست</Text>
-              <Row label="Application ID" value={application.creditApplicationId} />
+
               {plan ? (
                 <>
                   <Row label="طرح انتخاب‌شده" value={plan.title} />
-                  <Row label="Bank ID" value={plan.bankId} />
+
                   <Row label="نسخه" value={plan.version} />
                 </>
               ) : null}
@@ -77,31 +79,31 @@ export default function FinancingNotApprovedScreen() {
 
             {approval ? (
               <View style={styles.reasonCard}>
-                <Text style={styles.reasonTitle}>Bank approval evidence</Text>
-                <Row label="وضعیت" value={approval.status} />
-                <Row label="Provider" value={approval.provider} />
+                <Text style={styles.reasonTitle}>نتیجه بررسی بانک</Text>
+                <Row label="وضعیت" value={bankApprovalStatusLabel(approval.status)} />
+
                 <Row label="حداکثر واجد شرایط" value={formatRial(approval.maximumEligibleLoanRial)} />
                 {approval.approvedLoanRial ? (
                   <Row label="مبلغ تأییدشده" value={formatRial(approval.approvedLoanRial)} />
                 ) : null}
                 {approval.reasonCode ? (
-                  <Row label="Reason code persisted" value={approval.reasonCode} />
+                  <Text style={styles.body}>برای توضیح علت، با پشتیبانی تماس بگیرید.</Text>
                 ) : (
-                  <Text style={styles.body}>Reason code persisted برای این evidence وجود ندارد.</Text>
+                  <Text style={styles.body}>علت رد درخواست ثبت نشده است.</Text>
                 )}
               </View>
             ) : (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Bank approval evidence وجود ندارد</Text>
+                <Text style={styles.cardTitle}>نتیجه بررسی بانک ثبت نشده است</Text>
                 <Text style={styles.body}>
-                  Rejected می‌تواند پیش از bank approval هم رخ دهد. اپ علت بانکی را در نبود evidence حدس نمی‌زند.
+                  ممکن است درخواست قبل از بررسی بانک رد شده باشد.
                 </Text>
               </View>
             )}
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
-                Reason code یک کد persisted است و اپ آن را به توضیح انسانی یا توصیه‌ی ساختگی تبدیل نمی‌کند.
+                برای دریافت توضیحات بیشتر با پشتیبانی تماس بگیرید.
               </Text>
             </View>
           </>

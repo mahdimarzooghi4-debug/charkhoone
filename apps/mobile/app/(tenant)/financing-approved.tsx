@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
+import { applicationStatusLabel, bankApprovalStatusLabel } from "@/api/contractRegistrationData";
 import { AppHeader } from "@/components/AppHeader";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { formatRial } from "@/api/mobileApi";
@@ -36,32 +38,32 @@ export default function FinancingApprovedScreen() {
     <SafeAreaView style={styles.safe}>
       <AppHeader title="وضعیت درخواست" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {loading ? <Text style={styles.stateText}>در حال دریافت نتیجه persisted...</Text> : null}
+        {loading ? <Text style={styles.stateText}>در حال دریافت نتیجه…</Text> : null}
 
         {error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>دریافت نتیجه ناموفق بود</Text>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>لطفاً دوباره تلاش کنید.</Text>
           </View>
         ) : null}
 
         {!loading && !error && !authoritativeApproved ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>تأیید مالی authoritative موجود نیست</Text>
+            <Text style={styles.cardTitle}>تأمین مالی هنوز تأیید نشده است</Text>
             <Text style={styles.body}>
-              این صفحه فقط وقتی نتیجه را تأییدشده نشان می‌دهد که status برابر ApprovedFunded باشد و funding allocation واقعی برای همان application در PostgreSQL وجود داشته باشد.
+              نتیجه نهایی تأمین مالی این درخواست هنوز ثبت نشده است.
             </Text>
-            {application ? <Row label="وضعیت فعلی" value={application.status} /> : null}
+            {application ? <Row label="وضعیت فعلی" value={applicationStatusLabel(application.status)} /> : null}
           </View>
         ) : null}
 
         {authoritativeApproved && application && allocation ? (
           <>
             <View style={styles.hero}>
-              <View style={styles.badge}><Text style={styles.badgeText}>ApprovedFunded</Text></View>
+              <View style={styles.badge}><Text style={styles.badgeText}>تأمین مالی شده</Text></View>
               <Text style={styles.heroTitle}>تأمین مالی ثبت‌شده و تأییدشده است</Text>
               <Text style={styles.heroText}>
-                این نتیجه از status و funding allocation persisted خوانده شده و توسط اپ تولید نشده است.
+                جزئیات تأمین مالی را در ادامه بررسی کنید.
               </Text>
             </View>
 
@@ -70,37 +72,37 @@ export default function FinancingApprovedScreen() {
               {plan ? (
                 <>
                   <Row label="عنوان طرح" value={plan.title} />
-                  <Row label="Bank ID" value={plan.bankId} />
+
                   <Row label="نسخه" value={plan.version} />
                   <Row label="مدت" value={`${plan.termMonths.toLocaleString("fa-IR")} ماه`} />
                 </>
               ) : (
-                <Text style={styles.body}>نسخه plan persisted برای این application قابل resolve نیست.</Text>
+                <Text style={styles.body}>اطلاعات طرح در دسترس نیست.</Text>
               )}
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Funding allocation</Text>
-              <Row label="Full deposit equivalent" value={formatRial(allocation.fullDepositEquivalentRial)} />
+              <Text style={styles.cardTitle}>جزئیات تأمین مالی</Text>
+              <Row label="معادل رهن کامل" value={formatRial(allocation.fullDepositEquivalentRial)} />
               <Row label="حداکثر واجد شرایط" value={formatRial(allocation.maximumEligibleLoanRial)} />
               <Row label="مبلغ تأییدشده بانک" value={formatRial(allocation.bankApprovedLoanRial)} />
               <Row label="آورده مورد نیاز مستأجر" value={formatRial(allocation.tenantContributionRial)} />
               <Text style={styles.body}>این مبلغ، تعهد ثبت‌شده تأمین مالی است و تأیید پرداخت یا مانده حساب نیست.</Text>
-              <Row label="Contract ID" value={allocation.contractId} />
+
             </View>
 
             {approval ? (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Bank approval evidence</Text>
-                <Row label="وضعیت" value={approval.status} />
-                <Row label="Provider" value={approval.provider} />
-                {approval.reasonCode ? <Row label="Reason code" value={approval.reasonCode} /> : null}
+                <Text style={styles.cardTitle}>نتیجه بررسی بانک</Text>
+                <Row label="وضعیت" value={bankApprovalStatusLabel(approval.status)} />
+
+                {approval.reasonCode ? <Text style={styles.body}>برای توضیح علت، با پشتیبانی تماس بگیرید.</Text> : null}
               </View>
             ) : null}
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
-                این نسخه هیچ entitlement عضویت، مبلغ عضویت یا مرحله پرداخت عضویت را جعل نمی‌کند. تا زمانی که backend مدل authoritative برای membership ارائه نکند، از این صفحه به membership ساختگی هدایت نمی‌شوید.
+                طرح‌های عضویت در بخش عضویت حساب قابل بررسی هستند.
               </Text>
             </View>
           </>

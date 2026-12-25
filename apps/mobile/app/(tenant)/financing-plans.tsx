@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { applicationStatusLabel } from "@/api/contractRegistrationData";
 import { AppHeader } from "@/components/AppHeader";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
@@ -26,18 +28,14 @@ function PlanCard({
     >
       <View style={styles.planHeader}>
         <View style={styles.publicBadge}>
-          <Text style={styles.publicBadgeText}>طرح عمومی منتشرشده</Text>
+          <Text style={styles.publicBadgeText}>طرح عمومی</Text>
         </View>
         <Text style={styles.planTitle}>{plan.title}</Text>
       </View>
 
       <View style={styles.row}>
-        <Text selectable style={styles.value}>{plan.bankId}</Text>
-        <Text style={styles.label}>شناسه بانک</Text>
-      </View>
-      <View style={styles.row}>
         <Text selectable style={styles.value}>{plan.version}</Text>
-        <Text style={styles.label}>نسخه دقیق طرح</Text>
+        <Text style={styles.label}>نسخه طرح</Text>
       </View>
       <View style={styles.row}>
         <Text style={styles.value}>{plan.termMonths.toLocaleString("fa-IR")} ماه</Text>
@@ -49,7 +47,7 @@ function PlanCard({
         <Text style={styles.termsText}>{plan.interestTerms}</Text>
       </View>
 
-      <Text style={styles.selectText}>بررسی و انتخاب این نسخه</Text>
+      <Text style={styles.selectText}>بررسی و انتخاب طرح</Text>
     </Pressable>
   );
 }
@@ -121,9 +119,9 @@ export default function FinancingPlansScreen() {
       <AppHeader title="انتخاب طرح تأمین مالی" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.notice}>
-          <Text style={styles.noticeTitle}>فقط طرح‌های authoritative</Text>
+          <Text style={styles.noticeTitle}>طرح‌های تأمین مالی</Text>
           <Text style={styles.noticeText}>
-            این فهرست فقط نسخه‌های Published، Public و ۱۲ماهه‌ای را نشان می‌دهد که backend برای application فعلی قابل انتخاب می‌داند. اپ هیچ بانک، نرخ یا مبلغی را خودش تولید نمی‌کند.
+            طرح‌های قابل انتخاب برای درخواست شما در این بخش نمایش داده می‌شوند.
           </Text>
         </View>
 
@@ -131,14 +129,14 @@ export default function FinancingPlansScreen() {
           <Text style={styles.stateText}>در حال دریافت وضعیت درخواست...</Text>
         ) : null}
         {bootstrapError ? (
-          <Text style={styles.errorText}>دریافت وضعیت درخواست ناموفق بود: {bootstrapError}</Text>
+          <Text style={styles.errorText}>دریافت وضعیت درخواست ناموفق بود. دوباره تلاش کنید.</Text>
         ) : null}
 
         {!bootstrapLoading && !bootstrapError && !application ? (
           <View style={styles.card}>
             <Text style={styles.title}>درخواست اعتباری فعال وجود ندارد</Text>
             <Text style={styles.description}>
-              برای نمایش طرح‌ها باید application واقعی در backend وجود داشته باشد.
+              ابتدا درخواست تأمین مالی خود را ثبت کنید.
             </Text>
           </View>
         ) : null}
@@ -147,21 +145,21 @@ export default function FinancingPlansScreen() {
           <View style={styles.card}>
             <Text style={styles.title}>انتخاب طرح در این وضعیت مجاز نیست</Text>
             <Text style={styles.description}>
-              وضعیت فعلی درخواست: {application.status}. backend فقط در وضعیت PlanSelectionPending فهرست قابل انتخاب را ارائه می‌کند.
+              وضعیت فعلی درخواست: {applicationStatusLabel(application.status)}. هنوز امکان انتخاب طرح وجود ندارد.
             </Text>
           </View>
         ) : null}
 
         {plansLoading ? <Text style={styles.stateText}>در حال دریافت طرح‌ها...</Text> : null}
         {plansError ? (
-          <Text style={styles.errorText}>دریافت طرح‌ها ناموفق بود: {plansError}</Text>
+          <Text style={styles.errorText}>دریافت طرح‌ها ناموفق بود. دوباره تلاش کنید.</Text>
         ) : null}
 
         {!plansLoading && !plansError && plans?.items.length === 0 ? (
           <View style={styles.card}>
-            <Text style={styles.title}>طرح عمومی منتشرشده‌ای در دسترس نیست</Text>
+            <Text style={styles.title}>طرح عمومی‌ای در دسترس نیست</Text>
             <Text style={styles.description}>
-              Draft، Suspended، Retired و طرح‌های سازمانی عمداً در این فهرست نمایش داده نمی‌شوند.
+              در حال حاضر طرح قابل انتخابی برای شما وجود ندارد.
             </Text>
           </View>
         ) : null}

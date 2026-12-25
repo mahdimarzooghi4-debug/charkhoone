@@ -254,7 +254,7 @@ jobs:
       - name: Verify configured rent estimate
         run: node --experimental-strip-types --test tests/rent-estimate.test.mjs
       - name: Verify native OTP callback and session persistence
-        run: node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs tests/mobile-offline-session.test.mjs
+        run: node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs tests/mobile-offline-session.test.mjs tests/mobile-customer-ui.test.mjs
       - name: Verify safe OTP auto-continuation browser behavior
         run: node --test ../../scripts/identity/test-otp-auto-send.mjs
 

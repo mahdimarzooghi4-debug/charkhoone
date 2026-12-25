@@ -53,7 +53,7 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
     <a className={ui.secondary} href="/user/contracts">بازگشت به قراردادها</a>
     <section className={`${cards.contractCard} ${ui.formCard}`}>
       <h2 className={ui.title}>خواندن قرارداد خودنویس</h2>
-      <p>در این مرحله فایل فقط در مرورگر شما خوانده می‌شود و هنوز برای بررسی بانک ارسال نشده است. استخراج متن به معنای تأیید اصالت یا ثبت قرارداد نیست.</p>
+      <p>اطلاعات قرارداد را از فایل اصلی بررسی کنید. فایل هنوز برای بررسی بانک ارسال نشده است.</p>
       <form className={ui.uploadForm} onSubmit={event => void read(event)}>
         <span>فایل PDF اصلی قرارداد</span>
         <div className={ui.filePicker}><input id="live-contract-pdf" name="contractPdf" type="file" accept=".pdf,application/pdf" required disabled={busy}
@@ -80,9 +80,9 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
         <label><input type="radio" name="reviewRole" checked={role === "owner"} onChange={() => setRole("owner")} /> مالک</label>
         <label><input type="radio" name="reviewRole" checked={role === "tenant"} onChange={() => setRole("tenant")} /> مستأجر</label>
       </fieldset>
-      <p role="note">نقش و اطلاعات این فایل صرفاً برای بررسی شماست؛ اتصال قرارداد به حساب نیازمند تطبیق هویت و بررسی رسمی در مرحله بررسی پرونده توسط کارشناس بانک است.</p>
+      <p role="note">نقش خود را انتخاب کنید. قرارداد پس از احراز هویت و بررسی کارشناس بانک ثبت می‌شود.</p>
       {role === "owner" && <a className={styles.backLink} href="/user/contracts">مشاهده قراردادهای ثبت‌شده حساب</a>}
-      {role === "tenant" && <p>در صورت تمایل می‌توانید پیش‌نویس جداگانه درخواست تأمین مالی ایجاد کنید؛ PDF به آن متصل نمی‌شود.</p>}
+      {role === "tenant" && <p>می‌توانید پیش‌نویس درخواست تأمین مالی بسازید؛ فایل قرارداد در این مرحله ذخیره نمی‌شود.</p>}
 
       {tracking ? <>
         <DetailsTable label="وضعیت تطبیق هویت و ثبت قرارداد" rows={[
@@ -98,7 +98,7 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
       {!registration ? <p role="status">وضعیت درخواست در دسترس نیست.</p> : application ? <>
         <DetailsTable label="آخرین درخواست تأمین مالی" rows={[
           {label:"شناسه درخواست",value:<bdi dir="ltr">{application.creditApplicationId}</bdi>},
-          {label:"وضعیت",value:Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت ثبت‌شده: " + application.status},
+          {label:"وضعیت",value:Object.hasOwn(labels, application.status) ? labels[application.status] : "وضعیت نامشخص"},
           {label:"آخرین تغییر",value:faDate(application.updatedAtUtc)}
         ]}/>
         {(application.status === "ExternalChecksPending" || application.status === "ExternalCheckIndeterminate") && <a className={styles.backLink} href="/user/contracts/register/credit-verification">اعتبارسنجی و کد تأیید شرکت</a>}
@@ -108,7 +108,7 @@ export function LiveRegisterContract({ registration, tracking }: { registration:
         <button type="submit" className={styles.primaryAction} disabled={pending}>{pending ? "در حال ثبت…" : "ایجاد پیش‌نویس درخواست تأمین مالی"}</button>
       </form>}
       {state.message && <p role={state.ok ? "status" : "alert"}>{state.message}</p>}
-      <p className={ui.notice} role="note">بررسی رسمی خودنویس توسط کارشناس بانک در مرحله بررسی پرونده انجام می‌شود. ثبت قطعی قرارداد نیازمند بررسی رسمی و تطبیق معتبر شماره موبایل و کد ملی است. در این مرحله هیچ استعلام یا درخواست نهایی ارسال نمی‌شود.</p>
+      <p className={ui.notice} role="note">ثبت قطعی پس از تطبیق شماره موبایل و کد ملی و بررسی رسمی خودنویس توسط کارشناس بانک انجام می‌شود. فعلاً هیچ درخواست نهایی ارسال نمی‌شود.</p>
     </section>
   </>;
 }

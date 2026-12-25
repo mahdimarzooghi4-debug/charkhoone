@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
+import { applicationStatusLabel, bankApprovalStatusLabel } from "@/api/contractRegistrationData";
 import { AppHeader } from "@/components/AppHeader";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { formatRial } from "@/api/mobileApi";
@@ -47,12 +49,12 @@ export default function FinancingUnderReviewScreen() {
     <SafeAreaView style={styles.safe}>
       <AppHeader title="وضعیت درخواست" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {loading ? <Text style={styles.stateText}>در حال دریافت وضعیت persisted درخواست...</Text> : null}
+        {loading ? <Text style={styles.stateText}>در حال دریافت وضعیت درخواست…</Text> : null}
 
         {error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>دریافت وضعیت درخواست ناموفق بود</Text>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>لطفاً دوباره تلاش کنید.</Text>
           </View>
         ) : null}
 
@@ -60,7 +62,7 @@ export default function FinancingUnderReviewScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>درخواست اعتباری ثبت‌شده‌ای وجود ندارد</Text>
             <Text style={styles.body}>
-              این صفحه هیچ وضعیت نمونه‌ای تولید نمی‌کند. برای نمایش وضعیت باید application واقعی در backend موجود باشد.
+              ابتدا درخواست تأمین مالی خود را ثبت کنید.
             </Text>
           </View>
         ) : null}
@@ -68,46 +70,46 @@ export default function FinancingUnderReviewScreen() {
         {application ? (
           <>
             <View style={styles.hero}>
-              <Text style={styles.heroLabel}>وضعیت authoritative</Text>
-              <Text selectable style={styles.heroStatus}>{application.status}</Text>
+              <Text style={styles.heroLabel}>وضعیت درخواست</Text>
+              <Text selectable style={styles.heroStatus}>{applicationStatusLabel(application.status)}</Text>
               <Text style={styles.heroNote}>آخرین به‌روزرسانی: {formatUpdated(application.updatedAtUtc)}</Text>
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>درخواست</Text>
-              <Row label="Application ID" value={application.creditApplicationId} />
+
               {plan ? (
                 <>
                   <Row label="طرح انتخاب‌شده" value={plan.title} />
-                  <Row label="شناسه بانک" value={plan.bankId} />
+
                   <Row label="نسخه طرح" value={plan.version} />
                   <Row label="مدت" value={`${plan.termMonths.toLocaleString("fa-IR")} ماه`} />
                 </>
               ) : (
-                <Text style={styles.body}>برای این application هنوز plan persisted قابل نمایش نیست.</Text>
+                <Text style={styles.body}>هنوز طرحی انتخاب نشده است.</Text>
               )}
             </View>
 
             {approval ? (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Bank approval evidence</Text>
-                <Row label="وضعیت" value={approval.status} />
-                <Row label="Provider" value={approval.provider} />
+                <Text style={styles.cardTitle}>نتیجه بررسی بانک</Text>
+                <Row label="وضعیت" value={bankApprovalStatusLabel(approval.status)} />
+
                 <Row label="حداکثر واجد شرایط" value={formatRial(approval.maximumEligibleLoanRial)} />
                 {approval.approvedLoanRial ? (
                   <Row label="مبلغ تأییدشده بانک" value={formatRial(approval.approvedLoanRial)} />
                 ) : null}
-                {approval.reasonCode ? <Row label="Reason code" value={approval.reasonCode} /> : null}
+                {approval.reasonCode ? <Text style={styles.body}>برای توضیح علت، با پشتیبانی تماس بگیرید.</Text> : null}
               </View>
             ) : null}
 
             {allocation ? (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Funding allocation persisted</Text>
-                <Row label="Full deposit equivalent" value={formatRial(allocation.fullDepositEquivalentRial)} />
-                <Row label="Bank approved" value={formatRial(allocation.bankApprovedLoanRial)} />
-                <Row label="Tenant contribution" value={formatRial(allocation.tenantContributionRial)} />
-                <Row label="Contract ID" value={allocation.contractId} />
+                <Text style={styles.cardTitle}>جزئیات تأمین مالی</Text>
+                <Row label="معادل رهن کامل" value={formatRial(allocation.fullDepositEquivalentRial)} />
+                <Row label="مبلغ تأییدشده بانک" value={formatRial(allocation.bankApprovedLoanRial)} />
+                <Row label="آورده مستأجر" value={formatRial(allocation.tenantContributionRial)} />
+
               </View>
             ) : null}
 
@@ -116,7 +118,7 @@ export default function FinancingUnderReviewScreen() {
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
-                اپ فقط state و evidence ذخیره‌شده را نمایش می‌دهد و هیچ نتیجه بانک، مبلغ یا مرحله بعدی را حدس نمی‌زند.
+                برای پیگیری، وضعیت درخواست خود را در همین بخش بررسی کنید.
               </Text>
             </View>
           </>

@@ -56,6 +56,15 @@ export function applicationStatusLabel(status: string) {
     case "Rejected": return "رد شده";
     case "Withdrawn": return "انصراف داده شده";
     case "Expired": return "منقضی شده";
-    default: return "وضعیت ثبت‌شده: " + status;
+    default: return "وضعیت نامشخص";
+  }
+}
+
+export function bankApprovalStatusLabel(status: string) {
+  switch(status) {
+    case "Approved": return "تأیید شده";
+    case "Declined": return "رد شده";
+    case "Indeterminate": return "نتیجه نامشخص";
+    default: return "وضعیت نامشخص";
   }
 }

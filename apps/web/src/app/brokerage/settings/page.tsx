@@ -61,7 +61,7 @@ export default function BrokerageSettingsPage() {
           <div className="brokerage-settings__connection-footer">
             <div className="brokerage-settings__connection-actions">
               <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/sync-errors">نمونهٔ خطاهای تطبیق</Link>
-              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/api-connection">وضعیت API</Link>
+              <Link className="brokerage-settings__button brokerage-settings__button--secondary" href="/brokerage/settings/api-connection">وضعیت اتصال</Link>
             </div>
             <p className="brokerage-settings__note brokerage-settings__note--wide">سود واقعی فقط از سیستم کارگزاری دریافت می‌شود و قابل ورود دستی نیست.</p>
           </div>

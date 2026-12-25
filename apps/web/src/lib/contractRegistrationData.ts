@@ -56,6 +56,6 @@ export function applicationStatusLabel(status: string) {
     case "Rejected": return "رد شده";
     case "Withdrawn": return "انصراف داده شده";
     case "Expired": return "منقضی شده";
-    default: return "وضعیت ثبت‌شده: " + status;
+    default: return "وضعیت نامشخص";
   }
 }

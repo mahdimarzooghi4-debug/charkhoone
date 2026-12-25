@@ -236,7 +236,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       }
       // Each login attempt has a fresh state and PKCE verifier.
       const request = new AuthSession.AuthRequest(authRequestConfig);
-      const result = await request.promptAsync(discovery);
+      const result = await request.promptAsync(discovery, { toolbarColor: "#0D3B36", showTitle: false, enableDefaultShareMenuItem: false });
       if (result.type === "success") setStatus("loading");
       const outcome = await completeMobileAuthorization({
         result,

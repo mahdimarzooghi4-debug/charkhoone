@@ -24,9 +24,9 @@ export default function UnavailableSettings({ path, detail = false }: { path: Sp
   return <section className="admin-settings" dir="rtl">
     <header className="admin-settings__header"><h1>تنظیمات {title[path]}</h1></header>
     <SettingsTabs activePath={path}/>
-    <p className="admin-settings__availability" role="note">منبع عملیاتی این کنترل‌ها هنوز متصل نیست. اطلاعات نمونه یا نتیجه ساختگی نمایش داده نمی‌شود.</p>
+    <p className="admin-settings__availability" role="note">این بخش هنوز در دسترس نیست.</p>
     {sections[path].map(label => <section className="admin-settings__panel" key={label}>
-      <div className="admin-settings__panel-heading"><h2>{label}</h2><p>تا زمان اتصال سرویس معتبر، تغییر یا انتشار امکان‌پذیر نیست.</p></div>
+      <div className="admin-settings__panel-heading"><h2>{label}</h2><p>در حال حاضر امکان ویرایش یا انتشار وجود ندارد.</p></div>
       <button className="admin-settings__secondary" type="button" disabled>در دسترس نیست</button>
     </section>)}
     {detail ? <Link className="admin-settings__secondary" href={path}>بازگشت به {title[path]}</Link> : null}

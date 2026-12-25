@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { applicationStatusLabel } from "@/api/contractRegistrationData";
+import { contractLifecycleLabel } from "@/api/contractFundingData";
+import { financialStatusLabel } from "@/api/financialActivityData";
 import type { MobileBootstrapResponse } from "@/api/mobileApi";
 import { FigmaSvg } from "@/components/FigmaSvg";
 import { figmaAssets } from "@/figmaAssets";
@@ -12,9 +15,9 @@ export function noticesFromBootstrap(data: MobileBootstrapResponse | null): Noti
   if (!data) return [];
   const notices: Notice[] = [];
   const application = data.latestCreditApplication;
-  if (application) notices.push({ id: `application:${application.creditApplicationId}:${application.status}:${application.updatedAtUtc}`, title: "وضعیت درخواست تأمین مالی", detail: `وضعیت فعلی: ${application.status}`, date: application.updatedAtUtc });
-  for (const contract of data.contracts) notices.push({ id: `contract:${contract.contractId}:${contract.status}:${contract.updatedAtUtc}`, title: "وضعیت قرارداد", detail: `وضعیت فعلی: ${contract.status}`, date: contract.updatedAtUtc });
-  for (const payment of data.payments) notices.push({ id: `payment:${payment.paymentInstructionId}:${payment.status}:${payment.updatedAtUtc}`, title: "وضعیت پرداخت", detail: `وضعیت فعلی: ${payment.status} • ماه ${payment.contractMonthNumber.toLocaleString("fa-IR")}`, date: payment.updatedAtUtc });
+  if (application) notices.push({ id: `application:${application.creditApplicationId}:${application.status}:${application.updatedAtUtc}`, title: "وضعیت درخواست تأمین مالی", detail: `وضعیت فعلی: ${applicationStatusLabel(application.status)}`, date: application.updatedAtUtc });
+  for (const contract of data.contracts) notices.push({ id: `contract:${contract.contractId}:${contract.status}:${contract.updatedAtUtc}`, title: "وضعیت قرارداد", detail: `وضعیت فعلی: ${contractLifecycleLabel(contract.status)}`, date: contract.updatedAtUtc });
+  for (const payment of data.payments) notices.push({ id: `payment:${payment.paymentInstructionId}:${payment.status}:${payment.updatedAtUtc}`, title: "وضعیت پرداخت", detail: `وضعیت فعلی: ${financialStatusLabel(payment.status)} • ماه ${payment.contractMonthNumber.toLocaleString("fa-IR")}`, date: payment.updatedAtUtc });
   return notices.sort((a, b) => b.date.localeCompare(a.date));
 }
 
@@ -73,7 +76,6 @@ export function MobileNotifications({ data, preview = false, previewNotices = []
             : notices.map(item => <View key={item.id} style={styles.item}><Text style={styles.itemTitle}>{item.title}</Text><Text style={styles.detail}>{item.detail}</Text><Text style={styles.date}>{preview ? item.date : new Date(item.date).toLocaleString("fa-IR")}</Text></View>)}
         </ScrollView>
         {unread > 0 && <Pressable accessibilityRole="button" onPress={markRead} style={styles.readButton}><Text style={styles.readText}>علامت‌گذاری همه به‌عنوان خوانده‌شده</Text></Pressable>}
-        {!preview && <Text style={styles.hint}>این فهرست از وضعیت فعلی درخواست، قرارداد و پرداخت حساب شما ساخته می‌شود. اعلان فوری و پوش هنوز فعال نیست.</Text>}
       </View></View>
     </Modal>
   </>;

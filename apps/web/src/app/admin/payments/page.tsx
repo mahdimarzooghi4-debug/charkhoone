@@ -87,11 +87,6 @@ function FailureState({ error }: { error: unknown }) {
           ? "برای مشاهده پرداخت‌ها، ورود معتبر و مجوز دسترسی لازم است."
           : "ارتباط با سرویس پرداخت‌ها برقرار نیست. دوباره تلاش کنید."}
       </p>
-      <small>
-        {pilotError
-          ? `کد: ${pilotError.code} • HTTP ${pilotError.status}`
-          : "کد: pilot_payment_web_unexpected_error"}
-      </small>
       {needsAuthentication ? <Link href="/admin/login">ورود به پنل مدیریت</Link> : null}
     </section>
   );
