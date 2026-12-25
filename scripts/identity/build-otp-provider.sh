@@ -17,7 +17,7 @@ javac --release 21 -classpath "$classpath" -d "$work" \
   "$root"/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/*.java
 printf '%s\n' 'ir.charkhoone.identity.OtpLoginAuthenticator' \
   > "$work/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
-printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' \
+printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' 'ir.charkhoone.identity.NativeOtpResource$Factory' \
   > "$work/META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory"
 printf '%s\n' 'ir.charkhoone.identity.ManagedUpdatePassword' \
   > "$work/META-INF/services/org.keycloak.authentication.RequiredActionFactory"

@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planMode, getCustomerPublicPlans, exactAvailablePlans, getCustomerProperties, filterCustomerContracts, selectCustomerContract } from "../src/api/customerBrowse.ts";
+const id="12345678-aaaa-aaaa-aaaa-123456789abc", other="12345678-bbbb-bbbb-bbbb-123456789abc", app="12345678-cccc-cccc-cccc-123456789abc";
+const plan={planId:id,version:"v1",bankId:"BankA",title:"Published Plan",interestTerms:"Exact persisted conditions",termMonths:12};
+const updatedAtUtc="2026-12-25T00:00:00Z";
+const bootstrap=(status,selectedPlan=null)=>({latestCreditApplication:{creditApplicationId:app,status,updatedAtUtc,selectedPlan}});
+test("public browse before application, selectable only at exact stage, exact selected version even if absent from catalogue",async()=>{
+  assert.deepEqual(planMode({latestCreditApplication:null}),{kind:"browse"});
+  assert.deepEqual(planMode(bootstrap("Draft")),{kind:"browse"});
+  assert.deepEqual(planMode(bootstrap("PlanSelectionPending")),{kind:"select",applicationId:app});
+  assert.deepEqual(planMode(bootstrap("PropertyContractPending",plan)),{kind:"selected",plan});
+  for(const bad of [{},bootstrap("PropertyContractPending",{...plan,termMonths:24})]) assert.throws(()=>planMode(bad));
+  const seen=[];
+  assert.deepEqual(await getCustomerPublicPlans(async(path,init)=>{seen.push([path,init.cache]);return [plan];}),[plan]);
+  assert.deepEqual(seen,[["/api/v1/customer/loan-plans","no-store"]]);
+  await assert.rejects(getCustomerPublicPlans(async()=>[plan,plan]));
+  const result={creditApplicationId:app,applicationStatus:"PlanSelectionPending",items:[plan]};
+  assert.deepEqual(exactAvailablePlans(result,app),[plan]);
+  assert.throws(()=>exactAvailablePlans(result,other));
+  assert.throws(()=>exactAvailablePlans({...result,applicationStatus:"Draft"},app));
+});
+test("property pagination validates exact page, distinct property IDs and trusted roles",async()=>{
+  const item={propertyId:id,contractId:other,role:"Tenant",status:"Active",updatedAtUtc};
+  const result={page:2,pageSize:20,hasMore:false,items:[item]};
+  assert.deepEqual(await getCustomerProperties(async(path,init)=>{assert.equal(path,"/api/v1/customer/properties?page=2");assert.equal(init.cache,"no-store");return result;},2),result);
+  await assert.rejects(getCustomerProperties(async()=>result,1));
+  await assert.rejects(getCustomerProperties(async()=>({...result,items:[item,item]}),2));
+  await assert.rejects(getCustomerProperties(async()=>({...result,items:[{...item,role:"Admin"}]}),2));
+  await assert.rejects(getCustomerProperties(async()=>result,0));
+});
+test("role and status filters combine without changing persisted terms or granting deep-link access",()=>{
+  const tenant={contractId:id,role:"Tenant",status:"Active",monthlyRentRial:"9007199254740993000",terms:{cashDepositRial:"1234567890123456789"}};
+  const owner={contractId:other,role:"Owner",status:"Cancelled",terms:null};
+  const items=[tenant,owner];
+  assert.deepEqual(filterCustomerContracts(items,"Tenant","Active"),[tenant]);
+  assert.deepEqual(filterCustomerContracts(items,"Tenant","Other"),[]);
+  assert.deepEqual(filterCustomerContracts(items,"all","Other"),[owner]);
+  assert.equal(selectCustomerContract(items,id,"Tenant"),tenant);
+  assert.equal(selectCustomerContract(items,other,"Tenant"),null);
+  assert.equal(selectCustomerContract(items,[id],"Tenant"),null);
+  assert.equal(selectCustomerContract(items,app,"Tenant"),null);
+  assert.equal(selectCustomerContract(items,"","Tenant"),null);
+});

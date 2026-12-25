@@ -1,5 +1,6 @@
 import { useRouter, useSegments } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { colors, fonts, radii } from "@/theme";
@@ -126,10 +127,10 @@ export function LegalDocumentScreen({ document }: { document: LegalDocumentKind 
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <BrandLogo variant="header" />
         <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={goBack} hitSlop={12}>
           <Text style={styles.back}>بازگشت</Text>
         </Pressable>
+        <BrandLogo variant="header" />
       </View>
       <ScrollView
         style={styles.scroll}
@@ -164,6 +165,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 8,
     flexDirection: "row",
+    direction: "ltr",
     alignItems: "center",
     justifyContent: "space-between",
   },

@@ -76,7 +76,7 @@ async function LiveCalculator({query}: {query: Record<string,string|string[]|und
         <button type="submit" className="admin-settings__primary">اجرای تست</button>
       </form>
     </section>
-    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>محدوده و ضریب تبدیل</h2><p>مبالغ به ریال و ضریب به صورت اعشاری (۰٫۰۳ یعنی ۳ درصد). این تنظیمات فعلاً فقط در آزمون مدیریتی اعمال می‌شوند؛ قراردادهای موجود تغییر نمی‌کنند.</p></div>
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>محدوده و ضریب تبدیل</h2><p>مبالغ به ریال و ضریب به صورت اعشاری (۰٫۰۳ یعنی ۳ درصد). این تنظیمات برای آزمون مدیریتی و برآوردهای عمومی و مشتری در زمان فعال بودن تنظیمات پلتفرم استفاده می‌شوند؛ قراردادهای موجود و تأیید وام بانک تغییر نمی‌کنند.</p></div>
       {query.result==="saved"?<p role="status">تنظیمات ذخیره شد.</p>:query.result==="error"?<p role="alert">ذخیره تأیید نشد.</p>:null}
       {policy?<form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="calculator"/><input type="hidden" name="revision" value={policy.revision}/><div className="admin-settings__fields">
         <label><span>حداقل ودیعه (ریال)</span><input name="minDepositRial" type="number" min={0} max={1e15} required defaultValue={policy.value.minDepositRial}/></label>

@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from "react";
-import { Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, View, type TextStyle, type ViewStyle } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { useRouter } from "expo-router";
 import { FigmaSvg } from "@/components/FigmaSvg";
 import { ownerAssets } from "@/ownerAssets";

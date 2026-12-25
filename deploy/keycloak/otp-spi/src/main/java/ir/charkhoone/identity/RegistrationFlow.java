@@ -28,6 +28,7 @@ final class RegistrationFlow {
 
     private static void show(AuthenticationFlowContext c, String phase, String message, boolean autoSend) {
         c.getAuthenticationSession().setAuthNote(RegistrationSession.PHASE, phase);
+        if (NativeOtpResource.nativeSession(c)) { c.challenge(NativeOtpResource.prompt("registration-" + phase, message)); return; }
         c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", "registration-" + phase)
                 .setAttribute("otpAutoSend", autoSend).setAttribute("otpMessage", message).createForm("charkhoone-otp-login.ftl"));
     }

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import * as ImagePicker from "expo-image-picker";
 import { colors, fonts } from "@/theme";
 import { useMockPreview } from "./MockPreviewProvider";

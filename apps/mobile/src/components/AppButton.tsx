@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from "react";
-import { Pressable, StyleSheet, Text, type PressableProps, type TextStyle } from "react-native";
+import { Pressable, StyleSheet, type PressableProps, type TextStyle } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { colors, fonts, radii } from "@/theme";
 
 type AppButtonProps = PropsWithChildren<PressableProps & { variant?: "light" | "primary" | "outline"; labelStyle?: TextStyle }>;

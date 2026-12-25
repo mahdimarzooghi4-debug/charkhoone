@@ -1,5 +1,6 @@
 import { useRouter, useSegments } from "expo-router";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { colors, fonts } from "@/theme";
 
 export function LegalText() {

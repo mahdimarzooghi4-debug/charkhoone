@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { requestPartnerStaffNominations, staffNominationPage } from "../src/lib/partnerStaffNominations.ts";
+
+const P="11111111-1111-4111-8111-111111111111";
+const OTHER="88888888-8888-4888-8888-888888888888";
+const ID="22222222-2222-4222-8222-222222222222";
+const USER="33333333-3333-4333-8333-333333333333";
+const date="2026-12-24T00:00:00Z";
+const row={id:ID,partnerId:P,userId:USER,nominatedAtUtc:date,cancelledAtUtc:null};
+const context={enabled:true,authorization:"Bearer fixture.token",apiBaseUrl:"https://api.example.test",browserOrigin:"https://web.example.test",configuredBrowserOrigin:"https://web.example.test",allowLocalHttp:false};
+const response=payload=>new Response(JSON.stringify(payload),{headers:{"content-type":"application/json"}});
+const list={type:"list",page:1};
+const nominate={type:"nominate",nominationId:ID,userId:USER};
+const cancel={type:"cancel",nominationId:ID};
+const page=(items=[row])=>({items,page:1,pageSize:25,hasMore:false});
+function fixture(handler){let calls=[];return {calls,fetch:async(target,init)=>{calls.push({target:String(target),init});return handler(target,init);}};}
+
+test("reads only the explicitly scoped partner namespace, with real Bearer forwarding and bounded pagination",async()=>{
+  for(const [kind,resource] of [["bank","banks"],["organization","organizations"]]){
+    const f=fixture(()=>response(page()));
+    const result=await requestPartnerStaffNominations(context,kind,P,list,f.fetch);
+    assert.deepEqual(result,{type:"list",page:page()});
+    assert.equal(f.calls.length,1);
+    const [{target,init}]=f.calls;
+    assert.equal(target,"https://api.example.test/api/v1/partners/"+resource+"/"+P+"/staff-nominations?page=1&pageSize=25");
+    assert.equal(init.headers.authorization,context.authorization);
+    assert.equal(init.cache,"no-store");assert.equal(init.redirect,"error");assert.equal(init.method,"GET");
+  }
+  assert.equal(staffNominationPage("10000"),10000);assert.equal(staffNominationPage("10001"),1);assert.equal(staffNominationPage(["2","3"]),1);
+});
+
+test("disabled, malformed, missing or cross-origin mutation inputs never reach the API",async()=>{
+  const f=fixture(()=>assert.fail("must not fetch"));
+  for(const c of [
+    {...context,enabled:false},{...context,authorization:null},{...context,authorization:"Basic foo"},
+    {...context,apiBaseUrl:"http://internal"},{...context,apiBaseUrl:"https://api.example.test/path"},
+    {...context,apiBaseUrl:"https://user@api.example.test"},{...context,apiBaseUrl:"https://api.example.test?x=1"},
+  ]) assert.equal(await requestPartnerStaffNominations(c,"bank",P,list,f.fetch),null);
+  for(const c of [
+    {...context,browserOrigin:null},{...context,browserOrigin:"https://attacker.test"},
+    {...context,configuredBrowserOrigin:"https://web.example.test/path"},
+    {...context,configuredBrowserOrigin:"https://web.example.test/"},
+  ]) assert.equal(await requestPartnerStaffNominations(c,"bank",P,nominate,f.fetch),null);
+  for(const [kind,id,operation] of [["brokerage",P,list],["bank","../admin",list],["bank",P,{type:"list",page:10001}],
+    ["bank",P,{...nominate,userId:"00000000-0000-0000-0000-000000000000"}],["bank",P,{...cancel,nominationId:"bad"}]])
+    assert.equal(await requestPartnerStaffNominations(context,kind,id,operation,f.fetch),null);
+  assert.equal(f.calls.length,0);
+});
+
+test("mutation requests use only existing idempotent nomination and empty-body cancellation contracts",async()=>{
+  const f=fixture((target,init)=>response(init.method==="POST"?{...row,cancelledAtUtc:date}:row));
+  assert.deepEqual(await requestPartnerStaffNominations(context,"bank",P,nominate,f.fetch),{type:"nominate",entry:row});
+  assert.deepEqual(await requestPartnerStaffNominations(context,"bank",P,nominate,f.fetch),{type:"nominate",entry:row});
+  assert.equal(f.calls[0].target,f.calls[1].target);assert.equal(f.calls[0].init.body,JSON.stringify({userId:USER}));
+  assert.equal(f.calls[0].init.method,"PUT");assert.match(f.calls[0].target,new RegExp("/staff-nominations/"+ID+"$"));
+  assert.deepEqual(await requestPartnerStaffNominations(context,"organization",P,cancel,f.fetch),{type:"cancel",entry:{...row,cancelledAtUtc:date}});
+  assert.equal(f.calls[2].init.method,"POST");assert.equal(f.calls[2].init.body,undefined);assert.equal(f.calls[2].init.headers["content-type"],undefined);
+  assert.equal(f.calls[2].target,"https://api.example.test/api/v1/partners/organizations/"+P+"/staff-nominations/"+ID+"/cancel");
+});
+
+test("denied, unavailable, wrong-partner, cancelled-list, malformed and duplicate records fail closed",async()=>{
+  for(const payload of [page([{...row,partnerId:OTHER}]),page([{...row,cancelledAtUtc:date}]),page([row,row]),{...page(),page:2},{...page(),hasMore:"yes"}]){
+    const f=fixture(()=>response(payload));
+    assert.equal(await requestPartnerStaffNominations(context,"bank",P,list,f.fetch),null);
+  }
+  for(const status of [401,403,404,409,429,503]) {
+    const f=fixture(()=>new Response("{}",{status}));
+    assert.equal(await requestPartnerStaffNominations(context,"bank",P,list,f.fetch),null);
+    assert.equal(await requestPartnerStaffNominations(context,"bank",P,nominate,f.fetch),null);
+  }
+  for(const payload of [{...row,partnerId:OTHER},{...row,id:OTHER},{...row,userId:OTHER},{...row,cancelledAtUtc:date}]){
+    const f=fixture(()=>response(payload));
+    assert.equal(await requestPartnerStaffNominations(context,"bank",P,nominate,f.fetch),null);
+  }
+  assert.equal(await requestPartnerStaffNominations(context,"bank",P,cancel,fixture(()=>response(row)).fetch),null);
+  assert.equal(await requestPartnerStaffNominations(context,"bank",P,list,async()=>{throw Error("network");}),null);
+});

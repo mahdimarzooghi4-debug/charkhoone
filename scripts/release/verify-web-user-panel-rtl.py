@@ -67,7 +67,10 @@ require(live_tabs.count("<UserPanelSidebar live ") == 3 and
         "readCustomerDashboard()" in live_tabs and
         "demo=tenant" not in live_tabs and
         '"/api/v1/mobile/account"' in live_tabs and
-        '"/api/v1/mobile/account/identity-status"' in live_tabs and
+        '"/api/v1/mobile/account/national-id"' in live_tabs and
+        '<AccountNationalIdForm' in live_tabs and '<AccountPhotoForm' in live_tabs and
+        '"/api/v1/mobile/account/photo"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
+        '"/api/v1/mobile/account/national-id"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts") and
         '"/api/v1/mobile/account/name"' in read(ROOT / "apps/web/src/app/customer-panel/[section]/actions.ts"),
         "shared owner/tenant tabs must use authoritative account and contract endpoints")
 require('NextResponse.next()' in route_guard and 'NextResponse.rewrite' not in route_guard and

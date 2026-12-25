@@ -1,0 +1,20 @@
+# Native customer release candidate — 2026-12-25
+
+Base: the deployed UI candidate 278d2ba8. The mobile app is React Native; the web customer and partner portals remain independent.
+
+## Customer behavior
+
+- Direct first-party mobile login/registration UI uses the existing Keycloak OTP-only authenticator, server-to-server bridge, verified phone registry, PostgreSQL challenge store, and SMS transport. The authorization endpoint still validates client policy, exact redirect, scopes, and S256 PKCE; the standard token endpoint exchanges the resulting one-use code. No new OTP database or sender, password grant, embedded browser, impersonation, or mobile service secret.
+- The separate authorization-challenge transport is restricted to the exact public customer-mobile client with its one required OTP execution. It provides only an opaque one-use continuation capability and a presentation step; no issuer session/evidence IDs. A native request never follows a redirect; no silent retry after uncertain network outcome. The candidate builds with native mode on; the production issuer feature flag remains off until explicit activation. Browser/web OTP is unchanged.
+- The design is a first-party challenge adapter inspired by the current IETF FiPA Internet-Draft, not a claim of standards certification. Public clients are not cryptographically identifiable by client ID alone; security review must consider phishing/impersonation, app signing and platform attestation availability. Validate exact provider/realm, scoped role configuration, rate limits, HTTPS, one-use capabilities, code/PKCE exchange, persistence/revocation, and unauthorized routes before activation.
+- Persian display numbers, independently navigated tabs, legal header back-left/brand-right, and user-facing labels without implementation copy.
+- Calculator uses the existing full live public financing estimate API, configured limits, exact grades and both tenant/owner outputs; an estimate is never a credit result.
+- Browse real published loan plans before applying, list owned properties, exact selected plan readback, both roles' owned terms and contract filters. Contract registration opens the local PDF reader after role selection, preserves 13 digit tracking code and page provenance; tenant draft is persisted only through the existing consent-bound endpoint. No owner draft endpoint, PDF persistence or real Khodnevis verification is claimed.
+- Name/photo/national ID only in account editor; photo upload limit 500,000 bytes across native, web, and server. National ID is validated structurally, stored in separate encrypted DB row, and read back masked. Saving an ID never initiates a paid inquiry or proves identity. See `docs/customer-profile-national-id.md` for migration, grants and encryption-key custody.
+- Credit assessment uses the provider's own SMS challenge, distinct from login. The user has clarified that Charkhoone pays the inquiry cost, not the tenant. The credit provider OTP endpoint is still unconnected; controls remain disabled, with truthful localized copy. Existing applicant consent is for the inquiry, not a customer payment; no charge or result is generated.
+
+## Release boundaries
+
+Do not merge or deploy without operator approval. Do not change the Moon service, existing active sessions, OTP role IDs or existing database rows. The new API migration is additive and requires the exact API runtime role grant and stable independent encryption key; never print any key. Verify both old and new browser/mobile clients, negative/foreign-account access, production health, and a real Android device test before any public release. The candidate APK continues to be privately tested, not a public production-signed release.
+
+Official Khodnevis/provider identity, credit service send/verify/result, membership checkout, payment initiation, financial partner operations, notification delivery, and native export parity remain dependent on actual integration contracts or missing authorized endpoints. Do not substitute fixtures, invent a rank, initiate an inquiry, charge a user, mark a payment or contract confirmed, or claim provider availability.

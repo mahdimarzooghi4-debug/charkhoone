@@ -13,7 +13,12 @@ export function OrganizationShell({ children }: Readonly<{ children: React.React
 
   return (
     <div className="org-shell">
-      <main className="org-shell__main">{children}</main>
+      <main className="org-shell__main">
+        <p role="note" dir="rtl" style={{margin:0,padding:"8px 16px",background:"#eef7f4",color:"#174940"}}>
+          پیش‌نمایش سازمان: همهٔ داده‌ها نمونه‌اند؛ هیچ معرفی، همگام‌سازی، پرداخت یا دسترسی واقعی ایجاد نمی‌شود.
+        </p>
+        {children}
+      </main>
       <OrganizationSidebar />
     </div>
   );

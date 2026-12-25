@@ -13,7 +13,7 @@ export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
 type CustomerEndpoint = `/api/v1/customer/properties?page=${number}` | "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
-  "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" |
+  "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" | "/api/v1/mobile/account/photo" | "/api/v1/mobile/account/national-id" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
   `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}${string}` |
   `/api/v1/customer/contracts/${string}/funding-status` | `/api/v1/customer/contracts/${string}/normal-settlement-status` | `/api/v1/customer/contracts/${string}/financial-lifecycle` | `/api/v1/customer/contracts/${string}/monthly-progress` | `/api/v1/customer/contracts/${string}/final-confirmation` |

@@ -166,6 +166,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         clear(c);
         if (c.getAuthenticationSession() != null && c.getAuthenticationSession().getClient() != null &&
                 OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())) {
+            if (NativeOtpResource.nativeSession(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, NativeOtpResource.prompt("error", "")); return; }
             c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, c.form()
                     .setAttribute("otpCustomer", true).setAttribute("otpPhase", "error")
                     .createForm("charkhoone-otp-login.ftl"));
@@ -177,6 +178,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
 
     private void show(AuthenticationFlowContext c, String phase, String message, boolean autoSend) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
+        if (NativeOtpResource.nativeSession(c)) { c.challenge(NativeOtpResource.prompt(phase, message)); return; }
         c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
                 .setAttribute("otpAutoSend", autoSend)
                 .setAttribute("recoveryEnabled", "phone".equals(phase) && !customerOtpOnly(c.getAuthenticationSession().getClient().getClientId()) &&

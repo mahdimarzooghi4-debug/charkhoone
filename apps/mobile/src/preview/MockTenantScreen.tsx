@@ -1,4 +1,5 @@
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, SafeAreaView, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { colors, fonts, radii } from "@/theme";

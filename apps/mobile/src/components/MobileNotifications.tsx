@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import * as SecureStore from "expo-secure-store";
 import { applicationStatusLabel } from "@/api/contractRegistrationData";
 import { contractLifecycleLabel } from "@/api/contractFundingData";

@@ -23,7 +23,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/properties?page=1"){status=200;payload={page:1,pageSize:20,hasMore:false,items:[]};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/contract-registration"){status=200;payload={application:null,identityVerified:false,phoneVerified:true,canCreateDraft:true,canVerifyIdentity:false,canLookupContract:false,registrationStatus:"NoApplication",contractId:null};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account"){status=200;payload={preferredName:null};}
-    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account/identity-status"){status=200;payload={verified:false};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account/national-id"){status=200;payload={saved:true,nationalIdMasked:"••••••7891",verified:false,canSave:true};}
     if(auth==="Bearer fixture.rows"&&request.url==="/api/v1/mobile/bootstrap"){
       status=200;payload={userId:"11111111-1111-4111-8111-111111111111",latestCreditApplication:null, payments:[],contracts:[
         {contractId:tenantId,role:"Tenant",status:"Active",monthlyRentRial:"1000",updatedAtUtc:stamp,terms:null},
@@ -83,6 +83,9 @@ test("built customer home uses gateway header, distinguishes failures, and never
       if(path==="/user/account") {
         assert(html.includes('href="/terms?from=account"'));
         assert(html.includes('href="/privacy?from=account"'));
+        assert(html.includes('name="nationalId"')&&html.includes('name="photo"')&&html.includes('name="preferredName"'));
+        assert(html.includes('••••••۷۸۹۱')&&html.includes('هنوز تأیید نشده'));
+        assert(!html.includes('خلاصه حساب')&&!html.includes('اعلان‌های حساب')&&!html.includes('طرح‌ها و عضویت‌های من'));
       }
       if(path==="/user/contracts/register") {
         assert(html.includes('aria-label="وضعیت تطبیق هویت و ثبت قرارداد"'));

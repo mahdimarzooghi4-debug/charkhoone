@@ -1,22 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
-import { getPhoneNationalIdentityStatus, type PhoneNationalIdentityStatus } from "@/api/mobileApi";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { activateMobileAccount, getCustomerNationalId, saveCustomerNationalId } from "@/api/mobileApi";
+import { normalizeNationalId, type CustomerNationalIdProfile } from "@/api/nationalIdData";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { PrimaryNavigation } from "@/components/PrimaryNavigation";
-import { applicationStatusLabel } from "@/api/contractRegistrationData";
 import { EditableMobileAccount } from "@/components/EditableMobileAccount";
-import { MobileNotifications } from "@/components/MobileNotifications";
 import { colors, fonts, radii } from "@/theme";
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { status, data, error, loading } = useMobileBootstrap();
-  const { apiRequest } = useMobileAuth();
-  const [identity, setIdentity] = useState<PhoneNationalIdentityStatus | null>(null);
-  const [identityUnavailable, setIdentityUnavailable] = useState(false);
+  const { status, apiRequest } = useMobileAuth();
+  const [nationalProfile,setNationalProfile]=useState<CustomerNationalIdProfile|null>(null);
+  const [nationalInput,setNationalInput]=useState("");
+  const [nationalMessage,setNationalMessage]=useState("");
+  const [nationalSaving,setNationalSaving]=useState(false);
+  const [nationalUnavailable,setNationalUnavailable]=useState(false);
+  const profileGeneration=useRef(0);
+  const savingRef=useRef(false);
 
   useEffect(() => {
     if (status === "unauthenticated" || status === "config-error") {
@@ -24,14 +27,28 @@ export default function ProfileScreen() {
     }
   }, [router, status]);
 
-  useEffect(() => {
-    if (status !== "authenticated") return;
-    let active = true;
-    getPhoneNationalIdentityStatus(apiRequest)
-      .then(result => { if (active) { setIdentity(result); setIdentityUnavailable(false); } })
-      .catch(() => { if (active) { setIdentity(null); setIdentityUnavailable(true); } });
-    return () => { active = false; };
-  }, [status, apiRequest]);
+  useEffect(()=>{
+    const generation=++profileGeneration.current;
+    setNationalProfile(null);setNationalInput("");setNationalMessage("");setNationalUnavailable(false);setNationalSaving(false);savingRef.current=false;
+    if(status!=="authenticated")return;
+    activateMobileAccount(apiRequest).then(()=>getCustomerNationalId(apiRequest)).then(result=>{
+      if(profileGeneration.current===generation)setNationalProfile(result);
+    }).catch(()=>{if(profileGeneration.current===generation)setNationalUnavailable(true);});
+    return ()=>{profileGeneration.current++;};
+  },[status,apiRequest]);
+
+  const saveNationalId=async()=>{
+    if(status!=="authenticated"||savingRef.current||!nationalProfile?.canSave)return;
+    const normalized=normalizeNationalId(nationalInput);
+    if(!normalized){setNationalMessage("کد ملی باید ده رقم معتبر باشد.");return;}
+    const generation=profileGeneration.current;
+    savingRef.current=true;setNationalSaving(true);setNationalMessage("");
+    try {
+      const saved=await saveCustomerNationalId(apiRequest,normalized);
+      if(generation===profileGeneration.current){setNationalProfile(saved);setNationalInput("");setNationalMessage("کد ملی ذخیره شد.");}
+    } catch { if(generation===profileGeneration.current)setNationalMessage("ذخیره کد ملی انجام نشد. دوباره تلاش کنید."); }
+    finally{if(generation===profileGeneration.current){savingRef.current=false;setNationalSaving(false);}}
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -40,44 +57,24 @@ export default function ProfileScreen() {
         <EditableMobileAccount />
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>خلاصه حساب</Text>
-          {loading ? <Text style={styles.value}>در حال دریافت...</Text> : null}
-          {error ? <Text style={styles.error}>دریافت اطلاعات حساب ناموفق بود. دوباره تلاش کنید.</Text> : null}
-          {data ? (
-            <>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.latestCreditApplication ? applicationStatusLabel(data.latestCreditApplication.status) : "ثبت نشده"}</Text>
-                <Text style={styles.label}>آخرین درخواست</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.contracts.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>قراردادهای من</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.payments.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>سوابق مالی قابل مشاهده</Text>
-              </View>
-            </>
-          ) : null}
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>تطبیق مالکیت موبایل و کد ملی</Text>
+          <Text style={styles.cardTitle}>کد ملی</Text>
+          {nationalProfile?.saved?<Text style={styles.value}>کد ملی ثبت‌شده: {nationalProfile.nationalIdMasked}</Text>:null}
+          <TextInput accessibilityLabel="کد ملی" autoComplete="off" autoCorrect={false} autoCapitalize="none"
+            keyboardType="number-pad" maxLength={10} secureTextEntry value={nationalInput} onChangeText={setNationalInput}
+            placeholder="کد ملی ده رقمی" editable={status==="authenticated"&&!nationalSaving} style={styles.nationalInput}/>
+          <Pressable accessibilityRole="button" disabled={nationalSaving||!nationalProfile?.canSave||!nationalInput}
+            accessibilityState={{disabled:nationalSaving||!nationalProfile?.canSave||!nationalInput}}
+            onPress={saveNationalId} style={[styles.nationalSave,(nationalSaving||!nationalProfile?.canSave||!nationalInput)&&styles.disabled]}>
+            <Text style={styles.nationalSaveText}>{nationalSaving?"در حال ذخیره...":"ذخیره کد ملی"}</Text>
+          </Pressable>
+          {nationalMessage?<Text accessibilityRole="alert" style={styles.note}>{nationalMessage}</Text>:null}
+          {nationalUnavailable||nationalProfile?.canSave===false?<Text style={styles.error}>امکان ثبت کد ملی در حال حاضر فراهم نیست.</Text>:null}
           <Text style={styles.value}>
-            {identityUnavailable ? "وضعیت در دسترس نیست" : identity?.verified
-              ? "تأیید شده"
-              : identity ? "هنوز تأیید نشده" : "در حال بررسی وضعیت..."}
+            {nationalUnavailable ? "وضعیت در دسترس نیست" : nationalProfile?.saved
+              ? nationalProfile.verified ? "تطبیق مالکیت تأیید شده" : "تطبیق مالکیت هنوز تأیید نشده"
+              : nationalProfile ? "هنوز کد ملی ثبت نشده" : "در حال بررسی وضعیت..."}
           </Text>
-          {identity?.requiresVerifiedPhone ? (
-            <Text style={styles.note}>برای بررسی مالکیت، ابتدا شماره موبایل خود را تأیید کنید.</Text>
-          ) : null}
-          <Text style={styles.note}>برای استفاده از خدمات مالی و قراردادی، تطبیق شماره موبایل و کد ملی لازم است.</Text>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>اعلان‌های حساب</Text>
-          <MobileNotifications data={data} />
-          <Text style={styles.note}>برای مشاهده وضعیت درخواست، قرارداد و پرداخت، زنگوله را لمس کنید.</Text>
+          <Text style={styles.note}>ثبت کد ملی به معنای تأیید هویت نیست.</Text>
         </View>
 
         <View style={styles.card}>
@@ -105,6 +102,10 @@ const styles = StyleSheet.create({
   value: { color: colors.text, fontFamily: fonts.medium, fontSize: 12 },
   note: { color: "#58645F", fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
   error: { color: "#B91C1C", fontFamily: fonts.medium, fontSize: 11, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
+  nationalInput: { width:"100%",minHeight:44,paddingHorizontal:12,borderWidth:1,borderColor:colors.border,borderRadius:8,fontFamily:fonts.regular,textAlign:"right",writingDirection:"rtl" },
+  nationalSave: { padding:11,backgroundColor:colors.primary,borderRadius:10,alignItems:"center" },
+  nationalSaveText: { color:colors.page,fontFamily:fonts.semibold,writingDirection:"rtl" },
+  disabled: {opacity:0.5},
   signOut: { alignItems: "center", paddingVertical: 14 },
   signOutText: { color: "#FF383C", fontFamily: fonts.semibold, fontSize: 14, writingDirection: "rtl" },
   legalRow: { minHeight: 44, justifyContent: "center" },

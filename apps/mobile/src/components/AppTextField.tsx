@@ -1,4 +1,5 @@
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { StyleSheet, TextInput, View, type TextInputProps } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { colors, fonts, radii } from "@/theme";
 
 type AppTextFieldProps = TextInputProps & {

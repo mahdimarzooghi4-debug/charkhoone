@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
+import { NativeOtpForm } from "@/components/NativeOtpForm";
 import { AuthScaffold } from "@/components/AuthScaffold";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts } from "@/theme";
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { status, error, signIn } = useMobileAuth();
+  const { status, error, signIn, nativeOtpEnabled } = useMobileAuth();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -20,6 +21,7 @@ export default function LoginScreen() {
     try { await signIn(); } finally { setSubmitting(false); }
   };
 
+  if (nativeOtpEnabled) return <NativeOtpForm />;
   const busy = submitting || status === "loading";
   return <AuthScaffold variant="welcome">
     <View style={styles.titleGroup}>

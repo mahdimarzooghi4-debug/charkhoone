@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -127,7 +128,7 @@ export default function TenantHomeScreen() {
         {loadError ? <View style={styles.errorCard}><Text style={styles.errorTitle}>دریافت اطلاعات حساب ناموفق بود.</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)} style={styles.retry}><Text style={styles.retryText}>تلاش دوباره</Text></Pressable></View> : null}
         <View style={styles.summaryGrid}>
           <View style={styles.summaryRow}>
-            <SummaryCard title="آخرین درخواست" value={applicationValue} icon={figmaAssets.file} />
+            <SummaryCard title="آخرین درخواست تأمین مالی" value={applicationValue} icon={figmaAssets.file} />
             <SummaryCard title="وضعیت قرارداد" value={contractValue} icon={figmaAssets.fileText} />
           </View>
           <View style={styles.summaryRow}>
@@ -139,9 +140,11 @@ export default function TenantHomeScreen() {
         <Text style={styles.sectionTitle}>دسترسی سریع</Text>
         <View style={styles.actionCard}>
           <Shortcut icon={figmaAssets.fileText} label="ثبت و پیگیری قرارداد" onPress={() => router.push("/(shared)/contract-tracking")} />
+          <Shortcut icon={figmaAssets.file} label="طرح‌های تأمین مالی" onPress={() => router.push("/(tenant)/financing-plans")} />
+          <Shortcut icon={figmaAssets.home} label="املاک من" onPress={() => router.push("/(shared)/properties")} />
           <Shortcut icon={figmaAssets.calculator} label="ماشین‌حساب رهن" onPress={() => router.push("/(tenant)/rent-estimate")} />
           <Shortcut icon={figmaAssets.creditCard} label="طرح‌های عضویت و وضعیت خرید" onPress={() => router.push("/(tenant)/membership-status")} />
-          {bootstrap?.latestCreditApplication ? <Shortcut icon={figmaAssets.file} label="جزئیات درخواست" onPress={openApplicationStatus} /> : null}
+          {bootstrap?.latestCreditApplication ? <Shortcut icon={figmaAssets.file} label="جزئیات درخواست تأمین مالی" onPress={openApplicationStatus} /> : null}
         </View>
       </ScrollView>
       <PrimaryNavigation active="home" />

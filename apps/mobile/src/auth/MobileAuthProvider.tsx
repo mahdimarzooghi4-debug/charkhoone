@@ -10,6 +10,9 @@ import {
 } from "react";
 import * as AuthSession from "expo-auth-session";
 import * as SecureStore from "expo-secure-store";
+import * as Crypto from "expo-crypto";
+import { fetch as nativeFetch } from "expo/fetch";
+import { NativeOtpAttempt, type NativeOtpPrompt, type NativeOtpOperation } from "@/auth/nativeOtp";
 import * as WebBrowser from "expo-web-browser";
 import {
   MobileRuntimeConfigError,
@@ -35,6 +38,10 @@ type MobileAuthContextValue = {
   error: string | null;
   signInPending: boolean;
   signIn: () => Promise<void>;
+  nativeOtpEnabled: boolean;
+  nativeStart: () => Promise<NativeOtpPrompt | null>;
+  nativeAdvance: (operation: NativeOtpOperation, value?: string) => Promise<NativeOtpPrompt | null>;
+  nativeCancel: () => void;
   signOut: () => Promise<void>;
   apiRequest: <T>(path: string, init?: RequestInit) => Promise<T>;
 };
@@ -84,6 +91,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   const [error, setError] = useState<string | null>(runtime.error);
   const [signInPending, setSignInPending] = useState(false);
   const signInInFlight = useRef(false);
+  const nativeAttempt = useRef<NativeOtpAttempt | null>(null);
 
   useEffect(() => {
     if (!config) return;
@@ -221,7 +229,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   // Keep the initiating AuthRequest and its PKCE verifier bound to the single
   // native browser session. The router's callback page never reads URL params.
   const signIn = useCallback(async () => {
-    if (!config || !discovery) {
+    if (!config || config.nativeOtpEnabled || !discovery) {
       setError("mobile_oidc_not_ready");
       return;
     }
@@ -263,6 +271,54 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       setSignInPending(false);
     }
   }, [authRequestConfig, config, discovery, flushPendingRevocation, persistToken, redirectUri]);
+
+  const nativeCancel = useCallback(() => {
+    nativeAttempt.current?.cancel();
+    nativeAttempt.current = null;
+  }, []);
+  const nativeStart = useCallback(async (): Promise<NativeOtpPrompt | null> => {
+    if (!config?.nativeOtpEnabled || config.oidcClientId !== "charkhoone-mobile" || !discovery ||
+        signInInFlight.current || closing.current || status !== "unauthenticated") throw new Error("native_otp_unavailable");
+    const expectedTokenEndpoint = config.oidcIssuer.toString().replace(/\/$/, "") + "/protocol/openid-connect/token";
+    if (discovery.tokenEndpoint !== expectedTokenEndpoint) throw new Error("native_otp_issuer_invalid");
+    nativeCancel();
+    signInInFlight.current = true;
+    setSignInPending(true);
+    setError(null);
+    try {
+      if (!(await flushPendingRevocation())) throw new Error("mobile_logout_pending");
+      // 32 random bytes, canonical base64url without padding. Hex would
+      // exceed the 43-character S256 challenge but is valid for the verifier.
+      const randomHex = async () => Array.from(await Crypto.getRandomBytesAsync(32), b => b.toString(16).padStart(2, "0")).join("");
+      const verifier = await randomHex();
+      const challenge = (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier,
+        { encoding: Crypto.CryptoEncoding.BASE64 })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const state = (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, await randomHex(),
+        { encoding: Crypto.CryptoEncoding.BASE64 })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const attempt = new NativeOtpAttempt(config.oidcIssuer, state, challenge, nativeFetch, async code => {
+        const token = await AuthSession.exchangeCodeAsync({
+          clientId: config.oidcClientId, code, redirectUri: "charkhoone://auth/callback",
+          scopes: ["openid", "profile", "offline_access"], extraParams: { code_verifier: verifier },
+        }, discovery);
+        if (nativeAttempt.current !== attempt || !token.accessToken || !token.refreshToken) throw new Error("native_otp_session_invalid");
+        await persistToken(token);
+      });
+      nativeAttempt.current = attempt;
+      return await attempt.start();
+    } catch (e) { nativeCancel(); throw e; }
+    finally { signInInFlight.current = false; setSignInPending(false); }
+  }, [config, discovery, flushPendingRevocation, nativeCancel, persistToken, status]);
+  const nativeAdvance = useCallback(async (operation: NativeOtpOperation, value?: string): Promise<NativeOtpPrompt | null> => {
+    const attempt = nativeAttempt.current;
+    if (!attempt || signInInFlight.current || closing.current) throw new Error("native_otp_unavailable");
+    signInInFlight.current = true; setSignInPending(true);
+    try {
+      const result = await attempt.advance(operation, value);
+      if (result === null) nativeCancel();
+      return result;
+    } catch (e) { nativeCancel(); throw e; }
+    finally { signInInFlight.current = false; setSignInPending(false); }
+  }, [nativeCancel]);
 
   const signOut = useCallback(async () => {
     if (closing.current || signInInFlight.current) throw new Error("mobile_logout_busy");
@@ -383,8 +439,8 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo<MobileAuthContextValue>(
-    () => ({ status, error, signInPending, signIn, signOut, apiRequest }),
-    [apiRequest, error, signInPending, signIn, signOut, status],
+    () => ({ status, error, signInPending, signIn, signOut, apiRequest, nativeOtpEnabled: config?.nativeOtpEnabled === true, nativeStart, nativeAdvance, nativeCancel }),
+    [apiRequest, error, signInPending, signIn, signOut, status, config?.nativeOtpEnabled, nativeStart, nativeAdvance, nativeCancel],
   );
 
   return <MobileAuthContext.Provider value={value}>{children}</MobileAuthContext.Provider>;

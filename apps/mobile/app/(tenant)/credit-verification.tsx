@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
@@ -35,16 +36,16 @@ export default function CreditVerificationScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.card}>
         <Text style={styles.title}>تأیید کد شرکت اعتبارسنجی</Text>
-        <Text style={styles.body}>پس از اتصال سرویس، ابتدا هزینه و درخواست استعلام را تأیید می‌کنید. شرکت اعتبارسنجی کد را به موبایل شما ارسال می‌کند؛ این کد با کد ورود به چارخونه متفاوت است.</Text>
+        <Text style={styles.body}>با رضایت شما، شرکت اعتبارسنجی کد تأیید را به شماره موبایلتان ارسال می‌کند. هزینه استعلام بر عهده چارخونه است. این کد با کد ورود متفاوت است.</Text>
         <Text accessibilityRole="alert" style={styles.body}>
           {error || failed ? "وضعیت سرویس در دسترس نیست." :
-            unavailable ? "سرویس ارسال کد شرکت اعتبارسنجی هنوز متصل نیست." :
+            unavailable ? "در حال حاضر امکان استعلام اعتبارسنجی وجود ندارد." :
             loading || applicationId ? "در حال بررسی وضعیت سرویس…" : "درخواست تأمین مالی ثبت نشده است."}
         </Text>
-        <AppButton variant="primary" disabled style={styles.disabled}>ارسال کد اعتبارسنجی (غیرفعال)</AppButton>
+        <AppButton variant="primary" disabled style={styles.disabled}>دریافت کد اعتبارسنجی</AppButton>
         <AppTextField label="کد پیامک شرکت اعتبارسنجی" editable={false} value="" />
-        <AppButton variant="primary" disabled style={styles.disabled}>تأیید کد (غیرفعال)</AppButton>
-        <Text style={styles.body}>فعلاً هیچ کد، استعلام یا هزینه‌ای از این صفحه ثبت نمی‌شود.</Text>
+        <AppButton variant="primary" disabled style={styles.disabled}>تأیید کد</AppButton>
+        <Text style={styles.body}>تا زمان فراهم شدن امکان استعلام، کدی ارسال نمی‌شود و هزینه‌ای از شما دریافت نخواهد شد.</Text>
       </View>
       <AppButton onPress={() => router.replace("/(tenant)/financing-under-review")}>بازگشت به درخواست</AppButton>
     </ScrollView>

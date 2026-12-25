@@ -437,11 +437,13 @@ require(
 
 rent_estimate = read("apps/mobile/app/(tenant)/rent-estimate.tsx")
 rent_api = read("apps/mobile/src/api/rentEstimate.ts")
+financing_api = read("apps/mobile/src/api/financingEstimate.ts")
 require('router.push("/(tenant)/rent-estimate")' in home,"home must link the real configured estimate")
-for token in ("useMobileAuth", 'status!=="authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","getRentQuote"):
+for token in ("useMobileAuth", 'status !== "authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","buildFinancingInputs","getFinancingQuote"):
     require(token in rent_estimate,f"real estimate is missing authenticated API boundary: {token}")
-for token in ("/api/v1/public/calculator-policy","/api/v1/public/calculator?cashDepositRial"):
-    require(token in rent_api,f"real estimate must use central calculator API: {token}")
+require("/api/v1/public/calculator-policy" in rent_api,"real estimate must use configured policy")
+for token in ("/api/v1/public/calculator/financing?", "parseFinancingEstimate", "cashDepositRial", "monthlyRentRial", "creditSubGrade", "annualInterestPercent", 'cache: "no-store"'):
+    require(token in financing_api,f"real estimate must use central financing API: {token}")
 for prohibited in ("MockPreview","mockTenantData","calculator-result","financing-approved","membership-payment-success"):
     require(prohibited not in rent_estimate,f"real estimate cannot enter synthetic financial flow: {prohibited}")
 

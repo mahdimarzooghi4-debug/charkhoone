@@ -682,6 +682,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 bridge_origin = f'https://localhost:{bridge_port}'
                 role_ids = ','.join(sorted(observed_roles | {offline_role['id']}))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
+                                CHARKHOONE_NATIVE_OTP_ENABLED='true',
                                 CHARKHOONE_PASSWORD_REVOKE_OTHER_SESSIONS='true',
                                 CHARKHOONE_PASSWORD_POLICY_REALM=REALM,
                                 CHARKHOONE_OTP_PHONE_LOGIN_ENABLED='true',
@@ -918,8 +919,67 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login(None, None, web_client, web_callback, web_secret,
                              otp_code_file=code_file, mobile='۰۹۱۲۰۰۰۰۰۰۱') == (second_id, {'customer'})
 
+                # A non-browser HTTP client drives the same required OTP
+                # execution through opaque, single-use native capabilities.
+                # It does not keep cookies, follow redirects, parse HTML or see
+                # issuer evidence. The same token endpoint verifies PKCE.
+                native_url = f'{issuer}/charkhoone-native-otp/authorization-challenge'
+                def native_auth(mobile, registration, capture):
+                    transport = build_opener(ProxyHandler({}), HTTPSHandler(context=tls), NoRedirect())
+                    verifier = secrets.token_urlsafe(55)
+                    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    state = secrets.token_urlsafe(32)
+                    start = dict(client_id=MOBILE, response_type='code', scope='openid profile offline_access',
+                        state=state, redirect_uri=CALLBACK, code_challenge=pkce, code_challenge_method='S256', prompt='login')
+                    def post(params):
+                        with call(native_url, form=params, browser=transport) as response:
+                            assert response.status == 200 and 'no-store' in response.headers['Cache-Control']
+                            return decode(response)
+                    def deny(params):
+                        try:
+                            post(params)
+                            raise AssertionError('Native invalid request accepted')
+                        except HTTPError as err:
+                            assert err.code in (400,403,404)
+                    deny(dict(start, client_id=CUSTOMER_WEB))
+                    deny(dict(start, code_challenge_method='plain'))
+                    deny(dict(start, redirect_uri='https://invalid.example/callback'))
+                    initial = post(start)
+                    assert initial['step'] == 'phone' and set(initial) == {'auth_session','step','message'}
+                    previous = initial
+                    if registration:
+                        previous = post(dict(auth_session=initial['auth_session'], operation='register'))
+                        assert previous['step'] == 'registration-phone'
+                        deny(dict(auth_session=initial['auth_session'], operation='register'))
+                    identified = post(dict(auth_session=previous['auth_session'], operation='identify', mobile=mobile))
+                    assert identified['step'] == ('registration-start' if registration else 'start')
+                    deny(dict(auth_session=previous['auth_session'], operation='identify', mobile=mobile))
+                    assert not code_file.exists()
+                    got = post(dict(auth_session=identified['auth_session'], operation='send'))
+                    assert got['step'] == ('registration-code' if registration else 'code')
+                    assert code_file.exists()
+                    code = code_file.read_text(); code_file.unlink()
+                    deny(dict(auth_session=identified['auth_session'], operation='send'))
+                    done = post(dict(auth_session=got['auth_session'], operation='verify', code=code))
+                    deny(dict(auth_session=got['auth_session'], operation='verify', code=code))
+                    if registration:
+                        assert done['step'] == 'registration-created'
+                        created = done
+                        done = post(dict(auth_session=created['auth_session'], operation='finish'))
+                        deny(dict(auth_session=created['auth_session'], operation='finish'))
+                    assert set(done) == {'code','state'} and done['state'] == state
+                    grant = dict(client_id=MOBILE, grant_type='authorization_code', code=done['code'],
+                                 redirect_uri=CALLBACK, code_verifier=verifier)
+                    capture.update(decode(call(endpoint, form=grant, browser=transport)))
+                    segment = capture['access_token'].split('.')[1]
+                    claims = json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
+                    assert API in ([claims['aud']] if isinstance(claims['aud'],str) else claims['aud'])
+                    assert not claims.get('charkhoone_roles', [])
+                    return claims['sub']
+
                 new_mobile_session, new_web_session = {}, {}
-                new_mobile = register(MOBILE, CALLBACK, None, '۰۹۱۲۰۰۰۰۰۰۲', code_file, token_capture=new_mobile_session)
+                new_mobile = native_auth('۰۹۱۲۰۰۰۰۰۰۲', True, new_mobile_session)
+                print('PASS: native registration uses existing OTP bridge and PKCE without browser or cookie')
                 new_web = register(CUSTOMER_WEB, customer_callback, customer_secret, '09120000003', code_file, True, new_web_session)
                 assert new_mobile != new_web and new_mobile not in (plain_id, second_id)
                 # Genuine issuer token after successful OTP/PKCE, but exactly the
@@ -1003,7 +1063,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     time.sleep(0.2)
                 assert Path(str(repeat_age) + '.done').exists()
                 mobile_repeat = {}
-                assert login(None, None, otp_code_file=code_file, mobile='09120000002', token_capture=mobile_repeat) == (new_mobile, set())
+                assert native_auth('09120000002', False, mobile_repeat) == new_mobile
+                print('PASS: native repeat login stable subject, denied capability replay')
                 assert claims_of(mobile_repeat['refresh_token']).get('typ') == 'Offline'
                 assert direct_realm_roles(new_mobile) == {offline_role['id']}
                 print('PASS: verified roleless-with-offline account re-enters both web and mobile without acquiring application role')
