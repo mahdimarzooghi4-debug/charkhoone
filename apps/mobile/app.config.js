@@ -156,10 +156,10 @@ function createPaddedIcon(source, background) {
 
 module.exports = ({ config }) => {
   const appDir = __dirname;
-  const iconSource = path.resolve(appDir, "../web/src/app/icon.svg");
+  const iconSource = path.resolve(appDir, "assets/charkhoone-launcher-source.svg");
   const svg = fs.readFileSync(iconSource, "utf8");
   const match = svg.match(/href="data:image\/png;base64,([^"]+)"/);
-  if (!match) throw new Error("Could not read the Charkhoone icon embedded in apps/web/src/app/icon.svg");
+  if (!match) throw new Error("Could not read the approved mobile launcher mark");
 
   const source = decodeRgbaPng(Buffer.from(match[1], "base64"));
   const adaptiveForeground = createPaddedIcon(source, null);

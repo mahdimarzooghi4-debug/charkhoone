@@ -250,6 +250,8 @@ jobs:
         run: node --experimental-strip-types --test tests/contract-pdf-message.test.mjs
       - name: Verify configured rent estimate
         run: node --experimental-strip-types --test tests/rent-estimate.test.mjs
+      - name: Verify native OTP callback and session persistence
+        run: node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs
 
   release-evidence:
     name: release-ci-gate

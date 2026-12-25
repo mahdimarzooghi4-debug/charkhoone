@@ -244,6 +244,10 @@ require(splash_plugin is not None and
         "native Android splash must generate a foreground drawable for AAPT linking")
 require("const ICON_SCALE = 0.56;" in mobile_icon_config,
         "launcher icon artwork must use the slightly smaller approved scale")
+require('assets/charkhoone-launcher-source.svg' in mobile_icon_config and
+        '../web/src/app/icon.svg' not in mobile_icon_config and
+        bool(read("apps/mobile/assets/charkhoone-launcher-source.svg")),
+        "mobile launcher must be independent of horizontal web logo changes")
 require('safe: { flex: 1, backgroundColor: colors.primary }' in preview_auth and
         'page: { flexGrow: 1, backgroundColor: colors.primary' in preview_auth,
         "the first MOCK mobile login screen must use the Charkhoone brand green background")
