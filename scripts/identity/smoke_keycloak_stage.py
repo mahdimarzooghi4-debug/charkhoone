@@ -133,6 +133,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         state = secrets.token_urlsafe(18)
         params = dict(client_id=client, response_type='code', scope='openid', state=state,
                       redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
+        if otp_code_file is not None and client == MOBILE:
+            params['scope'] = 'openid profile offline_access'
         if change_password is not None:
             # Native Keycloak application-initiated action, requiring fresh authentication.
             params.update(kc_action='UPDATE_PASSWORD', prompt='login')
@@ -288,6 +290,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
         state = secrets.token_urlsafe(18)
         params = dict(client_id=client, response_type='code', scope='openid', state=state,
                       redirect_uri=callback, code_challenge=challenge, code_challenge_method='S256')
+
+        if client == MOBILE:
+            params['scope'] = 'openid profile offline_access'
 
         def action(page):
             match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
@@ -617,6 +622,20 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     config['authenticationFlowBindingOverrides'] = {'browser': flow_id}
                     assert call(f"{admin}/clients/{config['id']}", method='PUT', token=token, body=config).status == 204
 
+                # Reproduce the actual mobile public client's exact offline scope
+                # and narrow role mapping. Only the fixture realm/client changes.
+                offline_role = decode(call(f'{admin}/roles/offline_access', token=token))
+                assert offline_role['name'] == 'offline_access' and not offline_role['clientRole'] and not offline_role['composite']
+                mobile_binding = decode(call(f'{admin}/clients?clientId={MOBILE}', token=token))[0]
+                mobile_id = mobile_binding['id']
+                mobile_binding['fullScopeAllowed'] = False
+                assert call(f'{admin}/clients/{mobile_id}', method='PUT', token=token, body=mobile_binding).status == 204
+                assert call(f'{admin}/clients/{mobile_id}/scope-mappings/clients/{client_id}', token=token,
+                            body=[roles['customer']]).status == 204
+                offline_scope = next(x for x in decode(call(f'{admin}/client-scopes', token=token)) if x['name'] == 'offline_access')
+                assert call(f'{admin}/clients/{mobile_id}/optional-client-scopes/{offline_scope["id"]}',
+                            method='PUT', token=token).status == 204
+
                 # Disposable realm only. Phone-only registration must not require
                 # unverified names or email through Keycloak's profile action.
                 profile = decode(call(f'{admin}/users/profile', token=token))
@@ -661,7 +680,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     sock.bind(('127.0.0.1', 0))
                     bridge_port = sock.getsockname()[1]
                 bridge_origin = f'https://localhost:{bridge_port}'
-                role_ids = ','.join(sorted(observed_roles))
+                role_ids = ','.join(sorted(observed_roles | {offline_role['id']}))
                 settings.update(CHARKHOONE_OTP_LOGIN_ENABLED='true',
                                 CHARKHOONE_PASSWORD_REVOKE_OTHER_SESSIONS='true',
                                 CHARKHOONE_PASSWORD_POLICY_REALM=REALM,
@@ -682,6 +701,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_LOGIN_SERVICE_SECRET=otp_secret,
                                 CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
                                 CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS=role_ids,
+                                CHARKHOONE_OTP_CUSTOMER_OFFLINE_ROLE_ID=offline_role['id'],
                                 JAVA_OPTS_APPEND=f'-Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=fixture-trust-only')
                 log.seek(0, os.SEEK_END)
                 proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
@@ -711,6 +731,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_AUDIENCE=OTP_AUDIENCE, OTP_FIXTURE_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
                     OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
                     OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
+                    OTP_FIXTURE_CUSTOMER_OFFLINE_ROLE=offline_role['id'],
                     OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
@@ -910,6 +931,27 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 def audiences_of(token):
                     aud=claims_of(token).get('aud',[])
                     return [aud] if isinstance(aud,str) else aud
+                def direct_realm_roles(subject):
+                    return {x['id'] for x in decode(call(f'{admin}/users/{subject}/role-mappings/realm', token=fresh_admin_token))}
+                assert direct_realm_roles(new_mobile) == {offline_role['id']}
+                assert direct_realm_roles(new_web) == set(), 'Web registration must not grant the mobile permission'
+                # Exact production scope, roleless verified account, refresh and
+                # explicit revocation; no password or customer/admin role granted.
+                assert claims_of(new_mobile_session['access_token']).get('charkhoone_roles', []) == []
+                assert claims_of(new_mobile_session['refresh_token']).get('typ') == 'Offline'
+                offline_refresh = decode(call(endpoint, form=dict(client_id=MOBILE, grant_type='refresh_token',
+                    refresh_token=new_mobile_session['refresh_token'])))
+                assert claims_of(offline_refresh['access_token'])['sub'] == new_mobile
+                assert claims_of(offline_refresh['refresh_token']).get('typ') == 'Offline'
+                assert call(f'{issuer}/protocol/openid-connect/revoke', form=dict(client_id=MOBILE,
+                    token=offline_refresh['refresh_token'], token_type_hint='refresh_token')).status == 200
+                try:
+                    with call(endpoint, form=dict(client_id=MOBILE, grant_type='refresh_token',
+                              refresh_token=offline_refresh['refresh_token'])):
+                        raise AssertionError('Revoked offline refresh token remained valid')
+                except HTTPError as err:
+                    assert err.code == 400 and decode(err).get('error') == 'invalid_grant'
+                print('PASS: roleless mobile registration receives reviewed offline permission, refresh succeeds then revocation rejects')
                 missing_audience_token=new_web_session['access_token']
                 assert API not in audiences_of(missing_audience_token) and claims_of(missing_audience_token)['sub']==new_web
                 web_id=decode(call(f'{admin}/clients?clientId={CUSTOMER_WEB}',token=fresh_admin_token))[0]['id']
@@ -950,6 +992,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert login(None, None, CUSTOMER_WEB, customer_callback, customer_secret,
                              otp_code_file=code_file, mobile='09120000002', token_capture=cross_mobile) == (new_mobile, set())
                 assert login(None, None, otp_code_file=code_file, mobile='09120000003', token_capture=cross_web) == (new_web, set())
+                assert direct_realm_roles(new_web) == {offline_role['id']}
+                assert claims_of(cross_web['refresh_token']).get('typ') == 'Offline'
+                # A subsequent login still requires provisioning and bound
+                # mobile even though the only effective role is offline_access.
+                repeat_age = Path(str(age) + '.repeat')
+                repeat_age.touch()
+                deadline = time.monotonic() + 15
+                while not Path(str(repeat_age) + '.done').exists() and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                assert Path(str(repeat_age) + '.done').exists()
+                mobile_repeat = {}
+                assert login(None, None, otp_code_file=code_file, mobile='09120000002', token_capture=mobile_repeat) == (new_mobile, set())
+                assert claims_of(mobile_repeat['refresh_token']).get('typ') == 'Offline'
+                assert direct_realm_roles(new_mobile) == {offline_role['id']}
+                print('PASS: verified roleless-with-offline account re-enters both web and mobile without acquiring application role')
                 token_path = work / 'fixture-customer-tokens'
                 pending_path = work / 'fixture-customer-tokens.pending'
                 pending_path.write_text(json.dumps([new_mobile_session['access_token'], new_web_session['access_token'],
@@ -1184,6 +1241,20 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     if err.code == 302:
                         assert 'code' not in parse_qs(urlsplit(err.headers.get('Location', '')).query)
                 assert not code_file.exists()
+                # A verified staff phone has no customer-mobile login or new
+                # offline permission, even when the mobile client requests scope.
+                staff_roles_before = direct_realm_roles(staff_id)
+                staff_browser = opener()
+                staff_params = dict(params, state=secrets.token_urlsafe(18), scope='openid profile offline_access',
+                    code_challenge=base64.urlsafe_b64encode(hashlib.sha256(secrets.token_urlsafe(55).encode()).digest()).rstrip(b'=').decode())
+                staff_page = call(f'{issuer}/protocol/openid-connect/auth?{urlencode(staff_params)}', browser=staff_browser).read().decode()
+                staff_page = call(form_action(staff_page), form=dict(operation='identify', mobile='09120000004'), browser=staff_browser).read().decode()
+                assert_auto_send(staff_page, staff_browser)
+                staff_page = call(form_action(staff_page), form=dict(operation='send'), browser=staff_browser).read().decode()
+                assert 'otp-code' in staff_page and customer_code_message in staff_page and not code_file.exists()
+                staff_page = call(form_action(staff_page), form=dict(operation='verify', code='123456'), browser=staff_browser).read().decode()
+                assert 'کد واردشده معتبر نیست.' in staff_page and direct_realm_roles(staff_id) == staff_roles_before
+                print('PASS: staff phone cannot acquire customer mobile offline permission')
                 # Forged recovery requests must not send a code or start password setup on customer clients.
                 def customer_recovery_denied(client, callback):
                     browser = opener()

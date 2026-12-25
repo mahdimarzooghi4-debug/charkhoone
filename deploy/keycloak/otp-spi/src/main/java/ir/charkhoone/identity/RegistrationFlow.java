@@ -96,6 +96,9 @@ final class RegistrationFlow {
                         !bridge.complete(handle, UUID.fromString(s.getAuthNote(RegistrationSession.ID)))) {
                     deny(c); return;
                 }
+                if (!CustomerOfflineAccessPolicy.grantAfterVerified(c.getRealm(), s.getClient().getClientId(), s.getClientNote("scope"), user)) {
+                    deny(c); return;
+                }
                 clear(c);
                 clearLogin.run();
                 c.success();

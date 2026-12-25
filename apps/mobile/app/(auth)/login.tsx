@@ -26,7 +26,7 @@ export default function LoginScreen() {
       <Text accessibilityRole="header" style={styles.title}>ورود یا ثبت‌نام</Text>
       <Text style={styles.description}>با شماره موبایل خود وارد چارخونه شوید.</Text>
     </View>
-    {error ? <Text accessibilityRole="alert" style={styles.error}>ورود در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.</Text> : null}
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error === "mobile_logout_pending" ? "خروج از این دستگاه انجام شده است. برای لغو نشست سرور، اتصال اینترنت لازم است؛ پس از اتصال دوباره تلاش کنید." : "ورود در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید."}</Text> : null}
     <AppButton style={[styles.button, (busy || status === "config-error") && styles.disabled]} labelStyle={styles.buttonLabel} disabled={busy || status === "config-error"} onPress={beginSignIn}>
       {busy ? "در حال آماده‌سازی…" : "ورود با شماره موبایل"}
     </AppButton>

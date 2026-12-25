@@ -18,6 +18,7 @@ import {
 } from "@/auth/runtimeConfig";
 
 import { completeMobileAuthorization } from "@/auth/mobileAuthorization";
+import { isSignedOutRecord, pendingMobileRevocation, revokeMobileRefreshToken, isTerminalRefreshError, type PendingMobileRevocation } from "@/auth/offlineSession";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -70,7 +71,13 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     [],
   );
   const [discovery, setDiscovery] = useState<AuthSession.DiscoveryDocument | null>(null);
-  const [token, setToken] = useState<StoredToken | null>(null);
+  const tokenRef = useRef<StoredToken | null>(null);
+  const refreshInFlight = useRef<Promise<string> | null>(null);
+  const forceRefresh = useRef(false);
+  const closing = useRef(false);
+  const pendingRevocation = useRef<PendingMobileRevocation | null>(null);
+  const revokeInFlight = useRef<Promise<boolean> | null>(null);
+  const [revocationPending, setRevocationPending] = useState(false);
   const [status, setStatus] = useState<AuthStatus>(
     runtime.error ? "config-error" : "loading",
   );
@@ -120,14 +127,16 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       JSON.stringify(serialized),
       TOKEN_STORAGE_OPTIONS,
     );
-    setToken(serialized);
+    tokenRef.current = serialized;
+    forceRefresh.current = false;
     setError(null);
     setStatus("authenticated");
   }, []);
 
   const clearToken = useCallback(async () => {
     await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY, TOKEN_STORAGE_OPTIONS);
-    setToken(null);
+    tokenRef.current = null;
+    forceRefresh.current = false;
     setStatus(config ? "unauthenticated" : "config-error");
   }, [config]);
 
@@ -150,6 +159,13 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
         }
 
         const parsed: unknown = JSON.parse(raw);
+        if (isSignedOutRecord(parsed)) {
+          pendingRevocation.current = parsed;
+          setRevocationPending(true);
+          setError("mobile_logout_pending");
+          setStatus("unauthenticated");
+          return;
+        }
         if (!isStoredToken(parsed)) {
           await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY, TOKEN_STORAGE_OPTIONS);
           if (active) setStatus("unauthenticated");
@@ -158,7 +174,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
 
         const restored = new AuthSession.TokenResponse(parsed);
         if (AuthSession.TokenResponse.isTokenFresh(restored) || parsed.refreshToken) {
-          setToken(restored.getRequestConfig());
+          tokenRef.current = restored.getRequestConfig();
           setStatus("authenticated");
         } else {
           await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY, TOKEN_STORAGE_OPTIONS);
@@ -176,6 +192,32 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     };
   }, [config, runtime.error]);
 
+  const flushPendingRevocation = useCallback(async (): Promise<boolean> => {
+    const record = pendingRevocation.current;
+    if (!record) return true;
+    if (!config || !discovery) return false;
+    if (revokeInFlight.current) return revokeInFlight.current;
+    const work = (async () => {
+      const verified = await revokeMobileRefreshToken(record, config.oidcIssuer.toString(), config.oidcClientId, discovery.revocationEndpoint);
+      if (!verified || pendingRevocation.current !== record) return false;
+      try {
+        await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY, TOKEN_STORAGE_OPTIONS);
+      } catch { return false; }
+      pendingRevocation.current = null;
+      setRevocationPending(false);
+      setError(previous => previous === "mobile_logout_pending" ? null : previous);
+      return true;
+    })();
+    revokeInFlight.current = work;
+    try { return await work; } finally { revokeInFlight.current = null; }
+  }, [config, discovery]);
+
+  // Retry a signed-out pending revocation after a cold start when discovery is
+  // available. It cannot restore an active session or trigger a new OTP.
+  useEffect(() => {
+    if (revocationPending && discovery) void flushPendingRevocation();
+  }, [revocationPending, discovery, flushPendingRevocation]);
+
   // Keep the initiating AuthRequest and its PKCE verifier bound to the single
   // native browser session. The router's callback page never reads URL params.
   const signIn = useCallback(async () => {
@@ -183,11 +225,15 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       setError("mobile_oidc_not_ready");
       return;
     }
-    if (signInInFlight.current) return;
+    if (signInInFlight.current || closing.current) return;
     signInInFlight.current = true;
     setSignInPending(true);
     setError(null);
     try {
+      if (!(await flushPendingRevocation())) {
+        setError("mobile_logout_pending");
+        return;
+      }
       // Each login attempt has a fresh state and PKCE verifier.
       const request = new AuthSession.AuthRequest(authRequestConfig);
       const result = await request.promptAsync(discovery);
@@ -216,43 +262,81 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       signInInFlight.current = false;
       setSignInPending(false);
     }
-  }, [authRequestConfig, config, discovery, persistToken, redirectUri]);
+  }, [authRequestConfig, config, discovery, flushPendingRevocation, persistToken, redirectUri]);
 
   const signOut = useCallback(async () => {
+    if (closing.current || signInInFlight.current) throw new Error("mobile_logout_busy");
+    closing.current = true;
     setError(null);
-    await clearToken();
-  }, [clearToken]);
+    const original = tokenRef.current;
+    try {
+      if (pendingRevocation.current) {
+        if (!(await flushPendingRevocation())) setError("mobile_logout_pending");
+        return;
+      }
+      // A rotating refresh token must finish before the logout record names it.
+      // New refreshes and API requests are blocked by closing.current.
+      if (refreshInFlight.current) await refreshInFlight.current.catch(() => undefined);
+      const current = tokenRef.current ?? original;
+      if (current?.refreshToken && config) {
+        const record = pendingMobileRevocation(config.oidcIssuer.toString(), config.oidcClientId, current.refreshToken);
+        // One atomic SecureStore replacement: no active token remains on disk.
+        await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, JSON.stringify(record), TOKEN_STORAGE_OPTIONS);
+        pendingRevocation.current = record;
+        tokenRef.current = null;
+        forceRefresh.current = false;
+        setRevocationPending(true);
+        setStatus("unauthenticated");
+        if (!(await flushPendingRevocation())) setError("mobile_logout_pending");
+      } else {
+        await clearToken();
+      }
+    } catch (error) {
+      setError("mobile_logout_failed");
+      throw error;
+    } finally { closing.current = false; }
+  }, [clearToken, config, flushPendingRevocation]);
 
   const getFreshAccessToken = useCallback(async () => {
-    if (!config || !token) {
+    const token = tokenRef.current;
+    if (!config || !token || closing.current || pendingRevocation.current) {
       throw new Error("mobile_authentication_required");
     }
-
-    const current = new AuthSession.TokenResponse(token);
-    if (AuthSession.TokenResponse.isTokenFresh(current)) {
-      return current.accessToken;
+    if (refreshInFlight.current) {
+      const access = await refreshInFlight.current;
+      if (closing.current || !tokenRef.current) throw new Error("mobile_authentication_required");
+      return access;
     }
-
-    if (!token.refreshToken || !discovery) {
+    const current = new AuthSession.TokenResponse(token);
+    if (!forceRefresh.current && AuthSession.TokenResponse.isTokenFresh(current)) return current.accessToken;
+    // Connectivity and discovery delays must never discard the offline token.
+    if (!token.refreshToken) {
       await clearToken();
       throw new Error("mobile_session_expired");
     }
-
-    try {
-      const refreshed = await current.refreshAsync(
-        {
+    if (!discovery) throw new Error("mobile_oidc_not_ready");
+    const work = (async () => {
+      try {
+        const refreshed = await current.refreshAsync({
           clientId: config.oidcClientId,
           scopes: ["openid", "profile", "offline_access"],
-        },
-        discovery,
-      );
-      await persistToken(refreshed);
-      return refreshed.accessToken;
-    } catch {
-      await clearToken();
-      throw new Error("mobile_session_refresh_failed");
-    }
-  }, [clearToken, config, discovery, persistToken, token]);
+        }, discovery);
+        await persistToken(refreshed);
+        return refreshed.accessToken;
+      } catch (error) {
+        // Only an authoritative invalid/revoked refresh credential ends the
+        // session; transient network or issuer errors keep secure storage intact.
+        if (isTerminalRefreshError(error) && !closing.current) await clearToken();
+        throw new Error("mobile_session_refresh_failed");
+      }
+    })();
+    refreshInFlight.current = work;
+    try {
+      const access = await work;
+      if (closing.current || !tokenRef.current) throw new Error("mobile_authentication_required");
+      return access;
+    } finally { if (refreshInFlight.current === work) refreshInFlight.current = null; }
+  }, [clearToken, config, discovery, persistToken]);
 
   const apiRequest = useCallback(
     async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
@@ -277,7 +361,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       });
 
       if (result.status === 401) {
-        await clearToken();
+        if (tokenRef.current?.accessToken === accessToken) forceRefresh.current = true;
         throw new Error("mobile_authentication_required");
       }
 
@@ -295,7 +379,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       if (result.status === 204) return undefined as T;
       return (await result.json()) as T;
     },
-    [clearToken, config, getFreshAccessToken],
+    [config, getFreshAccessToken],
   );
 
   const value = useMemo<MobileAuthContextValue>(

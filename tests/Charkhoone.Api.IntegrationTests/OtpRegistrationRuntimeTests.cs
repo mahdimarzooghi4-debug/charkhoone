@@ -27,6 +27,39 @@ public sealed class OtpRegistrationRuntimeTests
     }
 
     [Theory]
+    [InlineData(null, "customer", true)]
+    [InlineData("91ae675c-cac2-4860-a606-d0ca775cad84", "customer,91ae675c-cac2-4860-a606-d0ca775cad84", true)]
+    [InlineData("91ae675c-cac2-4860-a606-d0ca775cad84", "customer", false)]
+    [InlineData("offline_access", "customer,offline_access", false)]
+    [InlineData("00000000-0000-0000-0000-000000000000", "customer,00000000-0000-0000-0000-000000000000", false)]
+    public void OfflineRoleIsOptionalAndMustBeAnExactExplicitlyAllowedId(string? roleId, string allowed, bool valid)
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:Authority"] = "https://issuer.example/realms/test",
+            ["Authentication:Audience"] = "application",
+            ["IdentityOtp:Enabled"] = "true",
+            ["IdentityOtp:BridgeAudience"] = "bridge",
+            ["IdentityOtp:ServiceClient"] = "issuer",
+            ["IdentityOtp:ServiceSubject"] = "service-subject",
+            ["IdentityOtp:Realm"] = "test",
+            ["IdentityOtp:AllowedClients"] = "charkhoone-customer-web,charkhoone-mobile",
+            ["IdentityOtp:EvidenceClient"] = "evidence",
+            ["IdentityOtp:EvidenceSecret"] = "fixture",
+            ["IdentityOtp:CustomerRoleId"] = "customer",
+            ["IdentityOtp:AllowedRoleIds"] = allowed,
+            ["IdentityOtp:CustomerOfflineAccessRoleId"] = roleId,
+            ["IdentityOtp:ConnectionString"] = "Host=localhost;Database=fixture;Username=fixture",
+            ["IdentityOtp:MacKeyId"] = "fixture",
+            ["IdentityOtp:MacKeyBase64"] = Convert.ToBase64String(new byte[32]),
+            ["IdentityMessaging:Mode"] = "SmsIr"
+        }).Build();
+        if (valid) Assert.True(services.AddOtpRegistrationRuntime(config));
+        else Assert.Throws<InvalidOperationException>(() => services.AddOtpRegistrationRuntime(config));
+    }
+
+    [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(true, false, false, false)]
     [InlineData(true, true, false, false)]

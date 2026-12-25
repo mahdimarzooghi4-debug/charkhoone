@@ -62,6 +62,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         return "true".equals(System.getenv("CHARKHOONE_OTP_PHONE_LOGIN_ENABLED")) &&
                 auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
                 clients != null && Arrays.asList(clients.split(",")).contains(auth.getClient().getClientId()) &&
+                CustomerOfflineAccessPolicy.configuredForRequest(c.getRealm(), auth.getClient().getClientId(), auth.getClientNote("scope")) &&
                 OtpBridgeClient.configured(c.getRealm().getName()) != null;
     }
 
@@ -91,14 +92,14 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if (customer == null) return false;
         Set<String> allowed = Arrays.stream(roleIds.split(",")).collect(Collectors.toSet());
         var roles = RoleUtils.getDeepUserRoleMappings(user);
-        return allowed.contains(customer.getId()) && (user.hasRole(customer) || (allowRoleless && roles.isEmpty())) &&
+        return allowed.contains(customer.getId()) && (user.hasRole(customer) || (allowRoleless && CustomerOfflineAccessPolicy.ordinaryRoleless(realm, roles))) &&
                 roles.stream().allMatch(r -> allowed.contains(r.getId()));
     }
 
     // Keycloak's intrinsic, non-application default account roles are not
     // staff privilege. Check their actual container and names, in addition to
     // the existing configured role-ID allowlist and effective composite check.
-    private static boolean customerMigrationRole(RealmModel realm, org.keycloak.models.RoleModel customer,
+    static boolean customerMigrationRole(RealmModel realm, org.keycloak.models.RoleModel customer,
                                                   org.keycloak.models.RoleModel role) {
         if (role.getId().equals(customer.getId())) return true;
         if (!role.isClientRole() && realm.getId().equals(role.getContainerId())) {
@@ -460,6 +461,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                             }
                         }
                         user.removeRequiredAction(UserModel.RequiredAction.UPDATE_PASSWORD);
+                        if (!CustomerOfflineAccessPolicy.grantAfterVerified(c.getRealm(), e.clientId(), s.getClientNote("scope"), user)) {
+                            blockPhone(c, message); return;
+                        }
                         if (!passwords.isEmpty())
                             org.jboss.logging.Logger.getLogger(OtpLoginAuthenticator.class)
                                     .info("Obsolete customer password removed after verified OTP");
