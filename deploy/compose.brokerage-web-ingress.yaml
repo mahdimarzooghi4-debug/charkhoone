@@ -1,0 +1,61 @@
+# Opt-in candidate for brokerage web authentication. Never included in the normal
+# release, never reuses customer or admin cookie/client secrets. Does NOT
+# create identities or grant brokerage staff/financial capabilities.
+services:
+  brokerage-auth:
+    image: ${CHARKHOONE_OAUTH2_PROXY_IMAGE:?set reviewed immutable OAuth2 Proxy image}
+    restart: unless-stopped
+    command:
+      - --provider=keycloak-oidc
+      - --oidc-issuer-url=${CHARKHOONE_BROKERAGE_OIDC_ISSUER:?set exact HTTPS CharKhoone realm issuer}
+      - --client-id=charkhoone-brokerage-web
+      - --redirect-url=https://char-khoone.ir/brokerage-auth/callback
+      - --proxy-prefix=/brokerage-auth
+      - --scope=openid profile
+      - --oidc-email-claim=preferred_username
+      - --email-domain=*
+      - --allowed-role=charkhoone-api:brokerage-staff-manager
+      - --upstream=http://web:3000/
+      - --reverse-proxy=true
+      - --pass-access-token=true
+      - --pass-authorization-header=false
+      - --pass-basic-auth=false
+      - --skip-auth-strip-headers=true
+      - --skip-jwt-bearer-tokens=false
+      - --whitelist-domain=char-khoone.ir
+      - --code-challenge-method=S256
+      - --insecure-oidc-skip-nonce=false
+      - --skip-provider-button=true
+      - --cookie-name=__Host-charkhoone_brokerage
+      - --cookie-path=/
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=24h
+      - --cookie-refresh=1m
+      - --backend-logout-url=${CHARKHOONE_BROKERAGE_OIDC_ISSUER:?set exact HTTPS CharKhoone realm issuer}/protocol/openid-connect/logout?id_token_hint={id_token}
+      - --trusted-proxy-ip=172.16.0.0/12
+      - --request-logging=false
+    environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ${CHARKHOONE_BROKERAGE_WEB_CLIENT_SECRET:?set dedicated brokerage client secret}
+      OAUTH2_PROXY_COOKIE_SECRET: ${CHARKHOONE_BROKERAGE_COOKIE_SECRET:?set independent 32-byte cookie secret}
+    expose:
+      - "4180"
+    networks:
+      - brokerage-auth
+  web:
+    environment:
+      CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED: "true"
+    networks:
+      default: {}
+      brokerage-auth: {}
+  nginx:
+    depends_on:
+      - brokerage-auth
+    volumes:
+      - ./nginx/brokerage-routes.conf:/etc/nginx/customer-routes/brokerage.conf:ro
+    networks:
+      brokerage-auth: {}
+networks:
+  brokerage-auth:
+    name: charkhoone-brokerage-auth
