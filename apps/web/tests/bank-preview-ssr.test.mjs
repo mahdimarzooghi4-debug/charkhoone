@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+test('production bank entry and all historical sample URLs cannot render fixtures',async()=>{
+  const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');
+  const port=probe.address().port;await new Promise(r=>probe.close(r));
+  const base='http://127.0.0.1:'+port;
+  const child=spawn(process.execPath,['.next/standalone/server.js'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),CHARKHOONE_BANK_PREVIEW_ENABLED:'true',CHARKHOONE_BANK_WEB_INGRESS_ENABLED:'false',CHARKHOONE_BANK_READ_WEB_ENABLED:'false',CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:'false',NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+  let logs='';child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
+  try{
+    let ready=false;
+    for(let i=0;i<60;i++){try{const r=await fetch(base+'/login',{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}
+    assert(ready,logs.slice(-2000));
+    for(const path of ['/bank','/bank/login','/bank/requests','/bank/requests/1','/bank/requests/sample/1405-8321','/bank/plans','/bank/plans/new','/bank/receive-pay','/bank/receive-pay/transaction/sample/txn-978320','/bank/settings']){
+      for(const headers of [{},{RSC:'1'}]){
+        const r=await fetch(base+path+'?fixture=1',{redirect:'manual',headers});
+        assert.equal(r.status,303,path);
+        assert.equal(new URL(r.headers.get('location'),base).pathname,'/partner/bank',path);
+        assert.equal(new URL(r.headers.get('location'),base).search,'',path);
+        assert.match(r.headers.get('cache-control')??'',/no-store/);
+        assert.doesNotMatch(await r.text(),/بانک نمونه|محمد رضایی|سارا کریمی|۳٬۸۵۰٬۰۰۰٬۰۰۰/);
+      }
+    }
+    const forbidden=await fetch(base+'/partner/bank',{redirect:'manual'});
+    assert.equal(forbidden.status,404);
+    assert.doesNotMatch(await forbidden.text(),/بانک نمونه|محمد رضایی|سارا کریمی/);
+  }finally{child.kill();}
+});

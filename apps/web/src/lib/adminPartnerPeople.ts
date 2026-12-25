@@ -1,10 +1,11 @@
+import { bankGrantOperation,bankGrantSegment,parseBankAdminGrant,type BankAdminCapability,type BankAdminGrantAction } from "@/lib/bankAdminGrantData";
 import { pilotApiRequest, isAdminPreviewMode } from "@/lib/pilotOperations";
 
 export type PeopleKind = "banks" | "organizations";
 export type Nomination = { id: string; partnerId: string; userId: string; nominatedAtUtc: string; cancelledAtUtc: string | null };
 export type NominationPage = { items: Nomination[]; page: number; pageSize: number; hasMore: boolean };
 export type Delegation = { nominationId: string; userId: string; canList: boolean; canNominate: boolean; canCancel: boolean; authorizedAtUtc: string; revokedAtUtc: string | null };
-export type PeopleAction = "manager-nominate" | "manager-cancel" | "staff-nominate" | "staff-cancel" | "grant" | "revoke";
+export type PeopleAction = "manager-nominate" | "manager-cancel" | "staff-nominate" | "staff-cancel" | "grant" | "revoke" | BankAdminGrantAction;
 export function isPeopleKind(value: unknown): value is PeopleKind { return value === "banks" || value === "organizations"; }
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) && value !== "00000000-0000-0000-0000-000000000000";
@@ -12,6 +13,7 @@ export function isUuid(value: unknown): value is string {
 export function peopleWebEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_PARTNER_PEOPLE_ENABLED === "true";
 }
+export function bankGrantWebEnabled() { return peopleWebEnabled() && process.env.CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED === "true"; }
 function base(kind: PeopleKind, partner: string) {
   if (!peopleWebEnabled() || !isPeopleKind(kind) || !isUuid(partner)) throw new Error("Partner people unavailable");
   return `/api/v1/admin/${kind}/${partner}`;
@@ -26,6 +28,13 @@ export function staffDelegation(kind: PeopleKind, partner: string, nomination: s
   if (!isUuid(nomination)) throw new Error("Invalid nomination");
   return pilotApiRequest<Delegation>(base(kind, partner) + `/manager-nominations/${nomination}/staff-delegation`);
 }
+export async function bankAdminGrant(partner:string,nomination:string,userId:string,capability:BankAdminCapability) {
+  if(!bankGrantWebEnabled()||!isUuid(nomination)||!isUuid(userId))throw new Error("Bank grant unavailable");
+  const value=await pilotApiRequest<unknown>(base("banks",partner)+`/manager-nominations/${nomination}/${bankGrantSegment(capability)}`);
+  const result=parseBankAdminGrant(value,capability,nomination,userId);
+  if(!result)throw new Error("Bank grant readback invalid");
+  return result;
+}
 export function mutatePeople(kind: PeopleKind, partner: string, nomination: string, action: PeopleAction,
   userId?: string, permissions?: { canList: boolean; canNominate: boolean; canCancel: boolean }) {
   if (!isUuid(nomination)) throw new Error("Invalid nomination");
@@ -33,6 +42,11 @@ export function mutatePeople(kind: PeopleKind, partner: string, nomination: stri
   const manager = prefix + `/manager-nominations/${nomination}`;
   const staff = prefix + `/staff-nominations/${nomination}`;
   const json = (body: object): RequestInit => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const bankOp=bankGrantOperation(action);
+  if(bankOp){
+    if(kind!=="banks"||!bankGrantWebEnabled())throw new Error("Bank grant unavailable");
+    return pilotApiRequest<void>(manager+"/"+bankOp.segment+(bankOp.revoke?"/revoke":""),{method:bankOp.revoke?"POST":"PUT"});
+  }
   switch (action) {
     case "manager-nominate":
     case "staff-nominate":

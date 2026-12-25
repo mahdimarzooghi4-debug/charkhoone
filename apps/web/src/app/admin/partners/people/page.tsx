@@ -4,7 +4,8 @@ import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
-import { currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
+import type {BankAdminCapability,BankAdminGrant,BankAdminGrantAction} from "@/lib/bankAdminGrantData";
+import { bankAdminGrant,bankGrantWebEnabled,currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
 
 type Query = Record<string, string | string[] | undefined>;
 function first(value: Query[string]) { return Array.isArray(value) ? value[0] : value; }
@@ -28,6 +29,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if (manager) {
     try { grant = await staffDelegation(kind, partner, manager.id); } catch (e) { grantError = !missing(e); }
   }
+  let bankSummary:BankAdminGrant|undefined,bankRequests:BankAdminGrant|undefined;
+  let bankSummaryError=false,bankRequestsError=false;
+  const bankGrantVisible=kind==="banks"&&bankGrantWebEnabled();
+  if(bankGrantVisible&&manager){
+    try{bankSummary=await bankAdminGrant(partner,manager.id,manager.userId,"summary");}catch(e){bankSummaryError=!missing(e);}
+    try{bankRequests=await bankAdminGrant(partner,manager.id,manager.userId,"request-references");}catch(e){bankRequestsError=!missing(e);}
+  }
   const scopedId = first(q.provisioningId);
   const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
     scopedId !== undefined ? {id:scopedId,kind,partner} : undefined);
@@ -47,6 +55,23 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     </form>;
   const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
     <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
+
+  const bankGrantForm=(action:BankAdminGrantAction,id:string,label:string,disabled:boolean=false)=>
+    <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
+      {hidden(action,id)}
+      <label><input type="checkbox" name="confirm" value="true" required disabled={disabled}/> تأیید صریح این تغییر</label>
+      <button type="submit" disabled={disabled}>{label}</button>
+    </form>;
+  const bankGrantPanel=(capability:BankAdminCapability,data:BankAdminGrant|undefined,failed:boolean,title:string)=>{
+    const prefix=capability==="summary"?"bank-summary":"bank-requests";
+    const grantAction=(prefix+"-grant") as BankAdminGrantAction,revokeAction=(prefix+"-revoke") as BankAdminGrantAction;
+    return <div><h3>{title}</h3>
+      {failed?<Unavailable/>:data?<><p>وضعیت: {data.revokedAtUtc?"لغوشده":"مجاز"}</p>
+        {!data.revokedAtUtc&&manager?bankGrantForm(revokeAction,manager.id,"لغو مجوز"): <small>برای اختیار جدید، معرفی و تأیید جدید لازم است.</small>}</>
+      :manager?<><p>مجوز ثبت نشده یا قابلیت فعال نیست.</p>
+        {bankGrantForm(grantAction,manager.id,"ثبت مجوز مشاهده",capability==="request-references"&&(!bankSummary||!!bankSummary.revokedAtUtc))}</>:null}
+    </div>;
+  };
 
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
@@ -74,6 +99,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         </form>}
       </> : <><p>مدیر معرفی‌شده قابل مشاهده نیست؛ ممکن است رکوردی وجود نداشته باشد یا قابلیت غیرفعال باشد.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>
+    {bankGrantVisible&&manager?<section className="admin-users__create">
+      <h2>دسترسی عملیاتی بانک</h2>
+      <p>این مجوزها مستقل از مدیریت کارکنان‌اند و فقط برای بانک انتخاب‌شده هستند. هیچ اختیار تأیید وام، پرداخت یا تسویه ایجاد نمی‌کنند.</p>
+      {bankGrantPanel("summary",bankSummary,bankSummaryError,"مشاهده طرح‌ها و خلاصه درخواست‌ها")}
+      {bankGrantPanel("request-references",bankRequests,bankRequestsError,"مشاهده فهرست درخواست‌های ارسال‌شده به بانک")}
+      <p>فهرست درخواست‌ها فقط شناسه، طرح، تاریخ و وضعیت ثبت‌شده را نشان می‌دهد. اطلاعات هویتی و مبلغ تأییدنشده نمایش داده نمی‌شود.</p>
+    </section>:null}
     <section className="admin-users__create"><h2>کارکنان معرفی‌شده</h2>
       {staff ? <>
         {account.scopedId === undefined ? nomineeForm("staff-nominate","معرفی کارمند") : null}

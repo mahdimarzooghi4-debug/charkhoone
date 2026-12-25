@@ -8,6 +8,7 @@ on:
       - feature/customer-otp-production-compatible-20261224
       - feature/customer-mobile-callback-20261225
       - feature/customer-ux-polish-20261225
+      - feature/bank-panel-operations-20261225
 
 permissions:
   contents: read

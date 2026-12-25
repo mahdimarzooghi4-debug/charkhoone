@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mayExposeBankFixture } from "@/lib/bankIngressAuthorization";
 import { isAdminLoginPath, mayEnterAdminRoute, parseAdminPanelAccess, type AdminPanelAccess } from "@/lib/adminRoutePolicy";
 
 async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
@@ -18,6 +19,16 @@ async function readContext(request: NextRequest): Promise<AdminPanelAccess> {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  if ((path === "/bank" || path.startsWith("/bank/")) &&
+      !mayExposeBankFixture(process.env.NODE_ENV, process.env.CHARKHOONE_BANK_PREVIEW_ENABLED)) {
+    const target = request.nextUrl.clone();
+    target.pathname = "/partner/bank";
+    target.search = "";
+    const response = NextResponse.redirect(target, 303);
+    response.headers.set("cache-control", "private, no-store");
+    return response;
+  }
+
   // Internal implementation components are not public routes.
   if (path === "/customer-panel" || path.startsWith("/customer-panel/"))
     return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
@@ -63,4 +74,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*", "/customer-panel", "/customer-panel/:path*"] };
+export const config = { matcher: ["/bank", "/bank/:path*", "/admin", "/admin/:path*", "/user", "/user/:path*", "/otp-verification", "/otp-verification/:path*", "/customer-panel", "/customer-panel/:path*"] };

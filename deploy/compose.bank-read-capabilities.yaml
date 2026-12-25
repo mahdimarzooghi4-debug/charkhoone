@@ -1,0 +1,14 @@
+# Explicit independent authorization switches. All remain off by default.
+# Mount only after migration, grants, real ingress, and operator acceptance.
+services:
+  api:
+    environment:
+      BankReadSummary__GrantAdministrationEnabled: "${CHARKHOONE_BANK_SUMMARY_GRANT_ADMIN_ENABLED:-false}"
+      BankReadSummary__RuntimeEnabled: "${CHARKHOONE_BANK_READ_WEB_ENABLED:-false}"
+      BankReadSummary__RequestGrantAdministrationEnabled: "${CHARKHOONE_BANK_REQUEST_GRANT_ADMIN_ENABLED:-false}"
+      BankReadSummary__RequestReferencesRuntimeEnabled: "${CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED:-false}"
+      CHARKHOONE_BANK_READ_WEB_ENABLED: "${CHARKHOONE_BANK_READ_WEB_ENABLED:-false}"
+      CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED: "${CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:-false}"
