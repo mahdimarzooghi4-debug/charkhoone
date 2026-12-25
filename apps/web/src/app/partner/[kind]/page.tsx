@@ -1,3 +1,4 @@
+import { OrganizationSelector } from "./OrganizationPanel";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requestAccessibleBanks } from "@/lib/bankReadSummary";
@@ -6,7 +7,7 @@ import shell from "@/app/bank/panel.module.css";
 
 export const dynamic="force-dynamic";
 export default async function BankSelector({params}:{params:Promise<{kind:string}>}){
-  if((await params).kind!=="bank")notFound();
+  const {kind}=await params;if(kind==="organization")return <OrganizationSelector/>;if(kind!=="bank")notFound();
   const context=await bankReadContext();
   const banks=await requestAccessibleBanks(context);
   if(!banks)notFound();

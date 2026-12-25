@@ -189,6 +189,7 @@ api.MapCentralBrokerageRegistryEndpoints();
 api.MapCentralPartnerDirectoryEndpoints();
 api.MapPartnerManagerNominationEndpoints();
 api.MapPartnerStaffNominationEndpoints();
+api.MapOrganizationPanelEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapBankReadSummaryEndpoints();
 api.MapInternalStaffRegistryEndpoints();

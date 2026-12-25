@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { bankGrantOperation } from "@/lib/bankAdminGrantData";
-import { isPeopleKind,bankGrantWebEnabled, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
+import { isPeopleKind,bankGrantWebEnabled,organizationGrantWebEnabled, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
 
-const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke","bank-summary-grant","bank-summary-revoke","bank-requests-grant","bank-requests-revoke"];
+const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke","bank-summary-grant","bank-summary-revoke","bank-requests-grant","bank-requests-revoke","organization-read-grant","organization-read-revoke"];
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
   let origin: URL;
@@ -17,10 +17,12 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null,{status:400});
   const bankOp=bankGrantOperation(action);
   if(bankOp && (kind!=="banks"||!bankGrantWebEnabled()||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
+  const orgOp=action==="organization-read-grant"||action==="organization-read-revoke";
+  if(orgOp&&(kind!=="organizations"||!organizationGrantWebEnabled()||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
   const nominate = action === "manager-nominate" || action === "staff-nominate";
   const grant = action === "grant";
   const fields = ["canList","canNominate","canCancel"];
-  const allowed = new Set(["kind","partner","nominationId","action",...(nominate ? ["userId"] : []),...(grant ? fields : []),...(bankOp ? ["confirm"] : [])]);
+  const allowed = new Set(["kind","partner","nominationId","action",...(nominate ? ["userId"] : []),...(grant ? fields : []),...(bankOp||orgOp ? ["confirm"] : [])]);
   if ([...form.keys()].some(key => !allowed.has(key) || form.getAll(key).length !== 1))
     return new NextResponse(null,{status:400});
   const userId = form.get("userId");

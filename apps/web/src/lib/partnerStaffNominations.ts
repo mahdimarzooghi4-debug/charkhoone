@@ -13,6 +13,7 @@ export type StaffNominationContext = {
   enabled: boolean; authorization: string | null; apiBaseUrl: string;
   browserOrigin: string | null; configuredBrowserOrigin: string; allowLocalHttp: boolean;
   allowPrivateBankApi?: boolean;
+  allowPrivateOrganizationApi?: boolean;
 };
 export type StaffNominationResult = { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination };
 
@@ -69,7 +70,7 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
     !context.authorization || !/^Bearer [A-Za-z0-9._-]+$/i.test(context.authorization)) return null;
   // The only non-TLS production hop is the exact internal service on the
   // private release network; browser origin validation below remains HTTPS.
-  const base = kind === "bank" && context.allowPrivateBankApi &&
+  const base = ((kind === "bank" && context.allowPrivateBankApi)||(kind === "organization" && context.allowPrivateOrganizationApi)) &&
     ["http://api:8080", "http://api:8080/"].includes(context.apiBaseUrl)
     ? new URL("http://api:8080/") : origin(context.apiBaseUrl, context.allowLocalHttp);
   if (!base) return null;
