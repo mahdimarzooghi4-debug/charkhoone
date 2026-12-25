@@ -7,3 +7,9 @@ export function bankIngressAuthorization(kind: "bank" | "organization", ingressE
   if (!forwarded || forwarded.length > 16384 || !/^[A-Za-z0-9._-]+$/.test(forwarded)) return null;
   return "Bearer " + forwarded;
 }
+
+// Historical Figma fixtures are retained solely for local design work. Neither
+// a production environment variable nor an incoming request can enable them.
+export function mayExposeBankFixture(nodeEnv: string | undefined, flag: string | undefined): boolean {
+  return nodeEnv === "development" && flag === "true";
+}

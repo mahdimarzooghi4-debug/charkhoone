@@ -231,7 +231,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Verify built Next customer home session outcomes
-        run: node --test tests/customer-bootstrap-ssr.test.mjs
+        run: node --test tests/customer-bootstrap-ssr.test.mjs tests/bank-preview-ssr.test.mjs
 
   mobile:
     runs-on: ubuntu-latest

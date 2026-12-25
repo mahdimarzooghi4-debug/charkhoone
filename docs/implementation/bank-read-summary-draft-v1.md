@@ -2,8 +2,7 @@
 
 The product decision retains existing partner panels. Existing bank manager nomination
 and staff-nomination delegation grant no financial, lending or operational access.
-The /bank/* design-preview routes remain visibly sample-only. Do not remove their
-preview warnings or point live traffic at them. This candidate introduces separate,
+Historical /bank/* design-preview routes are available solely in local development with explicit CHARKHOONE_BANK_PREVIEW_ENABLED=true; every production path redirects to the protected bank selector, even without the ingress overlay. No sample records are rendered in production. Retain local preview warnings. This candidate introduces separate,
 protected routes using the existing bank shell at /partner/bank/{partnerId}/summary,
  /requests, /plans, /receive-pay, and /settings (all under the same prefix).
 The existing /staff authority remains entirely independent. /partner/bank is the selector, derived only from exact current explicit grants and activated central provisioning.
@@ -85,7 +84,7 @@ appointment and granular operational/financial permissions beyond this grant,
 customer consent and data-sharing authority, official Khodnevis evidence,
 individual request review, plan mutations, payout/settlement, external bank
 funding and real sign-out/ingress need their own reviewed contracts. The candidate
-does not activate or change the current live bank preview, billing, fund,
+does not activate or change the current production server, billing, fund,
 credentials or provider settings.
 
 ## Rehearsal

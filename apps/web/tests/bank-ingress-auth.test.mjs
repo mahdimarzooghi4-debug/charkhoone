@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bankIngressAuthorization } from '../src/lib/bankIngressAuthorization.ts';
+import { bankIngressAuthorization, mayExposeBankFixture } from '../src/lib/bankIngressAuthorization.ts';
 import { requestPartnerStaffNominations } from '../src/lib/partnerStaffNominations.ts';
 test('enabled bank ingress uses proxy access token, never supplied authorization fallback', ()=>{
  assert.equal(bankIngressAuthorization('bank',true,'Bearer attacker','issuer.token.value'),'Bearer issuer.token.value');
@@ -33,4 +33,16 @@ test('opt-in separated bank proxy drops spoofed headers and legacy routes redire
  assert.equal((conf.match(/proxy_set_header Authorization "";/g)||[]).length,2);
  assert.equal((conf.match(/proxy_set_header X-Forwarded-Access-Token "";/g)||[]).length,2);
  assert.match(conf,/location = \/bank-auth\/auth \{ return 404; \}/);
+});
+
+test('all historical bank fixture routes are excluded from production, regardless of flag', ()=>{
+  for(const env of ['production','test',undefined]) for(const flag of ['true','false',undefined]) assert.equal(mayExposeBankFixture(env,flag),false);
+  assert.equal(mayExposeBankFixture('development',undefined),false);
+  assert.equal(mayExposeBankFixture('development','true'),true);
+  const proxy=readFileSync(new URL('../src/proxy.ts',import.meta.url),'utf8');
+  const layout=readFileSync(new URL('../src/app/bank/layout.tsx',import.meta.url),'utf8');
+  assert.match(proxy,/"\/bank", "\/bank\/:path\*"/);
+  assert.match(proxy,/target.pathname = "\/partner\/bank"/);
+  assert.match(proxy,/target.search = ""/);
+  assert.match(layout,/redirect\("\/partner\/bank"\)/);
 });
