@@ -83,7 +83,11 @@ test("built customer home uses gateway header, distinguishes failures, and never
       if(path==="/user/account") {
         assert(html.includes('href="/terms?from=account"'));
         assert(html.includes('href="/privacy?from=account"'));
-        assert(html.includes('name="nationalId"')&&html.includes('name="photo"')&&html.includes('name="preferredName"'));
+        // A saved national ID starts in a masked, non-editing summary. The name
+        // is not yet set in this fixture and therefore its editor is visible.
+        assert(!html.includes('name="nationalId"')&&html.includes("ویرایش کد ملی"));
+        assert(html.includes('name="photo"')&&html.includes('name="preferredName"'));
+        assert(html.includes('dir="ltr">••••••۷۸۹۱'));
         assert(html.includes('••••••۷۸۹۱')&&html.includes('هنوز تأیید نشده'));
         assert(!html.includes('خلاصه حساب')&&!html.includes('اعلان‌های حساب')&&!html.includes('طرح‌ها و عضویت‌های من'));
       }
@@ -91,7 +95,7 @@ test("built customer home uses gateway header, distinguishes failures, and never
         assert(html.includes('aria-label="وضعیت تطبیق هویت و ثبت قرارداد"'));
         assert(html.includes('scope="row">تطبیق شماره موبایل و کد ملی'));
         assert(html.includes('scope="row">وضعیت ثبت رسمی'));
-        assert(html.includes("تأیید نشده")&&html.includes("درخواستی ثبت نشده است"));
+        assert(html.includes("تأیید نشده")&&html.includes("درخواستی برای این حساب ثبت نشده است"));
         assert(html.includes("هنوز برای بررسی بانک ارسال نشده است"));
         assert(html.includes("ثبت قطعی پس از تطبیق شماره موبایل و کد ملی و بررسی رسمی خودنویس توسط کارشناس بانک انجام می‌شود"));
       }
