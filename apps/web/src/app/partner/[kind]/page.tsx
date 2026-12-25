@@ -1,3 +1,4 @@
+import { PartnerAccessPending } from "../PartnerAccessPending";
 import { OrganizationSelector } from "./OrganizationPanel";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,7 +8,13 @@ import shell from "@/app/bank/panel.module.css";
 
 export const dynamic="force-dynamic";
 export default async function BankSelector({params}:{params:Promise<{kind:string}>}){
-  const {kind}=await params;if(kind==="organization")return <OrganizationSelector/>;if(kind!=="bank")notFound();
+  const {kind}=await params;
+  if(kind==="organization") {
+    if(process.env.NODE_ENV!=="development"&&(process.env.CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED!=="true"||process.env.CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED!=="true"))return <PartnerAccessPending kind="organization"/>;
+    return <OrganizationSelector/>;
+  }
+  if(kind!=="bank")notFound();
+  if(process.env.NODE_ENV!=="development"&&(process.env.CHARKHOONE_BANK_WEB_INGRESS_ENABLED!=="true"||process.env.CHARKHOONE_BANK_READ_WEB_ENABLED!=="true"))return <PartnerAccessPending kind="bank"/>;
   const context=await bankReadContext();
   const banks=await requestAccessibleBanks(context);
   if(!banks)notFound();

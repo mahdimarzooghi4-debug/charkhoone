@@ -1,3 +1,4 @@
+import { PartnerAccessPending } from "../PartnerAccessPending";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { brokeragePageNumber } from "@/lib/brokeragePortalData";
@@ -6,6 +7,7 @@ import { BrokeragePortalFrame,PortalHeading,PortalPager } from "./BrokeragePorta
 
 export const dynamic="force-dynamic";
 export default async function MyBrokeragesPage({searchParams}:{searchParams:Promise<{page?:string|string[]}>}) {
+  if(process.env.NODE_ENV!=="development"&&(process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED!=="true"||process.env.CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED!=="true"))return <PartnerAccessPending kind="brokerage"/>;
   const page=brokeragePageNumber((await searchParams).page);
   if(page===null)notFound();
   const result=await listOwnBrokerages(page);
