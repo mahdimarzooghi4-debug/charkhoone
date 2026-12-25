@@ -10,7 +10,7 @@ export function PartnerAccessPending({kind}:{kind:keyof typeof titles}) {
     <section className={styles.formArea}>
       <div className={styles.loginCard}>
         <header className={styles.headers}>
-          <h1>ورود به پنل {title}</h1>
+          <h1>{`ورود به پنل ${title}`}</h1>
           <p>ویژه مدیران و کاربران مجاز {title}</p>
         </header>
         <div className={styles.form}>
