@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { contractReviewRows } from "../src/pdf/contractReviewData.ts";
 import { acceptContractPdfMessage } from "../src/pdf/contractPdfTypes.ts";
+import { completeSummary,parseIntake,sameSummary,parseIntakeBankSummary } from "../src/api/customerIntakeData.ts";
 import { parseContractRegistration, parseCustomerDraft } from "../src/api/contractRegistrationData.ts";
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
@@ -37,17 +38,25 @@ test("backend status and draft parsing refuse unsupported provider or fabricated
   assert.equal(parseCustomerDraft({id:"11111111-1111-4111-8111-111111111111",status:"Draft",updatedAtUtc:"2027-01-01T12:00:00Z"}).status,"Draft");
 });
 
-test("real registered role flow mounts reader for both roles and never submits local PDF fields", () => {
-  const screen = read("../app/(shared)/contract-tracking.tsx");
-  const api = read("../src/api/mobileApi.ts");
-  assert.match(screen, /\["Owner", "Tenant"\] as const/);
-  assert.match(screen, /\{role \? <>[\s\S]*<ContractPdfPicker key=\{readerRevision\} onRead=\{readPdf\}/);
-  assert.match(screen, /contractReviewRows\(draft\)/);
-  assert.match(screen, /role === "Owner"[\s\S]*قراردادهای ثبت‌شده من/);
-  assert.match(screen, /role !== "Tenant" \|\| !confirmed \|\| !data\?\.canCreateDraft/);
-  assert.match(screen, /await ensureMobileCustomerDraft\(apiRequest\)/);
-  assert.match(screen, /expectedDraftId\.current = saved\.creditApplicationId/);
-  assert.match(screen, /readerRevision !== readerVersion\.current/);
-  assert.match(api, /JSON\.stringify\(\{role:"Tenant",confirm:true\}\)/);
-  assert.doesNotMatch(screen, /\/preview\/|khodnevis\/reconcile|identity\/verify|paid-credit-inquiry|Linking\.openURL/);
+test("customer intake requires confirmed complete local summary and exact server receipt",()=>{
+ const screen=read("../app/(shared)/contract-tracking.tsx"),api=read("../src/api/mobileApi.ts");
+ assert.match(screen,/\["Owner", "Tenant"\] as const/);
+ assert.match(screen,/<ContractPdfPicker key=\{readerRevision\} onRead=\{readPdf\}/);
+ assert.match(screen,/contractReviewRows\(draft\)/);
+ assert.match(screen,/!confirmed\|\|!completeSummary\(draft\)/);
+ assert.match(screen,/await saveMobileIntake\(apiRequest,draft\)/);
+ assert.match(screen,/await advanceMobileIntake\(apiRequest,saved,identityConsent\)/);
+ assert.match(api,/sameSummary\(summary,result.summary\)/);
+ assert.match(api,/revision:intake.revision,confirmIdentity/);
+ assert.doesNotMatch(screen,/\/preview\/|Linking\.openURL/);
+});
+
+test("intake parser rejects missing data and forged bank amount",()=>{
+ const summary=Object.fromEntries(["trackingCode","owner","tenant","start","end","depositRial","rentRial"].map(f=>[f,{value:f==="trackingCode"?"0000123456789":f.endsWith("Rial")?"0":"sample",page:1}]));
+ assert.ok(completeSummary(summary));assert.equal(completeSummary({...summary,trackingCode:{value:"123",page:1}}),false);
+ const id="11111111-1111-4111-8111-111111111111",rev="22222222-2222-4222-8222-222222222222";
+ const value={intake:{applicationId:id,revision:rev,status:"Draft",summary,bankConsentRecorded:false}};
+ assert.ok(sameSummary(parseIntake(value).summary,summary));assert.throws(()=>parseIntake({...value,intake:{...value.intake,summary:{}}}));
+ const bank={applicationId:id,revision:"a".repeat(64),grade:"C3",planTitle:"sample",interestTerms:"sample",termMonths:12,maximumEligibleLoanRial:"40",fullDepositRial:"100",estimatedContributionRial:"60",canSend:false,consentRecorded:false};
+ assert.equal(parseIntakeBankSummary(bank,id).canSend,false);assert.throws(()=>parseIntakeBankSummary({...bank,estimatedContributionRial:"61"},id));
 });

@@ -3,6 +3,7 @@ using Charkhoone.Application.BankFunding;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -118,6 +119,19 @@ public sealed class EfBankFundingService(
                 return new ProcessBankFundingResult(
                     ProcessBankFundingOutcome.InvalidState,
                     ToView(application, contract, allocation, null));
+            }
+
+            var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
+            if(intake is not null)
+            {
+                var trustedTerms=await dbContext.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,cancellationToken);
+                if(intake.UserId!=applicantUserId || trustedTerms is null || intake.BankConsentRevision is null ||
+                    intake.BankConsentRevision!=CustomerIntakeSummary.BankRevision(intake,application,eligibility,trustedTerms,plan) ||
+                    bankAdapter.Provider=="unconfigured")
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
+                }
             }
 
             approval = await dbContext.BankApprovals

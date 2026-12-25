@@ -6,6 +6,8 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native
 import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import Svg,{Path} from "react-native-svg";
+import { toPersianContractText } from "@/pdf/contractPdfTypes";
 import { PrimaryNavigation } from "@/components/PrimaryNavigation";
 import { EditableMobileAccount } from "@/components/EditableMobileAccount";
 import { colors, fonts, radii } from "@/theme";
@@ -13,6 +15,7 @@ import { colors, fonts, radii } from "@/theme";
 export default function ProfileScreen() {
   const router = useRouter();
   const { status, apiRequest } = useMobileAuth();
+  const [editing,setEditing]=useState(false);
   const [nationalProfile,setNationalProfile]=useState<CustomerNationalIdProfile|null>(null);
   const [nationalInput,setNationalInput]=useState("");
   const [nationalMessage,setNationalMessage]=useState("");
@@ -23,6 +26,7 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (status === "unauthenticated" || status === "config-error") {
+      setEditing(false);
       router.replace("/(auth)/login");
     }
   }, [router, status]);
@@ -50,23 +54,26 @@ export default function ProfileScreen() {
     finally{if(generation===profileGeneration.current){savingRef.current=false;setNationalSaving(false);}}
   };
 
+  if(status!=="authenticated")return null;
+  const chevron=<Svg width={20} height={20} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2} strokeLinecap="round"/></Svg>;
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={styles.screenTitle}>حساب من</Text>
-        <EditableMobileAccount />
+        <View style={styles.header}><Text style={styles.screenTitle}>{editing?"ویرایش حساب":"حساب من"}</Text>{editing?<Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={()=>{setEditing(false);setNationalInput("");setNationalMessage("");}}>{chevron}</Pressable>:null}</View>
+        <EditableMobileAccount editing={editing} onEdit={()=>setEditing(true)} />
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>کد ملی</Text>
-          {nationalProfile?.saved?<Text style={styles.value}>کد ملی ثبت‌شده: {nationalProfile.nationalIdMasked}</Text>:null}
+          {nationalProfile?.saved?<View style={styles.row}><Text style={styles.label}>کد ملی ثبت‌شده</Text><Text style={[styles.value,styles.ltr]}>{nationalProfile.nationalIdMasked}</Text></View>:null}
+          {!editing?<Pressable accessibilityRole="button" onPress={()=>setEditing(true)} style={styles.editLink}><Text style={styles.legalLabel}>{nationalProfile?.saved?"ویرایش":"ثبت کد ملی"}</Text>{chevron}</Pressable>:<>
           <TextInput accessibilityLabel="کد ملی" autoComplete="off" autoCorrect={false} autoCapitalize="none"
-            keyboardType="number-pad" maxLength={10} secureTextEntry value={nationalInput} onChangeText={setNationalInput}
+            keyboardType="number-pad" maxLength={10} value={toPersianContractText(nationalInput)} onChangeText={setNationalInput}
             placeholder="کد ملی ده رقمی" editable={status==="authenticated"&&!nationalSaving} style={styles.nationalInput}/>
           <Pressable accessibilityRole="button" disabled={nationalSaving||!nationalProfile?.canSave||!nationalInput}
             accessibilityState={{disabled:nationalSaving||!nationalProfile?.canSave||!nationalInput}}
             onPress={saveNationalId} style={[styles.nationalSave,(nationalSaving||!nationalProfile?.canSave||!nationalInput)&&styles.disabled]}>
             <Text style={styles.nationalSaveText}>{nationalSaving?"در حال ذخیره...":"ذخیره کد ملی"}</Text>
-          </Pressable>
+          </Pressable></>}
           {nationalMessage?<Text accessibilityRole="alert" style={styles.note}>{nationalMessage}</Text>:null}
           {nationalUnavailable||nationalProfile?.canSave===false?<Text style={styles.error}>امکان ثبت کد ملی در حال حاضر فراهم نیست.</Text>:null}
           <Text style={styles.value}>
@@ -77,13 +84,11 @@ export default function ProfileScreen() {
           <Text style={styles.note}>ثبت کد ملی به معنای تأیید هویت نیست.</Text>
         </View>
 
-        <View style={styles.card}>
-          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/terms")} style={styles.legalRow}><Text style={styles.legalLabel}>قوانین استفاده</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/privacy")} style={styles.legalRow}><Text style={styles.legalLabel}>حریم خصوصی</Text></Pressable>
-        </View>
-        <Pressable style={styles.signOut} onPress={() => router.push("/(shared)/sign-out")}>
-          <Text style={styles.signOutText}>خروج از حساب</Text>
-        </Pressable>
+        {!editing?<View style={styles.card}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/terms")} style={styles.legalRow}><Text style={styles.legalLabel}>قوانین استفاده</Text>{chevron}</Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/privacy")} style={styles.legalRow}><Text style={styles.legalLabel}>حریم خصوصی</Text>{chevron}</Pressable>
+          <Pressable accessibilityRole="button" style={styles.legalRow} onPress={() => router.push("/(shared)/sign-out")}><Text style={styles.signOutText}>خروج از حساب</Text>{chevron}</Pressable>
+        </View>:<Pressable accessibilityRole="button" style={styles.nationalSave} onPress={()=>{setEditing(false);setNationalInput("");setNationalMessage("");}}><Text style={styles.nationalSaveText}>پایان ویرایش</Text></Pressable>}
       </ScrollView>
 
       <PrimaryNavigation active="profile" />
@@ -92,22 +97,25 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 32, gap: 24 },
-  screenTitle: { color: colors.page, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
+  safe: { flex: 1, backgroundColor: colors.page },
+  scroll: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 32, gap: 14 },
+  screenTitle: { color: colors.primary, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: 16, gap: 12 },
   cardTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, textAlign: "right", writingDirection: "rtl" },
-  row: { minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  header:{flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between"},
+  ltr:{writingDirection:"ltr",textAlign:"left",fontSize:15},
+  editLink:{flexDirection:"row-reverse",direction:"ltr",justifyContent:"space-between",alignItems:"center",padding:9,backgroundColor:colors.infoSoft,borderRadius:8},
+  row: { minHeight: 30, flexDirection: "row-reverse",direction:"ltr", alignItems: "center", justifyContent: "space-between", gap: 12 },
   label: { color: "#58645F", fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
   value: { color: colors.text, fontFamily: fonts.medium, fontSize: 12 },
   note: { color: "#58645F", fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
   error: { color: "#B91C1C", fontFamily: fonts.medium, fontSize: 11, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
-  nationalInput: { width:"100%",minHeight:44,paddingHorizontal:12,borderWidth:1,borderColor:colors.border,borderRadius:8,fontFamily:fonts.regular,textAlign:"right",writingDirection:"rtl" },
+  nationalInput: { width:"100%",minHeight:44,paddingHorizontal:12,borderWidth:1,borderColor:colors.border,borderRadius:8,fontFamily:fonts.regular,textAlign:"left",writingDirection:"ltr" },
   nationalSave: { padding:11,backgroundColor:colors.primary,borderRadius:10,alignItems:"center" },
   nationalSaveText: { color:colors.page,fontFamily:fonts.semibold,writingDirection:"rtl" },
   disabled: {opacity:0.5},
   signOut: { alignItems: "center", paddingVertical: 14 },
   signOutText: { color: "#FF383C", fontFamily: fonts.semibold, fontSize: 14, writingDirection: "rtl" },
-  legalRow: { minHeight: 44, justifyContent: "center" },
+  legalRow: { minHeight: 44, flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between",borderBottomColor:colors.border,borderBottomWidth:1 },
   legalLabel: { color: colors.primary, fontFamily: fonts.semibold, textAlign: "right", writingDirection: "rtl", fontSize: 14 },
 });

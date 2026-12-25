@@ -11,6 +11,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const { status, error, signIn, nativeOtpEnabled } = useMobileAuth();
   const [submitting, setSubmitting] = useState(false);
+  const [nativePhone, setNativePhone] = useState(false);
 
   useEffect(() => {
     if (status === "authenticated") router.replace("/(tenant)/home");
@@ -21,7 +22,7 @@ export default function LoginScreen() {
     try { await signIn(); } finally { setSubmitting(false); }
   };
 
-  if (nativeOtpEnabled) return <NativeOtpForm />;
+  if (nativeOtpEnabled && nativePhone) return <NativeOtpForm onBack={() => setNativePhone(false)} />;
   const busy = submitting || status === "loading";
   return <AuthScaffold variant="welcome">
     <View style={styles.titleGroup}>
@@ -29,7 +30,7 @@ export default function LoginScreen() {
       <Text style={styles.description}>با شماره موبایل خود وارد چارخونه شوید.</Text>
     </View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error === "mobile_logout_pending" ? "خروج از این دستگاه انجام شده است. برای لغو نشست سرور، اتصال اینترنت لازم است؛ پس از اتصال دوباره تلاش کنید." : "ورود در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید."}</Text> : null}
-    <AppButton style={[styles.button, (busy || status === "config-error") && styles.disabled]} labelStyle={styles.buttonLabel} disabled={busy || status === "config-error"} onPress={beginSignIn}>
+    <AppButton style={[styles.button, (busy || status === "config-error") && styles.disabled]} labelStyle={styles.buttonLabel} disabled={busy || status === "config-error"} onPress={nativeOtpEnabled ? () => setNativePhone(true) : beginSignIn}>
       {busy ? "در حال آماده‌سازی…" : "ورود با شماره موبایل"}
     </AppButton>
   </AuthScaffold>;

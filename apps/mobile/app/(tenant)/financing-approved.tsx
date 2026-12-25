@@ -103,9 +103,10 @@ export default function FinancingApprovedScreen() {
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
-                طرح‌های عضویت در بخش عضویت حساب قابل بررسی هستند.
+                قبل از تأمین آورده، عضویت معتبر چارخونه را خریداری یا برای همین پرونده استفاده کنید.
               </Text>
             </View>
+            <AppButton onPress={()=>router.push("/(tenant)/membership-status")}>انتخاب عضویت چارخونه</AppButton>
           </>
         ) : null}
 

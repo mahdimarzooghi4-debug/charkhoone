@@ -184,6 +184,7 @@ api.MapGet("", () => Results.Ok(new
     status = "ready"
 })).AllowAnonymous();
 api.MapCreditApplicationEndpoints();
+api.MapCustomerIntakeEndpoints();
 api.MapBrokerageStaffEndpoints();
 api.MapCentralBrokerageRegistryEndpoints();
 api.MapCentralPartnerDirectoryEndpoints();

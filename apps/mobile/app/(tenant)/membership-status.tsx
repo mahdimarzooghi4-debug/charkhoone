@@ -5,7 +5,7 @@ import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
-import { getMobileMembershipPlans,getMobileMembershipPurchases,getMobileBootstrap,useMobileMembership,type MobileCreditApplicationSummary,type MobileMembershipPage,type MobileMembershipPlan,type MobileMembershipPurchase } from "@/api/mobileApi";
+import { getMobileMembershipPlans,getMobileMembershipPurchases,getMobileBootstrap,useMobileMembership,prepareMobileMembership,type MobileCreditApplicationSummary,type MobileMembershipPage,type MobileMembershipPlan,type MobileMembershipPurchase } from "@/api/mobileApi";
 import { canUseMembership, membershipRial } from "@/api/membershipData";
 import { formatEstimateRial } from "@/api/rentEstimate";
 import { colors,fonts,radii } from "@/theme";
@@ -30,13 +30,14 @@ export default function MembershipStatus(){
   const [error,setError]=useState(false);
   const [application,setApplication]=useState<MobileCreditApplicationSummary|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
+  const [purchasePlan,setPurchasePlan]=useState<MobileMembershipPlan|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   useEffect(()=>{
     if(status==="unauthenticated"||status==="config-error"){router.replace("/(auth)/login");return;}
     if(status!=="authenticated")return;
     let active=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),10000);
-    setPlans(null);setPurchases(null);setApplication(null);setSelected(null);setLoading(true);setError(false);
+    setPlans(null);setPurchases(null);setApplication(null);setSelected(null);setPurchasePlan(null);setLoading(true);setError(false);
     Promise.all([getMobileMembershipPlans(apiRequest,planPage,controller.signal),getMobileMembershipPurchases(apiRequest,purchasePage,controller.signal),getMobileBootstrap(apiRequest,controller.signal)])
       .then(([p,m,b])=>{if(active){setPlans(p);setPurchases(m);setApplication(b.latestCreditApplication);}})
       .catch(()=>{if(active)setError(true);})
@@ -59,6 +60,13 @@ export default function MembershipStatus(){
     }catch{setMessage("ثبت استفاده تأیید نشد. پیش از تلاش دوباره وضعیت عضویت و پرونده را بررسی کنید.");}
     finally{setSelected(null);setBusy(false);setReload(n=>n+1);}
   }
+  async function preparePurchase(){
+    if(!purchasePlan||!application||busy||application.status!=="ApprovedFunded")return;
+    setBusy(true);setMessage("");
+    try{await prepareMobileMembership(apiRequest,application.creditApplicationId,purchasePlan);setMessage("طرح عضویت انتخاب شد. تا تأیید پرداخت، عضویت فعال نمی‌شود.");setPurchasePage(1);}
+    catch{setMessage("انتخاب طرح تأیید نشد. شرایط پرونده را بررسی کنید.");}
+    finally{setPurchasePlan(null);setBusy(false);setReload(n=>n+1);}
+  }
   if(status!=="authenticated")return null;
   return <SafeAreaView style={styles.safe}>
     <View style={styles.brand}><BrandLogo /></View>
@@ -74,9 +82,14 @@ export default function MembershipStatus(){
         </View>)}
         <Paginator page={purchasePage} hasMore={purchases.hasMore} move={setPurchasePage}/></>}
       {plans&&<><Text style={styles.heading}>طرح‌های عضویت در دسترس</Text>{plans.items.length===0&&<Text style={styles.detail}>طرح منتشرشده‌ای وجود ندارد.</Text>}
-        {plans.items.map(item=><View key={item.id} style={styles.card}><Text style={styles.name}>{item.name}</Text><PlanDetails item={item}/></View>)}
+        {plans.items.map(item=><View key={item.id} style={styles.card}><Text style={styles.name}>{item.name}</Text><PlanDetails item={item}/>
+          {application?.status==="ApprovedFunded"&&application.fundingAllocation&&
+            (membershipRial(item.capRial)??0n)>=(membershipRial(application.fundingAllocation.bankApprovedLoanRial)??1n)&&
+            (purchasePlan?.id===item.id?<><Text style={styles.detail}>این طرح را برای خرید انتخاب می‌کنید؟</Text><Pressable disabled={busy} onPress={()=>void preparePurchase()} style={styles.action}><Text style={styles.actionText}>تأیید انتخاب</Text></Pressable><Pressable onPress={()=>setPurchasePlan(null)} style={styles.action}><Text style={styles.actionText}>انصراف</Text></Pressable></>:<Pressable disabled={busy} onPress={()=>setPurchasePlan(item)} style={styles.action}><Text style={styles.actionText}>انتخاب طرح عضویت</Text></Pressable>)}
+        </View>)}
         <Paginator page={planPage} hasMore={plans.hasMore} move={setPlanPage}/>
-        <Text style={styles.detail}>خرید جدید در این صفحه انجام نمی‌شود. استفاده فقط پس از تأیید پرداخت و احراز شرایط پرونده امکان‌پذیر است.</Text></>}
+        <Text style={styles.detail}>پرداخت آنلاین عضویت هنوز در دسترس نیست؛ پس از تأیید پرداخت، عضویت قابل استفاده خواهد بود.</Text></>}
+      {application?.status==="ApprovedFunded"&&application.fundingAllocation&&<Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/(tenant)/payments",params:{contractId:application.fundingAllocation!.contractId}})} style={[styles.card,styles.refresh]}><Text style={styles.actionText}>مشاهده وضعیت تأمین آورده</Text></Pressable>}
       {!loading&&<Pressable accessibilityRole="button" onPress={()=>setReload(n=>n+1)} style={[styles.card,styles.refresh]}><Text style={styles.actionText}>دریافت مجدد اطلاعات</Text></Pressable>}
     </ScrollView>
   </SafeAreaView>;

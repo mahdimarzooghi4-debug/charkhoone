@@ -284,3 +284,34 @@ export async function getMobileMonthlyProgress(request:ApiRequest,contractId:str
  if(!result)throw new Error("monthly_progress_invalid");
  return result;
 }
+
+import { completeSummary, intakeId, parseIntake, parseIntakeBankSummary, sameSummary,type ConfirmedIntake } from "./customerIntakeData";
+import type { ContractDraft } from "../pdf/contractPdfTypes";
+const intakePath="/api/v1/customer/contract-intake";
+export async function readMobileIntake(request:ApiRequest,signal?:AbortSignal){return parseIntake(await request<unknown>(intakePath,{cache:"no-store",signal}));}
+export async function saveMobileIntake(request:ApiRequest,summary:ContractDraft){
+ if(!completeSummary(summary))throw Error("summary_incomplete");
+ const result=parseIntake(await request<unknown>(intakePath,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({role:"Tenant",confirm:true,fields:summary})}));
+ if(!result||result.status!=="Draft"||!sameSummary(summary,result.summary))throw Error("summary_unconfirmed");return result;
+}
+export async function advanceMobileIntake(request:ApiRequest,intake:ConfirmedIntake,confirmIdentity:boolean){
+ if(!intakeId(intake.applicationId)||!intakeId(intake.revision))throw Error("intake_invalid");
+ const value=await request<{applicationId?:unknown;status?:unknown}>(`${intakePath}/${intake.applicationId}/next`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({revision:intake.revision,confirmIdentity})});
+ if(value.applicationId!==intake.applicationId||value.status!=="IdentityPending")throw Error("submission_unconfirmed");return value;
+}
+export async function getIntakeBankSummary(request:ApiRequest,id:string,signal?:AbortSignal){
+ if(!intakeId(id))throw Error("intake_invalid");return parseIntakeBankSummary(await request<unknown>(`${intakePath}/${id}/bank-summary`,{cache:"no-store",signal}),id);
+}
+export async function confirmIntakeBank(request:ApiRequest,id:string,revision:string){
+ if(!intakeId(id)||! /^[a-f0-9]{64}$/.test(revision))throw Error("bank_summary_invalid");
+ const response=await request<{applicationId?:unknown;status?:unknown;outcome?:unknown}>(`${intakePath}/${id}/bank-confirm`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({revision,confirm:true})});
+ if(response.applicationId!==id||typeof response.status!=="string"||!["BankApprovalPending","ExternalCheckIndeterminate","FundingPending","ApprovedFunded","Rejected"].includes(response.status))throw Error("bank_submission_unconfirmed");
+ return response;
+}
+
+export async function prepareMobileMembership(request:ApiRequest,applicationId:string,plan:MembershipPlan){
+ if(!intakeId(applicationId)||!intakeId(plan.id)||!Number.isInteger(plan.revision)||plan.revision<1)throw Error("membership_selection_invalid");
+ const r=await request<{purchaseId?:unknown;planId?:unknown;revision?:unknown;feeRial?:unknown;paymentAvailable?:unknown}>("/api/v1/mobile/membership/purchases/prepare",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({applicationId,planId:plan.id,revision:plan.revision,confirm:true})});
+ if(!intakeId(r.purchaseId)||r.planId!==plan.id||r.revision!==plan.revision||r.paymentAvailable!==false||typeof r.feeRial!=="string"||BigInt(r.feeRial)!==BigInt(plan.feeRial.split(".")[0]))throw Error("membership_selection_unconfirmed");
+ return r;
+}

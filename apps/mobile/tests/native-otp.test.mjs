@@ -61,7 +61,9 @@ test('native build is opted in and legal headers place back on left and brand on
  const login=readFileSync(new URL('../app/(auth)/login.tsx',import.meta.url),'utf8');
  const form=readFileSync(new URL('../src/components/NativeOtpForm.tsx',import.meta.url),'utf8');
  const legal=readFileSync(new URL('../src/components/LegalDocumentScreen.tsx',import.meta.url),'utf8');
- assert.match(login,/if \(nativeOtpEnabled\) return <NativeOtpForm/);
+ assert.match(login,/if \(nativeOtpEnabled && nativePhone\) return <NativeOtpForm/);
+ assert.match(login,/nativeOtpEnabled \? \(\) => setNativePhone\(true\) : beginSignIn/);
+ assert.match(form,/Array.from\(\{length:6\}/);
  assert.doesNotMatch(form,/WebBrowser|promptAsync|WebView/);
  assert.match(form,/autoComplete="sms-otp"/);
  assert.ok(legal.indexOf('accessibilityLabel="بازگشت"') < legal.indexOf('<BrandLogo variant="header"'));

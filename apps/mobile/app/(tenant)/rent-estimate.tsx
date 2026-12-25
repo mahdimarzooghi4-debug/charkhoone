@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
-import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
 import { toPersianContractText } from "@/pdf/contractPdfTypes";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
+import Svg, { Path } from "react-native-svg";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { getRentPolicy, type RentPolicy } from "@/api/rentEstimate";
 import {
@@ -13,6 +14,9 @@ import {
 } from "@/api/financingEstimate";
 import { colors, fonts, radii } from "@/theme";
 
+export function comparisonWidth(a:string,b:string,value:string):number {
+  const x=BigInt(a),y=BigInt(b),max=x>y?x:y;return max===0n?0:Number(BigInt(value)*10000n/max)/100;
+}
 const percent = (value: number) => value.toLocaleString("fa-IR", { maximumFractionDigits: 4 }) + "٪";
 
 function Metric({ label, amount, emphasis = false }: { label: string; amount: string; emphasis?: boolean }) {
@@ -53,7 +57,9 @@ function FinancingResults({ quote }: { quote: FinancingEstimate }) {
     <View style={styles.card}>
       <View style={styles.sectionHeader}><Text style={styles.heading}>مقایسه پرداختی مستأجر</Text><Text style={styles.tag}>مستأجر</Text></View>
       <Metric label="اجاره فعلی ماهانه" amount={quote.monthlyRentRial} />
+      <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyRentRial)}%`,backgroundColor:"#9DBEB3"}]}/></View>
       <Metric label="سود ماهانه بانک" amount={quote.monthlyInterestRial} />
+      <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyInterestRial)}%`}]}/></View>
       <Metric label={difference >= 0n ? "کاهش پرداختی ماهانه" : "افزایش پرداختی ماهانه"} amount={(difference < 0n ? -difference : difference).toString()} emphasis />
       <Metric label="مجموع سود ۱۲ ماه" amount={quote.twelveMonthInterestRial} />
       <Text style={styles.notice}>اصل وام در پرداخت ماهانه محاسبه نشده است. اصل وام و نحوه بازپرداخت باید در قرارداد بانک مشخص شود.</Text>
@@ -83,6 +89,8 @@ export default function RentEstimate() {
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [showFormula, setShowFormula] = useState(false);
+  const [gradePicker, setGradePicker] = useState(false);
+  const [resultScreen, setResultScreen] = useState(false);
   const activeQuote = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -93,7 +101,7 @@ export default function RentEstimate() {
     const controller = new AbortController();
     let active = true;
     const timeout = setTimeout(() => controller.abort(), 10000);
-    setPolicy(null); setQuote(null); setError(""); setLoading(true); setBusy(false);
+    setPolicy(null); setQuote(null); setResultScreen(false); setError(""); setLoading(true); setBusy(false);
     getRentPolicy(apiRequest, controller.signal).then(p => { if (active) setPolicy(p); })
       .catch(() => { if (active) setError("دریافت تنظیمات ماشین‌حساب ممکن نیست."); })
       .finally(() => { clearTimeout(timeout); if (active) setLoading(false); });
@@ -103,7 +111,7 @@ export default function RentEstimate() {
     };
   }, [status, apiRequest, router, reload]);
 
-  const reset = () => { setQuote(null); setError(""); };
+  const reset = () => { setQuote(null); setError(""); setResultScreen(false); };
   async function calculate() {
     if (!policy || busy || activeQuote.current) return;
     reset();
@@ -117,7 +125,7 @@ export default function RentEstimate() {
     setBusy(true);
     try {
       const data = await getFinancingQuote(apiRequest, policy, cash, rent, grade, rate, controller.signal);
-      if (activeQuote.current === controller && !controller.signal.aborted) setQuote(data);
+      if (activeQuote.current === controller && !controller.signal.aborted) { setQuote(data); setResultScreen(true); }
     } catch (reason) {
       if (activeQuote.current === controller) setError(reason instanceof Error && reason.message.includes(":400")
         ? "مبالغ خارج از تنظیمات فعلی‌اند. تنظیمات را دوباره دریافت کنید."
@@ -129,11 +137,17 @@ export default function RentEstimate() {
   }
 
   if (status !== "authenticated") return null;
-  return <SafeAreaView style={styles.safe}>
-    <View style={styles.brand}><BrandLogo /></View>
-    <View style={styles.header}>
-      <Pressable accessibilityRole="button" onPress={() => router.replace("/(tenant)/home")} style={styles.back}><Text style={styles.backText}>بازگشت</Text></Pressable>
-      <Text style={styles.title}>ماشین‌حساب رهن</Text>
+  if (resultScreen && quote) return <SafeAreaView style={[styles.safe, styles.lightSafe]}>
+    <View style={styles.lightHeader}><Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => setResultScreen(false)} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable><Text style={styles.lightTitle}>نتیجه برآورد</Text></View>
+    <ScrollView contentContainerStyle={styles.content} key="results">
+      <FinancingResults quote={quote}/>
+      <Pressable accessibilityRole="button" onPress={() => setResultScreen(false)} style={styles.button}><Text style={styles.buttonText}>ویرایش اطلاعات</Text></Pressable>
+    </ScrollView>
+  </SafeAreaView>;
+  return <SafeAreaView style={[styles.safe, styles.lightSafe]}>
+    <View style={styles.lightHeader}>
+      <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => router.replace("/(tenant)/home")} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable>
+      <Text style={styles.lightTitle}>ماشین‌حساب رهن</Text>
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>برآورد رهن و تأمین مالی</Text>
@@ -145,38 +159,42 @@ export default function RentEstimate() {
           <Text style={styles.label}>ضریب تبدیل جاری</Text>
           <Text style={styles.metricAmount}>{percent(policy.conversionRatio * 100)}</Text>
         </View>
-        <Text style={styles.label}>رهن نقدی (تومان)</Text>
-        <TextInput accessibilityLabel="رهن نقدی به تومان" keyboardType="number-pad" value={toPersianContractText(cash)}
-          editable={!busy} maxLength={24} onChangeText={value => { setCash(value); reset(); }} style={styles.input} />
-        <Text style={styles.hint}>از {formatToman(String(policy.minDepositRial))} تا {formatToman(String(policy.maxDepositRial))}</Text>
-        <Text style={styles.label}>اجاره ماهانه (تومان)</Text>
-        <TextInput accessibilityLabel="اجاره ماهانه به تومان" keyboardType="number-pad" value={toPersianContractText(rent)}
-          editable={!busy} maxLength={24} onChangeText={value => { setRent(value); reset(); }} style={styles.input} />
-        <Text style={styles.hint}>از {formatToman(String(policy.minRentRial))} تا {formatToman(String(policy.maxRentRial))}</Text>
-
-        <Text style={styles.label}>رتبه اعتباری فرضی (خوداظهاری)</Text>
-        <View accessibilityRole="radiogroup" style={styles.gradeGrid}>
-          {[0, 5, 10].map(start => <View key={start} style={styles.gradeRow}>
-            {grades.slice(start, start + 5).map(option => <Pressable
-              key={option} accessibilityRole="radio" accessibilityState={{ checked: option === grade, disabled: busy }}
-              accessibilityLabel={toPersianContractText(option)} disabled={busy}
-              onPress={() => { setGrade(option); reset(); }}
-              style={[styles.grade, option === grade && styles.gradeSelected]}>
-              <Text style={[styles.gradeLabel, option === grade && styles.gradeLabelSelected]}>{option}</Text>
-            </Pressable>)}
-          </View>)}
+        <View style={styles.inputColumns}>
+          <View style={styles.inputColumn}><Text style={styles.label}>رهن نقدی (تومان)</Text>
+            <TextInput accessibilityLabel="رهن نقدی به تومان" keyboardType="number-pad" value={toPersianContractText(cash)}
+              editable={!busy} maxLength={24} onChangeText={value => { setCash(value); reset(); }} style={styles.input} />
+          </View>
+          <View style={styles.inputColumn}><Text style={styles.label}>اجاره ماهانه (تومان)</Text>
+            <TextInput accessibilityLabel="اجاره ماهانه به تومان" keyboardType="number-pad" value={toPersianContractText(rent)}
+              editable={!busy} maxLength={24} onChangeText={value => { setRent(value); reset(); }} style={styles.input} />
+          </View>
         </View>
-        <Text style={styles.hint}>انتخاب دستی برای برآورد؛ استعلام اعتباری انجام نمی‌شود.</Text>
-        <Text style={styles.label}>نرخ سود سالانه بانک (درصد)</Text>
+        <Text style={styles.label}>رتبه اعتباری فرضی</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="انتخاب رتبه اعتباری فرضی" accessibilityState={{expanded:gradePicker,disabled:busy}} disabled={busy} onPress={()=>setGradePicker(true)} style={styles.gradeSelect}>
+          <Text style={styles.gradeLabel}>{grade}</Text><Svg width={20} height={20} viewBox="0 0 24 24"><Path d="M5 9 L12 16 L19 9" fill="none" stroke={colors.primary} strokeWidth={2} strokeLinecap="round" /></Svg>
+        </Pressable>
+        <Modal visible={gradePicker} transparent animationType="slide" onRequestClose={()=>setGradePicker(false)}>
+          <Pressable accessibilityLabel="بستن انتخاب رتبه" style={styles.modalBackdrop} onPress={()=>setGradePicker(false)} />
+          <View style={styles.gradeSheet}><View style={styles.handle}/><Text style={styles.heading}>رتبه اعتباری را انتخاب کنید</Text>
+            <Text style={styles.hint}>انتخاب فرضی برای محاسبه</Text>
+            <ScrollView contentContainerStyle={styles.gradeGrid}>
+              {[0,3,6,9,12].map(start=><View key={start} style={styles.gradeRow}>
+                {grades.slice(start,start+3).map(option=><Pressable key={option} accessibilityRole="radio" accessibilityState={{checked:grade===option}} onPress={()=>{setGrade(option);reset();setGradePicker(false);}} style={[styles.grade,grade===option&&styles.gradeSelected]}><Text style={[styles.gradeLabel,grade===option&&styles.gradeLabelSelected]}>{option}</Text></Pressable>)}
+              </View>)}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={()=>setGradePicker(false)} style={styles.button}><Text style={styles.buttonText}>بازگشت</Text></Pressable>
+          </View>
+        </Modal>
+        <View style={styles.rateRow}><Text style={styles.label}>نرخ سود سالانه بانک (درصد)</Text>
         <TextInput accessibilityLabel="نرخ سود سالانه بانک به درصد" keyboardType="decimal-pad" value={toPersianContractText(rate)}
-          editable={!busy} maxLength={10} onChangeText={value => { setRate(value); reset(); }} style={styles.input} />
+          editable={!busy} maxLength={10} onChangeText={value => { setRate(value); reset(); }} style={[styles.input,styles.rateInput]} /></View>
         <Text style={styles.hint}>۲۳٪ نرخ نمونه است؛ نرخ قطعی و شرایط اصل وام را بانک تعیین می‌کند.</Text>
         <Pressable accessibilityRole="button" disabled={busy} onPress={calculate} style={[styles.button, busy && styles.disabled]}>
-          <Text style={styles.buttonText}>{busy ? "در حال محاسبه…" : "محاسبه کامل"}</Text>
+          <Text style={styles.buttonText}>{busy ? "در حال محاسبه…" : "مشاهده نتیجه"}</Text>
         </Pressable>
       </View>}
       {error !== "" && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {quote && <FinancingResults quote={quote} />}
+
       {policy && !quote && !busy && <View style={styles.card}>
         <Text style={styles.heading}>برآورد شرایط تأمین مالی</Text>
         <Text style={styles.description}>ابتدا اطلاعات قرارداد را وارد کرده و محاسبه کنید.</Text>
@@ -198,6 +216,19 @@ export default function RentEstimate() {
 const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
+  lightSafe:{backgroundColor:colors.page},
+  lightHeader:{direction:"ltr",minHeight:54,paddingHorizontal:16,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
+  lightTitle:{...rtl,color:colors.primary,fontFamily:fonts.bold,fontSize:21},
+  inputColumns:{flexDirection:"row-reverse",direction:"ltr",gap:9},
+  inputColumn:{flex:1,gap:5},
+  rateRow:{flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between",gap:8},
+  rateInput:{width:80,textAlign:"center"},
+  gradeSelect:{minHeight:46,flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between",borderColor:colors.border,borderWidth:1,borderRadius:10,paddingHorizontal:13},
+  modalBackdrop:{flex:1,backgroundColor:"#0D3B3666"},
+  gradeSheet:{backgroundColor:colors.page,borderTopLeftRadius:24,borderTopRightRadius:24,padding:18,gap:12,maxHeight:"80%"},
+  handle:{height:4,width:44,backgroundColor:colors.muted,borderRadius:2,alignSelf:"center"},
+  comparisonTrack:{height:8,borderRadius:4,overflow:"hidden",backgroundColor:colors.border,alignItems:"flex-end"},
+  comparisonFill:{height:8,backgroundColor:"#229A72",borderRadius:4},
   brand: { height: 60, alignItems: "flex-end" },
   header: { minHeight: 54, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { ...rtl, color: colors.surface, fontFamily: fonts.semibold, fontSize: 17 },

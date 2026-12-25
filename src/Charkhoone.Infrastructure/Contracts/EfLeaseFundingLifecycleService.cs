@@ -8,6 +8,7 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Payments;
+using Charkhoone.Infrastructure.CreditApplications;
 using Microsoft.Extensions.Configuration;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -213,14 +214,14 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
                 return AdvancedOrNotReady(contract, appliedTransitions);
             }
 
-            if(configuration?.GetValue<bool>("MembershipUsage:Enabled")==true &&
+            if((configuration?.GetValue<bool>("MembershipUsage:Enabled")==true || await CustomerIntakeSummary.ReadAsync(dbContext,allocation.CreditApplicationId,cancellationToken) is not null) &&
                 !await EfMembershipUsageService.HasValidBindingAsync(dbContext,allocation,contract.TenantUserId,cancellationToken))
             {
                 await CommitAsync(cancellationToken);
                 return AdvancedOrNotReady(contract,appliedTransitions);
             }
 
-            if (configuration?.GetValue<bool>("ContractFinalConfirmation:Enabled") == true)
+            if (configuration?.GetValue<bool>("ContractFinalConfirmation:Enabled") == true || await CustomerIntakeSummary.ReadAsync(dbContext,allocation.CreditApplicationId,cancellationToken) is not null)
             {
                 var finalTerms = await BuildConfirmationTermsAsync(contract, allocation, cancellationToken);
                 if (finalTerms is null || contract.TenantUserId == contract.OwnerUserId ||
@@ -352,7 +353,7 @@ public sealed class EfLeaseFundingLifecycleService(CharkhooneDbContext dbContext
             ? await ValidateZeroContributionStateAsync(allocation, contract.Id, ct)
             : await ValidatePositiveContributionStateAsync(allocation, contract.Id, ct);
         if (contribution != FundingReadiness.Ready) return false;
-        return configuration?.GetValue<bool>("MembershipUsage:Enabled") != true ||
+        return (configuration?.GetValue<bool>("MembershipUsage:Enabled") != true && await CustomerIntakeSummary.ReadAsync(dbContext,allocation.CreditApplicationId,ct) is null) ||
             await EfMembershipUsageService.HasValidBindingAsync(dbContext, allocation, contract.TenantUserId, ct);
     }
 
