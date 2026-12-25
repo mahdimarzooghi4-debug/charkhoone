@@ -35,7 +35,8 @@ require("callbackDestination(status, signInPending)" in callback and
         "native charkhoone://auth/callback must handle success and failure")
 require("useLocalSearchParams" not in callback and "useGlobalSearchParams" not in callback,
         "callback screen must never read raw auth query parameters")
-require("await promptAsync()" in auth and "completeMobileAuthorization" in auth and
+require("new AuthSession.AuthRequest(authRequestConfig)" in auth and
+        "await request.promptAsync(discovery)" in auth and "completeMobileAuthorization" in auth and
         "signInInFlight" in auth and "await persist(token)" in completion and
         "result.params?.state !== state" in completion,
         "native auth must bind one validated browser result to PKCE and secure storage")

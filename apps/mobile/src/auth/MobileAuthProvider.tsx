@@ -113,11 +113,6 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     };
   }, [config, redirectUri]);
 
-  const [request, , promptAsync] = AuthSession.useAuthRequest(
-    authRequestConfig,
-    discovery,
-  );
-
   const persistToken = useCallback(async (next: AuthSession.TokenResponse) => {
     const serialized = next.getRequestConfig();
     await SecureStore.setItemAsync(
@@ -184,7 +179,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
   // Keep the initiating AuthRequest and its PKCE verifier bound to the single
   // native browser session. The router's callback page never reads URL params.
   const signIn = useCallback(async () => {
-    if (!config || !discovery || !request) {
+    if (!config || !discovery) {
       setError("mobile_oidc_not_ready");
       return;
     }
@@ -193,7 +188,9 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
     setSignInPending(true);
     setError(null);
     try {
-      const result = await promptAsync();
+      // Each login attempt has a fresh state and PKCE verifier.
+      const request = new AuthSession.AuthRequest(authRequestConfig);
+      const result = await request.promptAsync(discovery);
       if (result.type === "success") setStatus("loading");
       const outcome = await completeMobileAuthorization({
         result,
@@ -219,7 +216,7 @@ export function MobileAuthProvider({ children }: PropsWithChildren) {
       signInInFlight.current = false;
       setSignInPending(false);
     }
-  }, [config, discovery, persistToken, promptAsync, redirectUri, request]);
+  }, [authRequestConfig, config, discovery, persistToken, redirectUri]);
 
   const signOut = useCallback(async () => {
     setError(null);
