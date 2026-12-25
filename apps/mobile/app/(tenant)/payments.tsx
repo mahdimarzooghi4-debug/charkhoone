@@ -4,6 +4,8 @@ import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { PrimaryNavigation } from "@/components/PrimaryNavigation";
+import { FigmaSvg } from "@/components/FigmaSvg";
+import { figmaAssets } from "@/figmaAssets";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
 import { activateMobileAccount, formatRial, getMobileFinancialActivity, getMobileContractFundingStatus, getMobileCustomerSettlement, getMobileFinancialLifecycle, getMobileMonthlyProgress } from "@/api/mobileApi";
@@ -153,14 +155,14 @@ export default function PaymentsScreen() {
           {settlement.role==="Tenant"&&settlement.tenantResidualStatus!==null&&<Text style={styles.stateText}>بازگشت مانده مستأجر: {settlementTransferLabel(settlement.tenantResidualStatus)}</Text>}
           {settlement.role==="Tenant"&&settlement.tenantResidualRial!==null&&<Text style={styles.stateText}>مانده مستأجر: {localRial(settlement.tenantResidualRial)}</Text>}
           {settlement.completedAtUtc&&<Text style={styles.stateText}>زمان تکمیل: {formatDue(settlement.completedAtUtc)}</Text>}
-          <Text style={styles.stateText}>نمایش اطلاعات، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+          <Text style={styles.stateText}>وضعیت تسویه پس از تأیید نهایی به‌روز می‌شود.</Text>
         </View>}
         {contractId&&settlementFailed&&<View style={styles.emptyCard}>
           <Text style={styles.stateText}>دریافت وضعیت تسویه عادی ناموفق بود.</Text>
           <AppButton onPress={()=>setRetry(value=>value+1)}>بررسی دوباره</AppButton>
         </View>}
         {contractId&&lifecycle?.contractId===contractId&&<View style={styles.paymentCard}>
-          <Text style={styles.emptyTitle}>پیشرفت قرارداد و کنترل‌های مالی</Text>
+          <Text style={styles.emptyTitle}>پیشرفت قرارداد</Text>
           <Text style={styles.stateText}>ماه‌های ثبت‌شده: {lifecycle.recordedMonthCount.toLocaleString("fa-IR")} · بسته‌شده: {lifecycle.closedMonthCount.toLocaleString("fa-IR")} · باز: {lifecycle.unclosedMonthCount.toLocaleString("fa-IR")}</Text>
           {lifecycle.lastRecordedDueAtUtc&&<Text style={styles.stateText}>آخرین سررسید ثبت‌شده: {formatDue(lifecycle.lastRecordedDueAtUtc)}</Text>}
           <Text style={styles.stateText}>پرداخت‌های نقش شما در انتظار تطبیق: {lifecycle.ownPaymentsAwaitingReconciliationCount.toLocaleString("fa-IR")}</Text>
@@ -168,7 +170,7 @@ export default function PaymentsScreen() {
           <Text style={styles.stateText}>بازده ازدست‌رفته محاسبه‌نشده: {lifecycle.openLostFundReturnCount.toLocaleString("fa-IR")}</Text>
           <Text style={styles.stateText}>تسویه فسخ: {cancellationLabel(lifecycle.cancellationSettlementStatus)}</Text>
           {lifecycle.cancellationCompletedAtUtc&&<Text style={styles.stateText}>تکمیل فسخ: {formatDue(lifecycle.cancellationCompletedAtUtc)}</Text>}
-          <Text style={styles.stateText}>شمارش‌ها تأیید آمادگی تسویه یا مجوز پرداخت نیستند.</Text>
+          <Text style={styles.stateText}>تسویه پس از تکمیل شرایط قرارداد انجام می‌شود.</Text>
         </View>}
         {contractId&&lifecycleFailed&&<View style={styles.emptyCard}>
           <Text style={styles.stateText}>دریافت پیشرفت قرارداد ناموفق بود.</Text>
@@ -181,13 +183,13 @@ export default function PaymentsScreen() {
             <Text style={styles.emptyTitle}>ماه {m.month.toLocaleString("fa-IR")} — {obligationLabel(m.obligationStatus)}</Text>
             <Text style={styles.stateText}>سررسید: {formatDue(m.dueAtUtc)}</Text>
             {m.closedAtUtc&&<Text style={styles.stateText}>بسته‌شده: {formatDue(m.closedAtUtc)}</Text>}
-            {m.payments.length===0&&<Text style={styles.stateText}>دستور پرداخت مربوط به نقش شما ثبت نشده است.</Text>}
+            {m.payments.length===0&&<Text style={styles.stateText}>پرداختی برای شما ثبت نشده است.</Text>}
             {m.payments.map(p=><View key={p.paymentInstructionId}>
               <Text style={styles.stateText}>{localRial(p.amountRial)} — {p.requiresReconciliation?"در انتظار تطبیق مالی":financialStatusLabel(p.status)}</Text>
               {p.requiresReconciliation&&<Text style={styles.errorText}>نیازمند تطبیق مالی</Text>}
             </View>)}
           </View>)}
-          <Text style={styles.stateText}>این گزارش، انتقال مالی جدیدی ایجاد نمی‌کند.</Text>
+          <Text style={styles.stateText}>سوابق تأییدشده در همین صفحه نمایش داده می‌شوند.</Text>
         </View>}
         {contractId&&monthlyFailed&&<View style={styles.emptyCard}>
           <Text style={styles.stateText}>دریافت وضعیت ماهانه ناموفق بود.</Text>
@@ -199,7 +201,9 @@ export default function PaymentsScreen() {
           <AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton>
         </View> : null}
         {activity?.items.length === 0 ? <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>هنوز سابقه دریافت یا پرداختی ثبت نشده است</Text>
+          <View style={styles.emptyIcon}><FigmaSvg uri={figmaAssets.creditCard} width={34} height={34} tintColor={colors.primary}/></View>
+          <Text style={[styles.emptyTitle,styles.center]}>هنوز سابقه دریافت یا پرداختی ثبت نشده است</Text>
+          <Text style={[styles.stateText,styles.center]}>پس از ثبت تعهد مالی، سوابق اینجا نمایش داده می‌شوند.</Text>
         </View> : null}
         {activity?.items.map(payment => (
           <View key={`${payment.paymentInstructionId}:${payment.role}`} style={styles.paymentCard}>
@@ -215,7 +219,7 @@ export default function PaymentsScreen() {
         {page > 1 ? <AppButton variant="outline" onPress={() => setPage(value => value - 1)}>صفحه قبل</AppButton> : null}
         {activity?.hasMore && page < 10000 ? <AppButton variant="outline" onPress={() => setPage(value => value + 1)}>صفحه بعد</AppButton> : null}
       </ScrollView>
-      {!contractId && <PrimaryNavigation active="payments" />}
+      <PrimaryNavigation active="payments" returnToTab={!!contractId} />
     </SafeAreaView>
   );
 }
@@ -237,5 +241,7 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
   value: { flex: 1, color: colors.text, fontFamily: fonts.medium, fontSize: 12, textAlign: "left" },
   amount: { flex: 1, color: colors.primary, fontFamily: fonts.bold, fontSize: 14, textAlign: "left" },
+  emptyIcon:{alignSelf:"center",backgroundColor:colors.successSoft,borderRadius:radii.lg,padding:15},
+  center:{textAlign:"center"},
   id: { color: colors.muted, fontFamily: fonts.regular, fontSize: 9, textAlign: "left" },
 });

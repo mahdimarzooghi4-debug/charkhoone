@@ -3,7 +3,10 @@ import { useRouter } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BrandLogo } from "@/components/BrandLogo";
+import { AppHeader } from "@/components/AppHeader";
+import { PrimaryNavigation } from "@/components/PrimaryNavigation";
+import { FigmaSvg } from "@/components/FigmaSvg";
+import { figmaAssets } from "@/figmaAssets";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { getMobileMembershipPlans,getMobileMembershipPurchases,getMobileBootstrap,useMobileMembership,prepareMobileMembership,type MobileCreditApplicationSummary,type MobileMembershipPage,type MobileMembershipPlan,type MobileMembershipPurchase } from "@/api/mobileApi";
 import { canUseMembership, membershipRial } from "@/api/membershipData";
@@ -12,9 +15,10 @@ import { colors,fonts,radii } from "@/theme";
 
 const statuses:Record<MobileMembershipPurchase["status"],string>={Active:"پرداخت تأییدشده؛ عضویت فعال",AwaitingPayment:"در انتظار تأیید پرداخت",Refunded:"وجه برگشت داده شده",RequiresActivation:"نیازمند فعال‌سازی"};
 function PlanDetails({item}:{item:{uses:number;capRial:string;feeRial:string}}){
-  return <><Text style={styles.detail}>تعداد دفعات تعریف‌شده در طرح: {item.uses.toLocaleString("fa-IR")}</Text><Text style={styles.detail}>سقف تعریف‌شده: {formatEstimateRial(item.capRial)}</Text><Text style={styles.detail}>حق عضویت: {formatEstimateRial(item.feeRial)}</Text></>;
+  return <>{[["سقف هر استفاده",formatEstimateRial(item.capRial)],["تعداد استفاده",item.uses.toLocaleString("fa-IR")],["حق عضویت",formatEstimateRial(item.feeRial)]].map(([label,value])=><View key={label} style={styles.detailRow}><Text style={styles.detailValue}>{value}</Text><Text style={styles.detail}>{label}</Text></View>)}</>;
 }
 function Paginator({page,hasMore,move}:{page:number;hasMore:boolean;move:(n:number)=>void}){
+  if(page===1&&!hasMore)return null;
   return <View style={styles.navigation}>{page>1&&<Pressable accessibilityRole="button" onPress={()=>move(page-1)} style={styles.action}><Text style={styles.actionText}>صفحه قبل</Text></Pressable>}<Text style={styles.detail}>صفحه {page.toLocaleString("fa-IR")}</Text>{hasMore&&page<10000&&<Pressable accessibilityRole="button" onPress={()=>move(page+1)} style={styles.action}><Text style={styles.actionText}>صفحه بعد</Text></Pressable>}</View>;
 }
 
@@ -69,29 +73,30 @@ export default function MembershipStatus(){
   }
   if(status!=="authenticated")return null;
   return <SafeAreaView style={styles.safe}>
-    <View style={styles.brand}><BrandLogo /></View>
-    <View style={styles.header}><Pressable accessibilityRole="button" onPress={()=>router.replace("/(tenant)/home")} style={styles.action}><Text style={styles.back}>بازگشت</Text></Pressable><Text style={styles.title}>عضویت چارخونه</Text></View>
+    <AppHeader title="عضویت چارخونه" />
     <ScrollView contentContainerStyle={styles.content}>
       {loading&&<Text style={styles.detail}>در حال دریافت اطلاعات عضویت…</Text>}
       {error&&<Text accessibilityRole="alert" style={styles.detail}>ارتباط با بخش عضویت برقرار نشد.</Text>}
       {message!==""&&<Text accessibilityRole="alert" style={styles.detail}>{message}</Text>}
-      {purchases&&<><Text style={styles.heading}>عضویت‌های من</Text>{purchases.items.length===0&&<Text style={styles.detail}>هنوز خرید ثبت‌شده‌ای برای حساب شما وجود ندارد.</Text>}
+      {application?.status==="ApprovedFunded"&&application.fundingAllocation&&<View style={styles.approved}><Text style={styles.approvedTitle}>درخواست تأمین مالی تأیید شده</Text><Text style={styles.approvedDetail}>قبل از پرداخت آورده، یک عضویت معتبر انتخاب کنید.</Text></View>}
+      {purchases&&<><View style={styles.card}><Text style={styles.heading}>عضویت‌های من</Text>{purchases.items.length===0&&<><View style={styles.emptyRow}><FigmaSvg uri={figmaAssets.creditCard} width={30} height={30} tintColor={colors.primary}/><Text style={[styles.name,{flex:1}]}>هنوز عضویتی ثبت نشده است.</Text></View><Text style={styles.detail}>عضویت پس از تأیید پرداخت فعال می‌شود.</Text></>}</View>
         {purchases.items.map(item=><View key={item.id} style={styles.card}><Text style={styles.name}>{item.name}</Text><Text style={styles.status}>{statuses[item.status]??"وضعیت نامشخص"}</Text><PlanDetails item={item}/>{typeof item.usedCount==="number"&&typeof item.remainingUses==="number"&&<Text style={styles.detail}>دفعات مصرف‌شده: {item.usedCount.toLocaleString("fa-IR")} | باقی‌مانده: {item.remainingUses.toLocaleString("fa-IR")}</Text>}
           {application&&canUseMembership(item,purchases.usageEnabled===true,application.status,application.fundingAllocation?.bankApprovedLoanRial)&&
             (selected===item.id?<View style={styles.card}><Text style={styles.detail}>یک نوبت از عضویت برای آخرین پرونده تأییدشده با مبلغ تسهیلات {formatEstimateRial(membershipRial(application.fundingAllocation?.bankApprovedLoanRial)?.toString()??"")} ثبت شود؟</Text><Pressable disabled={busy} onPress={confirmUse} accessibilityRole="button" style={styles.action}><Text style={styles.actionText}>{busy?"در حال ثبت…":"تأیید استفاده"}</Text></Pressable><Pressable disabled={busy} onPress={()=>setSelected(null)} accessibilityRole="button" style={styles.action}><Text style={styles.actionText}>انصراف</Text></Pressable></View>:<Pressable disabled={busy} onPress={()=>setSelected(item.id)} accessibilityRole="button" style={styles.action}><Text style={styles.actionText}>استفاده برای آخرین پرونده تأییدشده</Text></Pressable>)}
         </View>)}
         <Paginator page={purchasePage} hasMore={purchases.hasMore} move={setPurchasePage}/></>}
-      {plans&&<><Text style={styles.heading}>طرح‌های عضویت در دسترس</Text>{plans.items.length===0&&<Text style={styles.detail}>طرح منتشرشده‌ای وجود ندارد.</Text>}
+      {plans&&<><View style={styles.card}><Text style={styles.heading}>طرح‌های عضویت در دسترس</Text>{plans.items.length===0&&<><Text style={styles.name}>طرح منتشرشده‌ای وجود ندارد.</Text><Text style={styles.detail}>طرح‌های مصوب اینجا نمایش داده می‌شوند.</Text></>}</View>
         {plans.items.map(item=><View key={item.id} style={styles.card}><Text style={styles.name}>{item.name}</Text><PlanDetails item={item}/>
           {application?.status==="ApprovedFunded"&&application.fundingAllocation&&
             (membershipRial(item.capRial)??0n)>=(membershipRial(application.fundingAllocation.bankApprovedLoanRial)??1n)&&
-            (purchasePlan?.id===item.id?<><Text style={styles.detail}>این طرح را برای خرید انتخاب می‌کنید؟</Text><Pressable disabled={busy} onPress={()=>void preparePurchase()} style={styles.action}><Text style={styles.actionText}>تأیید انتخاب</Text></Pressable><Pressable onPress={()=>setPurchasePlan(null)} style={styles.action}><Text style={styles.actionText}>انصراف</Text></Pressable></>:<Pressable disabled={busy} onPress={()=>setPurchasePlan(item)} style={styles.action}><Text style={styles.actionText}>انتخاب طرح عضویت</Text></Pressable>)}
+            (purchasePlan?.id===item.id?<><Text style={styles.detail}>این طرح را برای خرید انتخاب می‌کنید؟</Text><Pressable disabled={busy} onPress={()=>void preparePurchase()} style={styles.action}><Text style={styles.actionText}>تأیید انتخاب</Text></Pressable><Pressable onPress={()=>setPurchasePlan(null)} style={styles.action}><Text style={styles.actionText}>انصراف</Text></Pressable></>:<Pressable disabled={busy} onPress={()=>setPurchasePlan(item)} style={styles.primaryAction}><Text style={styles.actionText}>انتخاب طرح عضویت</Text></Pressable>)}
         </View>)}
         <Paginator page={planPage} hasMore={plans.hasMore} move={setPlanPage}/>
-        <Text style={styles.detail}>پرداخت آنلاین عضویت هنوز در دسترس نیست؛ پس از تأیید پرداخت، عضویت قابل استفاده خواهد بود.</Text></>}
+        <View style={styles.notice}><Text style={styles.detail}>پرداخت آنلاین عضویت هنوز در دسترس نیست؛ پس از تأیید پرداخت، عضویت قابل استفاده خواهد بود.</Text></View></>}
       {application?.status==="ApprovedFunded"&&application.fundingAllocation&&<Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/(tenant)/payments",params:{contractId:application.fundingAllocation!.contractId}})} style={[styles.card,styles.refresh]}><Text style={styles.actionText}>مشاهده وضعیت تأمین آورده</Text></Pressable>}
       {!loading&&<Pressable accessibilityRole="button" onPress={()=>setReload(n=>n+1)} style={[styles.card,styles.refresh]}><Text style={styles.actionText}>دریافت مجدد اطلاعات</Text></Pressable>}
     </ScrollView>
+    <PrimaryNavigation active="contracts" returnToTab />
   </SafeAreaView>;
 }
 
@@ -109,4 +114,12 @@ const styles=StyleSheet.create({
  navigation:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:12},
  action:{minHeight:44,justifyContent:"center",paddingHorizontal:6},actionText:{color:colors.primary,fontFamily:fonts.semibold,fontSize:13},
  refresh:{alignItems:"center"},
+ primaryAction:{minHeight:48,backgroundColor:colors.accent,borderRadius:radii.md,alignItems:"center",justifyContent:"center",paddingHorizontal:12},
+ approved:{backgroundColor:colors.primary,padding:16,borderRadius:radii.lg,gap:8},
+ approvedTitle:{...rtl,color:colors.surface,fontFamily:fonts.bold,fontSize:17},
+ approvedDetail:{...rtl,color:colors.surface,fontFamily:fonts.regular,fontSize:13},
+ detailRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12,paddingVertical:5},
+ detailValue:{color:colors.primary,fontFamily:fonts.semibold,fontSize:13,textAlign:"left",flexShrink:1},
+ emptyRow:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10},
+ notice:{padding:12,borderRadius:radii.md,backgroundColor:"#FFF5E7"},
 });
