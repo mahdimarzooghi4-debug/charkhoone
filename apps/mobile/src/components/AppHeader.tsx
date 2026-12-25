@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import { useRouter } from "expo-router";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FigmaSvg } from "@/components/FigmaSvg";
@@ -13,7 +14,7 @@ export function AppHeader({ title, bordered = false }: AppHeaderProps) {
     <View style={styles.wrapper}>
       <BrandLogo />
       <View style={[styles.bar, bordered && styles.barBordered]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => router.back()} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => router.canGoBack() ? router.back() : router.replace("/(tenant)/home")} style={styles.back}>
           <View style={styles.backIcon}><FigmaSvg uri={figmaAssets.back} width={24} height={40} /></View>
         </Pressable>
         <Text style={styles.title}>{title}</Text>

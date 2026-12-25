@@ -52,6 +52,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
     private static final String PHONE_BLOCKED = "charkhoone.otp.phone-blocked";
     private static final String PHONE_VERIFY_CLOSED = "charkhoone.otp.phone-verify-closed";
     private static final String SEND_MESSAGE = "در صورت امکان، کد ورود ارسال می‌شود.";
+    static final String CUSTOMER_CODE_MESSAGE = "کد تأیید را وارد کنید. اگر پیامک دریافت نکردید، ارسال مجدد را انتخاب کنید.";
     private static final String INVALID_MESSAGE = "کد واردشده معتبر نیست.";
 
 
@@ -61,6 +62,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         return "true".equals(System.getenv("CHARKHOONE_OTP_PHONE_LOGIN_ENABLED")) &&
                 auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
                 clients != null && Arrays.asList(clients.split(",")).contains(auth.getClient().getClientId()) &&
+                CustomerOfflineAccessPolicy.configuredForRequest(c.getRealm(), auth.getClient().getClientId(), auth.getClientNote("scope")) &&
                 OtpBridgeClient.configured(c.getRealm().getName()) != null;
     }
 
@@ -90,14 +92,14 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         if (customer == null) return false;
         Set<String> allowed = Arrays.stream(roleIds.split(",")).collect(Collectors.toSet());
         var roles = RoleUtils.getDeepUserRoleMappings(user);
-        return allowed.contains(customer.getId()) && (user.hasRole(customer) || (allowRoleless && roles.isEmpty())) &&
+        return allowed.contains(customer.getId()) && (user.hasRole(customer) || (allowRoleless && CustomerOfflineAccessPolicy.ordinaryRoleless(realm, roles))) &&
                 roles.stream().allMatch(r -> allowed.contains(r.getId()));
     }
 
     // Keycloak's intrinsic, non-application default account roles are not
     // staff privilege. Check their actual container and names, in addition to
     // the existing configured role-ID allowlist and effective composite check.
-    private static boolean customerMigrationRole(RealmModel realm, org.keycloak.models.RoleModel customer,
+    static boolean customerMigrationRole(RealmModel realm, org.keycloak.models.RoleModel customer,
                                                   org.keycloak.models.RoleModel role) {
         if (role.getId().equals(customer.getId())) return true;
         if (!role.isClientRole() && realm.getId().equals(role.getContainerId())) {
@@ -164,14 +166,21 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         clear(c);
         if (c.getAuthenticationSession() != null && c.getAuthenticationSession().getClient() != null &&
                 OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())) {
+            if (NativeOtpResource.nativeSession(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, NativeOtpResource.prompt("error", "")); return; }
             c.failure(AuthenticationFlowError.INVALID_CREDENTIALS, c.form()
                     .setAttribute("otpCustomer", true).setAttribute("otpPhase", "error")
                     .createForm("charkhoone-otp-login.ftl"));
         } else c.failure(AuthenticationFlowError.INVALID_CREDENTIALS);
     }
     private void show(AuthenticationFlowContext c, String phase, String message) {
+        show(c, phase, message, false);
+    }
+
+    private void show(AuthenticationFlowContext c, String phase, String message, boolean autoSend) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
+        if (NativeOtpResource.nativeSession(c)) { c.challenge(NativeOtpResource.prompt(phase, message)); return; }
         c.challenge(c.form().setAttribute("otpCustomer", OtpLoginAuthenticator.customerOtpOnly(c.getAuthenticationSession().getClient().getClientId())).setAttribute("otpPhase", phase).setAttribute("otpMessage", message)
+                .setAttribute("otpAutoSend", autoSend)
                 .setAttribute("recoveryEnabled", "phone".equals(phase) && !customerOtpOnly(c.getAuthenticationSession().getClient().getClientId()) &&
                         recoveryEnabled(c.getRealm()))
                 .setAttribute("recoveryMode", "true".equals(c.getAuthenticationSession().getAuthNote(RECOVERY_MODE)))
@@ -345,7 +354,7 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             if (e == null) {
                 s.setAuthNote(PHONE_BLOCKED, "true");
                 s.removeAuthNote(IDENTIFIED_MOBILE);
-                show(c, "start", "");
+                showAfterIdentify(c, recovery);
                 return;
             }
             s.setAuthNote(OWNER, e.subject());
@@ -356,7 +365,17 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
             // without a subject; this path can never authenticate.
             s.setAuthNote(UNRESOLVED, "true");
         }
-        show(c, "start", "");
+        showAfterIdentify(c, recovery);
+    }
+
+    // Auto-continuation is presentation only: the browser must POST the same
+    // session-bound send action after the identify transaction commits. The
+    // reverse evidence endpoint cannot resolve uncommitted notes. Always mark
+    // syntactically valid customer identifiers alike, including unknown and
+    // blocked numbers, to avoid revealing account/delivery state. Re-entry and
+    // resend never set this one-response presentation flag.
+    private void showAfterIdentify(AuthenticationFlowContext c, boolean recovery) {
+        show(c, "start", "", !recovery && customerOtpOnly(c.getAuthenticationSession().getClient().getClientId()));
     }
 
     // Phone-only public state is deliberately independent of lookup and delivery
@@ -376,7 +395,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         boolean recovery = "true".equals(s.getAuthNote(RECOVERY_MODE));
         String purpose = recovery ? "PasswordRecovery" : "Login";
         if (recovery && (customerOtpOnly(s.getClient().getClientId()) || !recoveryEnabled(c.getRealm()))) { deny(c); return; }
-        String message = sending ? SEND_MESSAGE : INVALID_MESSAGE;
+        String message = sending
+                ? (customerOtpOnly(s.getClient().getClientId()) ? CUSTOMER_CODE_MESSAGE : SEND_MESSAGE)
+                : INVALID_MESSAGE;
         if ("true".equals(s.getAuthNote(UNRESOLVED)) || "true".equals(s.getAuthNote(PHONE_BLOCKED))) {
             show(c, "code", message);
             return;
@@ -442,6 +463,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
                             }
                         }
                         user.removeRequiredAction(UserModel.RequiredAction.UPDATE_PASSWORD);
+                        if (!CustomerOfflineAccessPolicy.grantAfterVerified(c.getRealm(), e.clientId(), s.getClientNote("scope"), user)) {
+                            blockPhone(c, message); return;
+                        }
                         if (!passwords.isEmpty())
                             org.jboss.logging.Logger.getLogger(OtpLoginAuthenticator.class)
                                     .info("Obsolete customer password removed after verified OTP");
@@ -495,7 +519,9 @@ public final class OtpLoginAuthenticator implements Authenticator, Authenticator
         s.setAuthNote(ID, receipt.challengeId().toString());
         s.setAuthNote(REV, Long.toString(receipt.revision()));
         if ("AwaitingCode".equals(receipt.status())) show(c, "code", "");
-        else show(c, "resend", "ارسال کد تأیید نشد. در صورت امکان دوباره درخواست دهید.");
+        else show(c, "resend", customerOtpOnly(s.getClient().getClientId())
+                ? "برای دریافت کد، ارسال مجدد را انتخاب کنید."
+                : "ارسال کد تأیید نشد. در صورت امکان دوباره درخواست دهید.");
     }
 
     @Override public boolean requiresUser() { return false; }

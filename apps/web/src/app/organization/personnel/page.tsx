@@ -7,7 +7,7 @@ const metrics=[
   {label:"نیازمند اقدام سازمان",value:"۱۹ نفر",note:"اطلاعات یا طرح نیاز به بررسی دارد"},
   {label:"بدون طرح بانکی",value:"۱۲ نفر",note:"هنوز طرحی برایشان انتخاب نشده"},
   {label:"فعال در چارخونه",value:"۳۴۲ نفر",note:"دارای فرایند یا پرونده فعال"},
-  {label:"کل پرسنل ثبت‌شده",value:"۱٬۲۸۰ نفر",note:"API و ثبت دستی"},
+  {label:"کل پرسنل ثبت‌شده",value:"۱٬۲۸۰ نفر",note:"ثبت خودکار و دستی"},
 ] as const;
 function tone(s:PersonnelStatus){return s==="فعال"||s==="بررسی بانک"||s==="دعوت‌شده"?"success":"warning";}
 function param(v:string|string[]|undefined){return Array.isArray(v)?v[0]??"":v??"";}
@@ -30,7 +30,7 @@ export default async function OrganizationPersonnelPage({searchParams}:{searchPa
         <Link className="org-action-button org-action-button--surface" href="/organization/settings/hr-api">وضعیت اتصال منابع انسانی</Link>
         <Link className="org-action-button org-action-button--primary" href="/organization/personnel/new">افزودن دستی</Link>
       </div>
-      <div className="org-personnel__title"><h1>پرسنل</h1><p>ثبت و پیگیری کارکنان سازمان در چارخونه؛ از API منابع انسانی یا ثبت دستی</p></div>
+      <div className="org-personnel__title"><h1>پرسنل</h1><p>ثبت و پیگیری کارکنان سازمان در چارخونه</p></div>
     </header>
     <div className="org-personnel__metrics">{metrics.map(m=><article className="org-personnel-metric" key={m.label}><span>{m.label}</span><strong>{m.value}</strong><small>{m.note}</small></article>)}</div>
     <div className="org-personnel__controls">

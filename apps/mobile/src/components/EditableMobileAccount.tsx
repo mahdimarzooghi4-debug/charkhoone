@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
 import * as ImagePicker from "expo-image-picker";
+import { File as LocalFile } from "expo-file-system";
+import { PROFILE_PHOTO_MAX_BYTES, profilePhotoByteCount, profilePhotoMime } from "@/api/profilePhotoData";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { activateMobileAccount, getMobileAccount, removeMobileAccountPhoto, updateMobileAccountName, updateMobileAccountPhoto, type MobileAccount } from "@/api/mobileApi";
+import { FigmaSvg } from "@/components/FigmaSvg";
+import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts, radii } from "@/theme";
 
 export function EditableMobileAccount() {
@@ -31,14 +36,35 @@ export function EditableMobileAccount() {
 
   const pickPhoto = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, quality: 0.45, base64: true });
+      // Ask the picker for a local asset, not a base64 allocation. Check the
+      // actual selected file length before reading its contents.
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, quality: 0.45, base64: false });
       if (result.canceled) return;
       const image = result.assets[0];
-      if (!image?.base64) { setMessage("خواندن عکس ممکن نشد."); return; }
-      const mimeType = image.mimeType === "image/png" || image.mimeType === "image/webp" ? image.mimeType : "image/jpeg";
-      if (image.base64.length > 680_000) { setMessage("حجم عکس زیاد است؛ عکس کوچک‌تری انتخاب کنید."); return; }
+      if (!image) return;
+      if (image.fileSize!==undefined&&image.fileSize>PROFILE_PHOTO_MAX_BYTES) {setMessage("حجم عکس نباید بیشتر از ۵۰۰ کیلوبایت باشد.");return;}
+      let encoded:string;
+      let mimeType:string|null;
+      if(Platform.OS==="web"){
+        const file=image.file;
+        if(!file||!Number.isFinite(file.size)||file.size<16){setMessage("خواندن عکس ممکن نشد.");return;}
+        if(file.size>PROFILE_PHOTO_MAX_BYTES){setMessage("حجم عکس نباید بیشتر از ۵۰۰ کیلوبایت باشد.");return;}
+        mimeType=profilePhotoMime(file.type,image.uri);
+        if(!mimeType){setMessage("فقط تصاویر JPEG، PNG یا WebP قابل انتخاب هستند.");return;}
+        encoded=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onerror=()=>reject(new Error("photo_read_failed"));r.onload=()=>typeof r.result==="string"?resolve(r.result.slice(r.result.indexOf(",")+1)):reject(new Error("photo_read_failed"));r.readAsDataURL(file);});
+      } else {
+        const file=new LocalFile(image.uri),size=file.size;
+        if(!file.exists||!Number.isFinite(size)||size<16){setMessage("خواندن عکس ممکن نشد.");return;}
+        if(size>PROFILE_PHOTO_MAX_BYTES){setMessage("حجم عکس نباید بیشتر از ۵۰۰ کیلوبایت باشد.");return;}
+        mimeType=profilePhotoMime(image.mimeType||file.type,image.uri);
+        if(!mimeType){setMessage("فقط تصاویر JPEG، PNG یا WebP قابل انتخاب هستند.");return;}
+        encoded=await file.base64();
+      }
+      const bytes=profilePhotoByteCount(encoded);
+      if(bytes===null||bytes<16){setMessage("خواندن عکس ممکن نشد.");return;}
+      if(bytes>PROFILE_PHOTO_MAX_BYTES){setMessage("حجم عکس نباید بیشتر از ۵۰۰ کیلوبایت باشد.");return;}
       setWorking(true); setMessage("");
-      setAccount(await updateMobileAccountPhoto(apiRequest, `data:${mimeType};base64,${image.base64}`));
+      setAccount(await updateMobileAccountPhoto(apiRequest, `data:${mimeType};base64,${encoded}`));
       setMessage("عکس پروفایل ذخیره شد.");
     } catch { setMessage("ذخیره عکس انجام نشد. دوباره تلاش کنید."); }
     finally { setWorking(false); }
@@ -52,17 +78,18 @@ export function EditableMobileAccount() {
   };
 
   return <View style={styles.card}>
-    <Text style={styles.title}>اطلاعات قابل ویرایش حساب</Text>
+    <Text style={styles.title}>اطلاعات حساب</Text>
     <View style={styles.avatar}>{account?.avatarDataUrl
       ? <Image source={{ uri: account.avatarDataUrl }} style={styles.avatarImage} accessibilityLabel="عکس پروفایل" />
-      : <Text style={styles.avatarInitial}>حساب من</Text>}</View>
-    <Pressable accessibilityRole="button" disabled={working || !account} onPress={pickPhoto} style={styles.action}><Text style={styles.actionText}>انتخاب و ذخیره عکس</Text></Pressable>
+      : <FigmaSvg uri={figmaAssets.user} width={34} height={34} tintColor={colors.primary} />}</View>
+    <Pressable accessibilityRole="button" disabled={working || !account} onPress={pickPhoto} style={styles.action}><Text style={styles.actionText}>انتخاب عکس پروفایل</Text></Pressable>
+    <Text style={styles.hint}>حداکثر ۵۰۰ کیلوبایت؛ JPEG، PNG یا WebP</Text>
     {account?.avatarDataUrl ? <Pressable accessibilityRole="button" disabled={working} onPress={deletePhoto} style={styles.action}><Text style={styles.actionText}>حذف عکس</Text></Pressable> : null}
     <Text style={styles.label}>نام نمایشی</Text>
     <TextInput accessibilityLabel="نام نمایشی" value={name} onChangeText={setName} maxLength={120} placeholder="نامی که در حساب نمایش داده می‌شود" style={styles.input} />
     <Pressable accessibilityRole="button" disabled={working || !account} onPress={saveName} style={styles.action}><Text style={styles.actionText}>ذخیره نام</Text></Pressable>
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
-    <Text style={styles.hint}>نام نمایشی و عکس قابل تغییرند؛ اطلاعات هویتی تأییدشده و شماره تماس از این بخش تغییر نمی‌کنند.</Text>
+    <Text style={styles.hint}>نام و عکس پروفایل شما قابل ویرایش است.</Text>
   </View>;
 }
 

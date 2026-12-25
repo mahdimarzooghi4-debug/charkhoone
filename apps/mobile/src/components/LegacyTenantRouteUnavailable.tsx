@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { AppButton } from "@/components/AppButton";
@@ -34,15 +36,8 @@ export function LegacyTenantRouteUnavailable({ title }: Props) {
       <AppHeader title={title} />
       <View style={styles.content}>
         <View style={styles.card}>
-          <Text style={styles.heading}>این مسیر هنوز به دادهٔ معتبر متصل نیست</Text>
-          <Text style={styles.body}>
-            این صفحه از نسخهٔ نمایشی قدیمی است. بدون شاهد ثبت‌شدهٔ backend،
-            هیچ هویت، شمارهٔ موبایل، کد تأیید، نقش، مبلغ، نتیجهٔ تراکنش، وضعیت عضویت، قرارداد یا تسویه‌ای در اینجا اعلام نمی‌شود.
-          </Text>
-          <Text style={styles.body}>
-            این مسیر نه پرداخت، استعلام قرارداد، تأیید هویت، تغییر شماره، انتخاب روش تسویه یا تأیید نهایی را آغاز یا تکمیل می‌کند
-            و هیچ نتیجه‌ای از نام مسیر استنباط نمی‌کند. وضعیت واقعی را فقط در صفحه‌های متصل به حساب احراز هویت‌شده ببینید.
-          </Text>
+          <Text style={styles.heading}>این بخش در حال حاضر در دسترس نیست</Text>
+          <Text style={styles.body}>برای پیگیری قراردادها و دریافت و پرداخت، از گزینه‌های زیر استفاده کنید.</Text>
         </View>
         <AppButton onPress={() => router.replace("/(tenant)/home")}>بازگشت به خانه</AppButton>
         <AppButton variant="outline" onPress={() => router.replace("/(tenant)/payments")}>

@@ -24,6 +24,12 @@ public static class OtpRegistrationRuntime
         var evidenceSecret = Required("IdentityOtp:EvidenceSecret");
         var customerRole = Required("IdentityOtp:CustomerRoleId");
         var allowedRoles = List("IdentityOtp:AllowedRoleIds");
+        var offlineRole = config["IdentityOtp:CustomerOfflineAccessRoleId"];
+        if (string.IsNullOrWhiteSpace(offlineRole)) offlineRole = null;
+        if (offlineRole is not null &&
+            (!Guid.TryParseExact(offlineRole, "D", out var offlineId) || offlineId == Guid.Empty ||
+             offlineRole != offlineId.ToString("D") || offlineRole == customerRole || !allowedRoles.Contains(offlineRole, StringComparer.Ordinal)))
+            throw new InvalidOperationException("Exact customer offline-access role must be explicitly allowed.");
         var connection = Required("IdentityOtp:ConnectionString");
         var keyId = Required("IdentityOtp:MacKeyId");
         var encodedKey = Required("IdentityOtp:MacKeyBase64");
@@ -56,7 +62,7 @@ public static class OtpRegistrationRuntime
         services.AddSingleton<IOtpIssuerOperations, OtpIssuerOperations>();
         services.AddSingleton(sp => new KeycloakOtpLoginFlowResolver(settings, evidenceClient, evidenceSecret,
             customerRole, allowedRoles, sp.GetRequiredService<PostgresVerifiedMobileRegistry>(),
-            sp.GetRequiredService<ILogger<KeycloakOtpLoginFlowResolver>>()));
+            sp.GetRequiredService<ILogger<KeycloakOtpLoginFlowResolver>>(), offlineRole));
         if (config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
         {
             if (!config.GetValue<bool>("CentralAccountProvisioning:Enabled"))

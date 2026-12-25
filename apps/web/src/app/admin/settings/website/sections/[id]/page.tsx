@@ -12,7 +12,7 @@ export default async function AdminWebsiteSectionEditorPage({ params }: PageProp
   const sectionName = id === "hero" ? "Hero صفحه اصلی" : decodeURIComponent(id).replaceAll("-", " ");
   return (
     <section className="admin-settings admin-website" data-node-id="872:390" data-name="Admin / Settings / Website / Section Editor">
-      <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت محتوای Landing، لینک‌های دانلود، صفحات حقوقی، پیش‌نویس و انتشار نسخه سایت</p></header>
+      <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت محتوای صفحه اصلی، دانلود، صفحات حقوقی و انتشار سایت</p></header>
       <SettingsTabs activePath="/admin/settings/website" />
 
       <div className="admin-website__editor-page">

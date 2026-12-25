@@ -36,7 +36,7 @@ require("callbackDestination(status, signInPending)" in callback and
 require("useLocalSearchParams" not in callback and "useGlobalSearchParams" not in callback,
         "callback screen must never read raw auth query parameters")
 require("new AuthSession.AuthRequest(authRequestConfig)" in auth and
-        "await request.promptAsync(discovery)" in auth and "completeMobileAuthorization" in auth and
+        "await request.promptAsync(discovery," in auth and "completeMobileAuthorization" in auth and
         "signInInFlight" in auth and "await persist(token)" in completion and
         "result.params?.state !== state" in completion,
         "native auth must bind one validated browser result to PKCE and secure storage")
@@ -363,14 +363,16 @@ require(
     "export const LegacyMobileRouteUnavailable = LegacyTenantRouteUnavailable;" in legacy_boundary,
     "shared legacy guard must alias the authenticated tenant quarantine",
 )
+# User-facing unavailable copy is deliberately concise. Verify the actual
+# authenticated, non-mutating boundary instead of requiring developer jargon.
 for token in (
-    "هیچ هویت",
-    "شمارهٔ موبایل",
-    "کد تأیید",
-    "استعلام قرارداد",
-    "تأیید نهایی",
+    'status !== "authenticated"',
+    'router.replace("/(auth)/login")',
+    "این بخش در حال حاضر در دسترس نیست",
 ):
     require(token in legacy_boundary, f"shared legacy guard missing neutral boundary: {token}")
+for token in ("apiRequest(", "fetch(", "getMobile", "selectMobile", "ensureMobile"):
+    require(token not in legacy_boundary, f"legacy unavailable route must not perform an operation: {token}")
 
 require(
     'return <Redirect href="/(auth)/login" />;' in read("apps/mobile/app/(auth)/otp.tsx"),
@@ -435,11 +437,13 @@ require(
 
 rent_estimate = read("apps/mobile/app/(tenant)/rent-estimate.tsx")
 rent_api = read("apps/mobile/src/api/rentEstimate.ts")
+financing_api = read("apps/mobile/src/api/financingEstimate.ts")
 require('router.push("/(tenant)/rent-estimate")' in home,"home must link the real configured estimate")
-for token in ("useMobileAuth", 'status!=="authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","getRentQuote"):
+for token in ("useMobileAuth", 'status !== "authenticated"', 'router.replace("/(auth)/login")',"getRentPolicy","buildFinancingInputs","getFinancingQuote"):
     require(token in rent_estimate,f"real estimate is missing authenticated API boundary: {token}")
-for token in ("/api/v1/public/calculator-policy","/api/v1/public/calculator?cashDepositRial"):
-    require(token in rent_api,f"real estimate must use central calculator API: {token}")
+require("/api/v1/public/calculator-policy" in rent_api,"real estimate must use configured policy")
+for token in ("/api/v1/public/calculator/financing?", "parseFinancingEstimate", "cashDepositRial", "monthlyRentRial", "creditSubGrade", "annualInterestPercent", 'cache: "no-store"'):
+    require(token in financing_api,f"real estimate must use central financing API: {token}")
 for prohibited in ("MockPreview","mockTenantData","calculator-result","financing-approved","membership-payment-success"):
     require(prohibited not in rent_estimate,f"real estimate cannot enter synthetic financial flow: {prohibited}")
 

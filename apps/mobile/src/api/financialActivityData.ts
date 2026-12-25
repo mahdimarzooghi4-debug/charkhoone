@@ -36,5 +36,5 @@ const statusLabels: Record<string, string> = {
   Succeeded: "موفق", Reversed: "برگشت‌خورده", Open: "باز", Cancelled: "لغوشده",
 };
 export function financialStatusLabel(value: string) {
-  return Object.prototype.hasOwnProperty.call(statusLabels, value) ? statusLabels[value] : "وضعیت ثبت‌شده: " + value;
+  return Object.prototype.hasOwnProperty.call(statusLabels, value) ? statusLabels[value] : "وضعیت نامشخص";
 }

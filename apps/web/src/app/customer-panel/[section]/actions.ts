@@ -4,6 +4,7 @@ import { parseCreatedDraft, parsePlanChoice, matchesPlanSelection } from "@/lib/
 import { membershipId, canUseMembership, parseMembershipUsage } from "@/lib/membershipData";
 import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases, readFinalConfirmation } from "@/lib/customerPanelApi";
 import { revalidatePath } from "next/cache";
+import { normalizeCustomerNationalId,parseCustomerNationalId } from "@/lib/customerNationalIdData";
 
 export async function saveAccountName(_previous: { message: string; ok: boolean }, form: FormData) {
   const field = form.get("preferredName");
@@ -15,6 +16,34 @@ export async function saveAccountName(_previous: { message: string; ok: boolean 
   revalidatePath("/user/account");
   revalidatePath("/customer-panel/account");
   return { ok: true, message: "نام شما ذخیره شد." };
+}
+
+export async function saveAccountNationalId(_previous:{message:string;ok:boolean},form:FormData){
+  const nationalId=normalizeCustomerNationalId(form.get("nationalId"));
+  if(!nationalId)return {ok:false,message:"کد ملی باید ده رقم معتبر باشد."};
+  const response=await customerApi("/api/v1/mobile/account/national-id","PUT",{nationalId});
+  const result=response?.ok?parseCustomerNationalId(await response.json().catch(()=>null)):null;
+  if(!result?.saved)return {ok:false,message:"ذخیره کد ملی انجام نشد. دوباره تلاش کنید."};
+  revalidatePath("/user/account");revalidatePath("/customer-panel/account");
+  return {ok:true,message:"کد ملی ذخیره شد."};
+}
+export async function saveAccountPhoto(_previous:{message:string;ok:boolean},form:FormData){
+  const operation=form.get("operation");
+  let response:Response|null=null;
+  let expectedAvatar:string|null=null;
+  if(operation==="remove")response=await customerApi("/api/v1/mobile/account/photo","DELETE");
+  else if(operation==="upload"){
+    const file=form.get("photo");
+    if(!(file instanceof File)||file.size<16||file.size>500000||!["image/jpeg","image/png","image/webp"].includes(file.type))
+      return {ok:false,message:"یک تصویر JPEG، PNG یا WebP با حجم حداکثر ۵۰۰ کیلوبایت انتخاب کنید."};
+    const dataUrl=`data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}`;
+    expectedAvatar=dataUrl;
+    response=await customerApi("/api/v1/mobile/account/photo","PUT",{dataUrl});
+  }
+  const persisted=response?.ok?await response.json().catch(()=>null):null;
+  if(!persisted||persisted.avatarDataUrl!==expectedAvatar)return {ok:false,message:"تغییر تصویر انجام نشد. دوباره تلاش کنید."};
+  revalidatePath("/user/account");revalidatePath("/customer-panel/account");
+  return {ok:true,message:operation==="remove"?"تصویر پروفایل حذف شد.":"تصویر پروفایل ذخیره شد."};
 }
 
 export async function createCustomerDraft(_previous: { message: string; ok: boolean }, form: FormData) {
@@ -41,7 +70,7 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
   const application = registration?.application;
   if (!application || application.status !== "PlanSelectionPending" ||
       form.get("applicationId") !== application.creditApplicationId)
-    return { ok: false, message: "مرحله یا شناسه درخواست تغییر کرده است. صفحه را دوباره بارگذاری کنید." };
+    return { ok: false, message: "وضعیت درخواست تغییر کرده است. لطفاً صفحه را تازه‌سازی کنید." };
   const { plans } = await readCustomerLoanPlans(application.creditApplicationId);
   if (!plans?.some(p => p.planId === choice.planId && p.version === choice.version))
     return { ok: false, message: "این نسخه طرح اکنون قابل انتخاب نیست." };
@@ -53,7 +82,7 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
   revalidatePath("/customer-panel/register");
   if (!response?.ok || !matchesPlanSelection(payload, application.creditApplicationId, choice))
     return { ok: false, message: "انتخاب طرح تأیید نشد. وضعیت درخواست را قبل از تلاش دوباره بررسی کنید." };
-  return { ok: true, message: "نسخه طرح در درخواست ثبت شد؛ تأیید وام و ثبت قرارداد هنوز انجام نشده است." };
+  return { ok: true, message: "طرح انتخابی ثبت شد؛ تأیید وام و ثبت قرارداد هنوز انجام نشده است." };
 }
 
 export async function useCustomerMembership(_previous: { message: string; ok: boolean }, form: FormData) {

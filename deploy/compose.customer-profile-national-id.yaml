@@ -1,0 +1,5 @@
+# Apply with the existing customer release overlays only after migration and grants.
+services:
+  api:
+    environment:
+      CustomerProfile__NationalIdEncryptionKey: ${CHARKHOONE_PROFILE_NATIONAL_ID_KEY_BASE64:?set persistent independent 32-byte base64 profile encryption key}

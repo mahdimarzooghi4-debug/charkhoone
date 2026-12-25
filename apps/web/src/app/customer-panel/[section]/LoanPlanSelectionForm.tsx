@@ -35,7 +35,7 @@ export function LoanPlanSelectionForm({ plans, applicationId }: { plans: Custome
       })}
       <label><input type="checkbox" name="confirmPlan" value="yes" checked={confirmed} required
         onChange={event => setConfirmed(event.target.checked)} /> شرایط و نسخه این طرح را بررسی کرده‌ام و انتخاب آن را تأیید می‌کنم.</label>
-      <p>پس از ثبت، نسخه طرح به درخواست متصل می‌شود. هیچ استعلام اعتباری یا درخواست پرداخت بانکی در این مرحله ارسال نمی‌شود.</p>
+      <p>با انتخاب طرح، هنوز استعلام اعتباری یا درخواست پرداخت بانکی ارسال نمی‌شود.</p>
       <button type="submit" className={cards.trackingButton} disabled={!selected || !confirmed || pending || state.ok}>
         {pending ? "در حال ثبت انتخاب…" : "ثبت انتخاب طرح"}
       </button>

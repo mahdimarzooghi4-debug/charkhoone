@@ -5,16 +5,27 @@ import { customerHomeSummary } from "@/lib/customerHomeModel";
 import { contractLifecycleLabel } from "@/lib/contractFundingData";
 import styles from "./page.module.css";
 
-const access=[
-  {label:"ثبت قرارداد خودنویس",href:"/user/contracts/register",icon:"/brand/dashboard-quick-file.svg"},
-  {label:"قراردادهای من",href:"/user/contracts",icon:"/brand/dashboard-nav-file.svg"},
-  {label:"ماشین‌حساب",href:"/user/calculator",icon:"/brand/dashboard-calculator.svg"},
-  {label:"املاک من",href:"/user/properties",icon:"/brand/dashboard-quick-home.svg"},
-  {label:"طرح‌های تأمین مالی",href:"/user/contracts/register/plans",icon:"/brand/dashboard-quick-file.svg"},
-  {label:"طرح‌های عضویت",href:"/user/contracts/register/plans/membership",icon:"/brand/dashboard-nav-card.svg"},
-  {label:"دریافت و پرداخت",href:"/user/receive-pay",icon:"/brand/dashboard-nav-card.svg"},
-  {label:"حساب من",href:"/user/account",icon:"/brand/dashboard-nav-user.svg"},
+type QuickIconName = "file" | "calculator" | "home" | "card" | "user";
+const access: {label:string;href:string;icon:QuickIconName}[]=[
+  {label:"ثبت قرارداد خودنویس",href:"/user/contracts/register",icon:"file"},
+  {label:"قراردادهای من",href:"/user/contracts",icon:"file"},
+  {label:"ماشین‌حساب",href:"/user/calculator",icon:"calculator"},
+  {label:"املاک من",href:"/user/properties",icon:"home"},
+  {label:"طرح‌های تأمین مالی",href:"/user/contracts/register/plans",icon:"file"},
+  {label:"طرح‌های عضویت",href:"/user/contracts/register/plans/membership",icon:"card"},
+  {label:"دریافت و پرداخت",href:"/user/receive-pay",icon:"card"},
+  {label:"حساب من",href:"/user/account",icon:"user"},
 ];
+function QuickAccessIcon({name}:{name:QuickIconName}) {
+  const paths:Record<QuickIconName,React.ReactNode>={
+    file:<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></>,
+    calculator:<><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></>,
+    home:<><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8h6v8"/></>,
+    card:<><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></>,
+    user:<><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></>,
+  };
+  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
 const paymentStatus:Record<string,string>={Created:"ایجادشده",Pending:"در انتظار",Succeeded:"موفق",Failed:"ناموفق",Unknown:"نامشخص",
  ReconciliationRequired:"نیازمند تطبیق مالی",ArrearsBlocked:"مسدود به علت معوقه",Reversed:"برگشت‌خورده"};
 const applicationStatus:Record<string,string>={Draft:"پیش‌نویس",IdentityPending:"در انتظار احراز هویت",OrganizationCheckPending:"در انتظار بررسی سازمان",
@@ -45,7 +56,7 @@ export function CustomerHomeContent({dashboard,financial,membership,registration
   <section className={styles.liveQuickSection} aria-labelledby="live-quick-title">
     <h2 id="live-quick-title">دسترسی سریع</h2>
     <nav className={styles.liveQuickGrid} aria-label="دسترسی سریع حساب">
-      {access.map(x=><a key={x.href} href={x.href} className={styles.liveQuickItem}><span className={styles.quickIcon}><img src={x.icon} alt="" width={20} height={20}/></span><span className={styles.liveQuickLabel}>{x.label}</span><span className={styles.chevron} aria-hidden="true">‹</span></a>)}
+      {access.map(x=><a key={x.href} href={x.href} className={styles.liveQuickItem}><span className={styles.quickIcon}><QuickAccessIcon name={x.icon}/></span><span className={styles.liveQuickLabel}>{x.label}</span><svg className={styles.liveQuickChevron} aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 6-6 6 6 6"/></svg></a>)}
     </nav>
   </section>
   <section className={styles.actionsSection} data-node-id="144:186">

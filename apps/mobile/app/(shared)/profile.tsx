@@ -1,30 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
-import { getPhoneNationalIdentityStatus, type PhoneNationalIdentityStatus } from "@/api/mobileApi";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { activateMobileAccount, getCustomerNationalId, saveCustomerNationalId } from "@/api/mobileApi";
+import { normalizeNationalId, type CustomerNationalIdProfile } from "@/api/nationalIdData";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { useMobileBootstrap } from "@/api/useMobileBootstrap";
-import { FigmaSvg } from "@/components/FigmaSvg";
+import { PrimaryNavigation } from "@/components/PrimaryNavigation";
 import { EditableMobileAccount } from "@/components/EditableMobileAccount";
-import { MobileNotifications } from "@/components/MobileNotifications";
-import { figmaAssets } from "@/figmaAssets";
 import { colors, fonts, radii } from "@/theme";
-
-function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active?: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={styles.navItem}>
-      <FigmaSvg uri={icon} width={24} height={24} tintColor={active ? colors.accent : undefined} />
-      <Text style={[styles.navLabel, active && styles.navActive]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { status, data, error, loading } = useMobileBootstrap();
-  const { apiRequest } = useMobileAuth();
-  const [identity, setIdentity] = useState<PhoneNationalIdentityStatus | null>(null);
-  const [identityUnavailable, setIdentityUnavailable] = useState(false);
+  const { status, apiRequest } = useMobileAuth();
+  const [nationalProfile,setNationalProfile]=useState<CustomerNationalIdProfile|null>(null);
+  const [nationalInput,setNationalInput]=useState("");
+  const [nationalMessage,setNationalMessage]=useState("");
+  const [nationalSaving,setNationalSaving]=useState(false);
+  const [nationalUnavailable,setNationalUnavailable]=useState(false);
+  const profileGeneration=useRef(0);
+  const savingRef=useRef(false);
 
   useEffect(() => {
     if (status === "unauthenticated" || status === "config-error") {
@@ -32,97 +27,87 @@ export default function ProfileScreen() {
     }
   }, [router, status]);
 
-  useEffect(() => {
-    if (status !== "authenticated") return;
-    let active = true;
-    getPhoneNationalIdentityStatus(apiRequest)
-      .then(result => { if (active) { setIdentity(result); setIdentityUnavailable(false); } })
-      .catch(() => { if (active) { setIdentity(null); setIdentityUnavailable(true); } });
-    return () => { active = false; };
-  }, [status, apiRequest]);
+  useEffect(()=>{
+    const generation=++profileGeneration.current;
+    setNationalProfile(null);setNationalInput("");setNationalMessage("");setNationalUnavailable(false);setNationalSaving(false);savingRef.current=false;
+    if(status!=="authenticated")return;
+    activateMobileAccount(apiRequest).then(()=>getCustomerNationalId(apiRequest)).then(result=>{
+      if(profileGeneration.current===generation)setNationalProfile(result);
+    }).catch(()=>{if(profileGeneration.current===generation)setNationalUnavailable(true);});
+    return ()=>{profileGeneration.current++;};
+  },[status,apiRequest]);
+
+  const saveNationalId=async()=>{
+    if(status!=="authenticated"||savingRef.current||!nationalProfile?.canSave)return;
+    const normalized=normalizeNationalId(nationalInput);
+    if(!normalized){setNationalMessage("کد ملی باید ده رقم معتبر باشد.");return;}
+    const generation=profileGeneration.current;
+    savingRef.current=true;setNationalSaving(true);setNationalMessage("");
+    try {
+      const saved=await saveCustomerNationalId(apiRequest,normalized);
+      if(generation===profileGeneration.current){setNationalProfile(saved);setNationalInput("");setNationalMessage("کد ملی ذخیره شد.");}
+    } catch { if(generation===profileGeneration.current)setNationalMessage("ذخیره کد ملی انجام نشد. دوباره تلاش کنید."); }
+    finally{if(generation===profileGeneration.current){savingRef.current=false;setNationalSaving(false);}}
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.screenTitle}>حساب من</Text>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>حساب احراز هویت‌شده</Text>
-          {loading ? <Text style={styles.value}>در حال دریافت...</Text> : null}
-          {error ? <Text style={styles.error}>دریافت اطلاعات حساب ناموفق بود: {error}</Text> : null}
-          {data ? (
-            <>
-              <Text selectable style={styles.id}>User ID: {data.userId}</Text>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.latestCreditApplication?.status ?? "ثبت نشده"}</Text>
-                <Text style={styles.label}>آخرین درخواست</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.contracts.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>قرارداد قابل دسترسی</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.value}>{data.payments.length.toLocaleString("fa-IR")}</Text>
-                <Text style={styles.label}>PaymentInstruction قابل مشاهده</Text>
-              </View>
-            </>
-          ) : null}
-          <Text style={styles.note}>
-            شماره موبایل، کد ملی، سقف عضویت یا شماره شبا در bootstrap فعلی وجود ندارد؛ بنابراین این صفحه آن‌ها را حدس یا جعل نمی‌کند.
-          </Text>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>تطبیق مالکیت موبایل و کد ملی</Text>
-          <Text style={styles.value}>
-            {identityUnavailable ? "وضعیت از سرویس قابل دریافت نیست" : identity?.verified
-              ? "تأیید شده توسط ارائه‌دهنده معتبر"
-              : identity ? "هنوز تأیید نشده" : "در حال بررسی وضعیت..."}
-          </Text>
-          {identity?.requiresVerifiedPhone ? (
-            <Text style={styles.note}>تأیید شماره توسط ارائه‌دهنده ورود برای استعلام مالکیت ضروری است.</Text>
-          ) : null}
-          <Text style={styles.note}>این نمایش فقط وضعیت ذخیره‌شده را می‌خواند؛ استعلام پولی جدیدی انجام نمی‌دهد. پیش از اقدامات مالی و قراردادی باید تطبیق واقعی تأیید شود.</Text>
-        </View>
-
         <EditableMobileAccount />
+
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>اعلان‌های حساب</Text>
-          <MobileNotifications data={data} />
-          <Text style={styles.note}>برای مشاهده وضعیت درخواست، قرارداد و پرداخت، زنگوله را لمس کنید.</Text>
+          <Text style={styles.cardTitle}>کد ملی</Text>
+          {nationalProfile?.saved?<Text style={styles.value}>کد ملی ثبت‌شده: {nationalProfile.nationalIdMasked}</Text>:null}
+          <TextInput accessibilityLabel="کد ملی" autoComplete="off" autoCorrect={false} autoCapitalize="none"
+            keyboardType="number-pad" maxLength={10} secureTextEntry value={nationalInput} onChangeText={setNationalInput}
+            placeholder="کد ملی ده رقمی" editable={status==="authenticated"&&!nationalSaving} style={styles.nationalInput}/>
+          <Pressable accessibilityRole="button" disabled={nationalSaving||!nationalProfile?.canSave||!nationalInput}
+            accessibilityState={{disabled:nationalSaving||!nationalProfile?.canSave||!nationalInput}}
+            onPress={saveNationalId} style={[styles.nationalSave,(nationalSaving||!nationalProfile?.canSave||!nationalInput)&&styles.disabled]}>
+            <Text style={styles.nationalSaveText}>{nationalSaving?"در حال ذخیره...":"ذخیره کد ملی"}</Text>
+          </Pressable>
+          {nationalMessage?<Text accessibilityRole="alert" style={styles.note}>{nationalMessage}</Text>:null}
+          {nationalUnavailable||nationalProfile?.canSave===false?<Text style={styles.error}>امکان ثبت کد ملی در حال حاضر فراهم نیست.</Text>:null}
+          <Text style={styles.value}>
+            {nationalUnavailable ? "وضعیت در دسترس نیست" : nationalProfile?.saved
+              ? nationalProfile.verified ? "تطبیق مالکیت تأیید شده" : "تطبیق مالکیت هنوز تأیید نشده"
+              : nationalProfile ? "هنوز کد ملی ثبت نشده" : "در حال بررسی وضعیت..."}
+          </Text>
+          <Text style={styles.note}>ثبت کد ملی به معنای تأیید هویت نیست.</Text>
         </View>
 
+        <View style={styles.card}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/terms")} style={styles.legalRow}><Text style={styles.legalLabel}>قوانین استفاده</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/legal/privacy")} style={styles.legalRow}><Text style={styles.legalLabel}>حریم خصوصی</Text></Pressable>
+        </View>
         <Pressable style={styles.signOut} onPress={() => router.push("/(shared)/sign-out")}>
           <Text style={styles.signOutText}>خروج از حساب</Text>
         </Pressable>
       </ScrollView>
 
-      <View style={styles.bottomNav}>
-        <NavItem icon={figmaAssets.profileUser} label="حساب من" active onPress={() => router.replace("/(shared)/profile")} />
-        <NavItem icon={figmaAssets.profileFileText} label="قراردادها" onPress={() => router.push("/(shared)/contracts")} />
-        <NavItem icon={figmaAssets.profileCreditCard} label="دریافت و پرداخت" onPress={() => router.push("/(tenant)/payments")} />
-        <NavItem icon={figmaAssets.profileHome} label="خانه" onPress={() => router.push("/(tenant)/home")} />
-      </View>
+      <PrimaryNavigation active="profile" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
-  scroll: { paddingHorizontal: 16, paddingTop: 54, paddingBottom: 32, gap: 24 },
+  scroll: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 32, gap: 24 },
   screenTitle: { color: colors.page, fontFamily: fonts.bold, fontSize: 22, textAlign: "right", writingDirection: "rtl" },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: 16, gap: 12 },
   cardTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, textAlign: "right", writingDirection: "rtl" },
   row: { minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  label: { color: colors.muted, fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
+  label: { color: "#58645F", fontFamily: fonts.regular, fontSize: 12, textAlign: "right", writingDirection: "rtl" },
   value: { color: colors.text, fontFamily: fonts.medium, fontSize: 12 },
-  id: { color: colors.muted, fontFamily: fonts.regular, fontSize: 9, textAlign: "left" },
-  note: { color: colors.muted, fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
+  note: { color: "#58645F", fontFamily: fonts.regular, fontSize: 10, lineHeight: 17, textAlign: "right", writingDirection: "rtl" },
   error: { color: "#B91C1C", fontFamily: fonts.medium, fontSize: 11, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
+  nationalInput: { width:"100%",minHeight:44,paddingHorizontal:12,borderWidth:1,borderColor:colors.border,borderRadius:8,fontFamily:fonts.regular,textAlign:"right",writingDirection:"rtl" },
+  nationalSave: { padding:11,backgroundColor:colors.primary,borderRadius:10,alignItems:"center" },
+  nationalSaveText: { color:colors.page,fontFamily:fonts.semibold,writingDirection:"rtl" },
+  disabled: {opacity:0.5},
   signOut: { alignItems: "center", paddingVertical: 14 },
   signOutText: { color: "#FF383C", fontFamily: fonts.semibold, fontSize: 14, writingDirection: "rtl" },
-  bottomNav: { height: 80, backgroundColor: colors.page, borderTopWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row" },
-  navItem: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 },
-  navLabel: { color: colors.muted, fontFamily: fonts.regular, fontSize: 11, textAlign: "center", writingDirection: "rtl" },
-  navActive: { color: colors.accent },
+  legalRow: { minHeight: 44, justifyContent: "center" },
+  legalLabel: { color: colors.primary, fontFamily: fonts.semibold, textAlign: "right", writingDirection: "rtl", fontSize: 14 },
 });

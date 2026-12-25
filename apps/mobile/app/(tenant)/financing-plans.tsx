@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
-import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import {
   getMobileFinancingPlans,
   type MobileFinancingPlan,
-  type MobileFinancingPlansResponse,
+  activateMobileAccount,
+  getMobileBootstrap,
 } from "@/api/mobileApi";
+import { exactAvailablePlans, getCustomerPublicPlans, planMode, type PlanMode } from "@/api/customerBrowse";
 import { colors, fonts, radii } from "@/theme";
 
 function PlanCard({
@@ -16,28 +19,21 @@ function PlanCard({
   onPress,
 }: {
   plan: MobileFinancingPlan;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.planCard, pressed && styles.pressed]}
-    >
+  const content = (
+    <>
       <View style={styles.planHeader}>
         <View style={styles.publicBadge}>
-          <Text style={styles.publicBadgeText}>طرح عمومی منتشرشده</Text>
+          <Text style={styles.publicBadgeText}>طرح عمومی</Text>
         </View>
         <Text style={styles.planTitle}>{plan.title}</Text>
       </View>
 
-      <View style={styles.row}>
-        <Text selectable style={styles.value}>{plan.bankId}</Text>
-        <Text style={styles.label}>شناسه بانک</Text>
-      </View>
+      <View style={styles.row}><Text selectable style={styles.value}>{plan.bankId}</Text><Text style={styles.label}>شناسه بانک</Text></View>
       <View style={styles.row}>
         <Text selectable style={styles.value}>{plan.version}</Text>
-        <Text style={styles.label}>نسخه دقیق طرح</Text>
+        <Text style={styles.label}>نسخه طرح</Text>
       </View>
       <View style={styles.row}>
         <Text style={styles.value}>{plan.termMonths.toLocaleString("fa-IR")} ماه</Text>
@@ -49,131 +45,72 @@ function PlanCard({
         <Text style={styles.termsText}>{plan.interestTerms}</Text>
       </View>
 
-      <Text style={styles.selectText}>بررسی و انتخاب این نسخه</Text>
-    </Pressable>
+      {onPress && <Text style={styles.selectText}>بررسی و انتخاب طرح</Text>}
+    </>
   );
+  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({pressed}) => [styles.planCard, pressed && styles.pressed]}>{content}</Pressable> : <View style={styles.planCard}>{content}</View>;
 }
 
 export default function FinancingPlansScreen() {
   const router = useRouter();
-  const { apiRequest } = useMobileAuth();
-  const { status, data: bootstrap, error: bootstrapError, loading: bootstrapLoading } =
-    useMobileBootstrap();
-  const [plans, setPlans] = useState<MobileFinancingPlansResponse | null>(null);
-  const [plansError, setPlansError] = useState<string | null>(null);
-  const [plansLoading, setPlansLoading] = useState(false);
+  const { status, apiRequest } = useMobileAuth();
+  const [plans, setPlans] = useState<MobileFinancingPlan[] | null>(null);
+  const [mode, setMode] = useState<PlanMode | null>(null);
+  const [plansError, setPlansError] = useState(false);
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
 
-  const application = bootstrap?.latestCreditApplication ?? null;
-
-  useEffect(() => {
+  // Re-read on focus after returning from a selection or another account.
+  // Only PlanSelectionPending grants selection (checked by planMode).
+  // No state or route parameter substitutes for the current application's policy.
+  useFocusEffect(useCallback(() => {
+    setPlans(null); setMode(null); setPlansError(false); setPlansLoading(true);
     if (status === "unauthenticated" || status === "config-error") {
-      router.replace("/(auth)/login");
-      return;
+      router.replace("/(auth)/login"); return;
     }
-
-    if (
-      status !== "authenticated" ||
-      !application ||
-      application.status !== "PlanSelectionPending"
-    ) {
-      setPlans(null);
-      return;
+    if (status !== "authenticated") return;
+    const controller = new AbortController();
+    async function load() {
+      await activateMobileAccount(apiRequest);
+      const bootstrap = await getMobileBootstrap(apiRequest, controller.signal);
+      const current = planMode(bootstrap);
+      const rows = current.kind === "selected" ? [current.plan] :
+        current.kind === "select" ? exactAvailablePlans(await getMobileFinancingPlans(apiRequest, current.applicationId), current.applicationId) :
+          await getCustomerPublicPlans(apiRequest, controller.signal);
+      if (!controller.signal.aborted) { setMode(current); setPlans(rows); }
     }
-
-    let active = true;
-    setPlansLoading(true);
-    getMobileFinancingPlans(apiRequest, application.creditApplicationId)
-      .then((value) => {
-        if (!active) return;
-        setPlans(value);
-        setPlansError(null);
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        setPlans(null);
-        setPlansError(
-          reason instanceof Error ? reason.message : "mobile_financing_plans_failed",
-        );
-      })
-      .finally(() => {
-        if (active) setPlansLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [apiRequest, application, router, status]);
+    void load().catch(() => { if (!controller.signal.aborted) setPlansError(true); })
+      .finally(() => { if (!controller.signal.aborted) setPlansLoading(false); });
+    return () => controller.abort();
+  }, [apiRequest, status, router, retry]));
 
   const openConfirmation = (plan: MobileFinancingPlan) => {
-    if (!application) return;
+    if (mode?.kind !== "select" || plansLoading || plansError) return;
     router.push({
       pathname: "/(tenant)/plan-confirmation",
-      params: {
-        applicationId: application.creditApplicationId,
-        planId: plan.planId,
-        version: plan.version,
-      },
+      params: { applicationId: mode.applicationId, planId: plan.planId, version: plan.version },
     });
   };
+  if (status !== "authenticated") return null;
 
   return (
     <SafeAreaView style={styles.safe}>
       <AppHeader title="انتخاب طرح تأمین مالی" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.notice}>
-          <Text style={styles.noticeTitle}>فقط طرح‌های authoritative</Text>
+          <Text style={styles.noticeTitle}>طرح‌های تأمین مالی</Text>
           <Text style={styles.noticeText}>
-            این فهرست فقط نسخه‌های Published، Public و ۱۲ماهه‌ای را نشان می‌دهد که backend برای application فعلی قابل انتخاب می‌داند. اپ هیچ بانک، نرخ یا مبلغی را خودش تولید نمی‌کند.
+            {mode?.kind === "selected" ? "طرح ثبت‌شده در درخواست شما؛ این انتخاب تأیید وام یا پرداخت بانک نیست." :
+              mode?.kind === "select" ? "طرح‌های قابل انتخاب برای درخواست شما در این بخش نمایش داده می‌شوند." :
+              "طرح‌های عمومی منتشرشده؛ انتخاب طرح فقط پس از رسیدن پرونده به مرحله انتخاب طرح امکان‌پذیر است."}
           </Text>
+          <Text style={styles.noticeText}>مبلغ وام، آورده و سود ماهانه پس از بررسی معتبر پرونده مشخص می‌شوند.</Text>
         </View>
-
-        {bootstrapLoading ? (
-          <Text style={styles.stateText}>در حال دریافت وضعیت درخواست...</Text>
-        ) : null}
-        {bootstrapError ? (
-          <Text style={styles.errorText}>دریافت وضعیت درخواست ناموفق بود: {bootstrapError}</Text>
-        ) : null}
-
-        {!bootstrapLoading && !bootstrapError && !application ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>درخواست اعتباری فعال وجود ندارد</Text>
-            <Text style={styles.description}>
-              برای نمایش طرح‌ها باید application واقعی در backend وجود داشته باشد.
-            </Text>
-          </View>
-        ) : null}
-
-        {application && application.status !== "PlanSelectionPending" ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>انتخاب طرح در این وضعیت مجاز نیست</Text>
-            <Text style={styles.description}>
-              وضعیت فعلی درخواست: {application.status}. backend فقط در وضعیت PlanSelectionPending فهرست قابل انتخاب را ارائه می‌کند.
-            </Text>
-          </View>
-        ) : null}
-
         {plansLoading ? <Text style={styles.stateText}>در حال دریافت طرح‌ها...</Text> : null}
-        {plansError ? (
-          <Text style={styles.errorText}>دریافت طرح‌ها ناموفق بود: {plansError}</Text>
-        ) : null}
-
-        {!plansLoading && !plansError && plans?.items.length === 0 ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>طرح عمومی منتشرشده‌ای در دسترس نیست</Text>
-            <Text style={styles.description}>
-              Draft، Suspended، Retired و طرح‌های سازمانی عمداً در این فهرست نمایش داده نمی‌شوند.
-            </Text>
-          </View>
-        ) : null}
-
-        {plans?.items.map((plan) => (
-          <PlanCard
-            key={`${plan.planId}:${plan.version}`}
-            plan={plan}
-            onPress={() => openConfirmation(plan)}
-          />
-        ))}
-
+        {plansError && <View style={styles.card}><Text style={styles.description}>دریافت طرح‌ها ناموفق بود.</Text><Pressable accessibilityRole="button" onPress={()=>setRetry(n=>n+1)}><Text style={styles.selectText}>دوباره تلاش کنید</Text></Pressable></View>}
+        {!plansLoading && !plansError && plans?.length === 0 && <View style={styles.card}><Text style={styles.title}>طرح عمومی‌ای در دسترس نیست</Text><Text style={styles.description}>طرح‌های بانکی پس از انتشار در این بخش قرار می‌گیرند.</Text></View>}
+        {!plansLoading && !plansError && plans?.map(plan => <PlanCard key={JSON.stringify([plan.planId,plan.version])}
+          plan={plan} onPress={mode?.kind === "select" ? () => openConfirmation(plan) : undefined} />)}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.back()}

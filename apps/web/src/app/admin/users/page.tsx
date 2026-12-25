@@ -38,13 +38,12 @@ function UserLoadError({ error }: { error: unknown }) {
       <strong>{authError ? "دسترسی مدیر تأیید نشد" : "فهرست کاربران در دسترس نیست"}</strong>
       <p>
         {authError
-          ? "ورود باید از مسیر OIDC انجام شود و حساب شما باید نقش platform-admin داشته باشد."
+          ? "برای مشاهده فهرست، با حساب مدیر مجاز وارد شوید."
           : unavailable
             ? "سرویس مدیریت حساب‌های هویتی در حال حاضر در دسترس نیست."
             : "ارتباط امن پنل با سرویس هویت چارخونه برقرار نشد."}
       </p>
-      {authError ? <Link href="/admin/login">ورود از مسیر OIDC</Link> : null}
-      {apiError ? <small>کد: {apiError.code} · HTTP {apiError.status}</small> : null}
+      {authError ? <Link href="/admin/login">ورود مجدد</Link> : null}
     </section>
   );
 }

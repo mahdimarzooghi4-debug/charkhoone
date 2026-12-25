@@ -16,7 +16,7 @@ export async function LiveProperties({page}:{page:number}){
    <section className={styles.propertyList}>
     {data.items.length===0?<article className={ui.empty}><img src="/brand/dashboard-quick-home.svg" alt=""/><div className={ui.emptyBody}><strong>هنوز ملک مرتبطی ثبت نشده است.</strong><p>برای شروع، قرارداد اصلی خودنویس را بررسی کنید.</p></div><a className={ui.primary} href="/user/contracts/register">ثبت قرارداد</a></article>:data.items.map(c=><article key={c.propertyId} className={styles.propertyCard}>
      <div className={styles.cardTop}><div className={styles.badges}><span className={`${styles.badge} ${c.role==="Tenant"?styles.badge_tenant:styles.badge_owner}`}>{c.role==="Tenant"?"مستأجر":"مالک"}</span><span className={`${styles.badge} ${c.status==="Active"?styles.badge_active:styles.badge_progress}`}>{contractLifecycleLabel(c.status)}</span></div><h2>ملک <bdi>{c.propertyId.slice(0,8)}</bdi></h2></div>
-     <div className={styles.divider}/><div className={styles.cardBody}><p>آخرین به‌روزرسانی قرارداد: {faDate(c.updatedAtUtc)}</p><p>نشانی و کدپستی از این سرویس در دسترس نیست.</p></div>
+     <div className={styles.divider}/><div className={styles.cardBody}><p>آخرین به‌روزرسانی قرارداد: {faDate(c.updatedAtUtc)}</p><p>نشانی و کدپستی در دسترس نیست.</p></div>
      <div className={styles.cardFooter}><a className={styles.primaryAction} href={`/user/contracts?confirmation=${encodeURIComponent(c.contractId)}`}>مشاهده قرارداد</a><a href={`/user/receive-pay?contractId=${encodeURIComponent(c.contractId)}`}>وضعیت مالی قرارداد</a></div>
     </article>)}
    </section>

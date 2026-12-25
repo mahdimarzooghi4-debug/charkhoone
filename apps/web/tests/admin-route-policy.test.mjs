@@ -98,7 +98,7 @@ test("case queue filters cover the actual domain workflow and preserve enum keys
   assert.equal(caseStatusTone("Rejected"), "danger");
   assert.equal(caseStatusTone("ExternalCheckIndeterminate"), "warning");
   assert.equal(caseStatusTone("Inactive"), "neutral");
-  assert.equal(formatCaseStatus("unrecognized"), "وضعیت ثبت‌شده: unrecognized");
+  assert.equal(formatCaseStatus("unrecognized"), "وضعیت نامشخص");
   assert.equal(formatCaseOperation("BankFunding"), "تأمین مالی بانکی");
 });
 
@@ -437,4 +437,29 @@ test("partner deletion is admin only and the confirmation uses a real POST endpo
  assert.match(button,/window.confirm/);
  assert.match(button,/action="\/admin\/api\/partners\/delete"/);
  assert.equal(mayEnterAdminRoute(staff({canReadBanks:true},{}),"/admin/api/partners/delete","POST"),false);
+});
+
+test("operations dashboard uses readable labels and never guesses unfamiliar audit states", async () => {
+  const { activityActionLabel, activitySectionLabel } = await import("../src/lib/adminActivityLabels.ts");
+  const { formatPaymentKind, formatPaymentStatus } = await import("../src/lib/adminPaymentLabels.ts");
+  const { formatCaseOperation } = await import("../src/lib/adminCaseLabels.ts");
+  assert.equal(activityActionLabel("manual_payment_evidence_recorded"), "ثبت مستند پرداخت دستی");
+  assert.equal(activityActionLabel("unexpected_internal_code"), "رویداد نیازمند بررسی");
+  assert.equal(activitySectionLabel("PaymentInstruction"), "پرداخت");
+  assert.equal(activitySectionLabel("unexpected_internal_type"), "بخش نامشخص");
+  assert.equal(formatPaymentKind("unknown_kind"), "نوع نامشخص");
+  assert.equal(formatPaymentStatus("unknown_state"), "وضعیت نامشخص");
+  assert.equal(formatCaseOperation("unknown_operation"), "اقدام نامشخص");
+});
+
+test("customer status and error displays do not echo internal diagnostics", async () => {
+  const { applicationStatusLabel } = await import("../src/lib/contractRegistrationData.ts");
+  const { obligationLabel } = await import("../src/lib/monthlyProgressData.ts");
+  assert.equal(applicationStatusLabel("internal_state_code"), "وضعیت نامشخص");
+  assert.equal(obligationLabel("internal_state_code"), "وضعیت نامشخص");
+  const { readFile } = await import("node:fs/promises");
+  const login = await readFile(new URL("../src/app/admin/login/AdminLoginView.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(login, /backend فقط|reverse proxy|Authorization: Bearer|مرز امنیتی|allowlist PilotOperations/);
+  const errors = await Promise.all(["admin/cases/page.tsx","admin/cases/[id]/page.tsx","admin/payments/page.tsx","admin/users/page.tsx"].map(path => readFile(new URL("../src/app/"+path, import.meta.url), "utf8")));
+  errors.forEach(source => assert.doesNotMatch(source, /کد:.*HTTP|pilot_web_unexpected_error|pilot_payment_web_unexpected_error/));
 });

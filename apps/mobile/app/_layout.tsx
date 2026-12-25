@@ -26,14 +26,14 @@ export default function RootLayout() {
   const navigator = (
     <>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, animation: "slide_from_left" }} />
+      <Stack screenOptions={{ headerShown: false, animation: "none", gestureEnabled: false, contentStyle: { backgroundColor: "#0D3B36" } }} />
     </>
   );
 
   // The MOCK walkthrough is intentionally isolated from OIDC/API runtime.
   // All real routes remain wrapped in MobileAuthProvider below.
   if (segments[0] === "preview") return navigator;
-  if (segments[0] === "legal") return navigator;
+  // Legal pages remain inside the same live auth provider and navigator.
   // The opted-in demo entry must not initialize real OIDC even on "/".
   const previewBundle =
     (Platform.OS === "web" && process.env.EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1") ||

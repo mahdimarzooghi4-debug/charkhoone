@@ -78,7 +78,8 @@ public sealed class OtpCrossProcessRehearsalTests
             "charkhoone-api", Required("OTP_FIXTURE_SERVICE"), Required("OTP_FIXTURE_SERVICE_SUB"), realm, clients);
         using var loginResolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
             Required("OTP_FIXTURE_EVIDENCE_SECRET"), Required("OTP_FIXTURE_CUSTOMER_ROLE"),
-            Required("OTP_FIXTURE_ROLES").Split(','), registry);
+            Required("OTP_FIXTURE_ROLES").Split(','), registry,
+            customerOfflineAccessRoleId: Required("OTP_FIXTURE_CUSTOMER_OFFLINE_ROLE"));
         var staffSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_STAFF_SUBJECT");
         var staffEnabled = !string.IsNullOrWhiteSpace(staffSubject);
         var partnerSubject = Environment.GetEnvironmentVariable("OTP_FIXTURE_PARTNER_SUBJECT");
@@ -176,6 +177,7 @@ public sealed class OtpCrossProcessRehearsalTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var age = Required("OTP_FIXTURE_AGE");
         var aged = false;
+        var repeatAged = false;
         var staffAged = false;
         var activated = false;
         var permissionsVerified = false;
@@ -244,6 +246,17 @@ public sealed class OtpCrossProcessRehearsalTests
                 await ageCommand.ExecuteNonQueryAsync(timeout.Token);
                 await File.WriteAllTextAsync(age + ".done", "done", timeout.Token);
                 aged = true;
+            }
+            if (!repeatAged && File.Exists(age + ".repeat"))
+            {
+                // Disposable verified mobile account only, never production.
+                await using var ageRepeat = new NpgsqlCommand("""
+                    UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 610000000
+                    WHERE purpose IN ('Registration', 'Login') AND mobile = '09120000002'
+                    """, setup);
+                Assert.True(await ageRepeat.ExecuteNonQueryAsync(timeout.Token) > 0);
+                await File.WriteAllTextAsync(age + ".repeat.done", "done", timeout.Token);
+                repeatAged = true;
             }
             if (staffEnabled && !staffAged && File.Exists(age + ".staff"))
             {
@@ -392,7 +405,8 @@ public sealed class OtpCrossProcessRehearsalTests
             await Task.Delay(200, timeout.Token);
         }
         await app.StopAsync();
-        Assert.Equal(staffEnabled ? 10 : 7, sms.Calls);
+        Assert.Equal(staffEnabled ? 11 : 8, sms.Calls);
+        Assert.True(repeatAged);
         Assert.Equal(staffEnabled, staffAged);
         Assert.Equal(staffEnabled && !string.IsNullOrEmpty(permissionTokenPath), permissionsVerified);
         Assert.True(customerPanelVerified);
@@ -456,10 +470,31 @@ public sealed class OtpCrossProcessRehearsalTests
             SELECT count(*) FROM identity_otp.challenges
             WHERE purpose = 'Login' AND state = 'Consumed' AND attempts = 2 AND revision = 3
             """, setup);
-        Assert.Equal(staffEnabled ? 5L : 4L, await check.ExecuteScalarAsync());
+        // The extra mobile re-login is intentional: it proves that the
+        // reviewed offline_access-only account still passes OTP admission.
+        // Demand one further consumed login, not merely a larger range.
+        Assert.Equal(staffEnabled ? 6L : 5L, await check.ExecuteScalarAsync());
         await using var total = new NpgsqlCommand(
             "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'Login'", setup);
-        Assert.Equal(staffEnabled ? 6L : 5L, await total.ExecuteScalarAsync());
+        Assert.Equal(staffEnabled ? 7L : 6L, await total.ExecuteScalarAsync());
+        // The roleless mobile registration then logs in through web and mobile
+        // with two distinct bound authentication sessions, not one replay.
+        await using var offlineRepeat = new NpgsqlCommand("""
+            SELECT count(*) FROM (
+                SELECT c.subject FROM identity_otp.challenges c
+                JOIN identity_otp.mobile_bindings b
+                  ON b.realm = c.realm AND b.mobile = c.mobile AND b.subject = c.subject
+                WHERE c.realm = @realm AND c.mobile = '09120000002' AND b.state = 'Bound'
+                  AND b.binding_purpose = 'Registration' AND c.purpose = 'Login'
+                  AND c.state = 'Consumed' AND c.attempts = 2 AND c.revision = 3
+                  AND c.client_id IN ('charkhoone-customer-web', 'charkhoone-mobile')
+                GROUP BY c.subject
+                HAVING count(*) = 2 AND count(DISTINCT c.client_id) = 2
+                    AND count(DISTINCT c.auth_session_id) = 2
+            ) exact
+            """, setup);
+        offlineRepeat.Parameters.AddWithValue("realm", realm);
+        Assert.Equal(1L, await offlineRepeat.ExecuteScalarAsync());
         await using var registrations = new NpgsqlCommand("""
             SELECT count(*) FROM identity_otp.mobile_bindings b
             JOIN identity_otp.challenges c ON c.id = b.registration_challenge_id

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { SafeAreaView, ScrollView, Text, View, StyleSheet } from "react-native";
+import { ScrollView, View, StyleSheet } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";

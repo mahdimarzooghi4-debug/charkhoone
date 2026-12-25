@@ -22,7 +22,7 @@ export default async function AdminCalculatorPage({ searchParams }: { searchPara
   if (!isAdminPreviewMode()) return <LiveCalculator query={await searchParams}/>;
   return (
     <section className="admin-settings admin-calculator" data-node-id="732:12" data-name="Admin / Settings / Calculator">
-      <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت Ruleها، پارامترها، تست، نسخه‌بندی و انتشار تنظیمات محاسباتی چارخونه</p></header>
+      <header className="admin-settings__header"><h1>تنظیمات</h1><p>مدیریت قواعد، تنظیمات و انتشار ماشین‌حساب</p></header>
       <SettingsTabs activePath="/admin/settings/calculator" />
     <p className="admin-settings__availability" role="note">پیش‌نمایش طراحی؛ مقادیر، وضعیت‌ها و رویدادهای این بخش نمونه‌اند و تنظیمات واقعی سامانه را نشان نمی‌دهند.</p>
       <section className="admin-settings__metrics">{metrics.map((item) => <article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}</section>
@@ -34,7 +34,7 @@ export default async function AdminCalculatorPage({ searchParams }: { searchPara
             <div className="admin-calculator__rule-row admin-calculator__rule-row--head" role="row"><span>اقدام</span><span>وضعیت</span><span>نسخه</span><span>اتصال</span><span>قاعده</span></div>
             {rules.map((rule) => <div className="admin-calculator__rule-row" role="row" key={rule.id}><span><Link className="admin-settings__secondary admin-calculator__manage" href={`/admin/settings/calculator/rules/${rule.linkId}`}>مدیریت</Link></span><span><b className={`admin-settings__badge admin-settings__badge--${rule.tone}`}>{rule.status}</b></span><span>{rule.version}</span><span>{rule.connection}</span><strong>{rule.id}</strong></div>)}
           </div>
-          <div className="admin-calculator__rule-footer"><button className="admin-settings__primary" type="button" disabled>قاعده جدید</button><p>۴ Rule فعال از ۵ Rule ثبت‌شده</p></div>
+          <div className="admin-calculator__rule-footer"><button className="admin-settings__primary" type="button" disabled>قاعده جدید</button><p>۴ قاعده فعال از ۵ قاعده ثبت‌شده</p></div>
         </section>
 
         <section className="admin-settings__panel admin-calculator__editor">
@@ -42,7 +42,7 @@ export default async function AdminCalculatorPage({ searchParams }: { searchPara
           <div className="admin-calculator__badges"><b className="admin-settings__badge admin-settings__badge--success">فعال</b><b className="admin-settings__badge admin-settings__badge--success">متصل به ۲ طرح</b></div>
           <div className="admin-settings__fields admin-calculator__field-grid">
             <label><span>حداقل مبلغ</span><input disabled defaultValue="۵۰ میلیون تومان" /></label><label><span>حداکثر مبلغ</span><input disabled defaultValue="۵۰۰ میلیون تومان" /></label>
-            <label><span>کارمزد پیش‌فرض</span><input disabled defaultValue="۱٫۵٪" /></label><label><span>نرخ تبدیل رهن / اجاره</span><input disabled defaultValue="مقدار قراردادی Rule" readOnly /></label>
+            <label><span>کارمزد پیش‌فرض</span><input disabled defaultValue="۱٫۵٪" /></label><label><span>نرخ تبدیل رهن / اجاره</span><input disabled defaultValue="مقدار قراردادی قاعده" readOnly /></label>
             <label><span>گرد کردن مبلغ</span><input disabled defaultValue="نزدیک‌ترین ۱۰٬۰۰۰ تومان" /></label><label><span>مدت اعتبار نتیجه</span><input disabled defaultValue="۲۴ ساعت" /></label>
           </div>
           <div className="admin-calculator__actions"><button className="admin-settings__secondary" type="button" disabled>ذخیره پیش‌نویس</button><button className="admin-settings__primary" type="button" disabled>ذخیره و انتشار</button><button className="admin-calculator__warning" type="button" disabled>غیرفعال کردن</button></div>
@@ -76,7 +76,7 @@ async function LiveCalculator({query}: {query: Record<string,string|string[]|und
         <button type="submit" className="admin-settings__primary">اجرای تست</button>
       </form>
     </section>
-    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>محدوده و ضریب تبدیل</h2><p>مبالغ به ریال و ضریب به صورت اعشاری (۰٫۰۳ یعنی ۳ درصد). این تنظیمات فعلاً فقط در آزمون مدیریتی اعمال می‌شوند؛ قراردادهای موجود تغییر نمی‌کنند.</p></div>
+    <section className="admin-settings__panel"><div className="admin-settings__panel-heading"><h2>محدوده و ضریب تبدیل</h2><p>مبالغ به ریال و ضریب به صورت اعشاری (۰٫۰۳ یعنی ۳ درصد). این تنظیمات برای آزمون مدیریتی و برآوردهای عمومی و مشتری در زمان فعال بودن تنظیمات پلتفرم استفاده می‌شوند؛ قراردادهای موجود و تأیید وام بانک تغییر نمی‌کنند.</p></div>
       {query.result==="saved"?<p role="status">تنظیمات ذخیره شد.</p>:query.result==="error"?<p role="alert">ذخیره تأیید نشد.</p>:null}
       {policy?<form method="post" action="/admin/api/settings"><input type="hidden" name="action" value="calculator"/><input type="hidden" name="revision" value={policy.revision}/><div className="admin-settings__fields">
         <label><span>حداقل ودیعه (ریال)</span><input name="minDepositRial" type="number" min={0} max={1e15} required defaultValue={policy.value.minDepositRial}/></label>

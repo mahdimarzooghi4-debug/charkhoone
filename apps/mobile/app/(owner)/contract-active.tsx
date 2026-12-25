@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { formatRial } from "@/api/mobileApi";
 import { AppButton } from "@/components/AppButton";
+import { contractLifecycleLabel } from "@/api/contractFundingData";
 import { AppHeader } from "@/components/AppHeader";
 import { colors, fonts, radii } from "@/theme";
 
@@ -42,17 +45,16 @@ export default function OwnerContractsScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.notice}>
           <Text style={styles.body}>
-            وضعیت قرارداد و شرایط اجاره فقط از قراردادهای متعلق به حساب احراز هویت‌شده و snapshot ثبت‌شده خوانده می‌شوند.
-            این صفحه نتیجهٔ تسویه، مبلغ دریافتی یا تأیید مالک را استنباط نمی‌کند.
+            وضعیت و شرایط قراردادهای مالک را در این بخش بررسی کنید.
           </Text>
         </View>
 
         {loading ? <Text style={styles.state}>در حال دریافت قراردادهای مالک...</Text> : null}
-        {error ? <Text style={styles.error}>دریافت قراردادها ناموفق بود: {error}</Text> : null}
+        {error ? <Text style={styles.error}>دریافت قراردادها ناموفق بود. دوباره تلاش کنید.</Text> : null}
         {!loading && !error && data && visibleContracts.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.heading}>قرارداد مالک برای این حساب یافت نشد</Text>
-            <Text style={styles.body}>هیچ قرارداد یا شرایط نمونه‌ای نمایش داده نمی‌شود.</Text>
+            <Text style={styles.body}>در حال حاضر قراردادی به حساب شما متصل نیست.</Text>
           </View>
         ) : null}
 
@@ -61,8 +63,7 @@ export default function OwnerContractsScreen() {
           return (
             <View key={contract.contractId} style={styles.card}>
               <Text style={styles.heading}>قرارداد مالک</Text>
-              <Row label="شناسه قرارداد" value={contract.contractId} />
-              <Row label="وضعیت persisted" value={contract.status} />
+              <Row label="وضعیت قرارداد" value={contractLifecycleLabel(contract.status)} />
               {terms ? (
                 terms.calendar === "Persian" ? (
                   <>
@@ -75,7 +76,7 @@ export default function OwnerContractsScreen() {
                     <Row label="معادل کامل رهن" value={formatRial(terms.fullDepositEquivalentRial)} />
                   </>
                 ) : (
-                  <Text style={styles.body}>تقویم snapshot با قرارداد فارسی سازگار نیست؛ اطلاعات تاریخ/مبلغ اینجا نمایش داده نمی‌شود.</Text>
+                  <Text style={styles.body}>اطلاعات تاریخ و مبلغ قرارداد در دسترس نیست.</Text>
                 )
               ) : (
                 <Text style={styles.body}>شرایط معتبر اجاره برای این قرارداد هنوز ثبت نشده است.</Text>

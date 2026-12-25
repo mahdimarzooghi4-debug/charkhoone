@@ -3,6 +3,7 @@ export type MobileRuntimeConfig = {
   oidcIssuer: URL;
   oidcClientId: string;
   oidcAudience?: string;
+  nativeOtpEnabled: boolean;
 };
 
 export class MobileRuntimeConfigError extends Error {
@@ -87,5 +88,6 @@ export function readMobileRuntimeConfig(): MobileRuntimeConfig {
     ),
     oidcClientId: clientId,
     oidcAudience: audience || undefined,
+    nativeOtpEnabled: process.env.EXPO_PUBLIC_CHARKHOONE_NATIVE_OTP_ENABLED === "true",
   };
 }

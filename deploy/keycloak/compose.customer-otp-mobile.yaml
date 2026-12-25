@@ -5,3 +5,8 @@ services:
     environment:
       CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile
       CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS: charkhoone-customer-web,charkhoone-mobile
+      # Independently enabled only after native OTP rehearsal and operator approval.
+      CHARKHOONE_NATIVE_OTP_ENABLED: ${CHARKHOONE_NATIVE_OTP_ENABLED:-false}
+      # Default off. Must be the same reviewed noncomposite realm offline_access
+      # role ID in CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS and backend policy.
+      CHARKHOONE_OTP_CUSTOMER_OFFLINE_ROLE_ID: ${CHARKHOONE_OTP_CUSTOMER_OFFLINE_ROLE_ID:-}

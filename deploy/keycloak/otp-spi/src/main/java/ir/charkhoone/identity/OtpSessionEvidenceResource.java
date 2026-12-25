@@ -120,7 +120,7 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                     app == null) return loginDenied("account-policy");
             var customer = app.getRole("customer");
             if (customer == null || (!user.hasRole(customer) &&
-                    !(phone && RoleUtils.getDeepUserRoleMappings(user).isEmpty())))
+                    !(phone && CustomerOfflineAccessPolicy.ordinaryRoleless(realm, RoleUtils.getDeepUserRoleMappings(user)))))
                 return loginDenied("customer-role-policy");
             var roles = RoleUtils.getDeepUserRoleMappings(user).stream().map(r -> r.getId()).distinct().sorted().toList();
             var evidence = new LinkedHashMap<String, Object>(Map.of("realm", realm.getName(), "clientId", clientId,

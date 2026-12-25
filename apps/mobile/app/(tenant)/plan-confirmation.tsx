@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
 import { AppHeader } from "@/components/AppHeader";
@@ -121,21 +123,21 @@ export default function PlanConfirmationScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <AppHeader title="تأیید نسخه طرح" />
+      <AppHeader title="تأیید طرح" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.intro}>
-          <Text style={styles.title}>نسخه authoritative را بررسی کنید</Text>
+          <Text style={styles.title}>جزئیات طرح را بررسی کنید</Text>
           <Text style={styles.description}>
-            اطلاعات این صفحه دوباره از backend خوانده می‌شود؛ پارامترهای route به‌تنهایی برای نمایش یا انتخاب طرح قابل اعتماد نیستند.
+            پیش از تأیید، شرایط طرح را با دقت مطالعه کنید.
           </Text>
         </View>
 
-        {loading ? <Text style={styles.stateText}>در حال تأیید طرح با backend...</Text> : null}
+        {loading ? <Text style={styles.stateText}>در حال بررسی طرح…</Text> : null}
 
         {error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>طرح قابل تأیید نیست</Text>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>لطفاً دوباره تلاش کنید.</Text>
           </View>
         ) : null}
 
@@ -143,11 +145,11 @@ export default function PlanConfirmationScreen() {
           <>
             <View style={styles.card}>
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>Published • Public • 12 months</Text>
+                <Text style={styles.badgeText}>طرح عمومی ۱۲ ماهه</Text>
               </View>
               <Text style={styles.planTitle}>{plan.title}</Text>
-              <DetailRow label="شناسه بانک" value={plan.bankId} />
-              <DetailRow label="Plan ID" value={plan.planId} />
+
+
               <DetailRow label="نسخه دقیق" value={plan.version} />
               <DetailRow label="مدت" value={`${plan.termMonths.toLocaleString("fa-IR")} ماه`} />
             </View>
@@ -156,14 +158,14 @@ export default function PlanConfirmationScreen() {
               <Text style={styles.cardTitle}>شرایط ثبت‌شده طرح</Text>
               <Text style={styles.termsText}>{plan.interestTerms}</Text>
               <Text style={styles.note}>
-                این endpoint مبلغ وام، آورده، قسط یا نرخ عددی جداگانه‌ای برنمی‌گرداند؛ اپ نیز چنین مقادیری را حدس یا محاسبه نمی‌کند.
+                مبلغ نهایی تأمین مالی و آورده پس از بررسی درخواست مشخص می‌شود.
               </Text>
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>اثر انتخاب</Text>
               <Text style={styles.bodyText}>
-                با تأیید، mutation موجود انتخاب طرح اجرا می‌شود. backend مالکیت application، Published/Public بودن همین نسخه و وضعیت PlanSelectionPending را دوباره بررسی می‌کند و audit/outbox authoritative ثبت می‌شود.
+                با تأیید، طرح انتخابی برای درخواست شما ثبت می‌شود.
               </Text>
             </View>
 
@@ -174,7 +176,7 @@ export default function PlanConfirmationScreen() {
               style={styles.confirmRow}
             >
               <Text style={styles.confirmText}>
-                شناسه بانک، عنوان، نسخه و شرایط ثبت‌شده این طرح را بررسی کرده‌ام.
+                عنوان و شرایط ثبت‌شده این طرح را بررسی کرده‌ام.
               </Text>
               <View style={[styles.checkbox, confirmed && styles.checkboxChecked]}>
                 {confirmed ? <Text style={styles.checkmark}>✓</Text> : null}
@@ -185,7 +187,7 @@ export default function PlanConfirmationScreen() {
               disabled={!confirmed || submitting}
               onPress={submit}
             >
-              {submitting ? "در حال ثبت انتخاب..." : "ثبت انتخاب این نسخه"}
+              {submitting ? "در حال ثبت انتخاب..." : "ثبت انتخاب طرح"}
             </AppButton>
           </>
         ) : null}

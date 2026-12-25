@@ -538,6 +538,7 @@
 .quickItem:hover, .quickItem:focus-visible { border-color: var(--ch-color-primary); }
 .actionButton:hover, .actionButton:focus-visible { filter: brightness(1.16); }
 .overviewCard .primaryValue, .overviewCard .accentValue { overflow-wrap: anywhere; }
+.overviewCard > .liveCardLink { margin-top: auto; }
 
 /* Live quick access is a full-width RTL grid immediately below the summary. */
 .liveQuickSection { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -545,12 +546,14 @@
 .liveQuickGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; direction: rtl; }
 .liveQuickItem { min-width: 0; min-height: 76px; display: flex; align-items: center; gap: 12px; padding: 14px; color: var(--ch-color-text); background: #fff; border: 1px solid var(--ch-color-border); border-radius: 12px; text-decoration: none; }
 .liveQuickItem .quickIcon { flex: 0 0 38px; width: 38px; height: 38px; }
-.liveQuickItem .quickIcon img { width: 20px; height: 20px; }
+.liveQuickItem .quickIcon { color: var(--ch-color-primary); }
+.liveQuickItem .quickIcon svg { display: block; width: 20px; height: 20px; }
+.liveQuickChevron { color: var(--ch-color-primary); display: block; width: 16px; height: 16px; flex: 0 0 16px; }
 .liveQuickLabel { min-width: 0; flex: 1; font-size: 14px; font-weight: 600; line-height: 1.65; }
 .liveQuickItem:hover, .liveQuickItem:focus-visible { border-color: var(--ch-color-primary); background: #f7fbf9; outline-offset: 3px; }
 .liveQuickItem:focus-visible { outline: 2px solid var(--ch-color-primary); }
 @media (max-width: 1180px) { .liveQuickGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 500px) { .liveQuickGrid { gap: 8px; } .liveQuickItem { min-height: 80px; gap: 8px; padding: 10px; } .liveQuickLabel { font-size: 12px; } .liveQuickItem .quickIcon { flex-basis: 30px; width: 30px; height: 30px; } .liveQuickItem .chevron { display: none; } }
+@media (max-width: 500px) { .liveQuickGrid { gap: 8px; } .liveQuickItem { min-height: 80px; gap: 8px; padding: 10px; } .liveQuickLabel { font-size: 12px; } .liveQuickItem .quickIcon { flex-basis: 30px; width: 30px; height: 30px; } .liveQuickChevron { width: 12px; height: 12px; flex-basis: 12px; } }
 
 /* Compact empty-state contract CTA; keep the other action cards unchanged. */
 section.recentBlock > .contractList > .contractCard > .actionButton { align-self: flex-start; width: auto; max-width: 100%; }

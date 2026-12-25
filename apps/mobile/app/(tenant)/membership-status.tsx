@@ -1,6 +1,8 @@
 import { useEffect,useState } from "react";
 import { useRouter } from "expo-router";
-import { Pressable,SafeAreaView,ScrollView,StyleSheet,Text,View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { getMobileMembershipPlans,getMobileMembershipPurchases,getMobileBootstrap,useMobileMembership,type MobileCreditApplicationSummary,type MobileMembershipPage,type MobileMembershipPlan,type MobileMembershipPurchase } from "@/api/mobileApi";

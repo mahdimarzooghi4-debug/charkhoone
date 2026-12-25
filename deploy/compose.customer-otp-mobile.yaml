@@ -4,3 +4,6 @@ services:
   api:
     environment:
       IdentityOtp__AllowedClients: charkhoone-customer-web,charkhoone-mobile
+      # Optional exact reviewed realm role ID. The same ID must be listed in
+      # IdentityOtp__AllowedRoleIds by the existing admission configuration.
+      IdentityOtp__CustomerOfflineAccessRoleId: ${CHARKHOONE_OTP_CUSTOMER_OFFLINE_ROLE_ID:-}

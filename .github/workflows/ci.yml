@@ -54,6 +54,9 @@ jobs:
         run: dotnet restore Charkhoone.slnx
       - name: Build
         run: dotnet build Charkhoone.slnx --configuration Release --no-restore
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.1
       - name: Rehearse real Keycloak issuer and brokerage manager claim
         shell: bash
         env:
@@ -224,7 +227,7 @@ jobs:
       - name: Verify exact scoped admin route policy
         run: node --experimental-strip-types --test tests/admin-route-policy.test.mjs
       - name: Verify customer gateway token and bootstrap outcomes
-        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs tests/customer-report-export.test.mjs
+        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs tests/customer-report-export.test.mjs tests/customer-national-id-profile.test.mjs tests/partner-staff-nomination.test.mjs
       - name: Build
         run: npm run build
       - name: Verify built Next customer home session outcomes
@@ -251,7 +254,9 @@ jobs:
       - name: Verify configured rent estimate
         run: node --experimental-strip-types --test tests/rent-estimate.test.mjs
       - name: Verify native OTP callback and session persistence
-        run: node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs
+        run: node --experimental-strip-types --test tests/*.test.mjs
+      - name: Verify safe OTP auto-continuation browser behavior
+        run: node --test ../../scripts/identity/test-otp-auto-send.mjs
 
   release-evidence:
     name: release-ci-gate

@@ -56,6 +56,14 @@ public sealed class MobileAccountIntegrationTests(CharkhooneApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/v1/mobile/account/photo", new { dataUrl = "data:image/png;base64,bad" })).StatusCode);
 
         const string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/B2sAAAAASUVORK5CYII=";
+        var oversized = new byte[500_001];
+        Convert.FromBase64String(png[(png.IndexOf(',')+1)..]).CopyTo(oversized,0);
+        var overResponse=await owner.PutAsJsonAsync("/api/v1/mobile/account/photo", new {dataUrl="data:image/png;base64,"+Convert.ToBase64String(oversized)});
+        Assert.Equal(HttpStatusCode.BadRequest,overResponse.StatusCode);
+        Assert.Contains("photo_too_large",await overResponse.Content.ReadAsStringAsync());
+        var hugeResponse=await owner.PutAsJsonAsync("/api/v1/mobile/account/photo",new {dataUrl=new string('A',700_001)});
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge,hugeResponse.StatusCode);
+
         Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync("/api/v1/mobile/account/name", new { preferredName = "نام نمایشی" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync("/api/v1/mobile/account/photo", new { dataUrl = png })).StatusCode);
 

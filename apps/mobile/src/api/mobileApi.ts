@@ -1,3 +1,4 @@
+import { parseCustomerNationalId, type CustomerNationalIdProfile } from "./nationalIdData";
 import { parseMonthlyProgress } from "./monthlyProgressData";
 import { parseFinancialLifecycle } from "./financialLifecycleData";
 import { parseCustomerSettlement } from "./customerSettlementData";
@@ -129,6 +130,13 @@ export const getPhoneNationalIdentityStatus = (request: ApiRequest) =>
 export const activateMobileAccount = (request: ApiRequest) => request<void>("/api/v1/mobile/account/activate", { method: "POST" });
 
 export const getMobileAccount = (request: ApiRequest) => request<MobileAccount>("/api/v1/mobile/account");
+export const getCustomerNationalId = async (request: ApiRequest): Promise<CustomerNationalIdProfile> =>
+  parseCustomerNationalId(await request<unknown>("/api/v1/mobile/account/national-id"));
+export const saveCustomerNationalId = async (request: ApiRequest, nationalId: string): Promise<CustomerNationalIdProfile> => {
+  const result=parseCustomerNationalId(await request<unknown>("/api/v1/mobile/account/national-id", {method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({nationalId})}));
+  if(!result.saved)throw new Error("national_id_not_saved");
+  return result;
+};
 export const updateMobileAccountName = (request: ApiRequest, preferredName: string) => request<MobileAccount>("/api/v1/mobile/account/name", {
   method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ preferredName }),
 });
@@ -179,7 +187,7 @@ export function formatRial(value: string) {
   const exact = fractionPart === undefined
     ? `${sign}${grouped}`
     : `${sign}${grouped}.${fractionPart}`;
-  return `${exact} ریال`;
+  return `${exact.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(/,/g, "٬").replace(/\./g, "٫")} ریال`;
 }
 
 export type MobileMembershipPlan=MembershipPlan;

@@ -14,17 +14,30 @@ const screen = `<!doctype html><html dir="rtl" lang="fa"><head charset="utf-8">
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <style>body{margin:0;padding:12px;background:#fff;color:#172528;font:15px system-ui}
-label{display:block;font-weight:bold;margin-bottom:9px}input{width:100%;font:inherit}
-button{margin-top:12px;width:100%;font:inherit;font-weight:bold;border:0;border-radius:10px;padding:12px;background:#0d3b36;color:white}
+label{display:block;font-weight:bold;margin-bottom:8px}
+#contract-pdf{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
+.pick{box-sizing:border-box;width:100%;padding:11px;text-align:center;border:1px solid #0d3b36;border-radius:10px;color:#0d3b36;cursor:pointer}
+#contract-pdf:focus-visible + .pick{outline:3px solid #ff8a00;outline-offset:2px}
+#contract-pdf:disabled + .pick{opacity:.5;cursor:default}
+#file-name{overflow-wrap:anywhere;font-size:13px;margin:8px 0;color:#374151}
+button{margin-top:8px;width:100%;font:inherit;font-weight:bold;border:0;border-radius:10px;padding:12px;background:#0d3b36;color:white}
 button:disabled{opacity:.6}p{margin:10px 0;line-height:1.55}</style></head>
-<body><label for="contract-pdf">فایل PDF اصلی خودنویس</label>
-<input id="contract-pdf" type="file" accept=".pdf,application/pdf">
-<button id="read-pdf" type="button">خواندن فایل و ادامه</button>
+<body><input id="contract-pdf" type="file" accept=".pdf,application/pdf">
+<label class="pick" for="contract-pdf">انتخاب فایل PDF قرارداد</label>
+<p id="file-name" aria-live="polite">هنوز فایلی انتخاب نشده است.</p>
+<button id="read-pdf" type="button" disabled>خواندن فایل و ادامه</button>
 <p id="status" role="status">حداکثر ۵ مگابایت؛ عکس و اسکن پذیرفته نمی‌شود.</p>
 <script>
 const input = document.getElementById("contract-pdf");
 const action = document.getElementById("read-pdf");
 const status = document.getElementById("status");
+const fileName = document.getElementById("file-name");
+input.onchange = () => {
+  const file = input.files?.[0];
+  action.disabled = !file;
+  fileName.textContent = file ? file.name.slice(0,160).replace(/[0-9٠-٩]/gu, d => String.fromCharCode(1776 + (d.charCodeAt(0) >= 1632 ? d.charCodeAt(0) - 1632 : d.charCodeAt(0) - 48))) : "هنوز فایلی انتخاب نشده است.";
+  status.textContent = "حداکثر ۵ مگابایت؛ عکس و اسکن پذیرفته نمی‌شود.";
+};
 const post = (value) => window.ReactNativeWebView?.postMessage(JSON.stringify(value));
 const exports = {};
 ${compiled}
@@ -60,6 +73,7 @@ action.onclick = async () => {
     }
     const fields = exports.extractKhodnevisFields(pages);
     input.value = "";
+    fileName.textContent = "اطلاعات برای بازبینی آماده شد.";
     post({kind:"contract-pdf-draft",fields});
     status.textContent = "اطلاعات برای بازبینی آماده شد.";
   } catch {
@@ -69,7 +83,7 @@ action.onclick = async () => {
     if(task) await task.destroy().catch(() => undefined);
     if(libraryUrl) URL.revokeObjectURL(libraryUrl);
     if(workerUrl) URL.revokeObjectURL(workerUrl);
-    action.disabled = false; input.disabled = false;
+    action.disabled = !input.files?.length; input.disabled = false;
   }
 };
 </script></body></html>`;

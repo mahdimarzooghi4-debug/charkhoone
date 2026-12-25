@@ -7,6 +7,7 @@ on:
     branches:
       - feature/customer-otp-production-compatible-20261224
       - feature/customer-mobile-callback-20261225
+      - feature/customer-ux-polish-20261225
 
 permissions:
   contents: read
@@ -21,6 +22,7 @@ jobs:
       CI: "1"
       EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW: "0"
       EXPO_PUBLIC_CHARKHOONE_DEMO_APK: "0"
+      EXPO_PUBLIC_CHARKHOONE_NATIVE_OTP_ENABLED: "true"
       EXPO_PUBLIC_CHARKHOONE_API_BASE_URL: https://char-khoone.ir
       EXPO_PUBLIC_CHARKHOONE_OIDC_ISSUER: https://auth.char-khoone.ir/realms/charkhoone
       EXPO_PUBLIC_CHARKHOONE_OIDC_CLIENT_ID: charkhoone-mobile
@@ -41,7 +43,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run typecheck
-          node --experimental-strip-types --test tests/mobile-auth-callback.test.mjs
+          node --experimental-strip-types --test tests/*.test.mjs
       - name: Generate Android native project
         run: npx expo prebuild --platform android --clean --non-interactive
       - name: Verify the approved launcher source and generated assets

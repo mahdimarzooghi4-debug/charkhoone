@@ -15,7 +15,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
   if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   const q = await searchParams;
   const bootstrap = selfIdentityActivationEnabled(process.env) ? <section className="admin-users__create"><h2>اتصال هویت حساب مدیر فعلی</h2><p>فقط هویت حسابی که اکنون با آن وارد شده‌اید ثبت می‌شود. هیچ نقش یا اختیار جدیدی اعطا نمی‌شود.</p>{first(q.identityResult)==="saved" ? <p role="status">ثبت هویت تأیید شد.</p> : first(q.identityResult)==="error" ? <p role="alert">ثبت هویت تأیید نشد؛ وضعیت سرویس را بررسی کنید.</p> : null}<form action="/admin/api/users/self-identity" method="post"><button type="submit" name="confirm" value="self" className="admin-users__toggle">ثبت هویت همین حساب</button></form></section> : null;
-  if (!internalStaffWebEnabled()) return <section className="admin-users admin-users--staff-management" dir="rtl"><header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و مدیریت اختیارات</p></div></header><nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav><section className="admin-users__state" role="status"><strong>این قابلیت هنوز در محیط اجرا فعال نشده است.</strong><p>تعریف کارمند، تغییر یا لغو مجوزها فقط پس از فعال‌سازی کنترل‌شده و تأیید سرویس مجاز است.</p></section>{bootstrap}</section>;
+  if (!internalStaffWebEnabled()) return <section className="admin-users admin-users--staff-management" dir="rtl"><header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و مدیریت اختیارات</p></div></header><nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav><section className="admin-users__state" role="status"><strong>مدیریت کارکنان هنوز فعال نیست.</strong><p>پس از فعال‌سازی، می‌توانید کارکنان و اختیارات آن‌ها را مدیریت کنید.</p></section>{bootstrap}</section>;
   const parsed = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10000 ? parsed : 1;
   let staff: InternalStaffPage | undefined;
@@ -49,14 +49,14 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
         <label><input type="checkbox" name="canReadBrokerages" value="true" defaultChecked={grant.canReadBrokerages}/> مشاهده کارگزاری‌ها</label>
         <button type="submit">ذخیره تغییر اختیارات</button>
         <small>برای حذف همه اختیارات از گزینه لغو مجوزها استفاده کنید.</small>
-      </form> : <p role="alert">نسخه مجوز در دسترس نیست؛ ویرایش غیرفعال است.</p>}
+      </form> : <p role="alert">اطلاعات مجوز در دسترس نیست؛ ویرایش ممکن نیست.</p>}
       {actionForm("revoke",id,"لغو مجوزها")}
     </>}
   </>;
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>کارکنان داخلی چارخونه</h1><p>معرفی کارکنان و تعیین مجوزهای مستقل مشاهده مجموعه‌ها</p></div></header>
     <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان"><Link href="/admin/users">حساب‌های کاربران</Link><Link href={path} aria-current="page">کارکنان داخلی و اختیارات</Link></nav>
-    {first(q.result)==="saved"?<p className="admin-users__notice" role="status">درخواست توسط Backend تأیید شد.</p>:null}
+    {first(q.result)==="saved"?<p className="admin-users__notice" role="status">درخواست تأیید شد.</p>:null}
     {first(q.result)==="error"?<p className="admin-users__notice admin-users__notice--error" role="alert">درخواست تأیید نشد. وضعیت ثبت را بررسی کنید.</p>:null}
     <p>معرفی کارمند به معنی فعال‌سازی حساب، نقش ادمین یا اختیار مالی نیست.</p>
     {loadStatus === 403 ? bootstrap : null}
@@ -77,7 +77,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
             <label><input type="checkbox" name="canReadOrganizations" value="true"/> مشاهده سازمان‌ها</label>
             <label><input type="checkbox" name="canReadBrokerages" value="true"/> مشاهده کارگزاری‌ها</label>
             <button type="submit">ثبت صریح مجوز</button>
-            <small>نبود رکورد یا غیرفعال بودن قابلیت ممکن است پاسخ یکسان داشته باشند. ثبت فقط با تأیید Backend انجام می‌شود.</small>
+            <small>ثبت مجوز پس از تأیید سامانه انجام می‌شود.</small>
           </form>}
           {operationsEnabled ? <section>
             <h3>اختیارات عملیاتی</h3>
@@ -99,6 +99,6 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
         </section>;
       })}
       <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>{page>1?<Link href={path+`?page=${page-1}`}>صفحه قبل</Link>:null}{staff.hasMore&&page<10000?<Link href={path+`?page=${page+1}`}>صفحه بعد</Link>:null}</footer></section>
-    </>:<section className="admin-users__state" role="alert"><strong>{loadStatus === 403 ? "دسترسی مدیریت کارکنان تأیید نشد" : loadStatus === 404 ? "سرویس مدیریت کارکنان فعال نیست" : "فهرست واقعی کارکنان در دسترس نیست"}</strong><p>{loadStatus === 403 ? "حساب مدیر باید اتصال هویت داخلی معتبر داشته باشد. هیچ مجوزی خودکار ایجاد نمی‌شود." : "داده نمونه جایگزین فهرست واقعی نمی‌شود."}</p></section>}
+    </>:<section className="admin-users__state" role="alert"><strong>{loadStatus === 403 ? "دسترسی مدیریت کارکنان تأیید نشد" : loadStatus === 404 ? "سرویس مدیریت کارکنان فعال نیست" : "فهرست واقعی کارکنان در دسترس نیست"}</strong><p>{loadStatus === 403 ? "برای مدیریت کارکنان، ابتدا هویت حساب مدیر را ثبت کنید." : "لطفاً بعداً دوباره تلاش کنید."}</p></section>}
   </section>;
 }

@@ -192,7 +192,7 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
             </div>
           ) : (
             <div className="admin-payment-detail__timeline admin-payment-detail__timeline--empty">
-              <p>جزئیات رویدادهای این تراکنش در داده نمونه Figma مشخص نشده است.</p>
+              <p>جزئیات رویدادهای این تراکنش در محیط آزمایشی در دسترس نیست.</p>
             </div>
           )}
         </section>

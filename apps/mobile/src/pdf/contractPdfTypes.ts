@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 // Inline reader HTML uses a reserved, non-resolving HTTPS origin. Android's
 // modern WebView bridge reports the origin; the legacy bridge reports the URL.
 export const contractPdfReaderOrigin = "https://contract-pdf.charkhoone.invalid";
@@ -20,6 +22,16 @@ export function toPersianContractText(value: string): string {
     const code = digit.charCodeAt(0);
     return String.fromCharCode(1776 + (code >= 1632 ? code - 1632 : code - 48));
   });
+}
+
+// Rendering boundary shared by native screens. Keep React elements (including
+// nested text), null, booleans and keys untouched; only text/number children
+// and arrays of them are formatted. Never normalize business data here.
+export function localizeDisplayText(children: ReactNode): ReactNode {
+  if (typeof children === "string" || typeof children === "number" || typeof children === "bigint") {
+    return toPersianContractText(String(children));
+  }
+  return Array.isArray(children) ? children.map(localizeDisplayText) : children;
 }
 
 export function acceptContractPdfMessage(raw: string): ContractDraft | null {

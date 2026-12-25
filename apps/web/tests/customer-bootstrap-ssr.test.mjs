@@ -21,6 +21,9 @@ test("built customer home uses gateway header, distinguishes failures, and never
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/financial-activity?page=1"){status=200;payload={page:1,pageSize:25,hasMore:false,items:[]};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/membership/purchases?page=1"){status=200;payload={page:1,hasMore:false,items:[],usageEnabled:false};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/properties?page=1"){status=200;payload={page:1,pageSize:20,hasMore:false,items:[]};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/contract-registration"){status=200;payload={application:null,identityVerified:false,phoneVerified:true,canCreateDraft:true,canVerifyIdentity:false,canLookupContract:false,registrationStatus:"NoApplication",contractId:null};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account"){status=200;payload={preferredName:null};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account/national-id"){status=200;payload={saved:true,nationalIdMasked:"••••••7891",verified:false,canSave:true};}
     if(auth==="Bearer fixture.rows"&&request.url==="/api/v1/mobile/bootstrap"){
       status=200;payload={userId:"11111111-1111-4111-8111-111111111111",latestCreditApplication:null, payments:[],contracts:[
         {contractId:tenantId,role:"Tenant",status:"Active",monthlyRentRial:"1000",updatedAtUtc:stamp,terms:null},
@@ -64,6 +67,10 @@ test("built customer home uses gateway header, distinguishes failures, and never
       assert(html.includes(expected),expected);
       if(token!=="fixture.ready")assert(!html.includes("قراردادهای اخیر"));
       if(token==="fixture.ready") assert(html.includes('aria-label="دسترسی سریع حساب"'));
+      if(token==="fixture.ready") {
+        assert.match(html,/stroke="currentColor" stroke-width="1.8"/);
+        assert.equal((html.match(/d="m15 6-6 6 6 6"/g)??[]).length,8,"every live shortcut has a left-facing SVG chevron");
+      }
       if(token==="fixture.ready") for(const href of ["/user/calculator","/user/properties","/user/contracts/register","/user/receive-pay","/user/contracts/register/plans/membership"]) assert(html.includes('href="'+href+'"'),href);
       assert(!html.includes("fixture.forged"));
     }
@@ -72,6 +79,35 @@ test("built customer home uses gateway header, distinguishes failures, and never
       assert.equal(response.status,200,path);assert.equal(response.headers.get("location"),null,path);
       const html=await response.text();assert(html.includes(expected),path+": "+expected);
       assert(!html.includes("سعادت‌آباد")&&!html.includes("علی رضایی"));
+      for(const technical of ["همه مبالغ در بک‌اند", "وضعیت‌ها از سامانه مالی خوانده می‌شوند", "وضعیت ثبت‌شده: "]) assert(!html.includes(technical),path+": developer text shown");
+      if(path==="/user/account") {
+        assert(html.includes('href="/terms?from=account"'));
+        assert(html.includes('href="/privacy?from=account"'));
+        assert(html.includes('name="nationalId"')&&html.includes('name="photo"')&&html.includes('name="preferredName"'));
+        assert(html.includes('••••••۷۸۹۱')&&html.includes('هنوز تأیید نشده'));
+        assert(!html.includes('خلاصه حساب')&&!html.includes('اعلان‌های حساب')&&!html.includes('طرح‌ها و عضویت‌های من'));
+      }
+      if(path==="/user/contracts/register") {
+        assert(html.includes('aria-label="وضعیت تطبیق هویت و ثبت قرارداد"'));
+        assert(html.includes('scope="row">تطبیق شماره موبایل و کد ملی'));
+        assert(html.includes('scope="row">وضعیت ثبت رسمی'));
+        assert(html.includes("تأیید نشده")&&html.includes("درخواستی ثبت نشده است"));
+        assert(html.includes("هنوز برای بررسی بانک ارسال نشده است"));
+        assert(html.includes("ثبت قطعی پس از تطبیق شماره موبایل و کد ملی و بررسی رسمی خودنویس توسط کارشناس بانک انجام می‌شود"));
+      }
+    }
+    for(const legal of ["/terms","/privacy"]){
+      for(const [suffix,backHref,backLabel] of [
+        ["","/","بازگشت به صفحه اصلی"],
+        ["?from=account","/user/account","بازگشت به حساب من"],
+        ["?from=https%3A%2F%2Fexample.invalid","/","بازگشت به صفحه اصلی"],
+        ["?from=account&from=https%3A%2F%2Fexample.invalid","/","بازگشت به صفحه اصلی"],
+      ]){
+        const legalResponse=await fetch(base+legal+suffix,{redirect:"manual"});
+        assert.equal(legalResponse.status,200);
+        const legalHtml=await legalResponse.text();
+        assert(legalHtml.includes('class="ch-legal-header__back" href="'+backHref+'">'+backLabel+'</a>'));
+      }
     }
     assert.equal(calls.filter(c=>c.path==="/api/v1/mobile/bootstrap").length,14);
     const rowsHeaders={"x-forwarded-access-token":"fixture.rows"};

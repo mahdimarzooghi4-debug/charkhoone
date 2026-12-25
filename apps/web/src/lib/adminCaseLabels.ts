@@ -50,11 +50,11 @@ const operationLabels: Record<string, string> = {
 };
 export function formatCaseStatus(value: string | null | undefined) {
   if (!value) return "—";
-  return Object.hasOwn(statusLabels, value) ? statusLabels[value] : "وضعیت ثبت‌شده: " + value;
+  return Object.hasOwn(statusLabels, value) ? statusLabels[value] : "وضعیت نامشخص";
 }
 export function formatCaseOperation(value: string | null | undefined) {
   if (!value) return "—";
-  return Object.hasOwn(operationLabels, value) ? operationLabels[value] : "اقدام ثبت‌شده: " + value;
+  return Object.hasOwn(operationLabels, value) ? operationLabels[value] : "اقدام نامشخص";
 }
 export function caseStatusTone(value: string | null | undefined): "success" | "warning" | "neutral" | "danger" {
   if (!value) return "neutral";

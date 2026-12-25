@@ -12,13 +12,15 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
     private readonly KeycloakOtpEvidenceClient evidenceClient;
     private readonly string realm;
     private readonly string customerRoleId;
+    private readonly string? customerOfflineAccessRoleId;
     private readonly HashSet<string> allowedRoleIds;
     private readonly PostgresVerifiedMobileRegistry registry;
     private readonly ILogger<KeycloakOtpLoginFlowResolver>? logger;
 
     public KeycloakOtpLoginFlowResolver(OtpIssuerBridgeOptions settings, string evidenceClientId,
         string evidenceClientSecret, string customerRoleId, IEnumerable<string> allowedRoleIds,
-        PostgresVerifiedMobileRegistry registry, ILogger<KeycloakOtpLoginFlowResolver>? logger = null)
+        PostgresVerifiedMobileRegistry registry, ILogger<KeycloakOtpLoginFlowResolver>? logger = null,
+        string? customerOfflineAccessRoleId = null)
     {
         if (string.IsNullOrWhiteSpace(evidenceClientId) ||
             evidenceClientId == settings.ServiceClientId || settings.IsAllowedClient(evidenceClientId) ||
@@ -27,6 +29,12 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
         this.allowedRoleIds = new HashSet<string>(allowedRoleIds, StringComparer.Ordinal);
         if (!this.allowedRoleIds.Contains(customerRoleId) || this.allowedRoleIds.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Explicit customer role allowlist required.");
+        if (customerOfflineAccessRoleId is not null &&
+            (!Guid.TryParseExact(customerOfflineAccessRoleId, "D", out var offlineRole) || offlineRole == Guid.Empty ||
+             customerOfflineAccessRoleId != offlineRole.ToString("D") || customerOfflineAccessRoleId == customerRoleId ||
+             !this.allowedRoleIds.Contains(customerOfflineAccessRoleId)))
+            throw new ArgumentException("Exact customer offline-access role must be explicitly allowed.");
+        this.customerOfflineAccessRoleId = customerOfflineAccessRoleId;
         this.evidenceClient = new KeycloakOtpEvidenceClient(settings, evidenceClientId, evidenceClientSecret, logger);
         this.logger = logger;
         this.customerRoleId = customerRoleId;
@@ -63,9 +71,13 @@ public sealed class KeycloakOtpLoginFlowResolver : IOtpIssuerFlowResolver, IDisp
             if (evidence.RoleIds is null || evidence.RoleIds.Any(role => !allowedRoleIds.Contains(role)))
                 return Denied("effective-role-policy");
             // A roleless account is accepted only for phone login when it was
-            // created by the verified registration protocol. No role is granted.
+            // created by the verified registration protocol. The optional exact
+            // reviewed offline_access role is not an application/customer role.
+            var ordinaryRoleless = evidence.RoleIds.Length == 0 ||
+                (customerOfflineAccessRoleId is not null && evidence.RoleIds.Length == 1 &&
+                 evidence.RoleIds[0] == customerOfflineAccessRoleId);
             if (!evidence.RoleIds.Contains(customerRoleId, StringComparer.Ordinal) &&
-                !(evidence.RoleIds.Length == 0 && evidence.IdentifiedMobile is not null &&
+                !(ordinaryRoleless && evidence.IdentifiedMobile is not null &&
                   await registry.IsProvisionedSubjectAsync(flow.Realm, evidence.Subject, ct))) return Denied("roleless-provisioning-not-proven");
             var mobile = await registry.FindBoundMobileAsync(flow.Realm, evidence.Subject, ct);
             // Standalone phone login must not silently switch to a different number

@@ -40,6 +40,6 @@ export function obligationLabel(status:string){
   case "Covered":return "پوشش‌داده‌شده از منابع";
   case "Closed":return "بسته‌شده";
   case "Paid":return "پرداخت‌شده";
-  default:return "وضعیت ثبت‌شده: "+status;
+  default:return "وضعیت نامشخص";
  }
 }

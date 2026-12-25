@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { PersianText as Text } from "@/components/PersianText";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts, radii } from "@/theme";
@@ -8,13 +10,15 @@ export default function SignOutScreen() {
   const router = useRouter();
   const { signOut } = useMobileAuth();
   const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const confirm = async () => {
     setWorking(true);
+    setFailed(false);
     try {
       await signOut();
       router.replace("/(auth)/login");
-    } finally {
+    } catch { setFailed(true); } finally {
       setWorking(false);
     }
   };
@@ -24,8 +28,9 @@ export default function SignOutScreen() {
       <View style={styles.modal}>
         <Text style={styles.title}>خروج از حساب</Text>
         <Text style={styles.description}>
-          session امن ذخیره‌شده روی این دستگاه حذف می‌شود. این عمل به‌تنهایی ادعای revoke شدن token در provider را ندارد.
+          با خروج از حساب، نشست این دستگاه لغو می‌شود. برای ورود دوباره باید کد تأیید دریافت کنید.
         </Text>
+        {failed && <Text accessibilityRole="alert" style={styles.description}>خروج کامل نشد. دوباره تلاش کنید.</Text>}
         <View style={styles.actions}>
           <Pressable style={styles.cancel} onPress={() => router.back()} disabled={working}>
             <Text style={styles.cancelText}>انصراف</Text>
