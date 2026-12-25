@@ -54,9 +54,9 @@ export default function AccountPage() {
                   <span>اعلان‌ها (فقط پیش‌نمایش)</span>
                 </button>
                 <div className={styles.divider} />
-                <Link className={styles.settingsRow} href="/terms"><img src={chevron} alt="" width={20} height={20} /><span>قوانین و مقررات</span></Link>
+                <Link className={styles.settingsRow} href="/terms?from=account"><img src={chevron} alt="" width={20} height={20} /><span>قوانین و مقررات</span></Link>
                 <div className={styles.divider} />
-                <Link className={styles.settingsRow} href="/privacy"><img src={chevron} alt="" width={20} height={20} /><span>حریم خصوصی</span></Link>
+                <Link className={styles.settingsRow} href="/privacy?from=account"><img src={chevron} alt="" width={20} height={20} /><span>حریم خصوصی</span></Link>
               </div>
             </section>
           </aside>

@@ -22,6 +22,8 @@ test("built customer home uses gateway header, distinguishes failures, and never
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/membership/purchases?page=1"){status=200;payload={page:1,hasMore:false,items:[],usageEnabled:false};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/properties?page=1"){status=200;payload={page:1,pageSize:20,hasMore:false,items:[]};}
     if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/customer/contract-registration"){status=200;payload={application:null,identityVerified:false,phoneVerified:true,canCreateDraft:true,canVerifyIdentity:false,canLookupContract:false,registrationStatus:"NoApplication",contractId:null};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account"){status=200;payload={preferredName:null};}
+    if(auth==="Bearer fixture.ready"&&request.url==="/api/v1/mobile/account/identity-status"){status=200;payload={verified:false};}
     if(auth==="Bearer fixture.rows"&&request.url==="/api/v1/mobile/bootstrap"){
       status=200;payload={userId:"11111111-1111-4111-8111-111111111111",latestCreditApplication:null, payments:[],contracts:[
         {contractId:tenantId,role:"Tenant",status:"Active",monthlyRentRial:"1000",updatedAtUtc:stamp,terms:null},
@@ -77,6 +79,10 @@ test("built customer home uses gateway header, distinguishes failures, and never
       assert.equal(response.status,200,path);assert.equal(response.headers.get("location"),null,path);
       const html=await response.text();assert(html.includes(expected),path+": "+expected);
       assert(!html.includes("سعادت‌آباد")&&!html.includes("علی رضایی"));
+      if(path==="/user/account") {
+        assert(html.includes('href="/terms?from=account"'));
+        assert(html.includes('href="/privacy?from=account"'));
+      }
       if(path==="/user/contracts/register") {
         assert(html.includes('aria-label="وضعیت تطبیق هویت و ثبت قرارداد"'));
         assert(html.includes('scope="row">تطبیق شماره موبایل و کد ملی'));
@@ -84,6 +90,19 @@ test("built customer home uses gateway header, distinguishes failures, and never
         assert(html.includes("تأیید نشده")&&html.includes("درخواستی ثبت نشده است"));
         assert(html.includes("هنوز برای بررسی بانک ارسال نشده است"));
         assert(html.includes("بررسی رسمی خودنویس توسط کارشناس بانک در مرحله بررسی پرونده انجام می‌شود"));
+      }
+    }
+    for(const legal of ["/terms","/privacy"]){
+      for(const [suffix,backHref,backLabel] of [
+        ["","/","بازگشت به صفحه اصلی"],
+        ["?from=account","/user/account","بازگشت به حساب من"],
+        ["?from=https%3A%2F%2Fexample.invalid","/","بازگشت به صفحه اصلی"],
+        ["?from=account&from=https%3A%2F%2Fexample.invalid","/","بازگشت به صفحه اصلی"],
+      ]){
+        const legalResponse=await fetch(base+legal+suffix,{redirect:"manual"});
+        assert.equal(legalResponse.status,200);
+        const legalHtml=await legalResponse.text();
+        assert(legalHtml.includes('class="ch-legal-header__back" href="'+backHref+'">'+backLabel+'</a>'));
       }
     }
     assert.equal(calls.filter(c=>c.path==="/api/v1/mobile/bootstrap").length,14);

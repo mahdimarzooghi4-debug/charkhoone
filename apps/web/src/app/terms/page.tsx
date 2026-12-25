@@ -5,14 +5,19 @@ export const metadata = {
   description: "قوانین و مقررات استفاده از خدمات چارخونه",
 };
 
-export default function TermsPage() {
+export default async function TermsPage({ searchParams }: { searchParams: Promise<{ from?: string | string[] }> }) {
+  // Only the explicit account-origin flag is accepted; never consume a URL
+  // from query data or referrer as a navigation target.
+  const fromAccount = (await searchParams).from === "account";
+  const backHref = fromAccount ? "/user/account" : "/";
+  const backLabel = fromAccount ? "بازگشت به حساب من" : "بازگشت به صفحه اصلی";
   return (
     <main className="ch-legal-page">
       <header className="ch-legal-header">
-        <a href="/" aria-label="صفحه اصلی چارخونه">
+        <a href={backHref} aria-label={fromAccount ? "حساب من" : "صفحه اصلی چارخونه"}>
           <BrandLogo className="ch-legal-header__logo" />
         </a>
-        <a className="ch-legal-header__back" href="/">بازگشت به صفحه اصلی</a>
+        <a className="ch-legal-header__back" href={backHref}>{backLabel}</a>
       </header>
 
       <article className="ch-legal-main">

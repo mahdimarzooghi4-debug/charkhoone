@@ -220,8 +220,8 @@ async function Account() {
       </section>
     </div>
     <aside className={s.secondaryColumn}><section className={s.settingsCard}><h2>تنظیمات و راهنما</h2>
-      <div className={s.settingsList}><a className={s.liveSettingsRow} href="/user/contracts/register/plans/membership"><span>طرح‌ها و عضویت‌های من</span><span aria-hidden="true">‹</span></a><div className={s.divider}/><a className={s.liveSettingsRow} href="/terms"><span>قوانین و مقررات</span><span aria-hidden="true">‹</span></a>
-        <div className={s.divider} /><a className={s.liveSettingsRow} href="/privacy"><span>حریم خصوصی</span><span aria-hidden="true">‹</span></a></div>
+      <div className={s.settingsList}><a className={s.liveSettingsRow} href="/user/contracts/register/plans/membership"><span>طرح‌ها و عضویت‌های من</span><span aria-hidden="true">‹</span></a><div className={s.divider}/><a className={s.liveSettingsRow} href="/terms?from=account"><span>قوانین و مقررات</span><span aria-hidden="true">‹</span></a>
+        <div className={s.divider} /><a className={s.liveSettingsRow} href="/privacy?from=account"><span>حریم خصوصی</span><span aria-hidden="true">‹</span></a></div>
     </section><section className={s.settingsCard}><h2>امنیت ورود</h2><p className={s.hint}>حساب مشتری رمز عبور شخصی ندارد. کد ورود را فقط در صفحه رسمی چارخونه وارد کنید.</p></section></aside>
   </div>;
 }
