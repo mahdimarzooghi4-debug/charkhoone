@@ -49,3 +49,63 @@ test('history restoration resets progress without automatic POST',()=>{
   assert.equal(page.progress.textContent,'fallback'); assert.equal(page.attrs['aria-busy'],undefined);
 });
 test('older supported browser submits the named button rather than dropping operation=send',()=>assert.equal(run({modern:false}).sent(),1));
+
+test('bank username-password presentation is a separately bound exact-client provider',()=>{
+  const base=new URL('../../deploy/keycloak/otp-spi/src/main/',import.meta.url);
+  const java=readFileSync(new URL('java/ir/charkhoone/identity/BankUsernamePasswordForm.java',base),'utf8');
+  const staff=readFileSync(new URL('java/ir/charkhoone/identity/StaffInitialPasswordFlow.java',base),'utf8');
+  const build=readFileSync(new URL('./build-otp-provider.sh',import.meta.url),'utf8');
+  assert.match(java,/CLIENT = "charkhoone-bank-web"/);
+  assert.match(java,/extends UsernamePasswordForm/);
+  assert.match(java,/super\.authenticate\(c\)/);
+  assert.match(java,/super\.action\(c\)/);
+  assert.match(java,/if \(!bank\(c\)\) \{ c\.failure/);
+  assert.match(java,/StaffInitialPasswordFlow\.active\(c\)\) \{ StaffInitialPasswordFlow\.action\(c\); return; \}/);
+  assert.match(java,/StaffInitialPasswordFlow\.enabled\(c\.getRealm\(\), c\.getAuthenticationSession\(\)\)/);
+  assert.match(java,/StaffInitialPasswordFlow\.begin\(c\)/);
+  assert.match(java,/!isConditionalPasskeysEnabled\(c\.getUser\(\)\)/);
+  assert.match(java,/fields\.containsKey\("username"\) \|\| fields\.containsKey\("password"\)/);
+  assert.doesNotMatch(java,/\.success\(|\.setUser\(|\.setEnabled\(|\.grantRole\(|\.updateCredential\(/);
+  assert.match(staff,/BankUsernamePasswordForm\.bank\(c\)\s*\? "charkhoone-bank-staff\.ftl" : "charkhoone-otp-login\.ftl"/);
+  assert.match(build,/BankUsernamePasswordForm\$Factory/);
+});
+
+test('bank templates use the existing Keycloak form action and exact staff operations',()=>{
+  const base=new URL('../../deploy/keycloak/otp-spi/src/main/resources/theme-resources/',import.meta.url);
+  const login=readFileSync(new URL('templates/charkhoone-bank-login.ftl',base),'utf8');
+  const staff=readFileSync(new URL('templates/charkhoone-bank-staff.ftl',base),'utf8');
+  const layout=readFileSync(new URL('templates/charkhoone-bank-layout.ftl',base),'utf8');
+  const css=readFileSync(new URL('resources/charkhoone-otp/bank.css',base),'utf8');
+  const forms=[...login.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/g)].map(x=>x[1]);
+  assert.equal(forms.length,2);
+  assert.match(forms[0],/name="username" type="text" autocomplete="username"/);
+  assert.match(forms[0],/name="password" type="password" autocomplete="current-password"/);
+  assert.doesNotMatch(forms[0],/staff-initial-password/);
+  assert.match(forms[1],/name="operation" value="staff-initial-password"/);
+  assert.doesNotMatch(forms[1],/name="username"|name="password"/);
+  assert.match(login,/bankSetupEnabled\?\? && bankSetupEnabled/);
+  for (const src of [login,staff]) {
+    assert.ok([...src.matchAll(/<form[^>]*>/g)].every(x=>x[0].includes('method="post" action="${url.loginAction}"')));
+    assert.doesNotMatch(src,/data-otp-auto-send|<script|<iframe/);
+    assert.match(src,/auto_esc=true/);
+  }
+  assert.deepEqual([...staff.matchAll(/name="operation" value="([^"]+)"/g)].map(x=>x[1]),['identify','send','verify','resend','set-password','finish-password']);
+  assert.match(staff,/name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"/);
+  for (const name of ['password-new','password-confirm']) assert.ok(staff.includes('name="'+name+'" type="password" autocomplete="new-password"'));
+  assert.match(staff,/staff-password-confirmed[\s\S]*حساب شما هنوز فعال نیست/);
+  assert.match(layout,/wordmark\.png/);
+  assert.match(layout,/bank\.css\?v=1/);
+  assert.match(css,/grid-template-columns:minmax\(0,44%\) minmax\(0,56%\)/);
+});
+
+test('initial staff proof uses the same configured SMS.ir OTP transport',()=>{
+  const base=new URL('../../',import.meta.url);
+  const bridge=readFileSync(new URL('deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/OtpBridgeClient.java',base),'utf8');
+  const runtime=readFileSync(new URL('src/Charkhoone.Api/Identity/OtpRegistrationRuntime.cs',base),'utf8');
+  const delivery=readFileSync(new URL('src/Charkhoone.Infrastructure/IdentityMessaging/OtpDeliveryCoordinator.cs',base),'utf8');
+  const transport=readFileSync(new URL('src/Charkhoone.Infrastructure/IdentityMessaging/SmsIrOtpTransport.cs',base),'utf8');
+  assert.match(bridge,/Receipt sendStaffInitialPassword[\s\S]*?"InitialPassword", id, revision, null/);
+  assert.match(runtime,/IOtpSmsTransport>\(\) is not SmsIrOtpTransport/);
+  assert.match(delivery,/transport\.SendAsync\(challenge\.Binding\.Mobile, issued\.Code, ct\)/);
+  assert.match(transport,/IdentityMessaging:SmsIr:TemplateId/);
+});
