@@ -41,7 +41,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="bind"/>
         <button type="submit">اتصال همین حساب به چارخونه</button>
       </form>:null}
-      {isUuid(record?.internalUserId) ? <p>اتصال حساب تأیید شد: <bdi dir="ltr">{adminUserDigits(record.internalUserId)}</bdi></p>:null}
+      {isUuid(record?.internalUserId) ? <p>اتصال حساب تأیید شد.</p>:null}
       <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
       {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>ادامه به معرفی مدیر همین مجموعه</Link>:null}
       {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link href={`/admin/users/internal-staff?provisioningId=${requested}`}>ادامه به معرفی کارمند و تعیین اختیارات</Link>:null}
@@ -96,7 +96,7 @@ async function ProvisioningHistory({query}:{query:Query}) {
       <table className="admin-users__live-table admin-users__request-table">
         <thead><tr><th>نوع تعریف</th><th>مجموعه</th><th>تاریخ درخواست</th><th>وضعیت درخواست</th><th>پیگیری</th></tr></thead>
         <tbody>{records.items.map(row=><tr key={row.id}>
-          <td>{provisioningLabels[row.category]}<small dir="ltr">{adminUserDigits(row.id)}</small></td>
+          <td>{provisioningLabels[row.category]}</td>
           <td>{adminUserDigits(row.partnerName ?? (row.category === "internal-staff" ? "چارخونه" : "نام مجموعه در دسترس نیست"))}</td>
           <td>{adminUserDigits(new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(row.requestedAtUtc)))}</td>
           <td><span className="admin-users__status admin-users__status--pending">{provisioningStatus(row)}</span></td>
