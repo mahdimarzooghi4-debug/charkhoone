@@ -2,15 +2,24 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { brokerageId } from "@/lib/brokeragePortalData";
 import { getBrokerageOverview } from "../portalApi";
-import { BrokeragePortalFrame,BrokerageOperationsTable } from "../BrokeragePortalFrame";
+import { BrokeragePortalFrame,BrokerageOperationsTable,PortalHeading,PortalMetric,PortalQuickLink,LeftArrow } from "../BrokeragePortalFrame";
 export const dynamic="force-dynamic";
 export default async function BrokerageHomePage({params}:{params:Promise<{id:string}>}) {
   const {id}=await params;if(!brokerageId(id))notFound();
   const data=await getBrokerageOverview(id);if(!data)notFound();
   const base=`/partner/brokerage/${data.brokerageId}`;
   return <BrokeragePortalFrame partner={data} active="home">
-    <header className="brokerage-dashboard__header"><div className="brokerage-operator"><div className="brokerage-operator__copy"><strong>مرکز عملیات</strong><span>{data.name}</span></div><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><img src="/brand/dashboard-nav-user.svg" width={22} height={22} alt=""/></span></div><div className="brokerage-dashboard__copy"><h1>خانه</h1><p>صف پیگیری و دسترسی به سوابق کارگزاری</p></div></header>
-    <section className="brokerage-section"><h2>عملیات قابل پیگیری</h2><BrokerageOperationsTable/><Link className="brokerage-view-all" href={base+"/receive-transfer"}>مشاهده همه عملیات ‹</Link></section>
-    <nav className="brokerage-section" aria-label="دسترسی سریع کارگزاری"><Link className="brokerage-view-all" href={base+"/agreements"}>منابع و سود ‹</Link><Link className="brokerage-view-all" href={base+"/settings"}>خطاهای تطبیق ‹</Link></nav>
+    <PortalHeading title="خانه" description="خلاصه وضعیت و پیگیری عملیات کارگزاری" identity={data.name}/>
+    <section className="brokerage-live-grid" aria-label="خلاصه کاربران کارگزاری">
+      <PortalMetric title="کاربران ثبت‌شده" value={data.staffCount} icon="personnel" primary/>
+      <PortalMetric title="کاربران فعال" value={data.activeStaffCount} icon="home"/>
+      <PortalMetric title="مدیران فعال" value={data.activeManagerCount} icon="settings"/>
+    </section>
+    <section className="brokerage-live-surface brokerage-section"><div className="brokerage-live-heading"><h2>عملیات قابل پیگیری</h2><Link className="brokerage-view-all" href={base+"/receive-transfer"}>مشاهده همه عملیات <LeftArrow/></Link></div><BrokerageOperationsTable/></section>
+    <nav className="brokerage-section" aria-label="دسترسی سریع کارگزاری"><h2>دسترسی سریع</h2><div className="brokerage-live-grid">
+      <PortalQuickLink href={base+"/cases"} title="پرونده‌ها" description="مشاهده وضعیت پرونده‌ها" icon="personnel"/>
+      <PortalQuickLink href={base+"/agreements"} title="منابع و سود" description="توافق‌های همین کارگزاری" icon="plans"/>
+      <PortalQuickLink href={base+"/settings"} title="تنظیمات" description="کاربران و دسترسی‌ها" icon="settings"/>
+    </div></nav>
   </BrokeragePortalFrame>;
 }

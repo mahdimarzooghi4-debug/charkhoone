@@ -64,3 +64,18 @@ test("isolated brokerage issuer token rejects header spoof and public HTTP",()=>
  const conf=read("../../../deploy/nginx/brokerage-routes.conf");assert.match(conf,/proxy_set_header Authorization ""/);assert.match(conf,/proxy_set_header X-Forwarded-Access-Token ""/);
  const admin=read("../src/app/admin/api/partners/brokerage-people/route.ts");assert.match(admin,/form.get\("confirm"\)!=="true"/);
 });
+
+test("brokerage scoped product presentation uses real scoped metrics, Persian visible digits and left arrows",()=>{
+ const frame=read("../src/app/partner/brokerage/BrokeragePortalFrame.tsx");
+ const home=read("../src/app/partner/brokerage/[id]/page.tsx");
+ const settings=read("../src/app/partner/brokerage/[id]/[section]/page.tsx");
+ const agreements=read("../src/app/partner/brokerage/[id]/agreements/page.tsx");
+ assert.match(frame,/M15 5l-7 7 7 7/);
+ assert.match(frame,/toLocaleString\("fa-IR"\)/);
+ assert.match(home,/value=\{data\.staffCount\}/);
+ assert.match(home,/value=\{data\.activeStaffCount\}/);
+ assert.match(home,/value=\{data\.activeManagerCount\}/);
+ assert.match(settings,/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"/);
+ assert.match(agreements,/brokerageDisplayText\(item\.contractReference/);
+ assert.doesNotMatch(frame+home+settings,/dashboard-avatar\.png|fundBalance|receivedRial/);
+});

@@ -1,5 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
+import { brokerageNameFromVerifiedAuthorization } from "@/lib/brokerageDisplay";
 import { brokerageAuthorization,brokerageApiOrigin } from "@/lib/brokerageWebTransport";
 import { brokerageId, brokeragePageNumber, parseOwnBrokeragePage, parseBrokerageOverview, parseBrokerageAgreementPage } from "@/lib/brokeragePortalData";
 
@@ -37,4 +38,10 @@ export async function confirmBrokerageActivation(id:string):Promise<boolean>{
   const origin=brokerageApiOrigin(process.env.CHARKHOONE_API_BASE_URL,true,false);
   if(!auth||!origin)return false;
   try {const response=await fetch(new URL(`/api/v1/brokerages/${id}/initial-activation/confirm`,origin),{method:"POST",headers:{authorization:auth,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});return response.status===204;}catch{return false;}
+}
+
+/** Display data only. Call after the exact scoped manager API has succeeded. */
+export async function brokerageOperatorName():Promise<string|null>{
+  const h=await headers(),ingress=process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED==="true",development=process.env.NODE_ENV==="development";
+  return brokerageNameFromVerifiedAuthorization(brokerageAuthorization(ingress,development,h.get("authorization"),h.get("x-forwarded-access-token")));
 }
