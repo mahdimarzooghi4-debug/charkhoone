@@ -155,14 +155,12 @@ public static class DependencyInjection
         }
 
         services.AddScoped<EfBankManualReview>();
+        services.AddScoped<ManualBankApprovalAdapter>();
+        services.AddScoped<BankApprovalAdapterSelection>();
         var bankApprovalAdapterMode = configuration["ExternalAdapters:BankApproval:Mode"];
         if (IsDevelopmentMock(bankApprovalAdapterMode))
         {
             services.AddSingleton<IExternalBankApprovalAdapter, DevelopmentBankApprovalAdapter>();
-        }
-        else if (EfBankManualReview.Enabled(configuration))
-        {
-            services.AddScoped<IExternalBankApprovalAdapter, ManualBankApprovalAdapter>();
         }
         else
         {

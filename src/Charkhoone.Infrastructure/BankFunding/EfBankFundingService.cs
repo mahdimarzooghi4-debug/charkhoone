@@ -14,7 +14,8 @@ public sealed class EfBankFundingService(
     CharkhooneDbContext dbContext,
     IExternalBankApprovalAdapter bankAdapter,
     IExternalFundAdapter fundAdapter,
-    EfBankManualReview? manualReview = null) : IBankFundingService
+    EfBankManualReview? manualReview = null,
+    BankApprovalAdapterSelection? bankSelection = null) : IBankFundingService
 {
     private const string AggregateType = "CreditApplication";
 
@@ -39,6 +40,7 @@ public sealed class EfBankFundingService(
         LeaseContractRow contract;
         BankLoanPlanVersionRow plan;
         BankApprovalRow approval;
+        IExternalBankApprovalAdapter selectedBankAdapter;
         FundingAllocationRow? allocation;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
@@ -123,13 +125,14 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, allocation, null));
             }
 
+            selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
             var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
             if(intake is not null)
             {
                 var trustedTerms=await dbContext.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,cancellationToken);
                 if(intake.UserId!=applicantUserId || trustedTerms is null || intake.BankConsentRevision is null ||
                     intake.BankConsentRevision!=CustomerIntakeSummary.BankRevision(intake,application,eligibility,trustedTerms,plan) ||
-                    bankAdapter.Provider=="unconfigured")
+                    selectedBankAdapter.Provider=="unconfigured")
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
@@ -138,7 +141,7 @@ public sealed class EfBankFundingService(
 
             // Manual review cannot globally admit another bank or an intake that
             // lacks explicit customer consent. Lock order is application -> bank.
-            var manual = bankAdapter.Provider == EfBankManualReview.ProviderName;
+            var manual = selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
             if (manual && allocation is null && (intake is null || manualReview is null ||
                 !await manualReview.CanReceiveAsync(plan.BankId, cancellationToken)))
             {
@@ -152,7 +155,7 @@ public sealed class EfBankFundingService(
                 {
                     Id = Guid.NewGuid(),
                     CreditApplicationId = applicationId,
-                    Provider = bankAdapter.Provider,
+                    Provider = selectedBankAdapter.Provider,
                     Status = BankApprovalDecisionStatus.Indeterminate.ToString(),
                     MaximumEligibleLoanRial = eligibility.MaximumEligibleLoanRial!.Value,
                     IdempotencyKey = $"bank-approval:{applicationId:D}:v1",
@@ -234,7 +237,7 @@ public sealed class EfBankFundingService(
 
         if (allocation is null)
         {
-            var response = await bankAdapter.CheckAsync(
+            var response = await selectedBankAdapter.CheckAsync(
                 new BankApprovalRequest(
                     approval.Id,
                     applicationId,
@@ -252,6 +255,7 @@ public sealed class EfBankFundingService(
                 contract.Id,
                 plan,
                 eligibility,
+                selectedBankAdapter,
                 response,
                 occurredAtUtc,
                 cancellationToken);
@@ -282,6 +286,7 @@ public sealed class EfBankFundingService(
         Guid contractId,
         BankLoanPlanVersionRow plan,
         CreditEligibilityAssessmentRow eligibility,
+        IExternalBankApprovalAdapter bankAdapter,
         BankApprovalResponse response,
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken)
@@ -304,6 +309,11 @@ public sealed class EfBankFundingService(
                 ProcessBankFundingOutcome.InvalidState,
                 ToView(application, contract, null, null));
         }
+
+        // A mapping change while a response is in flight cannot cross provider boundaries.
+        if (bankSelection is not null &&
+            (bankSelection.ForBank(plan.BankId).Provider==EfBankManualReview.ProviderName)!=(bankAdapter.Provider==EfBankManualReview.ProviderName))
+            return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict,ToView(application,contract,null,null));
 
         if (bankAdapter.Provider == EfBankManualReview.ProviderName)
         {

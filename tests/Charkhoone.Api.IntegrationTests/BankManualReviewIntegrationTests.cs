@@ -90,10 +90,20 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
             b.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled","true");
             b.UseSetting("BankManualReview:GrantAdministrationEnabled","true");
             b.UseSetting("BankManualReview:Enabled","true");
-            b.UseSetting("ExternalAdapters:BankApproval:Mode","ManualReview");
+            b.UseSetting("BankManualReview:BankIds:0",bankKey);
+            b.UseSetting("ExternalAdapters:BankApproval:Mode","Unavailable");
             b.UseSetting("ExternalAdapters:Fund:Mode","Unavailable");
             b.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject)));
         });
+        await using(var routes=enabled.Services.CreateAsyncScope())
+        {
+            var selection=routes.ServiceProvider.GetRequiredService<BankApprovalAdapterSelection>();
+            var existing=routes.ServiceProvider.GetRequiredService<IExternalBankApprovalAdapter>();
+            Assert.Equal(EfBankManualReview.ProviderName,selection.ForBank(bankKey).Provider);
+            Assert.Same(existing,selection.ForBank(foreignKey));
+            Assert.Same(existing,selection.ForBank(bankKey.ToUpperInvariant()));
+            Assert.Equal("unconfigured",existing.Provider);
+        }
         HttpClient Client(string subject){var c=enabled.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject);return c;}
         using var a=Client(adminSubject);using var m=Client(managerSubject);using var customer=Client(applicantSubject);
         using var wrong=Client(managerSubject);wrong.DefaultRequestHeaders.Add("X-Test-Phone","09120001122");wrong.DefaultRequestHeaders.Add("X-Test-Phone-Verified","true");
@@ -162,6 +172,36 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(queue)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await a.PutAsync(grant,null)).StatusCode);
+    }
+    [Fact]
+    public async Task MappingDoesNotReplaceExistingAdapterAndDisabledManualBankCannotFallback()
+    {
+        const string mapped="exact-manual-bank";
+        // Register a stand-in for an existing configured adapter purely to verify
+        // routing identity. No external operation or financial response is made.
+        var existing=new ExistingRecordingAdapter();
+        using var host=factory.WithWebHostBuilder(b=>{
+            b.UseSetting("BankManualReview:Enabled","false");
+            b.UseSetting("BankManualReview:BankIds:0",mapped);
+            b.ConfigureServices(s=>s.AddSingleton<IExternalBankApprovalAdapter>(existing));
+        });
+        await using var scope=host.Services.CreateAsyncScope();
+        var router=scope.ServiceProvider.GetRequiredService<BankApprovalAdapterSelection>();
+        Assert.Same(existing,router.ForBank("configured-existing-bank"));
+        Assert.Same(existing,router.ForBank(mapped.ToUpperInvariant()));
+        var manual=router.ForBank(mapped);
+        Assert.Equal(EfBankManualReview.ProviderName,manual.Provider);
+        var review=scope.ServiceProvider.GetRequiredService<EfBankManualReview>();
+        Assert.False(await review.CanReceiveAsync(mapped,default));
+        Assert.False(await review.CanReceiveAsync("configured-existing-bank",default));
+        Assert.Equal(0,existing.Calls);
+    }
+    private sealed class ExistingRecordingAdapter:IExternalBankApprovalAdapter
+    {
+        public string Provider=>"fixture-existing-provider";
+        public int Calls {get;private set;}
+        public Task<BankApprovalResponse> CheckAsync(BankApprovalRequest request,CancellationToken cancellationToken=default)
+        {Calls++;throw new InvalidOperationException("Routing tests must not invoke a provider.");}
     }
     private sealed class FixtureClaims(string admin,string manager):IClaimsTransformation
     {

@@ -34,8 +34,13 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     public static bool Enabled(IConfiguration configuration) =>
         configuration.GetValue<bool>("CentralPartnerDirectory:BanksEnabled") &&
         configuration.GetValue<bool>("CentralPartnerDirectory:ManagerNominationsEnabled") &&
-        configuration.GetValue<bool>("BankManualReview:Enabled") &&
-        string.Equals(configuration["ExternalAdapters:BankApproval:Mode"], "ManualReview", StringComparison.Ordinal);
+        configuration.GetValue<bool>("BankManualReview:Enabled");
+
+    // Exact, positively configured bank keys; no normalization, wildcard, or
+    // display-name match. A mapped key stays reserved even with runtime off.
+    public static bool IsMappedBank(IConfiguration configuration,string bankId) =>
+        RealBankKey(bankId) && configuration.GetSection("BankManualReview:BankIds").GetChildren()
+            .Any(x=>string.Equals(x.Value,bankId,StringComparison.Ordinal));
 
     private sealed class Scope
     {
@@ -90,7 +95,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
                 WHERE x."Subject"::text=u."OidcSubject" AND (x."State"<>'created' OR x."ActivationState"<>'activated'
                 OR x."Category"<>'bank-manager' OR x."BankId" IS DISTINCT FROM b."Id"))
             """).ToListAsync(ct);
-        return scope.Count==1 && RealBankKey(scope[0].BankId) ? scope[0] : null;
+        return scope.Count==1 && IsMappedBank(config,scope[0].BankId) ? scope[0] : null;
     }
 
     private static bool Owns(Scope? scope, Guid user, string subject, string phone) =>
@@ -100,7 +105,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     // after the exact credit application (same order as decision submission).
     public async Task<bool> CanReceiveAsync(string bankId, CancellationToken ct)
     {
-        if (!Enabled(config) || !RealBankKey(bankId) || db.Database.CurrentTransaction is null) return false;
+        if (!Enabled(config) || !IsMappedBank(config,bankId) || db.Database.CurrentTransaction is null) return false;
         var partner=await LockBankKey(bankId,ct);
         return partner!=Guid.Empty && await CurrentScope(partner,ct) is not null;
     }
@@ -131,7 +136,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
             """).ToListAsync(ct);
         if(targets.Count!=1)return NominationOutcome.NotFound;
         var target=targets[0];
-        if(target.UserId==actor || !RealBankKey(target.BankId) || string.IsNullOrWhiteSpace(target.Subject) ||
+        if(target.UserId==actor || !IsMappedBank(config,target.BankId) || string.IsNullOrWhiteSpace(target.Subject) ||
             !await db.BankLoanPlanVersions.AnyAsync(x=>x.BankId==target.BankId&&x.Status==BankLoanPlanStatus.Published,ct))
             return NominationOutcome.Conflict;
         var existing=await ReadGrantAsync(partner,nomination,ct);
@@ -268,7 +273,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     public async Task<BankApprovalResponse> CurrentResponseAsync(BankApprovalRequest request,CancellationToken ct)
     {
         var pending=new BankApprovalResponse(BankApprovalDecisionStatus.Indeterminate,ProviderName,ReasonCode:PendingReason);
-        if(!Enabled(config)||!RealBankKey(request.BankId)||db.Database.CurrentTransaction is null)return pending;
+        if(!Enabled(config)||!IsMappedBank(config,request.BankId)||db.Database.CurrentTransaction is null)return pending;
         var partner=await LockBankKey(request.BankId,ct);if(partner==Guid.Empty)return pending;
         var scope=await CurrentScope(partner,ct);if(scope is null)return pending;
         var s=await ReadSnapshot(request.ApprovalId,scope.BankId,ct);
@@ -300,4 +305,15 @@ public sealed class ManualBankApprovalAdapter(CharkhooneDbContext db, EfBankManu
         var response=await review.CurrentResponseAsync(request,cancellationToken);
         await tx.CommitAsync(cancellationToken);return response;
     }
+}
+
+// Existing selected provider behavior is untouched for any unmapped key.
+// A mapped bank cannot fall back to another provider when its grant/runtime
+// is unavailable. The default production provider in this repository is
+// unconfigured; this router does not claim an external connector exists.
+public sealed class BankApprovalAdapterSelection(
+    IConfiguration configuration,IExternalBankApprovalAdapter existing,ManualBankApprovalAdapter manual)
+{
+    public IExternalBankApprovalAdapter ForBank(string bankId) =>
+        EfBankManualReview.IsMappedBank(configuration,bankId) ? manual : existing;
 }
