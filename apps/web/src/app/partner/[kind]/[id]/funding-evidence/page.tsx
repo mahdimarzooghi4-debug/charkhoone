@@ -26,7 +26,7 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
  return <main className={shell.page+" "+styles.productPanel} dir="rtl">
   <section className={shell.mainContent+" "+styles.productMain}>
    <header className={shell.header+" "+styles.productHeader}>
-    <div className={shell.userInfo}><div className={shell.userCopy}><strong>{manager??bankName}</strong><span>مدیر بانک</span></div></div>
+
     <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / دریافت و پرداخت</p><h1>پرداخت سهم بانک</h1><p>ثبت رسید انتقال بانکی</p></div>
    </header>
    <Link href={prefix+"/receive-pay"} className={styles.primaryLink}>بازگشت به دریافت و پرداخت <span dir="ltr" aria-hidden="true">‹</span></Link>

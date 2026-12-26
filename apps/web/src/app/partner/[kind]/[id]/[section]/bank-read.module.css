@@ -69,7 +69,7 @@
 /* Product dashboard: a calm workspace, authorized contextual actions, compact status rows. */
 .productPanel { background:#f3f5f4; }
 .productMain { gap:22px; max-width:1600px; margin-inline:auto; }
-.productHeader { min-height:76px; border-bottom:1px solid #e1e9e5; }
+.productHeader { min-height:76px; justify-content:flex-end; border-bottom:1px solid #e1e9e5; }
 .productSidebar { background:#103e37; }
 .productSidebar nav { gap:5px; }
 .productSidebar nav a { border-radius:11px; }

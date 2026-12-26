@@ -7,6 +7,7 @@ import { bankPlanAuthoringWebEnabled, readBankPlanAuthoring } from "@/lib/bankPl
 import { readFundingEvidence } from "@/lib/bankFundingEvidence";
 import { bankDisplay as display, bankHumanName, bankIdentityName } from "@/lib/bankDisplay";
 import { bankReadContext } from "../../bankReadContext";
+import { delegatedStaffRequest } from "../staff/staffApi";
 import shell from "@/app/bank/panel.module.css";
 import styles from "./bank-read.module.css";
 
@@ -43,12 +44,14 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   const managerName=bankHumanName(rawManagerName);
   const prefix="/partner/bank/"+id;
   // Each companion capability must be authorized by its own scoped endpoint, for this bank and current session.
-  const [authoring,funding]=await Promise.all([
+  const [authoring,funding,staffResult]=await Promise.all([
     bankPlanAuthoringWebEnabled()?readBankPlanAuthoring(context,id,1):null,
     readFundingEvidence(id,1,1),
+    section==="settings"?delegatedStaffRequest("bank",id,{type:"workspace",page:1}):null,
   ]);
+  const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
   const authorized=[
-    ...(authoring?[{route:"plan-authoring",label:"مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
+    ...(authoring?[{route:"plan-authoring",label:"ایجاد و مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
     ...(funding?[{route:"funding-evidence",label:"ثبت رسید پرداخت",caption:"ثبت و پیگیری رسید",icon:"payments"}]:[]),
   ];
   const refs=section==="requests"||section==="summary"?await requestBankReferences(await bankReadContext(true),id,section==="summary"?1:requestPage):null;
@@ -92,7 +95,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   return <main className={shell.page+" "+styles.productPanel} dir="rtl">
     <section className={shell.mainContent+" "+styles.productMain}>
       <header className={shell.header+" "+styles.productHeader}>
-        <div className={shell.userInfo}><div className={shell.userCopy}><strong>{managerName??bankIdentityName(data.bankName)}</strong><span>مدیر بانک</span></div></div>
+
         <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / {nav[1]}</p><h1>{nav[1]}</h1><p>{section==="summary"?"خلاصه وضعیت و پیگیری عملیات بانک":"اطلاعات و خدمات بانک"}</p></div>
       </header>
       {section==="summary"&&<>
@@ -154,10 +157,10 @@ export default async function BankReadSummaryPage({params,searchParams}:{
             {managerName&&info("نام و نام خانوادگی",managerName)}{info("مجموعه",bankIdentityName(data.bankName))}{info("سمت","مدیر بانک")}{info("وضعیت حساب","فعال")}
           </section>
           <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>دسترسی‌ها</h2></div>
-            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("سوابق مالی","نیازمند مجوز جداگانه")}{info("مدیریت کارکنان","نیازمند مجوز جداگانه")}
+            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("سوابق مالی","نیازمند مجوز جداگانه")}{info("مدیریت کارکنان",staffAccess?"فعال":"نیازمند مجوز")}
           </section>
         </div>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div><p className={styles.smallNote}>برای معرفی کارکنان، دسترسی مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></section>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</section>
       </>}
     </section>
     <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>

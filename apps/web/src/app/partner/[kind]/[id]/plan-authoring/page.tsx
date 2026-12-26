@@ -33,7 +33,7 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
   </form>;
   return <main className={shell.page+" "+product.productPanel} dir="rtl">
     <section className={shell.mainContent+" "+product.productMain}>
-      <header className={shell.header+" "+product.productHeader}><div className={shell.userInfo}><div className={shell.userCopy}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span>{managerName}</span>}<span>مدیر بانک</span></div></div>
+      <header className={shell.header+" "+product.productHeader}>
         <div className={shell.headerCopy}><p className={product.breadcrumb}>پنل بانک / طرح‌ها</p><h1>مدیریت طرح‌های بانک</h1><p>تعریف و انتشار طرح‌های عمومی تأمین مالی</p></div></header>
       <Link href={prefix+"/plans"} className={styles.back}>بازگشت به طرح‌ها <span dir="ltr" aria-hidden="true">‹</span></Link>
       {q.result==="saved"&&<p className={styles.success} role="status">عملیات با موفقیت ثبت شد.</p>}
