@@ -1,6 +1,11 @@
 import {notFound} from "next/navigation";
 import {bankReadContext} from "../../bankReadContext";
 import {parseReviewPage,reviewId,reviewRequest} from "@/lib/bankManualReview";
+import {bankManagerDisplayName,requestBankReadPage} from "@/lib/bankReadSummary";
+import Link from "next/link";
+import shell from "@/app/bank/panel.module.css";
+import styles from "../[section]/bank-read.module.css";
+import reviewStyles from "./review.module.css";
 export const dynamic="force-dynamic";
 export default async function BankReviewPage({params,searchParams}:{params:Promise<{kind:string;id:string}>;searchParams:Promise<{page?:string;result?:string}>}){
  const {kind,id}=await params;const query=await searchParams;
@@ -10,30 +15,39 @@ export default async function BankReviewPage({params,searchParams}:{params:Promi
  const response=await reviewRequest(context,id,"?page="+page+"&pageSize=20","GET");
  if(!response?.ok)notFound();
  const data=parseReviewPage(await response.json().catch(()=>null),page);if(!data)notFound();
+ const identity=await requestBankReadPage(context,id,1);if(!identity)notFound();
+ const managerName=bankManagerDisplayName(context.authorization);
  const root="/partner/bank/"+id;
+ const nav=[["summary","خانه","home"],["requests","درخواست‌ها","requests"],["review","بررسی درخواست‌ها","requests"],["plans","طرح‌ها","plans"],["receive-pay","دریافت و پرداخت","payments"],["settings","تنظیمات","settings"]] as const;
  const digits=new Intl.NumberFormat("fa-IR");
- return <main dir="rtl" className="space-y-5 p-6">
- <a href={root+"/summary"}>بازگشت به خانه ←</a><h1 className="text-xl font-bold">بررسی درخواست‌های بانک</h1>
- <p>تصمیم بانک فقط برای درخواست دارای رضایت معتبر و نسخه مشخص طرح ثبت می‌شود. ثبت تصمیم به معنی پرداخت یا تأمین مالی نیست.</p>
- {query.result==="recorded"&&<p role="status">تصمیم ثبت شد؛ پردازش تأمین مالی مستقل است.</p>}
- {query.result==="failed"&&<p role="alert">ثبت تصمیم ممکن نبود. اعتبار درخواست و مجوز را دوباره بررسی کنید.</p>}
- {!data.items.length&&<p>در این صفحه درخواستی برای بررسی در دسترس نیست.</p>}
- {data.items.map(item=><article key={item.approvalId} className="rounded-xl border bg-white p-5 space-y-3">
- <h2 className="font-bold">{item.planTitle}</h2><p>زمان ثبت: {new Date(item.createdAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</p>
- <p>رتبه اعتباری: <bdi>{item.grade.replace(/[0-9]/g,c=>"۰۱۲۳۴۵۶۷۸۹"[Number(c)])}</bdi></p>
- <p>حداکثر مبلغ واجد شرایط: {digits.format(BigInt(item.maximumEligibleLoanRial))} ریال</p>
- {item.decisionRecorded?<p>تصمیم ثبت شده؛ در انتظار بررسی سامانه</p>:<div className="grid gap-3 md:grid-cols-2">
- {(["Approved","Declined"] as const).map(decision=><form key={decision} method="post" action={root+"/review/decision"} className="rounded-lg border p-4 space-y-3">
+ return <main dir="rtl" className={shell.page+" "+styles.productPanel}>
+ <section className={shell.mainContent+" "+styles.productMain}>
+ <header className={shell.header+" "+styles.productHeader}><div className={shell.userInfo}><div className={shell.userCopy}><strong>{managerName??identity.bankName}</strong><span>مدیر بانک</span></div></div><div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / بررسی درخواست‌ها</p><h1>بررسی درخواست‌های بانک</h1><p>ثبت تصمیم معتبر بانک</p></div></header>
+ <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های آماده بررسی</h2><Link className={styles.viewAll} href={root+"/requests"}>همه درخواست‌ها <span dir="ltr" aria-hidden="true">‹</span></Link></div>
+ <p className={styles.smallNote}>تصمیم بانک فقط برای درخواست دارای رضایت معتبر و نسخه مشخص طرح ثبت می‌شود. ثبت تصمیم به معنی پرداخت یا تأمین مالی نیست.</p>
+ {query.result==="recorded"&&<p role="status" className={reviewStyles.success}>تصمیم ثبت شد؛ پردازش تأمین مالی مستقل است.</p>}
+ {query.result==="failed"&&<p role="alert" className={reviewStyles.error}>ثبت تصمیم ممکن نبود. اعتبار درخواست و مجوز را دوباره بررسی کنید.</p>}
+ {!data.items.length&&<div className={styles.emptyState} role="status"><span className={styles.emptyIcon} aria-hidden="true"><img src="/brand/bank-preview-requests.svg" alt=""/></span><strong>در این صفحه درخواستی برای بررسی در دسترس نیست.</strong></div>}
+ {data.items.map(item=><article key={item.approvalId} className={reviewStyles.item}>
+ <div className={reviewStyles.itemHeading}><h3>{item.planTitle}</h3><span className={styles.statusChip+" "+(item.decisionRecorded?styles.approved:styles.waiting)}>{item.decisionRecorded?"تصمیم ثبت شده":"در انتظار بررسی"}</span></div><dl className={reviewStyles.facts}><div><dt>زمان ثبت</dt><dd>{new Date(item.createdAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</dd></div>
+ <div><dt>رتبه اعتباری</dt><dd><bdi>{item.grade.replace(/[0-9]/g,c=>"۰۱۲۳۴۵۶۷۸۹"[Number(c)])}</bdi></dd></div>
+ <div><dt>حداکثر مبلغ واجد شرایط</dt><dd>{digits.format(BigInt(item.maximumEligibleLoanRial))} ریال</dd></div></dl>
+ {item.decisionRecorded?<p>تصمیم ثبت شده؛ در انتظار بررسی سامانه</p>:<details className={reviewStyles.details}><summary>بررسی و ثبت تصمیم <span dir="ltr" aria-hidden="true">‹</span></summary><div className={reviewStyles.forms}>
+ {(["Approved","Declined"] as const).map(decision=><form key={decision} method="post" action={root+"/review/decision"} className={reviewStyles.form}>
  <h3>{decision==="Approved"?"تأیید درخواست":"رد درخواست"}</h3>
  <input type="hidden" name="approvalId" value={item.approvalId}/><input type="hidden" name="revision" value={item.revision}/>
  <input type="hidden" name="decision" value={decision}/>
- {decision==="Approved"&&<label className="block">مبلغ مصوب (ریال)<input required name="approvedLoanRial" inputMode="numeric" maxLength={16} className="block border rounded w-full"/></label>}
- <label className="block">شماره مرجع رسمی تصمیم بانک<input required name="decisionReference" maxLength={200} className="block border rounded w-full"/></label>
+ {decision==="Approved"&&<label className={reviewStyles.label}>مبلغ مصوب (ریال)<input required name="approvedLoanRial" inputMode="numeric" maxLength={16} className={reviewStyles.input}/></label>}
+ <label className={reviewStyles.label}>شماره مرجع رسمی تصمیم بانک<input required name="decisionReference" maxLength={200} className={reviewStyles.input}/></label>
  <p>اطلاعات هویتی و شماره حساب را وارد نکنید.</p>
  <label><input required name="confirmation" value="confirmed" type="checkbox"/> مسئولیت صحت این تصمیم را تأیید می‌کنم.</label>
- <button type="submit" className="block rounded bg-[#0d3835] text-white px-4 py-2">ثبت {decision==="Approved"?"تأیید":"رد"}</button>
- </form>)}</div>}
+ <button type="submit" className={decision==="Approved"?reviewStyles.approve:reviewStyles.decline}>ثبت {decision==="Approved"?"تأیید":"رد"}</button>
+ </form>)}</div></details>}
  </article>)}
- <nav className="flex gap-4" aria-label="صفحات">{page>1&&<a href={root+"/review?page="+(page-1)}>صفحه قبل</a>}<span>صفحه {digits.format(page)}</span>{data.hasMore&&<a href={root+"/review?page="+(page+1)}>صفحه بعد ←</a>}</nav>
- </main>;
+ <nav className={styles.pagination} aria-label="صفحات">{page>1&&<Link href={root+"/review?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {digits.format(page)}</span>{data.hasMore&&page<10000&&<Link href={root+"/review?page="+(page+1)}>صفحه بعد <span dir="ltr">‹</span></Link>}</nav>
+ </section></section>
+ <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
+ <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{identity.bankName}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
+ <nav className={shell.nav} aria-label="منوی بانک">{nav.map(([key,label,icon])=><Link key={key} href={root+"/"+key} data-bank-nav={key} aria-current={key==="review"?"page":undefined} className={shell.navItem+(key==="review"?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt=""/></Link>)}<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt=""/></a></nav>
+ </aside></main>;
 }
