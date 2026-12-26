@@ -122,6 +122,16 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         Assert.Equal(HttpStatusCode.Forbidden,(await m.PutAsync(grant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await a.PutAsync(grant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await a.PutAsync(grant,null)).StatusCode);
+        await using(var routes=enabled.Services.CreateAsyncScope())
+        {
+            var review=routes.ServiceProvider.GetRequiredService<EfBankManualReview>();
+            var db=routes.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
+            await using var tx=await db.Database.BeginTransactionAsync();
+            Assert.True(await review.CanReceiveAsync(bankKey,default));
+            Assert.False(await review.CanReceiveAsync(foreignKey,default));
+            Assert.False(await review.CanReceiveAsync(bankKey.ToUpperInvariant(),default));
+            await tx.RollbackAsync();
+        }
         Assert.Equal(HttpStatusCode.NotFound,(await wrong.GetAsync(queue)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,(await anon.GetAsync(queue)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync($"/api/v1/partners/banks/{foreign:D}/manual-review")).StatusCode);
