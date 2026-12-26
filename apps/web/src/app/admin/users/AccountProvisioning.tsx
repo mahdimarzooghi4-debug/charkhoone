@@ -29,8 +29,6 @@ export default async function AccountProvisioning({query}:{query:Query}) {
         <li>انتصاب و تعیین اختیارات</li>
       </ol> : null}
       <h3>وضعیت درخواست</h3><p role="status">{label}</p>
-      <p>شناسه درخواست: <bdi dir="ltr">{adminUserDigits(requested)}</bdi></p>
-      {record?.subject ? <p>شناسه حساب: <bdi dir="ltr">{adminUserDigits(record.subject)}</bdi></p>:null}
       {record?.state === "created" && record.mobileRegistered === true && record.mobileVerified === false ? <p>شماره موبایل ثبت شده ولی هنوز توسط صاحب حساب تأیید نشده است.</p>:null}
       {record?.state === "created" && record.passwordConfirmed === true ? <p>ثبت رمز شخصی توسط صاحب حساب تأیید شده است.</p>:null}
       {record?.state === "created" ? <p>{record.activationState === "activated" ? "فعال‌سازی حساب به معنای انتصاب یا اعطای اختیار نیست." : "حساب هنوز برای ورود فعال نشده و اختیارات مدیریتی اعطا نشده است."}</p>:null}

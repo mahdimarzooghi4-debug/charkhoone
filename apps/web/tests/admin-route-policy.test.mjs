@@ -491,7 +491,8 @@ test("admin account identifiers display Persian digits without changing canonica
   assert.match(directory, /encodeURIComponent\(user.id\)\}\/enabled/);
   assert.match(directory, /adminUserDigits\(name.text\)/);
   assert.match(directory, /profileName=\{staffRead \? null : user.profileName\}/);
-  assert.match(provisioning, /adminUserDigits\(requested\)/);
+  assert.doesNotMatch(provisioning, /adminUserDigits\((?:requested|record.subject)\)/);
+  assert.doesNotMatch(provisioning, /شناسه درخواست:|شناسه حساب:/);
   assert.match(provisioning, /name="id" value=\{requested\}/);
   assert.match(provisioning, /value=\{item.id\}/);
   assert.match(mobile, /value=\{adminUserDigits\(mobile\)\}/);

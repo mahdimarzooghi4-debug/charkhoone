@@ -108,7 +108,8 @@ test("built admin users page presents Persian digits and private credential poli
   assert(!html.includes("admin.fixture"));
   const follow=await fetch(base+"/admin/users?provisioningId="+provisioningId,{headers});
   assert.equal(follow.status,200);const followHtml=await follow.text();
-  assert(followHtml.includes("۲۳۴۵۶۷۸۹-۲۳۴۵-۴۳۴۵-۸۲۳۴-۲۳۴۵۶۷۸۹۰۱۲۳"));
+  assert(!followHtml.includes("۲۳۴۵۶۷۸۹-۲۳۴۵-۴۳۴۵-۸۲۳۴-۲۳۴۵۶۷۸۹۰۱۲۳"));
+  assert(!followHtml.includes("شناسه حساب:"));assert(!followHtml.includes("شناسه درخواست:"));
   assert(followHtml.includes("ثبت رمز شخصی توسط صاحب حساب تأیید شده است"));
   assert(followHtml.includes(`name="id" value="${provisioningId}"`));
   assert(followHtml.includes('name="action" value="activate"'));
