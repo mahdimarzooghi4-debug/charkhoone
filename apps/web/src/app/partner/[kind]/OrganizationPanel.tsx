@@ -30,7 +30,7 @@ function Frame({children,id,name,managerName,section}:{children:React.ReactNode;
 function Header({title,subtitle,name,managerName,children}:{title:string;subtitle:string;name:string;managerName?:string|null;children?:React.ReactNode}){
  return <header className={styles.header}>
   <div className={styles.headerCopy}><p className={styles.breadcrumb}>پنل سازمان / {title}</p><h1>{title}</h1><p>{subtitle}</p></div>
-  <div className={styles.headerAside}><div className={styles.headerIdentity}><strong>{managerName??faDisplay(name)}</strong><span>پنل سازمانی</span></div>{children}</div>
+  <div className={styles.headerAside}><div className={styles.headerIdentity}><strong>{managerName??faDisplay(name)}</strong><span>{managerName?"مدیر سازمان":"پنل سازمانی"}</span></div>{children}</div>
  </header>;
 }
 function Surface({title,children,action}:{title:string;children:React.ReactNode;action?:React.ReactNode}){
@@ -38,9 +38,6 @@ function Surface({title,children,action}:{title:string;children:React.ReactNode;
 }
 function EmptyState({title,icon,description}:{title:string;icon:SidebarIconName;description?:string}){
  return <div className={styles.emptyState} role="status"><span className={styles.emptyIcon} aria-hidden="true"><SidebarIcon name={icon}/></span><strong>{title}</strong>{description&&<p>{description}</p>}</div>;
-}
-function Metric({title,value,note,icon,primary=false}:{title:string;value:string;note:string;icon:SidebarIconName;primary?:boolean}){
- return <article className={styles.metric+(primary?" "+styles.metricPrimary:"")}><div className={styles.metricTop}><span>{title}</span><span className={styles.metricIcon} aria-hidden="true"><SidebarIcon name={icon}/></span></div><strong>{value}</strong><small>{note}</small></article>;
 }
 function Info({label,value}:{label:string;value:string}){
  return <div className={styles.info}><span>{label}</span><strong>{value}</strong></div>;
@@ -66,16 +63,11 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
    ['cases','پرونده‌ها','پیگیری وضعیت درخواست‌ها','cases'],
    ['payments','دریافت و پرداخت','مرور وضعیت سوابق مالی','payments'],
  ] as const;
- const metrics=<section className={styles.metrics} aria-label="خلاصه وضعیت سازمان">
-    <Metric title="طرح‌های قابل مشاهده" value={n(plans.length)} note={r.plans.hasMore?"در این صفحه؛ صفحات بیشتری وجود دارد":"در فهرست این صفحه"} icon="plans" primary/>
-    <Metric title="پرسنل سازمان" value="قابل مشاهده نیست" note="اطلاعات پرسنل هنوز در دسترس نیست." icon="personnel"/>
-    <Metric title="پرونده‌های سازمان" value="قابل مشاهده نیست" note="سوابق پرونده‌های این سازمان هنوز در دسترس نیست." icon="cases"/>
- </section>;
  const table=plans.length===0?<EmptyState title="در این صفحه طرح مجاز ثبت نشده است." icon="plans"/>:
  <div className={styles.tableWrap}><table className={styles.table} aria-label="طرح‌های بانکی منتشرشده سازمان">
    <colgroup><col className={styles.bankCol}/><col className={styles.titleCol}/><col className={styles.versionCol}/><col className={styles.termCol}/><col className={styles.termsCol}/></colgroup>
    <thead><tr><th scope="col">بانک</th><th scope="col">نام طرح</th><th scope="col">نسخه</th><th scope="col">مدت</th><th scope="col">شرایط سود</th></tr></thead>
-   <tbody>{plans.map(p=><tr key={p.id}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td></tr>)}</tbody>
+   <tbody>{plans.map((p,index)=><tr key={p.id} id={"organization-plan-"+(index+1)}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td></tr>)}</tbody>
  </table></div>;
  const emptyPages={
     personnel:{title:"پرسنل",subtitle:"معرفی و بررسی وضعیت پرسنل سازمان",heading:"فهرست پرسنل",icon:"personnel",empty:"اطلاعات پرسنل هنوز در دسترس نیست."},
@@ -85,15 +77,25 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
  return <Frame id={id} name={name} managerName={managerName} section={section}>
  {section==="overview"?<>
    <Header title="خانه" subtitle="خلاصه وضعیت و پیگیری عملیات سازمان" name={name} managerName={managerName}/>
-   {metrics}
-   <Surface title="آخرین وضعیت پرونده‌ها"><EmptyState title="سوابق پرونده‌های این سازمان هنوز در دسترس نیست." icon="cases"/></Surface>
-   <section aria-labelledby="org-quick-links"><h2 className={styles.sectionTitle} id="org-quick-links">مسیرهای پیگیری · دسترسی سریع</h2><div className={styles.quickGrid}>
-     {shortcuts.map(([route,title,note,icon])=><Link href={base+"/"+route} key={route} className={styles.quickCard} data-organization-quick={route}><span className={styles.quickIcon} aria-hidden="true"><SidebarIcon name={icon}/></span><span className={styles.quickCopy}><strong>{title}</strong><small>{note}</small></span><LeftArrow/></Link>)}
-   </div></section>
+   <section className={styles.hero} aria-label="خلاصه طرح‌های سازمان">
+      <div className={styles.heroContent}><span className={styles.eyebrow}>نمای کلی سازمان</span><h2>{managerName?<>خوش آمدید، {managerName}</>:<>به پنل {faDisplay(name)} خوش آمدید</>}</h2><p>طرح‌های بانکی قابل ارائه به سازمان را از اینجا بررسی کنید و شرایط هر طرح را ببینید.</p><Link className={styles.heroButton} href={base+"/bank-plans"}>مشاهده طرح‌های بانکی<LeftArrow/></Link></div>
+      <div className={styles.heroCount}><span className={styles.heroCountIcon}><SidebarIcon name="plans"/></span><strong>{n(plans.length)}</strong><span>طرح قابل مشاهده در این صفحه</span>{r.plans.hasMore&&<small>طرح‌های بیشتری در صفحات بعدی وجود دارد</small>}</div>
+   </section>
+   <div className={styles.workGrid}>
+     <section className={styles.surface}><div className={styles.sectionHeading}><div><span className={styles.sectionKicker}>طرح‌ها و تسهیلات</span><h2>طرح‌های بانکی سازمان</h2></div><Link className={styles.textLink} href={base+"/bank-plans"}>مشاهده همه <LeftArrow/></Link></div>
+       {plans.length>0?<div className={styles.planList} role="list" aria-label="طرح‌های قابل مشاهده">
+         {plans.slice(0,4).map((p,index)=><article role="listitem" key={p.id} className={styles.planItem}><span className={styles.planGlyph}><SidebarIcon name="plans"/></span><div className={styles.planCopy}><strong>{faDisplay(p.title)}</strong><span>{faDisplay(p.bankName)} · {n(p.termMonths)} ماه</span></div><span className={styles.versionPill}>نسخه {planVersionDisplay(p.version)}</span><Link className={styles.planAction} href={base+"/bank-plans#organization-plan-"+(index+1)} aria-label={"مشاهده "+faDisplay(p.title)}><LeftArrow/></Link></article>)}
+       </div>:<EmptyState title="در این صفحه طرح مجاز ثبت نشده است." icon="plans" description="طرح‌های قابل مشاهده در این بخش قرار می‌گیرند."/>}
+     </section>
+     <section className={styles.surface} aria-labelledby="org-quick-links"><div className={styles.sectionHeading}><div><span className={styles.sectionKicker}>دسترسی سریع</span><h2 id="org-quick-links">مسیرهای پیگیری</h2></div></div><div className={styles.actionList}>
+       {shortcuts.map(([route,title,note,icon])=><Link href={base+"/"+route} key={route} className={styles.actionRow} data-organization-quick={route}><span className={styles.quickIcon} aria-hidden="true"><SidebarIcon name={icon}/></span><span className={styles.quickCopy}><strong>{title}</strong><small>{note}</small></span><LeftArrow/></Link>)}
+     </div></section>
+   </div>
+   <Surface title="آخرین وضعیت پرونده‌ها"><div className={styles.statusList}><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="cases"/></span><div><strong>پرونده‌های سازمان</strong><small>سوابق پرونده‌های این سازمان هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="personnel"/></span><div><strong>پرسنل سازمان</strong><small>اطلاعات پرسنل هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div></div></Surface>
  </>:
  section==="bank-plans"?<>
    <Header title="طرح‌های بانکی" subtitle="طرح‌های منتشرشده و مجاز همین سازمان" name={name} managerName={managerName}/>
-   <div className={styles.planMetrics}><Metric title="طرح‌های این صفحه" value={n(plans.length)} note={r.plans.hasMore?"صفحات بیشتری وجود دارد":"فهرست طرح‌های مجاز"} icon="plans" primary/></div>
+   <div className={styles.plansToolbar}><div><span className={styles.sectionKicker}>طرح‌های منتشرشده</span><strong>{n(plans.length)} طرح در این صفحه</strong></div><span className={styles.statusPositive}>قابل مشاهده</span></div>
    <Surface title="طرح‌های بانک برای سازمان">{table}
      <nav className={styles.pagination} aria-label="صفحه‌بندی طرح‌ها">{page>1&&<Link href={base+"/bank-plans?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{r.plans.hasMore&&page<10000&&<Link href={base+"/bank-plans?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
    </Surface>
@@ -102,7 +104,7 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
    <Header title="تنظیمات" subtitle="مشخصات و دسترسی‌های سازمان" name={name} managerName={managerName}/>
    <div className={styles.settingsGrid}>
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={faDisplay(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
-     <Surface title="دسترسی‌ها"><Info label="مشاهده طرح‌های مجاز" value="مجاز"/><Info label="پرسنل و پرونده‌ها" value="قابل مشاهده نیست"/><Info label="سوابق مالی" value="قابل مشاهده نیست"/></Surface>
+     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>پرسنل و پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>سوابق مالی</span><span className={styles.statusNeutral}>در دسترس نیست</span></div></Surface>
    </div>
    {process.env.CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED==="true"&&<Surface title="مدیریت کارکنان"><p className={styles.note}>برای معرفی کارکنان، اختیار مستقل مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></Surface>}
  </>:
