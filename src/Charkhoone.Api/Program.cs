@@ -83,6 +83,7 @@ builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerManagerNo
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffNominations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfPartnerStaffDelegations>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfBankReadSummary>();
+builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfBankPlanAuthoring>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfInternalStaffRegistry>();
 builder.Services.AddScoped<Charkhoone.Infrastructure.Partners.EfCentralAccountProvisioning>();
 builder.Services.AddScoped<Charkhoone.Api.Identity.ScopedStaffPhoneEvidence>();
@@ -193,6 +194,7 @@ api.MapPartnerStaffNominationEndpoints();
 api.MapOrganizationPanelEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapBankReadSummaryEndpoints();
+api.MapBankPlanAuthoringEndpoints();
 api.MapInternalStaffRegistryEndpoints();
 api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();
