@@ -1,3 +1,4 @@
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
 import { formatPartnerCode } from "@/lib/adminPartnerDirectory";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
@@ -29,16 +30,16 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
     try{return {userId:row.userId,grant:await readBrokerageAgreementGrant(partner,row.userId),error:false};}catch(e){return {userId:row.userId,grant:null,error:!(e instanceof PilotApiError&&e.status===404)};}
   }));
   return <section className="admin-users admin-users--staff-management" dir="rtl">
-    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"} · شناسه همکار: <bdi>{formatPartnerCode(data?.partner.partnerCode,"brokerages")}</bdi></p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(data?.partner.partnerCode,"brokerages"))}</bdi></p></div><Link href="/admin/partners?kind=brokerages">بازگشت</Link></header>
     {first(q.result)==="saved"?<p role="status">درخواست توسط سرویس تأیید شد؛ مجوز اولیه به معنی فعال‌سازی نیست.</p>:null}
     {first(q.result)==="error"?<p role="alert">درخواست تأیید نشد.</p>:null}
     {data?<><section className="admin-users__create"><h2>وضعیت مجموعه</h2><p>{data.partner.isActive?"فعال":"غیرفعال"}</p>
       <p>فعال‌سازی اولیه: {data.activationState==="pending"?"در انتظار تأیید مدیر":data.activationState==="consumed"?"انجام‌شده":data.activationState==="cancelled"?"لغوشده":"ثبت نشده"}</p>
-      {data.partner.isActive||data.activationState==="pending"?form("suspend","تعلیق کارگزاری"):null}{data.activationState==="pending"&&process.env.CHARKHOONE_BROKERAGE_ACTIVATION_WEB_ENABLED==="true"&&<p>مسیر فعال‌سازی برای مدیر معرفی‌شده: <bdi>{`https://char-khoone.ir/partner/brokerage/${partner}/activate`}</bdi></p>}</section>
+      {data.partner.isActive||data.activationState==="pending"?form("suspend","تعلیق کارگزاری"):null}{data.activationState==="pending"&&process.env.CHARKHOONE_BROKERAGE_ACTIVATION_WEB_ENABLED==="true"&&<p>مسیر فعال‌سازی برای مدیر معرفی‌شده: <Link href={`/partner/brokerage/${partner}/activate`}>صفحه فعال‌سازی</Link></p>}</section>
       {account?<AccountPicker selection={account} target="brokerage" kind="brokerages" partner={partner}/>:null}
       {account?.userId?<section className="admin-users__create"><h2>معرفی حساب انتخاب‌شده</h2>{!data.partner.isActive?form("prepare-manager","آماده‌سازی مدیر اولیه",account.userId):null}{account.scopedId===undefined?form("preclear","معرفی کارمند بدون فعال‌سازی",account.userId):null}</section>:null}
       <section className="admin-users__create"><h2>عضویت‌های ثبت‌شده</h2><div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کاربر</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
-      {data.items.map(row=>{const check=checks.find(x=>x?.userId===row.userId);const permission=agreementGrants.find(x=>x?.userId===row.userId);return <tr key={row.userId}><td>{row.name||"—"}<small dir="ltr">{row.userId}</small></td><td>{row.role==="manager"?"مدیر":row.role==="viewer"?"مشاهده":row.role==="operations"?"عملیات":"بدون نقش"}</td><td>{row.isActive?"فعال":"غیرفعال"}</td><td>
+      {data.items.map(row=>{const check=checks.find(x=>x?.userId===row.userId);const permission=agreementGrants.find(x=>x?.userId===row.userId);return <tr key={row.userId}><td>{adminUserDigits(row.name||"نام ثبت‌شده در دسترس نیست")}</td><td>{row.role==="manager"?"مدیر":row.role==="viewer"?"مشاهده":row.role==="operations"?"عملیات":"بدون نقش"}</td><td>{row.isActive?"فعال":"غیرفعال"}</td><td>
         {row.role==="manager"?<>{check?<p>حساب: {check.account==="enabled"?"فعال":check.account==="disabled"?"غیرفعال":check.account==="missing"?"یافت نشد":"نامشخص"}؛ نقش: {check.role==="assigned"?"ثبت‌شده":check.role==="not_assigned"?"ثبت نشده":"نامشخص"}</p>:null}
         {check?.account==="enabled"&&check.role==="assigned"&&!data.activationState?form("authorize","صدور مجوز اولیه",row.userId):null}
         {row.isActive||(data.activationState==="pending"&&data.activationUserId===row.userId)?form("revoke","لغو دسترسی مدیر",row.userId):null}{permission?(permission.error?<p>وضعیت مجوز توافق‌ها در دسترس نیست.</p>:permission.grant?.revokedAtUtc?<p>مجوز مشاهده توافق‌ها لغو شده است.</p>:permission.grant?form("agreement-revoke","لغو مشاهده توافق‌های مالی",row.userId):form("agreement-grant","اعطای مشاهده توافق‌های مالی",row.userId)):null}</>:null}</td></tr>;})}

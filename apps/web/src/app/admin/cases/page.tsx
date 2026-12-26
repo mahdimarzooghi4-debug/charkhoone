@@ -189,7 +189,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
               <span role="columnheader">وضعیت مالی</span>
               <span role="columnheader">وضعیت قرارداد</span>
               <span role="columnheader">وضعیت پرونده</span>
-              <span role="columnheader">شناسه متقاضی و پرونده</span>
+              <span role="columnheader">متقاضی و پرونده</span>
             </div>
 
             {items.map((item) => (
@@ -233,8 +233,8 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
                 </span>
                 <span role="cell"><span title={item.applicationStatus} className={`admin-cases__badge admin-cases__badge--${statusTone(item.applicationStatus)}`}>{formatStatus(item.applicationStatus)}</span></span>
                 <span role="cell" className="admin-cases__identifiers">
-                  <bdi title={item.applicantUserId}>{item.applicantUserId}</bdi>
-                  <small>پرونده: <bdi title={item.creditApplicationId}>{item.creditApplicationId}</bdi></small>
+                  <span>متقاضی پرونده</span>
+                  <small>نام متقاضی در این پاسخ در دسترس نیست</small>
                 </span>
               </div>
             ))}

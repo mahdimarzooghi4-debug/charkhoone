@@ -227,7 +227,7 @@ jobs:
       - name: Verify exact scoped admin route policy
         run: node --experimental-strip-types --test tests/admin-route-policy.test.mjs
       - name: Verify customer gateway token and bootstrap outcomes
-        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs tests/customer-report-export.test.mjs tests/customer-national-id-profile.test.mjs tests/partner-staff-nomination.test.mjs tests/bank-read-summary.test.mjs tests/bank-ingress-auth.test.mjs tests/bank-admin-grant.test.mjs tests/brokerage-portal.test.mjs tests/organization-overview.test.mjs
+        run: node --experimental-strip-types --test tests/customer-bootstrap-policy.test.mjs tests/customer-home-model.test.mjs tests/customer-financing-estimate.test.mjs tests/customer-report-export.test.mjs tests/customer-national-id-profile.test.mjs tests/partner-staff-nomination.test.mjs tests/bank-read-summary.test.mjs tests/bank-ingress-auth.test.mjs tests/bank-admin-grant.test.mjs tests/brokerage-portal.test.mjs tests/organization-overview.test.mjs tests/bank-operational-grant-policy.test.mjs
       - name: Build
         run: npm run build
       - name: Verify built Next customer home session outcomes

@@ -72,13 +72,27 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
     error = caught;
   }
 
+  const workflowOpen = Boolean(firstValue(query.category) || firstValue(query.provisioningId));
+  const accountWorkflow = !staffRead ? <div id="define-account" className="admin-product__account-workflow">{!staffRead ? <section className="admin-users__create admin-users__protocol" aria-labelledby="create-user-heading">
+        <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
+        <p>مالک و مستأجر با شماره موبایل و کد تأیید خود ثبت‌نام می‌کنند. از این پنل فقط حساب کارکنان داخلی و مدیران بانک‌ها، سازمان‌ها و کارگزاری‌های ثبت‌شده تعریف می‌شود.</p>
+        <p>صاحب حساب پس از احراز هویت اولیه، اطلاعات ورود شخصی خود را تعیین می‌کند؛ این اطلاعات در اختیار مدیر سامانه نیست.</p>
+        <div className="admin-users__protocol-links">
+          <Link href="/admin/users/internal-staff">انتصاب و اختیارات کارمند موجود</Link>
+          <Link href="/admin/partners?kind=banks">مدیریت بانک‌ها</Link>
+          <Link href="/admin/partners?kind=organizations">مدیریت سازمان‌ها</Link>
+          <Link href="/admin/partners?kind=brokerages">مدیریت کارگزاری‌ها</Link>
+        </div>
+      </section> : null}
+      {!staffRead && (provisioningEnabled() ? <AccountProvisioning query={query}/> : <section className="admin-users__state"><strong>تعریف حساب جدید</strong><p>این قابلیت هنوز فعال نیست.</p></section>)}</div> : null;
+
   return (
     <section className="admin-users admin-users--central-directory" data-name="Admin / Users">
       <header className="admin-users__header">
         <div className="admin-users__heading">
-          <h1>مدیریت کاربران</h1>
+          <div className="admin-product__breadcrumb">مدیریت چارخونه <i aria-hidden="true">‹</i> کاربران</div><h1>مدیریت کاربران</h1>
           <p>مدیریت حساب‌ها، کارکنان و مدیران</p>
-        </div>
+        </div>{!staffRead && provisioningEnabled() ? <a href="#define-account" className="admin-product__primary">تعریف حساب جدید <span aria-hidden="true">＋</span></a> : null}
       </header>
       {!staffRead ? <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان">
         <Link href="/admin/users" aria-current="page">حساب‌های کاربران</Link>
@@ -95,20 +109,9 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         </p>
       ) : null}
 
-      {!staffRead ? <section className="admin-users__create admin-users__protocol" aria-labelledby="create-user-heading">
-        <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
-        <p>مالک و مستأجر با شماره موبایل و کد تأیید خود ثبت‌نام می‌کنند. از این پنل فقط حساب کارکنان داخلی و مدیران بانک‌ها، سازمان‌ها و کارگزاری‌های ثبت‌شده تعریف می‌شود.</p>
-        <p>مدیران بانک، سازمان و کارگزاری پس از احراز هویت اولیه و فعال‌سازی، با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی. مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند.</p>
-        <div className="admin-users__protocol-links">
-          <Link href="/admin/users/internal-staff">انتصاب و اختیارات کارمند موجود</Link>
-          <Link href="/admin/partners?kind=banks">مدیریت بانک‌ها</Link>
-          <Link href="/admin/partners?kind=organizations">مدیریت سازمان‌ها</Link>
-          <Link href="/admin/partners?kind=brokerages">مدیریت کارگزاری‌ها</Link>
-        </div>
-      </section> : null}
-      {!staffRead && (provisioningEnabled() ? <AccountProvisioning query={query}/> : <section className="admin-users__state"><strong>تعریف حساب جدید</strong><p>این قابلیت هنوز فعال نیست.</p></section>)}
+      {workflowOpen ? accountWorkflow : null}
 
-      <h2 className="admin-users__section-title">فهرست کاربران</h2>
+      <section className="admin-product__directory"><div className="admin-product__directory-heading"><h2 className="admin-users__section-title">فهرست کاربران</h2><p>حساب‌های ثبت‌شده و وضعیت دسترسی</p></div>
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">
         <label htmlFor="user-search">جست‌وجو در کاربران</label>
         <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="نام کاربری، نام هویتی یا ایمیل" />
@@ -182,6 +185,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
           </footer>
         </>
       ) : null}
+      </section>
+      {!workflowOpen ? accountWorkflow : null}
     </section>
   );
 }

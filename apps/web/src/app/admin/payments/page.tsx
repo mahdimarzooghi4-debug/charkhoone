@@ -21,8 +21,8 @@ function toFaDigits(value: string) {
     .replaceAll(".", "٫");
 }
 
-function formatPaymentId(value: string) {
-  return value;
+function formatPaymentId(_value: string) {
+  return "جزئیات پرداخت";
 }
 
 function firstValue(value: string | string[] | undefined) {
@@ -195,7 +195,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
               <span role="columnheader">وضعیت</span>
               <span role="columnheader">مبلغ (ریال)</span>
               <span role="columnheader">نوع پرداخت / ماه قرارداد</span>
-              <span role="columnheader">شناسه پرداخت</span>
+              <span role="columnheader">دستور پرداخت</span>
             </div>
 
             {items.map((item) => (
@@ -239,7 +239,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                 <span role="cell">
                   {formatPaymentKind(item.kind)} • ماه {item.contractMonthNumber.toLocaleString("fa-IR")}
                 </span>
-                <strong role="cell" title={item.paymentInstructionId}>
+                <strong role="cell">
                   {!staffRead && !previewMode ? <Link className="admin-payments__identifier admin-payments__payment-link" href={`/admin/payments/${item.paymentInstructionId}`}><bdi>{formatPaymentId(item.paymentInstructionId)}</bdi></Link> : <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>}
                 </strong>
               </div>

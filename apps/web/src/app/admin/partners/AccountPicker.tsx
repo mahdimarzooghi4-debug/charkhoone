@@ -1,3 +1,4 @@
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
 import { getPlatformUsers, pilotApiRequest, type PlatformUserListResponse } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
@@ -23,17 +24,17 @@ export async function readAccountSelection(rawSearch:string|undefined,rawSubject
 export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people"|"internal";kind:string;partner:string}) {
   const path=target==="internal"?"/admin/users/internal-staff":target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";
   if(selection.scopedId!==undefined)return <section className="admin-users__create"><h2>حساب همین درخواست</h2>
-    {selection.userId?<p>هویت داخلی و مجموعه تأیید شد: <bdi>{selection.userId}</bdi></p>:<p role="alert">هویت فعال یا محدوده درخواست تأیید نشد. معرفی مجاز نیست.</p>}
+    {selection.userId?<p>هویت حساب و مجموعه تأیید شد.</p>:<p role="alert">هویت فعال یا محدوده درخواست تأیید نشد. معرفی مجاز نیست.</p>}
     <Link href={"/admin/users?provisioningId="+encodeURIComponent(selection.scopedId)}>بازگشت به درخواست ساخت حساب</Link>
   </section>;
   const href=(page:number,subject?:string)=>path+"?"+new URLSearchParams({kind,partner,search:selection.search,accountPage:String(page),...(subject?{subject}:{})});
   return <section className="admin-users__create"><h2>انتخاب کاربر از حساب‌های واقعی</h2>
     <form action={path} method="get" className="admin-users__search-form"><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><label>جست‌وجوی حساب<input name="search" defaultValue={selection.search} maxLength={120}/></label><button type="submit">جست‌وجو</button></form>
-    {selection.accounts?<><div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>نام کاربری</th><th>نام</th><th>وضعیت</th><th>انتخاب</th></tr></thead><tbody>{selection.accounts.items.map(u=><tr key={u.id}><td>{u.username}</td><td>{[u.firstName,u.lastName].filter(Boolean).join(" ")||"—"}</td><td>{u.enabled?"فعال":"غیرفعال"}</td><td>{u.enabled&&isUuid(u.id)?<Link href={href(selection.page,u.id)}>انتخاب</Link>:null}</td></tr>)}</tbody></table></div>
+    {selection.accounts?<><div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>نام کاربری</th><th>نام</th><th>وضعیت</th><th>انتخاب</th></tr></thead><tbody>{selection.accounts.items.map(u=><tr key={u.id}><td>{adminUserDigits(u.username)}</td><td>{adminUserDigits([u.firstName,u.lastName].filter(Boolean).join(" ")||"نام ثبت‌شده در دسترس نیست")}</td><td>{u.enabled?"فعال":"غیرفعال"}</td><td>{u.enabled&&isUuid(u.id)?<Link href={href(selection.page,u.id)}>انتخاب</Link>:null}</td></tr>)}</tbody></table></div>
     {selection.accounts.items.length===0?<p>حسابی یافت نشد.</p>:null}
     {selection.page>1?<Link href={href(selection.page-1)}>صفحه قبل</Link>:null} {selection.accounts.hasMore&&selection.page<10000?<Link href={href(selection.page+1)}>صفحه بعد</Link>:null}
     </>:<p role="alert">فهرست حساب‌ها در دسترس نیست.</p>}
-    {selection.selected?<><p>حساب انتخاب‌شده: {selection.selected.username}</p>{selection.userId?<p>شناسه داخلی تأیید شد.</p>:<><p>اتصال هویت تأیید نشد. در صورت مجاز بودن، اتصال را صریحاً درخواست کنید.</p>
+    {selection.selected?<><p>حساب انتخاب‌شده: {adminUserDigits(selection.selected.username)}</p>{selection.userId?<p>اتصال حساب تأیید شد.</p>:<><p>اتصال هویت تأیید نشد. در صورت مجاز بودن، اتصال را صریحاً درخواست کنید.</p>
       <form method="post" action="/admin/api/partners/bind-account"><input type="hidden" name="target" value={target}/><input type="hidden" name="kind" value={kind}/><input type="hidden" name="partner" value={partner}/><input type="hidden" name="subject" value={selection.selected.id}/><input type="hidden" name="search" value={selection.search}/><input type="hidden" name="accountPage" value={selection.page}/><button type="submit">اتصال هویت داخلی</button></form></>}</>:null}
   </section>;
 }

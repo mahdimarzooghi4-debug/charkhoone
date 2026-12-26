@@ -404,7 +404,7 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         db.Users.AddRange(
             new UserRow { Id = actor, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
             new UserRow { Id = manager, OidcSubject = managerSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
-            new UserRow { Id = staff, OidcSubject = $"staff-{staff:D}", CreatedAtUtc = DateTimeOffset.UtcNow });
+            new UserRow { Id = staff, OidcSubject = $"staff-{staff:D}", PreferredName = "مریم احمدی", CreatedAtUtc = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -441,6 +441,13 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(bankManager, new { userId = manager })).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync(orgManager, new { userId = manager })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank + "/workspace")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(bank + "/workspace")).StatusCode);
+        using var disabled = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("CentralPartnerDirectory:DelegatedStaffRuntimeEnabled", "false"));
+        using var disabledClient = disabled.CreateClient();
+        disabledClient.DefaultRequestHeaders.Add("X-Test-Subject", managerSubject);
+        Assert.Equal(HttpStatusCode.NotFound, (await disabledClient.GetAsync(bank + "/workspace")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(bank)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await delegated.PutAsJsonAsync(grant, permissions)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(grant, new { canList = true })).StatusCode);
@@ -455,12 +462,29 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.Created, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = staff })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.PostAsync($"{bank}/{staffNomination:D}/cancel", null)).StatusCode);
         Assert.Equal(staff, Assert.Single((await delegated.GetFromJsonAsync<StaffPage>(bank))!.Items).UserId);
+        using var workspace = System.Text.Json.JsonDocument.Parse(await delegated.GetStringAsync(bank + "/workspace"));
+        var scoped = workspace.RootElement;
+        Assert.True(scoped.GetProperty("canList").GetBoolean());
+        Assert.True(scoped.GetProperty("canNominate").GetBoolean());
+        Assert.False(scoped.GetProperty("canCancel").GetBoolean());
+        Assert.False(scoped.GetProperty("nominationCandidatesAvailable").GetBoolean());
+        var named = Assert.Single(scoped.GetProperty("items").EnumerateArray());
+        Assert.Equal("مریم احمدی", named.GetProperty("displayName").GetString());
+        Assert.False(named.TryGetProperty("userId", out _));
+        Assert.False(named.TryGetProperty("subject", out _));
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org + "/workspace")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(StaffPath("banks", other) + "/workspace")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(orgGrant, new { canList = true, canNominate = false, canCancel = false })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(org)).StatusCode);
+        using var orgWorkspace = System.Text.Json.JsonDocument.Parse(await delegated.GetStringAsync(org + "/workspace"));
+        Assert.True(orgWorkspace.RootElement.GetProperty("canList").GetBoolean());
+        Assert.False(orgWorkspace.RootElement.GetProperty("canNominate").GetBoolean());
+        Assert.Empty(orgWorkspace.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.PutAsJsonAsync($"{org}/{staffNomination:D}", new { userId = staff })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank + "/workspace")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permissions)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(org)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{orgManager}/cancel", null)).StatusCode);

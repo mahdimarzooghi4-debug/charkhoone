@@ -1,3 +1,4 @@
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getPilotPayment, isAdminPreviewMode, PilotApiError, type PilotPaymentQueueItem } from "@/lib/pilotOperations";
@@ -65,8 +66,8 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
       return <section className="admin-payment-detail"><header className="admin-payment-detail__header"><Link href="/admin/payments">بازگشت به پرداخت‌ها</Link><h1>جزئیات پرداخت</h1></header><section className="admin-payment-detail__panel" role="alert">اطلاعات تراکنش در دسترس نیست؛ دوباره تلاش کنید.</section></section>;
     }
     const rows = [
-      ["شناسه پرداخت",data.paymentInstructionId], ["شناسه تعهد ماهانه",data.monthlyObligationId],
-      ["شناسه قرارداد",data.contractId], ["ذی‌نفع ثبت‌شده",data.beneficiaryId],
+      ["دستور پرداخت",data.paymentInstructionId ? "ثبت‌شده" : null], ["تعهد ماهانه",data.monthlyObligationId ? "ثبت‌شده" : null],
+      ["قرارداد",data.contractId ? "ثبت‌شده" : null], ["ذی‌نفع ثبت‌شده",data.beneficiaryId ? "ثبت‌شده" : null],
       ["ارائه‌دهنده",data.provider], ["شناسه تراکنش خارجی",data.externalTransactionId],
       ["شناسه پیگیری خارجی",data.externalReference], ["کد نتیجه بررسی",data.reasonCode],
     ];
@@ -81,7 +82,7 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
           <article><span>نتیجه بررسی تراکنش خارجی</span><strong>{data.externalTransactionStatus ? formatPaymentStatus(data.externalTransactionStatus) : "ثبت نشده"}</strong><small>مستقل از وضعیت دستور پرداخت</small></article>
         </div></section>
       <section className="admin-payment-detail__panel admin-payment-detail__detail-panel"><h2>اطلاعات و شواهد ثبت‌شده</h2><div className="admin-payment-detail__detail-list">
-        {rows.map(([label,value])=><div key={label} className="admin-payment-detail__detail-row"><div><span>{label}</span><strong><bdi>{value || "ثبت نشده"}</bdi></strong></div></div>)}
+        {rows.map(([label,value])=><div key={label} className="admin-payment-detail__detail-row"><div><span>{label}</span><strong><bdi>{value ? /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? "ثبت‌شده" : adminUserDigits(value) : "ثبت نشده"}</bdi></strong></div></div>)}
         <div className="admin-payment-detail__detail-row"><div><span>سررسید</span><strong>{formatDate(data.dueAtUtc)}</strong></div></div>
       </div></section>
       <section className="admin-payment-detail__management"><div className="admin-payment-detail__actions">

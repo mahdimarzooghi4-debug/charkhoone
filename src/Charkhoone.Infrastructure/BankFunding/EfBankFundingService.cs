@@ -5,6 +5,7 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence.Models;
+using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.BankFunding;
@@ -12,7 +13,9 @@ namespace Charkhoone.Infrastructure.BankFunding;
 public sealed class EfBankFundingService(
     CharkhooneDbContext dbContext,
     IExternalBankApprovalAdapter bankAdapter,
-    IExternalFundAdapter fundAdapter) : IBankFundingService
+    IExternalFundAdapter fundAdapter,
+    EfBankManualReview? manualReview = null,
+    BankApprovalAdapterSelection? bankSelection = null) : IBankFundingService
 {
     private const string AggregateType = "CreditApplication";
 
@@ -37,6 +40,7 @@ public sealed class EfBankFundingService(
         LeaseContractRow contract;
         BankLoanPlanVersionRow plan;
         BankApprovalRow approval;
+        IExternalBankApprovalAdapter selectedBankAdapter;
         FundingAllocationRow? allocation;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
@@ -121,17 +125,28 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, allocation, null));
             }
 
+            selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
             var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
             if(intake is not null)
             {
                 var trustedTerms=await dbContext.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,cancellationToken);
                 if(intake.UserId!=applicantUserId || trustedTerms is null || intake.BankConsentRevision is null ||
                     intake.BankConsentRevision!=CustomerIntakeSummary.BankRevision(intake,application,eligibility,trustedTerms,plan) ||
-                    bankAdapter.Provider=="unconfigured")
+                    selectedBankAdapter.Provider=="unconfigured")
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
                 }
+            }
+
+            // Manual review cannot globally admit another bank or an intake that
+            // lacks explicit customer consent. Lock order is application -> bank.
+            var manual = selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
+            if (manual && allocation is null && (intake is null || manualReview is null ||
+                !await manualReview.CanReceiveAsync(plan.BankId, cancellationToken)))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState, ToView(application, contract, allocation, null));
             }
 
             approval = await dbContext.BankApprovals
@@ -140,13 +155,22 @@ public sealed class EfBankFundingService(
                 {
                     Id = Guid.NewGuid(),
                     CreditApplicationId = applicationId,
-                    Provider = bankAdapter.Provider,
+                    Provider = selectedBankAdapter.Provider,
                     Status = BankApprovalDecisionStatus.Indeterminate.ToString(),
                     MaximumEligibleLoanRial = eligibility.MaximumEligibleLoanRial!.Value,
                     IdempotencyKey = $"bank-approval:{applicationId:D}:v1",
                     CreatedAtUtc = occurredAtUtc,
                     UpdatedAtUtc = occurredAtUtc,
                 };
+
+            // Do not switch an already-started bank approval between provider
+            // modes. A committed allocation remains governed by the existing fund flow.
+            if (allocation is null && dbContext.Entry(approval).State != EntityState.Detached &&
+                (manual != (approval.Provider == EfBankManualReview.ProviderName)))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict, ToView(application, contract, allocation, null));
+            }
 
             if (dbContext.Entry(approval).State != EntityState.Detached
                 && approval.MaximumEligibleLoanRial != eligibility.MaximumEligibleLoanRial!.Value)
@@ -213,7 +237,7 @@ public sealed class EfBankFundingService(
 
         if (allocation is null)
         {
-            var response = await bankAdapter.CheckAsync(
+            var response = await selectedBankAdapter.CheckAsync(
                 new BankApprovalRequest(
                     approval.Id,
                     applicationId,
@@ -231,6 +255,7 @@ public sealed class EfBankFundingService(
                 contract.Id,
                 plan,
                 eligibility,
+                selectedBankAdapter,
                 response,
                 occurredAtUtc,
                 cancellationToken);
@@ -261,6 +286,7 @@ public sealed class EfBankFundingService(
         Guid contractId,
         BankLoanPlanVersionRow plan,
         CreditEligibilityAssessmentRow eligibility,
+        IExternalBankApprovalAdapter bankAdapter,
         BankApprovalResponse response,
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken)
@@ -282,6 +308,32 @@ public sealed class EfBankFundingService(
             return new ProcessBankFundingResult(
                 ProcessBankFundingOutcome.InvalidState,
                 ToView(application, contract, null, null));
+        }
+
+        // A mapping change while a response is in flight cannot cross provider boundaries.
+        if (bankSelection is not null &&
+            (bankSelection.ForBank(plan.BankId).Provider==EfBankManualReview.ProviderName)!=(bankAdapter.Provider==EfBankManualReview.ProviderName))
+            return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict,ToView(application,contract,null,null));
+
+        if (bankAdapter.Provider == EfBankManualReview.ProviderName)
+        {
+            // Revalidate the exact immutable decision under the application lock.
+            // A revocation or changed consent cannot race a trusted manual result.
+            if (manualReview is null)
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState, ToView(application, contract, null, null));
+            var current = await manualReview.CurrentResponseAsync(new BankApprovalRequest(
+                approvalId, applicationId, applicantUserId, plan.PlanId, plan.Version, plan.BankId,
+                eligibility.MaximumEligibleLoanRial!.Value), cancellationToken);
+            if (response != current)
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict, ToView(application, contract, null, null));
+            if (current.Status == BankApprovalDecisionStatus.Indeterminate)
+            {
+                // A manual queue waiting for human review is not a provider error.
+                // Keep BankApprovalPending and the durable approval row; no fake
+                // financial result, attempt, audit, transition or post is written.
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.BankApprovalIndeterminate,
+                    ToView(application, contract, null, null));
+            }
         }
 
         approval.Provider = string.IsNullOrWhiteSpace(response.Provider)

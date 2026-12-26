@@ -1,0 +1,143 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Domain.Finance;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Charkhoone.Api.IntegrationTests;
+
+public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory factory) : IClassFixture<CharkhooneApiFactory>
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExactActivatedManagerAndIndependentCapabilityPublishVersionWithoutSecondApproval(bool knownLender)
+    {
+        await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);
+        var host=isolated.Factory;
+        await host.MigrateAsync();
+        var adminId=Guid.NewGuid();var managerId=Guid.NewGuid();var rolelessId=Guid.NewGuid();
+        var partner=Guid.NewGuid();var foreign=Guid.NewGuid();var nomination=Guid.NewGuid();
+        var bankId=knownLender?$"fixture-{partner:D}":$"central-directory:{partner:D}"; var foreignKey=bankId.ToUpperInvariant();
+        var adminSubject=$"plan-admin-{adminId:D}";var managerSubject=managerId.ToString("D");var rolelessSubject=rolelessId.ToString("D");
+        var now=DateTimeOffset.UtcNow;
+        await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options);
+        db.Users.AddRange(new[]{(adminId,adminSubject),(managerId,managerSubject),(rolelessId,rolelessSubject)}
+            .Select(u=>new UserRow{Id=u.Item1,OidcSubject=u.Item2,CreatedAtUtc=now}));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES
+            ({partner},{bankId},'Authorized fixture bank'),({foreign},{foreignKey},'Foreign fixture bank')
+            """);
+        var hash=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO central_account_provisioning
+            ("Id","Category","BankId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject",
+            "RequestedAtUtc","CompletedAtUtc","ActivationState","ActivationActorId","ActivationRequestedAtUtc","ActivationCompletedAtUtc")
+            VALUES({Guid.NewGuid()},'bank-manager',{partner},{adminId},{hash},{hash},'09123334456','created',{managerId},
+            {now},{now},'activated',{adminId},{now},{now})
+            """);
+        BankLoanPlanVersionRow Published(string bank,string title)=>new(){Id=Guid.NewGuid(),PlanId=Guid.NewGuid(),
+            Version="v1",BankId=bank,Title=title,InterestTerms="Existing terms",Scope=BankLoanPlanScope.Public,
+            Status=BankLoanPlanStatus.Published,TermMonths=12,CreatedAtUtc=now};
+        var source=Published(bankId,"Existing bank plan");var foreignSource=Published(foreignKey,"Foreign plan");
+        if(knownLender)db.BankLoanPlanVersions.Add(source);db.BankLoanPlanVersions.Add(foreignSource);await db.SaveChangesAsync();
+        using var enabled=host.WithWebHostBuilder(builder=>{
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
+            builder.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled","true");
+            builder.UseSetting("BankReadSummary:GrantAdministrationEnabled","true");
+            builder.UseSetting("BankReadSummary:RuntimeEnabled","true");
+            builder.UseSetting("BankPlanAuthoring:GrantAdministrationEnabled","true");
+            builder.UseSetting("BankPlanAuthoring:RuntimeEnabled","true");
+            builder.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject)));
+        });
+        HttpClient Client(string subject){var c=enabled.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject);return c;}
+        using var admin=Client(adminSubject);using var manager=Client(managerSubject);using var roleless=Client(rolelessSubject);
+        using var wrongPhone=Client(managerSubject);wrongPhone.DefaultRequestHeaders.Add("X-Test-Phone","09120001122");
+        wrongPhone.DefaultRequestHeaders.Add("X-Test-Phone-Verified","true");
+        using var anonymous=enabled.CreateClient();
+        var nom=$"/api/v1/admin/banks/{partner:D}/manager-nominations/{nomination:D}";
+        var grant=nom+"/plan-authoring-grant";var read=$"/api/v1/partners/banks/{partner:D}/plan-authoring";
+        var foreignRead=$"/api/v1/partners/banks/{foreign:D}/plan-authoring";
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(nom,new{userId=managerId})).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(read)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await roleless.GetAsync(read)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsync(nom+"/read-summary-grant",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await manager.PutAsync(grant,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await admin.PutAsJsonAsync(grant,new{allowAll=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsync(grant,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await wrongPhone.GetAsync(read)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(foreignRead)).StatusCode);
+        var draftId=Guid.NewGuid();var draft=read+"/draft/"+draftId.ToString("D");var publish=draft+"/publish";
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.PostAsJsonAsync(read+"/draft",new{id=Guid.NewGuid(),sourceVersionId=foreignSource.Id,title="Foreign",interestTerms="Terms"})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await manager.PostAsJsonAsync(read+"/draft",new{id=draftId,title="New",interestTerms="Terms",rate=12})).StatusCode);
+        var input=new{id=draftId,title="New",interestTerms="Exact terms"};
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",input)).StatusCode);
+        Assert.False(await db.BankLoanPlanVersions.AnyAsync(x=>x.Id==draftId));
+        using(var response=await manager.GetAsync(read)){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
+            var body=await response.Content.ReadAsStringAsync();Assert.Contains("Exact terms",body);Assert.DoesNotContain("Foreign plan",body);
+            using var json=JsonDocument.Parse(body);Assert.Equal(knownLender,json.RootElement.GetProperty("canPublish").GetBoolean());
+        }
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(draft,new{title="Edited",interestTerms="New exact terms",expectedTitle="Stale",expectedTerms="Exact terms"})).StatusCode);
+        var edit=new{title="Edited",interestTerms="New exact terms",expectedTitle="New",expectedTerms="Exact terms"};
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PutAsJsonAsync(draft,edit)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await manager.PostAsJsonAsync(publish,new{expectedTitle="Edited",expectedTerms="New exact terms",confirm=false})).StatusCode);
+        var publishInput=new{expectedTitle="Edited",expectedTerms="New exact terms",confirm=true};
+        if(!knownLender)
+        {
+            Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
+            Assert.False(await db.BankLoanPlanVersions.AnyAsync(x=>x.Id==draftId));
+            Assert.Equal(0,await db.AuditEvents.CountAsync(x=>x.AggregateId==draftId&&x.Action=="bank_plan_published"));
+            Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read)).StatusCode);
+            return;
+        }
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(draft,edit)).StatusCode);
+        var first=await db.BankLoanPlanVersions.AsNoTracking().SingleAsync(x=>x.Id==draftId);
+        Assert.Equal(BankLoanPlanStatus.Published,first.Status);Assert.Equal("New exact terms",first.InterestTerms);Assert.Equal(12,first.TermMonths);
+        var revisionId=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=revisionId,sourceVersionId=draftId,title="Revision",interestTerms="Revision terms"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=Guid.NewGuid(),sourceVersionId=draftId,title="Duplicate",interestTerms="Terms"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft/"+revisionId.ToString("D")+"/publish",new{expectedTitle="Revision",expectedTerms="Revision terms",confirm=true})).StatusCode);
+        var retired=await db.BankLoanPlanVersions.AsNoTracking().SingleAsync(x=>x.Id==draftId);var latest=await db.BankLoanPlanVersions.AsNoTracking().SingleAsync(x=>x.Id==revisionId);
+        Assert.Equal(BankLoanPlanStatus.Retired,retired.Status);Assert.Equal("New exact terms",retired.InterestTerms);
+        Assert.Equal(first.PlanId,latest.PlanId);Assert.Equal("v2",latest.Version);Assert.Equal(BankLoanPlanStatus.Published,latest.Status);
+        Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==draftId&&x.Action=="bank_plan_published"));
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.PostAsJsonAsync(read+"/draft",new{id=Guid.NewGuid(),title="Denied",interestTerms="Terms"})).StatusCode);
+    }
+    private sealed class FixtureClaims(string admin, string manager) : IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            if (principal.Identity is ClaimsIdentity identity)
+            {
+                if (principal.FindFirstValue("sub") == admin && !principal.HasClaim(c => c.Type == "realm_access"))
+                    identity.AddClaim(new Claim("realm_access", """{"roles":["platform-admin"]}"""));
+                if (principal.FindFirstValue("sub") == manager && !principal.HasClaim(c => c.Type == "charkhoone_roles"))
+                {
+                    identity.AddClaim(new Claim("charkhoone_roles", "bank-staff"));
+                    if (!principal.HasClaim(c => c.Type == "phone_number_verified"))
+                        identity.AddClaim(new Claim("phone_number_verified", "true"));
+                    if (!principal.HasClaim(c => c.Type == "phone_number"))
+                        identity.AddClaim(new Claim("phone_number", "09123334456"));
+                }
+            }
+            return Task.FromResult(principal);
+        }
+    }
+}
