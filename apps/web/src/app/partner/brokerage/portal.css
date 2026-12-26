@@ -23,3 +23,72 @@
 @media(max-width:760px){.brokerage-live{flex-direction:column-reverse}.brokerage-live .brokerage-dashboard{min-height:0}.brokerage-live .brokerage-sidebar{overflow:hidden}.brokerage-live .brokerage-sidebar__nav{max-width:100%;padding-bottom:4px}}
 
 .brokerage-empty-row{padding:24px;text-align:center;direction:rtl;margin:0;color:#586763;font-size:14px}
+
+/* Identity-neutral header badge: keep the original round avatar footprint
+   without showing an unverified stock portrait. */
+.brokerage-live .brokerage-operator__avatar--generic{display:grid;place-items:center;background:var(--ch-color-page);border:1px solid var(--ch-color-border)}
+.brokerage-live .brokerage-operator__avatar--generic img{display:block;filter:brightness(.55)}
+
+/* Compact product presentation, scoped only to the authenticated brokerage panel. */
+.brokerage-live { font-family: var(--ch-font-family); }
+.brokerage-live .brokerage-dashboard { gap:20px; padding:28px clamp(20px,3vw,40px); }
+.brokerage-live .brokerage-dashboard__header { justify-content:flex-end; min-height:84px; }
+.brokerage-live .brokerage-dashboard__header:has(.brokerage-operator) {justify-content:space-between}
+.brokerage-live .brokerage-dashboard__copy h1 { font-size:28px; font-weight:800; color:var(--ch-color-primary); }
+.brokerage-live .brokerage-live-eyebrow {color:#64817a;font-size:12px;margin-bottom:3px}
+.brokerage-live .brokerage-sidebar { padding:30px 18px 22px; min-height:0; }
+.brokerage-live .brokerage-sidebar__logo { width:160px; max-width:100%; height:auto; }
+.brokerage-live .brokerage-sidebar__identity { width:100%; padding:14px 0; gap:5px; border-top:1px solid #ffffff20; border-bottom:1px solid #ffffff18; }
+.brokerage-live .brokerage-sidebar__identity strong { font-size:15px; font-weight:700; color:#fff; }
+.brokerage-live .brokerage-sidebar__identity .brokerage-manager-name{color:#fff;font-size:13px;overflow-wrap:anywhere}
+.brokerage-live .brokerage-sidebar__link--active{box-shadow:inset -3px 0 var(--ch-color-accent)}
+.brokerage-live .brokerage-sidebar__logout{display:flex;justify-content:center;direction:rtl;border:1px solid #ffffff43;color:#fff;text-align:center;background:#ffffff0d}
+.brokerage-live .brokerage-sidebar__logout span{text-align:center}.brokerage-live .brokerage-sidebar__logout svg{display:none}
+.brokerage-live-surface{padding:19px 22px;border:1px solid var(--ch-color-border);border-radius:16px;background:#fff;display:flex;flex-direction:column;gap:15px}
+.brokerage-live-surface h2{color:var(--ch-color-primary);font-size:17px;font-weight:800;margin:0}
+.brokerage-live-surface p{margin:0;color:#586e65;font-size:13px;line-height:1.9}
+.brokerage-live-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brokerage-live-heading h2{flex:1}
+.brokerage-live .brokerage-view-all{display:flex;align-items:center;gap:5px;white-space:nowrap;align-self:auto;padding:0}
+.brokerage-left-arrow{width:18px;height:18px;flex-shrink:0;color:var(--ch-color-accent)}
+.brokerage-live-metric{min-height:116px;padding:18px 20px;gap:7px;color:var(--ch-color-primary)}
+.brokerage-live-metric__top{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#55776e;font-size:13px}
+.brokerage-live-metric strong{font-size:30px;line-height:1.2;font-weight:800}
+.brokerage-live-metric small{font-size:11px;color:#6b827a}
+.brokerage-live-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#edf4f0;color:var(--ch-color-primary);flex-shrink:0}
+.brokerage-live-icon svg{width:20px;height:20px}
+.brokerage-live-metric--primary{background:var(--ch-color-primary);color:#fff;border-color:transparent}
+.brokerage-live-metric--primary strong{color:#fff}.brokerage-live-metric--primary .brokerage-live-metric__top,.brokerage-live-metric--primary small{color:#d5e6e1}.brokerage-live-metric--primary .brokerage-live-icon{background:#ffffff18;color:#fff}
+.brokerage-live-quick{display:flex;align-items:center;gap:12px;min-height:78px;border:1px solid var(--ch-color-border);border-radius:14px;background:#fff;padding:14px;text-decoration:none}
+.brokerage-live-quick div{display:grid;gap:4px;flex:1}.brokerage-live-quick strong{font-size:14px;color:var(--ch-color-primary)}.brokerage-live-quick small{font-size:12px;color:#647d73}
+.brokerage-live-quick:hover{border-color:var(--ch-color-primary)}
+.brokerage-live-quick:focus-visible{outline:2px solid var(--ch-color-primary);outline-offset:3px}
+.brokerage-live-empty{min-height:156px;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;background:#f8faf9;border:1px dashed #dce8e1;border-radius:14px;color:#506e62;padding:22px}
+.brokerage-live-empty strong{font-size:14px}.brokerage-live-empty p{margin:0;font-size:12px;color:#6b827a}
+.brokerage-live-empty .brokerage-live-icon{width:48px;height:48px;border-radius:50%;background:#e5efea}.brokerage-live-empty .brokerage-live-icon svg{width:24px;height:24px}
+.brokerage-live .brokerage-action-table{min-width:660px}
+.brokerage-live .brokerage-action-table__row{grid-template-columns:repeat(6,minmax(0,1fr));min-height:48px;padding-inline:14px}
+.brokerage-live .brokerage-action-table__head{background:#f3f6f5}.brokerage-live .brokerage-action-table__head span{font-size:12px;color:#53716a}
+.brokerage-live .brokerage-live-table thead{background:#f3f6f5;color:#53716a}.brokerage-live .brokerage-live-table tbody tr:hover{background:#fbfcfb}
+.brokerage-live-action{gap:7px}.brokerage-live-pager a{display:flex;align-items:center;gap:6px}
+.brokerage-live-note{margin:0;color:#586e65;font-size:13px;padding:12px 16px;border:1px solid #e5eeea;background:#f8faf9;border-radius:12px}
+.brokerage-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:1040px){.brokerage-live-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.brokerage-settings-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.brokerage-live .brokerage-sidebar{position:static;padding:16px}.brokerage-live .brokerage-sidebar__logo{width:110px}.brokerage-live .brokerage-sidebar__identity{width:auto;border:none;padding:0}.brokerage-live .brokerage-sidebar__logout{margin-top:8px}}
+@media(max-width:560px){.brokerage-live-grid{grid-template-columns:1fr}.brokerage-live .brokerage-dashboard{padding:18px 16px}.brokerage-live .brokerage-dashboard__copy h1{font-size:23px}.brokerage-live-surface{padding:15px}.brokerage-live-heading{flex-wrap:wrap}}
+
+/* Second visual polish: executive workspace, explicitly authorized actions and clean icon system. */
+.brokerage-live .brokerage-dashboard{background:#f5f7f6;gap:22px;max-width:1600px;margin:auto}
+.brokerage-live .brokerage-sidebar{background:#0d3731;box-shadow:-8px 0 32px #163e3020}
+.brokerage-live .brokerage-sidebar__link{border-radius:11px;gap:12px;padding:13px 15px}
+.brokerage-live .brokerage-sidebar__link svg{width:20px;height:20px;opacity:.82}
+.brokerage-live .brokerage-sidebar__link--active{background:#ffffff16;color:#fff}.brokerage-live .brokerage-sidebar__link--active svg{color:#f99b2b;opacity:1}
+.brokerage-live .brokerage-sidebar__logout svg{display:inline-block}
+.brokerage-live .brokerage-dashboard__header{min-height:76px;border-bottom:1px solid #e6ece9;padding-bottom:16px}
+.brokerage-live .brokerage-operator__avatar--generic{background:#e8f1ed;color:#0d3731;border:0}
+.brokerage-workspace{display:flex;justify-content:space-between;align-items:center;gap:28px;position:relative;overflow:hidden;padding:28px 30px;border-radius:20px;background:#0d3731;color:white;box-shadow:0 12px 30px #173a3020;direction:rtl}
+.brokerage-workspace:before{content:"";position:absolute;left:-80px;bottom:-170px;width:420px;height:420px;border-radius:50%;border:56px solid #ffffff08;pointer-events:none}
+.brokerage-workspace>div{z-index:1}.brokerage-workspace h2{color:#fff;font-size:23px;margin:6px 0 7px;font-weight:800}.brokerage-workspace p{color:#d1e4dc;font-size:13px;margin:0}.brokerage-workspace .brokerage-workspace__label{font-size:12px;font-weight:600;color:#ffb75a}.brokerage-workspace__actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;align-items:center}
+.brokerage-workspace .brokerage-live-action{background:#ff9418;color:#18342d}.brokerage-workspace .brokerage-live-action .brokerage-left-arrow{color:#18342d}.brokerage-workspace__secondary{display:flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;border:1px solid #ffffff55;border-radius:12px;color:#fff;font-size:13px}.brokerage-workspace__status{align-self:stretch;border-right:1px solid #ffffff22;min-width:190px;padding-right:25px;display:flex;flex-direction:column;justify-content:center;gap:8px}.brokerage-workspace__status strong{font-size:17px}.brokerage-workspace__status small{font-size:12px;color:#a8c6ba}.brokerage-workspace__badge{width:fit-content;display:flex;gap:6px;align-items:center;background:#eaf5ee;color:#165239;padding:5px 10px;border-radius:28px;font-size:11px;font-weight:700}.brokerage-workspace__badge svg{height:14px;width:14px}
+.brokerage-live-metric{box-shadow:0 3px 14px #18352a07;border-radius:14px}.brokerage-live-metric--primary{background:white;border-color:#dbe7e0;color:#0d3731}.brokerage-live-metric--primary strong{color:#0d3731}.brokerage-live-metric--primary .brokerage-live-metric__top,.brokerage-live-metric--primary small{color:#58746b}.brokerage-live-metric--primary .brokerage-live-icon{background:#e8f1ec;color:#0d3731}.brokerage-live-surface{box-shadow:0 5px 15px #153d2a07;border-radius:16px}.brokerage-live-empty{background:#f9fbfa;border:0;border-radius:10px;min-height:172px}.brokerage-live .brokerage-action-table__head{background:#f0f4f2}.brokerage-live .brokerage-view-all{padding:7px 10px;border-radius:8px;background:#edf3ef;color:#19483b;font-weight:600;font-size:12px}.brokerage-live-quick{box-shadow:0 3px 11px #18352a06;min-height:86px}.brokerage-live-quick .brokerage-left-arrow{color:#456c5e}.brokerage-live .brokerage-left-arrow{stroke-width:1.75}
+@media (max-width:700px){.brokerage-workspace{flex-direction:column;align-items:stretch;padding:23px}.brokerage-workspace__status{border-right:0;border-top:1px solid #ffffff22;padding:15px 0 0;min-width:0}.brokerage-workspace h2{font-size:20px}}

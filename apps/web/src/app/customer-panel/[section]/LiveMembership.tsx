@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { readMembershipPlans, readMembershipPurchases } from "@/lib/customerPanelApi";
 import { faCount, faDate, toman } from "@/lib/customerPanelData";
 import { canUseMembership, type MembershipPlan, type MembershipPurchase } from "@/lib/membershipData";
+import { MembershipPrepareForm } from "./MembershipPrepareForm";
 import { MembershipUseForm } from "./MembershipUseForm";
 import styles from "@/app/user/contracts/page.module.css";
 import ui from "./LivePanel.module.css";
@@ -54,10 +55,11 @@ export async function LiveMembership({ purchasePage, plansPage, funding }: {
         {catalog.items.length === 0 && <article className={ui.empty}><div className={ui.emptyBody}><strong>طرح منتشرشده‌ای وجود ندارد.</strong><p>طرح‌های مصوب پس از انتشار نمایش داده می‌شوند.</p></div></article>}
         {catalog.items.map(item => <article key={item.id} className={styles.contractCard}>
           <h3>{item.name}</h3><Details item={item} />
+          {funding&&<MembershipPrepareForm applicationId={funding.applicationId} planId={item.id} revision={item.revision}/>}
         </article>)}
         <Paginator page={plansPage} hasMore={catalog.hasMore} other={purchasePage} kind="plans" />
       </>}
-      <p className={ui.notice}>خرید جدید در این صفحه فعال نیست. استفاده فقط پس از تأیید پرداخت و احراز شرایط پرونده امکان‌پذیر است.</p>
+      <p className={ui.notice}>پرداخت آنلاین هنوز در دسترس نیست؛ عضویت پس از تأیید پرداخت فعال می‌شود.</p>
     </section>
   </>;
 }

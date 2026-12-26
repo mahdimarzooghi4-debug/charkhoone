@@ -1,4 +1,4 @@
-import { useRouter, useSegments } from "expo-router";
+import { useRouter, useSegments, type Href } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -111,7 +111,7 @@ const documents: Record<LegalDocumentKind, LegalDocument> = {
   },
 };
 
-export function LegalDocumentScreen({ document }: { document: LegalDocumentKind }) {
+export function LegalDocumentScreen({ document, fallbackHref }: { document: LegalDocumentKind; fallbackHref?: Href }) {
   const router = useRouter();
   const content = documents[document];
   const segments = useSegments();
@@ -121,7 +121,7 @@ export function LegalDocumentScreen({ document }: { document: LegalDocumentKind 
       router.back();
       return;
     }
-    router.replace(segments[0] === "preview" ? "/preview/login" : "/(auth)/login");
+    router.replace(fallbackHref ?? (segments[0] === "preview" ? "/preview/login" : "/(auth)/login"));
   };
 
   return (

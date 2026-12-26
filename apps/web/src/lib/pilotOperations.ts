@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { selfIdentityActivationEnabled } from "@/lib/adminSelfIdentity";
+import { isPartnerGrantRoute } from "@/lib/partnerGrantRoutePolicy";
 
 export const PILOT_RECONCILE_OPERATIONS = [
   "Identity",
@@ -144,11 +145,13 @@ export type PlatformUser = {
   email: string | null;
   firstName: string | null;
   lastName: string | null;
+  profileName?: string | null;
   enabled: boolean;
   emailVerified: boolean;
   createdTimestamp: number | null;
   isCurrent?: boolean;
   provisioningCategory?: string | null;
+  isCustomer?: boolean;
   provisioningId?: string | null;
   enabledAction?: "enable" | "disable" | "onboarding" | "none";
 };
@@ -353,7 +356,7 @@ export async function pilotApiRequest<T>(
     target.pathname === "/api/v1/internal-staff/operations/users/create";
   const allowedSelfActivation = selfIdentityActivationEnabled(process.env) && (init.method ?? "GET").toUpperCase() === "POST" && target.pathname === "/api/v1/mobile/account/activate" && !target.search && !target.hash && init.body == null;
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
-  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !allowedStaffRead && !allowedStaffCreate && !allowedSelfActivation)) {
+  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !isPartnerGrantRoute(target, init) && !allowedStaffRead && !allowedStaffCreate && !allowedSelfActivation)) {
     throw new PilotApiError(
       500,
       "pilot_api_path_invalid",

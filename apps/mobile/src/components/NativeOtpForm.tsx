@@ -8,7 +8,7 @@ import { asciiDigits, type NativeOtpPrompt } from "@/auth/nativeOtp";
 import { toPersianContractText } from "@/pdf/contractPdfTypes";
 import { colors, fonts, radii } from "@/theme";
 
-export function NativeOtpForm() {
+export function NativeOtpForm({onBack}: {onBack?: () => void}) {
   const { nativeStart, nativeAdvance, nativeCancel, signInPending, status } = useMobileAuth();
   const [mobile, setMobile] = useState("");
   const [code, setCode] = useState("");
@@ -18,6 +18,7 @@ export function NativeOtpForm() {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const mounted = useRef(true);
+  const codeInput = useRef<TextInput>(null);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; nativeCancel(); };
@@ -62,6 +63,7 @@ export function NativeOtpForm() {
   const initialSend = prompt?.step === "start" || prompt?.step === "registration-start";
   const resendStep = prompt?.step === "resend" || prompt?.step === "registration-resend";
   const inputStep = !prompt;
+  useEffect(() => { if (codeStep && !locked) codeInput.current?.focus(); }, [codeStep, locked]);
   return <AuthScaffold variant="welcome">
     <View style={styles.group}>
       <Text accessibilityRole="header" style={styles.title}>
@@ -73,10 +75,17 @@ export function NativeOtpForm() {
       keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" maxLength={11}
       value={toPersianContractText(mobile)} onChangeText={v => { setMobile(asciiDigits(v).slice(0, 11)); setError(""); }}
       placeholder="۰۹۱۲۳۴۵۶۷۸۹" placeholderTextColor={colors.muted} style={styles.input} />
-      : codeStep ? <TextInput accessibilityLabel="کد تأیید" editable={!locked} keyboardType="number-pad"
-          autoComplete="sms-otp" textContentType="oneTimeCode" maxLength={6}
-          value={toPersianContractText(code)} onChangeText={v => { setCode(asciiDigits(v).slice(0, 6)); setError(""); }}
-          placeholder="••••••" placeholderTextColor={colors.muted} style={[styles.input, styles.code]} /> : null}
+      : codeStep ? <Pressable accessible={false} accessibilityRole="none" style={styles.codeWrap} onPress={() => codeInput.current?.focus()}>
+        <TextInput ref={codeInput} accessibilityLabel="کد تأیید شش رقمی" editable={!locked} keyboardType="number-pad"
+          autoComplete="sms-otp" textContentType="oneTimeCode" importantForAutofill="yes" maxLength={6}
+          value={code} onChangeText={v => { setCode(asciiDigits(v).replace(/[^0-9]/g, "").slice(0, 6)); setError(""); }}
+          caretHidden underlineColorAndroid="transparent" style={styles.codeInput} />
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.codeRow}>
+          {Array.from({length:6}, (_, i) => <View key={i} style={[styles.digit, i === Math.min(code.length,5) && styles.digitActive]}>
+            <Text style={styles.digitText}>{code[i] || " "}</Text>
+          </View>)}
+        </View>
+      </Pressable> : null}
     {status === "config-error" ? <Text accessibilityRole="alert" style={styles.info}>ورود در حال حاضر در دسترس نیست. اتصال اینترنت را بررسی و اپ را دوباره باز کنید.</Text> : null}
     {error || prompt?.message ? <Text accessibilityRole="alert" style={styles.info}>{error || prompt?.message}</Text> : null}
     <AppButton style={[styles.primary, locked && styles.disabled]} labelStyle={styles.buttonLabel} disabled={locked}
@@ -89,6 +98,7 @@ export function NativeOtpForm() {
     {inputStep ? <AppButton style={styles.secondary} disabled={locked} onPress={() => { setRegistering(v => !v); setError(""); }}>
       {registering ? "قبلاً ثبت‌نام کرده‌ام" : "ثبت‌نام مالک یا مستأجر"}
     </AppButton> : <Pressable accessibilityRole="button" disabled={locked} onPress={reset}><Text style={styles.link}>تغییر شماره موبایل</Text></Pressable>}
+    {inputStep && onBack && <Pressable accessibilityRole="button" disabled={locked} onPress={onBack}><Text style={styles.link}>بازگشت</Text></Pressable>}
   </AuthScaffold>;
 }
 
@@ -97,7 +107,12 @@ const styles = StyleSheet.create({
   title: { color: colors.page, fontFamily: fonts.bold, fontSize: 24, textAlign: "right", writingDirection: "rtl" },
   description: { color: colors.border, fontFamily: fonts.regular, fontSize: 14, lineHeight: 25, textAlign: "right", writingDirection: "rtl" },
   input: { width: "100%", minHeight: 54, borderRadius: radii.md, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, paddingHorizontal: 16, color: colors.text, fontFamily: fonts.medium, fontSize: 17, textAlign: "center", writingDirection: "ltr" },
-  code: { letterSpacing: 8, fontSize: 24 },
+  codeWrap: { width: "100%", position:"relative", height:58, overflow:"hidden" },
+  codeRow: { position:"relative", zIndex:1, width:"100%", backgroundColor:colors.primary, flexDirection:"row", direction:"ltr", gap:6, height:58 },
+  digit: { flex:1, backgroundColor:colors.surface, borderRadius:10, borderWidth:1, borderColor:colors.border, alignItems:"center", justifyContent:"center" },
+  digitActive: { borderWidth:2, borderColor:colors.accent },
+  digitText: { fontFamily:fonts.bold, fontSize:25, color:colors.primary, writingDirection:"ltr" },
+  codeInput: { position:"absolute", zIndex:0, top:0, left:0, right:0, bottom:0, color:"transparent", backgroundColor:"transparent", fontSize:20, writingDirection:"ltr", textAlign:"left" },
   info: { color: colors.page, fontFamily: fonts.medium, fontSize: 13, lineHeight: 22, textAlign: "right", writingDirection: "rtl", width: "100%" },
   primary: { backgroundColor: colors.accent, minHeight: 52, borderRadius: radii.md },
   secondary: { backgroundColor: colors.surface, minHeight: 48 },

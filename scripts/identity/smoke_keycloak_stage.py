@@ -599,6 +599,46 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 log.seek(0)
                 assert log.read().count('CHARKHOONE_OTP_SESSION_REHEARSAL_PASS') >= 2
                 print('PASS: real Keycloak SPI active-session binding, mobile and web; wrong tab/client/subject denied')
+                # Real independently scoped partner password presentation, without
+                # assigning any role via the form or changing the default flow.
+                partner_clients = []
+                for key, label, role in [('bank','بانک','bank-staff'),
+                        ('organization','سازمان','organization-staff'),
+                        ('brokerage','کارگزاری','brokerage-staff-manager')]:
+                    pcid = 'charkhoone-' + key + '-web'
+                    pcb = base + '/fixture-' + key + '-callback'
+                    pcs = secrets.token_urlsafe(32)
+                    assert call(f'{admin}/clients', token=token, body=dict(web, clientId=pcid,
+                        secret=pcs, redirectUris=[pcb], fullScopeAllowed=False)).status == 201
+                    cfg = decode(call(f'{admin}/clients?clientId={pcid}', token=token))[0]
+                    alias = 'fixture-' + key + '-password'
+                    assert call(flows, token=token, body=dict(alias=alias, providerId='basic-flow',
+                        topLevel=True, builtIn=False, description='CI-only partner password')).status == 201
+                    partner_flow_id = next(x['id'] for x in decode(call(flows, token=token)) if x['alias'] == alias)
+                    provider = 'charkhoone-bank-username-password'
+                    assert call(f'{flows}/{alias}/executions/execution', token=token,
+                        body=dict(provider=provider)).status in (201, 204)
+                    execution = next(x for x in decode(call(f'{flows}/{alias}/executions', token=token)) if x.get('providerId') == provider)
+                    execution['requirement'] = 'REQUIRED'
+                    assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
+                    cfg['authenticationFlowBindingOverrides'] = {'browser': partner_flow_id}
+                    assert call(f"{admin}/clients/{cfg['id']}", method='PUT', token=token, body=cfg).status == 204
+                    assert call(f"{admin}/clients/{cfg['id']}/scope-mappings/clients/{client_id}",
+                        token=token, body=[roles[role]]).status == 204
+                    pname = 'fixture-' + key + '-manager'
+                    psid, ppwd, _ = make_user(pname, [role])
+                    verifier = secrets.token_urlsafe(55)
+                    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+                    params = dict(client_id=pcid,response_type='code',scope='openid',
+                        state=secrets.token_urlsafe(18),redirect_uri=pcb,code_challenge=challenge,code_challenge_method='S256')
+                    with call(f'{issuer}/protocol/openid-connect/auth?{urlencode(params)}', browser=opener()) as response:
+                        page = response.read().decode()
+                    assert ('ورود به پنل ' + label) in page and 'name="username"' in page and 'name="password"' in page
+                    assert 'value="staff-initial-password"' not in page
+                    assert login(pname, ppwd, pcid, pcb, pcs) == (psid, {role})
+                    assert login('ordinary', plain_password, pcid, pcb, pcs) == (plain_id, set())
+                    partner_clients.append((pcid,pcb,label))
+                print('PASS: three exact partner password forms, scoped role isolation and ordinary account not granted partner role')
             if otp_session_rehearsal:
                 # The actual candidate form is the REQUIRED phone-only execution
                 # in this disposable flow. Password clients are otherwise unchanged.
@@ -694,7 +734,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
-                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client,
+                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client + "," + ",".join(p[0] for p in partner_clients),
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
@@ -798,6 +838,18 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
                 _, mobile_page = staff_start(MOBILE, CALLBACK)
                 assert 'value="staff-initial-password"' not in mobile_page
+                # Show exact institution setup pages without identifying a user
+                # or sending any code; real proof is covered by admission tests.
+                for pcid, pcb, label in partner_clients:
+                    browser, page = staff_start(pcid, pcb)
+                    assert ('ورود به پنل ' + label) in page and 'value="staff-initial-password"' in page
+                    setup_actions = re.findall(r'<form\b[^>]*\baction="([^"]+)"', page)
+                    assert len(setup_actions) == 2
+                    with call(unescape(setup_actions[1]), form=dict(operation='staff-initial-password'), browser=browser) as r:
+                        setup_page = r.read().decode()
+                    assert ('پنل ' + label) in setup_page and 'staff-username' in setup_page and 'staff-mobile' in setup_page
+                    assert not code_file.exists()
+
 
                 def staff_code_page(username, mobile):
                     browser, page = staff_start()

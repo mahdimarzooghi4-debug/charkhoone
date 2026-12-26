@@ -49,7 +49,7 @@ export function applicationStatusLabel(status: string) {
     case "ExternalChecksPending": return "در انتظار بررسی تکمیلی";
     case "ExternalCheckIndeterminate": return "نتیجه بررسی نامشخص";
     case "NeedsDocuments": return "نیازمند مدارک";
-    case "DecisionReady": return "آماده بررسی تصمیم";
+    case "DecisionReady": return "آماده تأیید و ارسال به بانک";
     case "BankApprovalPending": return "در انتظار تأیید بانک";
     case "FundingPending": return "در انتظار تأمین مالی";
     case "ApprovedFunded": return "تأمین مالی شده";

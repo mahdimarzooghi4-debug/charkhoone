@@ -1,3 +1,4 @@
+import { readCustomerIntake,readIntakeBankSummary } from "@/lib/customerPanelApi";
 import { notFound, redirect } from "next/navigation";
 import { UserPanelSidebar } from "@/components/user/UserPanelSidebar";
 import { customerApi, readCustomerDashboard, readFinancialActivity, readContractFundingStatus, readCustomerContractRegistration, readFinalConfirmation, readCustomerSettlement, readFinancialLifecycle, readMonthlyProgress, faCount, faDate, toman } from "@/lib/customerPanelApi";
@@ -109,7 +110,7 @@ async function CustomerMonthlyProgressCard({contractId}:{contractId:string}){
     {m.payments.length?<ul>{m.payments.map(p=><li key={p.paymentInstructionId}>
        {toman(p.amountRial)} — {p.requiresReconciliation?"در انتظار تطبیق مالی":statusLabel(p.status)}
        {p.requiresReconciliation&&<strong> · نیازمند تطبیق مالی</strong>}
-    </li>)}</ul>:<small> · دستور پرداخت مربوط به نقش شما ثبت نشده است.</small>}
+    </li>)}</ul>:<small> · پرداختی برای شما ثبت نشده است.</small>}
   </li>)}</ol>
  </article>;
 }
@@ -118,7 +119,7 @@ async function CustomerLifecycleCard({contractId}:{contractId:string}) {
   if(unauthorized)redirect("/login");
   if(!state)return <p role="status">{emptyMessage}</p>;
   return <article className={paymentStyles.overviewCard}>
-    <h2>پیشرفت قرارداد و کنترل‌های مالی</h2>
+    <h2>پیشرفت قرارداد</h2>
     <p>ماه‌های ثبت‌شده: {faCount(state.recordedMonthCount)} · بسته‌شده: {faCount(state.closedMonthCount)} · باز: {faCount(state.unclosedMonthCount)}</p>
     {state.lastRecordedDueAtUtc&&<p>آخرین سررسید ثبت‌شده: {faDate(state.lastRecordedDueAtUtc)}</p>}
     <p>پرداخت‌های نقش شما در انتظار تطبیق: {faCount(state.ownPaymentsAwaitingReconciliationCount)}</p>
@@ -178,7 +179,7 @@ async function PayList({ page, contribution, contractId }: { page: number; contr
       <p>تسهیلات تأییدشده بانک: <strong>{toman(contribution.bankApprovedLoanRial)}</strong></p>
       <p>آورده مورد نیاز مستأجر: <strong>{toman(contribution.tenantContributionRial)}</strong></p>
       <small>این مبلغ، تعهد ثبت‌شده تأمین مالی است؛ تأیید پرداخت یا مانده حساب نیست.</small>
-      <small>شناسه قرارداد: <bdi>{contribution.contractId}</bdi></small>
+      
     </article>}
     <section className={ui.stats} aria-label="خلاصه سوابق این صفحه">
       <Stat label="تمام سوابق" value={activity.items.length} hint="در همین صفحه"/>
@@ -189,7 +190,7 @@ async function PayList({ page, contribution, contractId }: { page: number; contr
     <section className={ui.section}><div className={ui.sectionHead}><h2 className={ui.title}>سوابق دریافت و پرداخت</h2>{contractId&&<a className={ui.secondary} href="/user/receive-pay">همه قراردادها</a>}</div>
     <p className={ui.notice}>{contractId?"سوابق مالی فقط برای قرارداد انتخاب‌شده نمایش داده می‌شوند.":"سوابق مالی قراردادهای شما نمایش داده می‌شوند."}</p>
     <CustomerReportExport report={financialReport(activity.items,`سوابق همین صفحه (${faCount(page)})؛ ${contractId?`قرارداد ${contractId}`:"همه قراردادهای قابل دسترسی"}`,statusLabel)}/>
-    {activity.items.length === 0 ? <Empty title="سابقه مالی در این صفحه ثبت نشده است" detail="پس از ایجاد تعهد مالی برای قراردادهای حساب، وضعیت دریافت و پرداخت در اینجا نمایش داده می‌شود." icon="/brand/dashboard-nav-card.svg" action={{label:"مشاهده قراردادها",href:"/user/contracts"}}/> :
+    {activity.items.length === 0 ? <Empty title="سابقه مالی در این صفحه ثبت نشده است" detail="پس از ثبت تعهد مالی، سوابق اینجا نمایش داده می‌شوند." icon="/brand/dashboard-nav-card.svg" action={{label:"مشاهده قراردادها",href:"/user/contracts"}}/> :
       <div className={ui.tableWrap}><table className={ui.table}><thead><tr><th>نوع</th><th>مبلغ</th><th>سررسید</th><th>وضعیت</th><th>قرارداد</th></tr></thead><tbody>
       {activity.items.map(p => <tr key={p.paymentInstructionId+":"+p.kind}><td><span className={`${ui.badge} ${p.role==="Tenant"?ui.warn:""}`}>{p.role==="Tenant"?"پرداخت سود بانک":"دریافت مالک"}</span></td><td><strong>{toman(p.amountRial)}</strong></td><td>{faDate(p.dueAtUtc)}<br/><small>ماه {faCount(p.contractMonthNumber)}</small></td><td>{p.requiresReconciliation?"نیازمند تطبیق مالی":statusLabel(p.status)}<br/><small>تغییر: {faDate(p.updatedAtUtc)}</small></td><td><a href={`/user/receive-pay?contractId=${encodeURIComponent(p.contractId)}`}><bdi>{p.contractId.slice(0,8)}</bdi></a></td></tr>)}
       </tbody></table></div>}
@@ -244,12 +245,14 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
     {dashboardResult.dashboard ? <LiveProperties page={page}/> : <p role="status">{emptyMessage}</p>}
   </section><UserPanelSidebar live section="home" /></main>;
   const trackingResult = section === "register" ? await readCustomerContractRegistration() : null;
+  const intakeResult=section==="register"?await readCustomerIntake():null;
+  const bankSummary=section==="register"&&dashboardResult.registration?.application?.status==="DecisionReady"?await readIntakeBankSummary(dashboardResult.registration.application.creditApplicationId):null;
   if (trackingResult?.unauthorized) redirect("/login");
   const s = section === "contracts" || section === "register" || section === "plans" || section === "membership" || section === "credit-verification" ? contractStyles : section === "receive-pay" ? paymentStyles : accountStyles;
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <PanelHeader title={title} description={section==="contracts"?"مدیریت قراردادهای مالک و مستأجر":section==="receive-pay"?"پیگیری تعهدات و سوابق مالی قراردادها":section==="account"?"مشخصات حساب شما":section==="register"?"بررسی فایل اصلی خودنویس و پیگیری درخواست":section==="plans"?"طرح‌های منتشرشده تأمین مالی بانک‌ها":section==="membership"?"طرح‌ها و سابقه عضویت": "پیگیری اعتبارسنجی پرونده"} action={section==="contracts"?{label:"ثبت قرارداد",href:"/user/contracts/register"}:undefined}/>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? (query.contractId !== undefined && !isContractFundingId(query.contractId) ? <p role="status">قرارداد انتخاب‌شده معتبر نیست. لطفاً از فهرست قراردادها انتخاب کنید.</p> : <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></>) : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} intake={intakeResult?.intake??null} intakeAvailable={intakeResult?.available===true} bankSummary={bankSummary} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? (query.contractId !== undefined && !isContractFundingId(query.contractId) ? <p role="status">قرارداد انتخاب‌شده معتبر نیست. لطفاً از فهرست قراردادها انتخاب کنید.</p> : <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></>) : dashboardResult.dashboard ?
       query.confirmation !== undefined && !confirmationId(query.confirmation) ?
       <p role="status">قرارداد انتخاب‌شده برای تأیید نهایی معتبر نیست.</p> :
       <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} roleFilter={query.role} statusFilter={query.state} /></> :

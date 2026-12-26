@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { directoryUserName } from "../src/lib/adminDirectoryName.ts";
 import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
@@ -71,7 +72,7 @@ test("case detail grant is separate from case queue and never opens reconciliati
 test("Figma dashboard keeps unavailable data explicit and does not restore sample financial claims", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../src/app/admin/page.tsx", import.meta.url), "utf8");
-  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
+  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌ها"]) {
     assert.ok(source.includes(title), title);
   }
   assert.ok(source.includes("dashboardCount(data?.openCases)"));
@@ -219,7 +220,7 @@ test("manual evidence form enters only a pending-evidence API, never a successfu
   const route = await readFile(new URL("../src/app/admin/api/pilot/manual-payments/route.ts", import.meta.url), "utf8");
   assert.ok(source.includes('action="/admin/api/pilot/manual-payments"'));
   assert.ok(source.includes('name="receipt"'));
-  assert.ok(source.includes("در انتظار تطبیق و تأیید مالی"));
+  assert.ok(source.includes("در انتظار بررسی و تأیید مالی"));
   assert.ok(!source.includes('name="status"'));
   assert.ok(route.includes('request.headers.get("origin") !== origin.origin'));
   assert.ok(route.includes('"/api/v1/pilot/manual-payments"'));
@@ -360,7 +361,7 @@ test("manual payment uses real destination and issuing bank selection without ch
   assert.match(page, /<SearchableChoice name="issuerBankId"/);
   assert.doesNotMatch(page, /<input name="(?:targetId|issuerBankId)"/);
   assert.match(page, /disabled=\{!hasSelection\}/);
-  assert.match(page, /در انتظار تطبیق و تأیید مالی/);
+  assert.match(page, /در انتظار بررسی و تأیید مالی/);
   assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
 });
 
@@ -462,4 +463,58 @@ test("customer status and error displays do not echo internal diagnostics", asyn
   assert.doesNotMatch(login, /backend فقط|reverse proxy|Authorization: Bearer|مرز امنیتی|allowlist PilotOperations/);
   const errors = await Promise.all(["admin/cases/page.tsx","admin/cases/[id]/page.tsx","admin/payments/page.tsx","admin/users/page.tsx"].map(path => readFile(new URL("../src/app/"+path, import.meta.url), "utf8")));
   errors.forEach(source => assert.doesNotMatch(source, /کد:.*HTTP|pilot_web_unexpected_error|pilot_payment_web_unexpected_error/));
+});
+
+test("central directory shows genuine profile name only when issuer name is absent", () => {
+  assert.deepEqual(directoryUserName(null, null, "نام حساب من"), {text:"نام حساب من", fromProfile:true});
+  assert.deepEqual(directoryUserName("نام هویتی", null, "نام نمایشی دیگر"), {text:"نام هویتی", fromProfile:false});
+  assert.deepEqual(directoryUserName("نام", "خانوادگی", "نام دیگر"), {text:"نام خانوادگی", fromProfile:false});
+  assert.deepEqual(directoryUserName(" ", null, null), {text:"ثبت نشده", fromProfile:false});
+  assert.deepEqual(directoryUserName(null, null, undefined), {text:"ثبت نشده", fromProfile:false});
+});
+
+test("admin account identifiers display Persian digits without changing canonical transport", async () => {
+  const { adminUserDigits, adminUserAsciiDigits } = await import("../src/lib/adminUserDisplay.ts");
+  const canonical = "ab121212-1234-4321-8123-123456789012";
+  const display = "ab۱۲۱۲۱۲-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲";
+  assert.equal(adminUserDigits(canonical), display);
+  assert.equal(adminUserAsciiDigits(display), canonical);
+  assert.equal(adminUserDigits("شماره ٩١2"),"شماره ۹۱۲");
+  assert.equal(adminUserDigits(1250),"۱۲۵۰");
+  assert.equal(adminUserAsciiDigits("۰۹١٢۳۴۵۶۷۸۹"),"09123456789");
+  const { readFile } = await import("node:fs/promises");
+  const directory = await readFile(new URL("../src/app/admin/users/page.tsx", import.meta.url), "utf8");
+  const provisioning = await readFile(new URL("../src/app/admin/users/AccountProvisioning.tsx", import.meta.url), "utf8");
+  const mobile = await readFile(new URL("../src/app/admin/users/ProvisioningMobileField.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(directory, /adminUserDigits\(user.id\)/);
+  assert.doesNotMatch(directory, /نام ثبت‌شده در پروفایل/);
+  assert.match(directory, /encodeURIComponent\(user.id\)\}\/enabled/);
+  assert.match(directory, /adminUserDigits\(name.text\)/);
+  assert.match(directory, /directoryUserName\(user.firstName,user.lastName,staffRead\?null:user.profileName\)/);
+  assert.doesNotMatch(provisioning, /adminUserDigits\((?:requested|record\.subject|record\.internalUserId|row\.id)\)/);
+  assert.doesNotMatch(provisioning, /شناسه درخواست:|شناسه حساب:/);
+  assert.match(provisioning, /name="id" value=\{requested\}/);
+  assert.match(provisioning, /value=\{item.id\}/);
+  assert.match(mobile, /value=\{adminUserDigits\(mobile\)\}/);
+  assert.match(mobile, /setMobile\(adminUserAsciiDigits/);
+  assert.match(mobile, /type="hidden" name="mobile" value=\{mobile\}/);
+  assert.match(provisioning, /مدیران با نام کاربری و رمز عبور شخصی وارد می‌شوند/);
+  assert.match(provisioning, /رمز یا کد تأیید در اختیار مدیر سامانه قرار نمی‌گیرد/);
+  assert.doesNotMatch(provisioning + mobile, /name="(?:password|otp)"|type="password"/);
+});
+
+test("partner grant transport admits only the exact existing read, authorize, and revoke paths", async () => {
+  const { isPartnerGrantRoute } = await import("../src/lib/partnerGrantRoutePolicy.ts");
+  const id="11111111-1111-4111-8111-111111111111", nom="22222222-2222-4222-8222-222222222222";
+  const bank="/api/v1/admin/banks/"+id+"/manager-nominations/"+nom+"/";
+  const org="/api/v1/admin/organizations/"+id+"/manager-nominations/"+nom+"/";
+  const ok=(p,method,body)=>isPartnerGrantRoute(new URL(p,"https://api.example.invalid"),{method,body});
+  for(const p of [bank+"read-summary-grant",bank+"request-reference-grant",org+"organization-read-grant"]){
+    assert(ok(p,"GET"));assert(ok(p,"PUT"));assert(ok(p+"/revoke","POST"));
+    assert(!ok(p,"POST"));assert(!ok(p,"DELETE"));assert(!ok(p+"/revoke","GET"));
+    assert(!ok(p+"?other=1","GET"));assert(!ok(p+"#other","GET"));
+    assert(!ok(p,"PUT","{}"));
+  }
+  for(const p of [bank+"organization-read-grant",org+"read-summary-grant",bank+"finance",bank.replace(nom,"bad")+
+      "read-summary-grant",bank.replace(id,"00000000-0000-0000-0000-000000000000")+"read-summary-grant"])assert(!ok(p,"GET"));
 });

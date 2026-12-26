@@ -11,6 +11,7 @@ on:
       - feature/bank-panel-operations-20261225
       - feature/brokerage-panel-operations-20261225
       - feature/organization-panel-operations-20261225
+      - feature/customer-intake-confirmation-20261225
 
 permissions:
   contents: read

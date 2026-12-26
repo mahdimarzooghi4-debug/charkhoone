@@ -1,0 +1,44 @@
+/* Bank-only standalone templates; no changes to the customer or admin theme. */
+@font-face{font-family:Vazirmatn;src:url("./Vazirmatn.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
+:root{font-family:Vazirmatn,Tahoma,Arial,sans-serif;color-scheme:light;--green:#0d3b36;--orange:#ff8a00;--text:#172e2b;--muted:#60726e;--line:#dce5e2;--paper:#f8faf9}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--paper)}
+.bank-login{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:minmax(0,44%) minmax(0,56%);direction:rtl}
+.bank-brand{background:var(--green);color:#fff;display:grid;align-items:center;padding:clamp(32px,6vw,96px)}
+.bank-brand-inner{max-width:500px;margin:auto;width:100%;display:grid;gap:16px;text-align:right}
+.bank-brand img{width:min(290px,100%);height:auto;margin-bottom:28px}
+.bank-brand .bank-kicker{color:#ffb353}
+.bank-brand h2{margin:0;font-size:clamp(24px,3vw,36px);line-height:1.6;font-weight:800}
+.bank-brand p{margin:0;color:#d7e5e1;font-size:15px;line-height:2}
+.bank-content{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:24px;padding:clamp(24px,5vw,80px)}
+.bank-card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:clamp(24px,4vw,40px);width:min(100%,490px);box-shadow:0 14px 52px rgba(13,59,54,.07);display:grid;gap:20px}
+.bank-card-heading{display:grid;gap:6px}
+.bank-kicker{font-size:13px;font-weight:700;color:var(--green);margin:0}
+.bank-card h1{font-size:clamp(22px,2.5vw,28px);line-height:1.5;margin:0}
+.bank-description,.bank-message{font-size:14px;line-height:1.9;margin:0;color:var(--muted)}
+.bank-message{background:#edf5f2;border-radius:12px;padding:12px;color:var(--green)}
+.bank-error{background:#fff0e6;color:#8c4110}
+.bank-form{display:grid;gap:12px;margin:0}
+.bank-form label{font-size:14px;font-weight:600;margin-bottom:-4px}
+.bank-form input:not([type=checkbox]){appearance:none;border:1px solid var(--line);border-radius:12px;padding:12px 15px;width:100%;min-height:51px;min-width:0;font:inherit;color:var(--text);background:#fff;direction:ltr;text-align:left}
+.bank-form input[type=tel],.bank-form input[autocomplete=one-time-code]{text-align:center;font-variant-numeric:tabular-nums}
+.bank-form input[autocomplete=one-time-code]{font-size:20px;letter-spacing:.24em}
+.bank-checkbox{display:flex;align-items:center;gap:8px;font-weight:400!important;margin:0!important}
+.bank-checkbox input{accent-color:var(--green)}
+.bank-form button{width:100%;min-height:50px;padding:10px 14px;border-radius:12px;border:1px solid transparent;font:inherit;font-weight:700;cursor:pointer}
+.bank-primary{background:var(--orange);color:var(--green)}
+.bank-secondary{background:#fff;color:var(--green);border-color:var(--line)!important}
+.bank-form button:focus-visible,.bank-form input:focus-visible,.bank-link:focus-visible{outline:3px solid #ffb75d;outline-offset:2px}
+.bank-link{font-size:13px;text-align:center;color:var(--green);text-underline-offset:4px}
+.bank-divider{height:1px;background:var(--line)}
+.bank-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.bank-steps>span{font-size:11px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:6px}
+.bank-step-number{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#edf2f0}
+.bank-steps>span[aria-current=step]{color:var(--green);font-weight:700}
+.bank-steps>span[aria-current=step] .bank-step-number{background:var(--green);color:white}
+.bank-result{display:grid;justify-items:center;gap:12px;text-align:center;background:#edf5f2;padding:28px 18px;border-radius:16px;color:var(--green)}
+.bank-result h2,.bank-result p{margin:0;line-height:1.9}
+.bank-result h2{font-size:20px}.bank-result p{font-size:14px}
+.bank-check{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--green);color:#fff;font-size:24px}
+.bank-footer{font-size:12px;color:var(--muted);margin:0}
+@media(max-width:800px){.bank-login{grid-template-columns:minmax(0,1fr)}.bank-brand{padding:28px 24px}.bank-brand-inner{text-align:center;justify-items:center;gap:8px}.bank-brand img{width:min(210px,70%);margin-bottom:8px}.bank-brand h2{font-size:20px}.bank-brand p:not(.bank-kicker){font-size:13px}.bank-content{padding:24px 16px 32px;justify-content:flex-start}.bank-card{border-radius:20px;gap:16px}}

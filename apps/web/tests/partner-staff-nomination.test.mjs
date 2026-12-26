@@ -76,3 +76,12 @@ test("denied, unavailable, wrong-partner, cancelled-list, malformed and duplicat
   assert.equal(await requestPartnerStaffNominations(context,"bank",P,cancel,fixture(()=>response(row)).fetch),null);
   assert.equal(await requestPartnerStaffNominations(context,"bank",P,list,async()=>{throw Error("network");}),null);
 });
+
+const workspace={partnerId:P,canList:true,canNominate:false,canCancel:true,items:[{id:ID,displayName:"مریم احمدی",nominatedAtUtc:date}],page:1,pageSize:25,hasMore:false,nominationCandidatesAvailable:false};
+test("scoped staff workspace exposes names only under list authority and keeps nomination fail-closed",async()=>{
+ const operation={type:"workspace",page:1};const f=fixture(()=>response(workspace));
+ assert.deepEqual(await requestPartnerStaffNominations(context,"organization",P,operation,f.fetch),{type:"workspace",workspace});assert.equal(f.calls[0].target,"https://api.example.test/api/v1/partners/organizations/"+P+"/staff-nominations/workspace?page=1");
+ for(const payload of [{...workspace,partnerId:OTHER},{...workspace,canList:false},{...workspace,items:[{...workspace.items[0],displayName:USER}]},{...workspace,items:[{...workspace.items[0],displayName:"09123456789"}]},{...workspace,nominationCandidatesAvailable:true}])assert.equal(await requestPartnerStaffNominations(context,"organization",P,operation,fixture(()=>response(payload)).fetch),null);
+ const nominateOnly={...workspace,canList:false,canNominate:true,canCancel:false,items:[]};assert.deepEqual(await requestPartnerStaffNominations(context,"organization",P,operation,fixture(()=>response(nominateOnly)).fetch),{type:"workspace",workspace:nominateOnly});
+ assert.equal(await requestPartnerStaffNominations({...context,enabled:false},"organization",P,operation,fixture(()=>assert.fail("must not fetch")).fetch),null);
+});

@@ -27,3 +27,18 @@ test("selector returns only exact permitted organization; no fallback or private
  assert.equal(await requestAccessibleOrganizations({...context,base:"http://api:8080"},()=>assert.fail("not allowed")),null);
  assert.deepEqual(await requestAccessibleOrganizations({...context,base:"http://api:8080",allowPrivateApi:true},fixture([])),[]);
 });
+
+import {faDisplay,organizationManagerDisplayName,planVersionDisplay} from "../src/lib/organizationPresentation.ts";
+test("organization display uses Persian digits without changing canonical identifiers",()=>{
+ assert.equal(faDisplay("طرح 123 و ٤٥٦"),"طرح ۱۲۳ و ۴۵۶");
+ assert.equal(planVersionDisplay("v12"),"۱۲");
+ assert.equal(planVersionDisplay(id),"—");
+ assert.equal(faDisplay("طرح "+id+" 12"),"طرح  ۱۲");
+});
+test("manager display name uses presentation claims only, never subject, email or username",()=>{
+ const token=claims=>"Bearer e30."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".signature";
+ assert.equal(organizationManagerDisplayName(token({given_name:"مدیر",family_name:"نمونه",sub:id})),"مدیر نمونه");
+ assert.equal(organizationManagerDisplayName(token({name:"مدیر نمونه 2"})),null);
+ for(const c of [{sub:id,preferred_username:"staff",email:"staff@example.test"},{name:id},{name:"09123456789"},{name:"staff@example.test"},{name:"مریم 09123456789"},{name:"مریم "+id}])assert.equal(organizationManagerDisplayName(token(c)),null);
+ assert.equal(organizationManagerDisplayName("Bearer invalid"),null);
+});

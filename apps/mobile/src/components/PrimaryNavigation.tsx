@@ -13,14 +13,14 @@ const tabs = [
 ] as const;
 export type PrimaryTab = (typeof tabs)[number]["key"];
 
-export function PrimaryNavigation({ active }: { active: PrimaryTab }) {
+export function PrimaryNavigation({ active, returnToTab = false }: { active: PrimaryTab; returnToTab?: boolean }) {
   const router = useRouter();
   return <View style={styles.bar} accessibilityRole="tablist">
     {tabs.map(tab => {
       const selected = tab.key === active;
       return <Pressable key={tab.key} accessibilityRole="tab"
         accessibilityState={{ selected }} accessibilityLabel={tab.label}
-        onPress={() => { if (!selected) router.replace(tab.route); }} style={styles.item}>
+        onPress={() => { if (!selected || returnToTab) router.replace(tab.route); }} style={styles.item}>
         <FigmaSvg uri={tab.icon} width={23} height={23} tintColor={selected ? colors.accent : "#667571"} />
         <Text style={[styles.label, selected && styles.selected]}>{tab.label}</Text>
       </Pressable>;

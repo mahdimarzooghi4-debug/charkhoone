@@ -1,0 +1,44 @@
+.back{display:inline-flex;align-self:flex-start;align-items:center;gap:8px;color:var(--ch-color-primary);font-weight:700;font-size:13px;text-decoration:none}
+.back span,.arrow{color:var(--ch-color-accent);font-size:22px;line-height:1}
+.card{background:#fff;border:1px solid var(--ch-color-border);border-radius:16px;padding:22px;display:grid;gap:18px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.heading h2,.heading h3{margin:0;color:var(--ch-color-text);font-size:17px;font-weight:800}
+.heading h3{font-size:15px}
+.heading p{margin:6px 0 0}
+.chip,.draftChip{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:5px 10px;border-radius:20px;background:#e6f4eb;color:#246548;font-size:12px;font-weight:600;white-space:nowrap}
+.draftChip{background:#fff0d9;color:#885114}
+.form{display:grid;gap:16px}
+.fields{display:grid;gap:13px;max-width:860px}
+.fields label{display:block;color:var(--ch-color-primary);font-size:13px;font-weight:600}
+.required{color:#a44900}
+.fields input,.fields textarea{display:block;box-sizing:border-box;font:inherit;font-weight:400;border:1px solid var(--ch-color-border);border-radius:10px;padding:12px;color:var(--ch-color-text);background:#f8faf9;width:100%;margin-top:7px;line-height:1.9;outline-offset:3px}
+.fields input:focus,.fields textarea:focus{border-color:var(--ch-color-primary);outline:2px solid #d5e6e1;background:#fff}
+.fields textarea{resize:vertical;min-height:110px}
+.fields input::placeholder,.fields textarea::placeholder{color:#748b81}
+.fixedTerms{display:flex;gap:12px;flex-wrap:wrap}
+.fixedTerms span{flex:1 1 140px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;background:#edf4f0;border-radius:10px;color:#527268;font-size:13px}
+.fixedTerms strong{color:var(--ch-color-primary);font-weight:700}
+.primary,.secondary{width:max-content;max-width:100%;min-height:42px;border-radius:9px;font:inherit;font-size:13px;font-weight:700;padding:10px 24px;cursor:pointer;transition:background .15s ease}
+.primary{border:1px solid var(--ch-color-primary);background:var(--ch-color-primary);color:#fff}
+.primary:hover{background:#24544b}
+.secondary{border:1px solid var(--ch-color-primary);color:var(--ch-color-primary);background:#fff}
+.secondary:hover{background:#edf4f0}
+.primary:focus-visible,.secondary:focus-visible{outline:3px solid var(--ch-color-accent);outline-offset:3px}
+.helper{margin:0;color:#55776e;font-size:13px;line-height:1.9}
+.empty{margin:0;min-height:110px;display:grid;place-items:center;text-align:center;padding:20px;border:1px dashed #dce8e1;border-radius:14px;background:#f8faf9;color:#506e62;font-size:13px}
+.notice,.error,.success{margin:0;padding:14px 18px;border-radius:12px;color:#0d3b36;background:#edf4f0;font-weight:600;font-size:13px;line-height:1.9}
+.error{background:#ffebee;color:#8e2635}.notice{background:#fff5df;color:#83521c}
+.item{border:1px solid var(--ch-color-border);padding:16px;border-radius:12px;display:grid;gap:16px}
+.item summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-weight:600;list-style:none}
+.item summary::-webkit-details-marker{display:none}
+.item summary span:first-child{display:grid;gap:4px;overflow-wrap:anywhere}
+.item summary strong{font-size:14px;color:var(--ch-color-primary)}
+.item summary small{font-size:12px;font-weight:400;color:#55776e}
+.item[open] .form{margin-top:16px}
+.item[open] .arrow{transform:rotate(-90deg)}
+.publish{border-top:1px solid var(--ch-color-border);padding-top:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;font-size:13px}
+.publish label{display:flex;align-items:center;gap:8px;line-height:1.8}
+.publish input{width:18px;height:18px;accent-color:var(--ch-color-primary)}
+.pagination{display:flex;gap:16px;justify-content:center;align-items:center;font-size:13px}
+.pagination a{color:var(--ch-color-primary);font-weight:600}
+@media(max-width:560px){.card{padding:15px;gap:14px}.item{padding:12px}.primary,.secondary{width:100%}.publish{align-items:flex-start}.heading h2{font-size:16px}}

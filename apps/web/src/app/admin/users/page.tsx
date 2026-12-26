@@ -1,5 +1,7 @@
 import Link from "next/link";
-import AccountProvisioning from "./AccountProvisioning";
+import { directoryUserName } from "@/lib/adminDirectoryName";
+import AccountProvisioning, { ProvisioningHistory } from "./AccountProvisioning";
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import { provisioningEnabled, provisioningLabels, isProvisioningCategory } from "@/lib/adminAccountProvisioning";
 import { internalStaffWebEnabled } from "@/lib/adminInternalStaff";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
@@ -18,14 +20,21 @@ function positiveInt(value: string | undefined, fallback: number) {
 
 function createdAt(timestamp: number | null) {
   if (!timestamp || !Number.isFinite(timestamp)) return "ثبت نشده";
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+  return adminUserDigits(new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     dateStyle: "short",
     timeZone: "UTC",
-  }).format(new Date(timestamp));
+  }).format(new Date(timestamp)));
 }
 
-function FullName({ firstName, lastName }: { firstName: string | null; lastName: string | null }) {
-  return <>{[firstName, lastName].filter(Boolean).join(" ") || "ثبت نشده"}</>;
+function UserIdentity({user,staffRead}:{user:PlatformUserListResponse["items"][number];staffRead:boolean}) {
+  const name=directoryUserName(user.firstName,user.lastName,staffRead?null:user.profileName);
+  const known=name.text!=="ثبت نشده";
+  const first=known?Array.from(name.text)[0]:null;
+  return <div className="admin-user-identity"><span className="admin-user-avatar" aria-hidden="true">{first??<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>}</span>
+    <div><strong>{known?adminUserDigits(name.text):"نام ثبت نشده"}</strong>
+      <small><bdi>{adminUserDigits(user.username)}</bdi>{user.isCurrent?<span> · حساب شما</span>:null}</small>
+      {user.email?<small><bdi>{adminUserDigits(user.email)}</bdi></small>:null}</div>
+  </div>;
 }
 
 function UserLoadError({ error }: { error: unknown }) {
@@ -40,8 +49,8 @@ function UserLoadError({ error }: { error: unknown }) {
         {authError
           ? "برای مشاهده فهرست، با حساب مدیر مجاز وارد شوید."
           : unavailable
-            ? "سرویس مدیریت حساب‌های هویتی در حال حاضر در دسترس نیست."
-            : "ارتباط امن پنل با سرویس هویت چارخونه برقرار نشد."}
+            ? "فهرست کاربران در دسترس نیست."
+            : "لطفاً دوباره تلاش کنید."}
       </p>
       {authError ? <Link href="/admin/login">ورود مجدد</Link> : null}
     </section>
@@ -56,13 +65,18 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
   const staffManagementEnabled = internalStaffWebEnabled();
   const canRead = access.mode === "admin" || (access.mode === "staff" && access.operations.canReadUserDirectory);
   const query = await searchParams;
+  const provision= !staffRead && provisioningEnabled();
+  const workflowOpen=provision&&Boolean(firstValue(query.category)||firstValue(query.provisioningId)||firstValue(query.view)==="create");
+  const historyOpen=provision&&!workflowOpen&&(firstValue(query.view)==="requests"||firstValue(query.requestPage)!==undefined);
+  const followOpen=workflowOpen&&Boolean(firstValue(query.provisioningId));
+  const directoryOpen=!workflowOpen&&!historyOpen;
   const search = (firstValue(query.search) ?? "").trim().slice(0, 120);
   const page = positiveInt(firstValue(query.page), 1);
   let response: PlatformUserListResponse | undefined;
   let error: unknown;
 
   try {
-    if (canRead) response = staffRead ? await pilotApiRequest<PlatformUserListResponse>(
+    if (canRead && directoryOpen) response = staffRead ? await pilotApiRequest<PlatformUserListResponse>(
       `/api/v1/internal-staff/operations/users?${new URLSearchParams({search, page: String(page), pageSize: "25"})}`) :
       await pilotApiRequest<PlatformUserListResponse>(`/api/v1/admin/users/directory?${new URLSearchParams({search, page: String(page), pageSize: "25"})}`);
   } catch (caught) {
@@ -71,43 +85,36 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
 
   return (
     <section className="admin-users admin-users--central-directory" data-name="Admin / Users">
-      <header className="admin-users__header">
+      <header className="admin-users__header admin-user-workspace-header">
         <div className="admin-users__heading">
-          <h1>مدیریت کاربران</h1>
-          <p>مدیریت حساب‌های هویتی، تعریف کارکنان و مدیران مجاز</p>
+          <div className="admin-product__breadcrumb">مدیریت چارخونه / کاربران</div>
+          <h1>{followOpen?"پیگیری حساب":workflowOpen?"ایجاد حساب":"مدیریت کاربران"}</h1>
+          <p>{followOpen?"وضعیت و اقدام بعدی حساب":workflowOpen?"نوع حساب و مشخصات صاحب حساب را وارد کنید.":"حساب‌های ثبت‌شده، وضعیت و دسترسی‌ها"}</p>
         </div>
+        {workflowOpen?<Link href="/admin/users" className="admin-user-secondary">بازگشت به فهرست <span dir="ltr" aria-hidden="true">‹</span></Link>:provision?<Link href="/admin/users?category=internal-staff" className="admin-product__primary">ایجاد حساب <span aria-hidden="true">＋</span></Link>:null}
       </header>
-      {!staffRead ? <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان">
-        <Link href="/admin/users" aria-current="page">حساب‌های کاربران</Link>
-        <Link href="/admin/users/internal-staff">کارکنان داخلی و اختیارات</Link>
-        {!staffManagementEnabled ? <small>مدیریت کارکنان هنوز در محیط اجرا فعال نشده است.</small> : null}
-      </nav> : null}
-
+      {!staffRead&&!workflowOpen?<nav className="admin-users__management-nav admin-user-workspace-tabs" aria-label="مدیریت کاربران">
+        <Link href="/admin/users" aria-current={directoryOpen?"page":undefined}>فهرست کاربران</Link>
+        {provision?<Link href="/admin/users?view=requests" aria-current={historyOpen?"page":undefined}>درخواست‌های راه‌اندازی</Link>:null}
+        {staffManagementEnabled?<Link href="/admin/users/internal-staff">کارکنان و دسترسی‌ها</Link>:<small>مدیریت کارکنان هنوز فعال نیست.</small>}
+      </nav>:null}
       {!staffRead && firstValue(query.result) === "updated" ? (
-        <p className="admin-users__notice" role="status">نتیجه ثبت عملیات دریافت شد؛ وضعیت فعلی حساب را در فهرست بررسی کنید.</p>
+        <p className="admin-users__notice" role="status">عملیات ثبت شد. وضعیت حساب را در فهرست بررسی کنید.</p>
       ) : null}
       {!staffRead && firstValue(query.result) === "error" ? (
         <p className="admin-users__notice admin-users__notice--error" role="alert">
-          عملیات انجام نشد. کد: {firstValue(query.code) ?? "admin_user_operation_failed"}
+          عملیات انجام نشد. لطفاً دوباره تلاش کنید.
         </p>
       ) : null}
 
-      {!staffRead ? <section className="admin-users__create admin-users__protocol" aria-labelledby="create-user-heading">
-        <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
-        <p>مالک و مستأجر با شماره موبایل خود ثبت‌نام می‌کنند. تعریف حساب از پنل مرکزی فقط برای کارکنان داخلی و مدیران مجموعه‌های ثبت‌شده مجاز است.</p>
-        <div className="admin-users__protocol-links">
-          <Link href="/admin/users/internal-staff">انتصاب و اختیارات کارمند موجود</Link>
-          <Link href="/admin/partners?kind=banks">مدیریت بانک‌ها</Link>
-          <Link href="/admin/partners?kind=organizations">مدیریت سازمان‌ها</Link>
-          <Link href="/admin/partners?kind=brokerages">مدیریت کارگزاری‌ها</Link>
-        </div>
-      </section> : null}
-      {!staffRead && (provisioningEnabled() ? <AccountProvisioning query={query}/> : <section className="admin-users__state"><strong>تعریف حساب جدید</strong><p>این قابلیت هنوز در محیط اجرا فعال نیست.</p></section>)}
+      {workflowOpen?<AccountProvisioning query={query}/>:null}
+      {historyOpen?<ProvisioningHistory query={query}/>:null}
+      {directoryOpen?<>
 
-      <h2 className="admin-users__section-title">فهرست حساب‌های هویتی</h2>
+      <section className="admin-product__directory"><div className="admin-product__directory-heading"><h2 className="admin-users__section-title">فهرست کاربران</h2>{response?<p>{adminUserDigits(response.items.length.toLocaleString("fa-IR"))} حساب در این صفحه</p>:<p>حساب‌های ثبت‌شده و وضعیت دسترسی</p>}</div>
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">
-        <label htmlFor="user-search">جست‌وجو در کاربران</label>
-        <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="نام کاربری، نام یا ایمیل" />
+        <label className="admin-user-visually-hidden" htmlFor="user-search">جست‌وجو در کاربران</label>
+        <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="جست‌وجو با نام، نام کاربری یا ایمیل" />
         <button type="submit">جست‌وجو</button>
         {search ? <Link href="/admin/users">حذف جست‌وجو</Link> : null}
       </form> : null}
@@ -116,16 +123,13 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         <UserLoadError error={error} />
       ) : response ? (
         <>
-          <div className="admin-users__live-count">{response.items.length.toLocaleString("fa-IR")} حساب در این صفحه</div>
           <div className="admin-users__table-wrap">
             <table className="admin-users__live-table">
               <thead>
                 <tr>
-                  <th>نام کاربری</th>
-                  <th>نام و نام خانوادگی</th>
-                  <th>ایمیل</th>
-                  {!staffRead ? <th>نوع درخواست تعریف</th> : null}
-                  <th>وضعیت حساب</th>
+                  <th>کاربر</th>
+                  {!staffRead ? <th>نوع حساب</th> : null}
+                  <th>وضعیت</th>
                   <th>تاریخ ایجاد</th>
                   <th>عملیات</th>
                 </tr>
@@ -133,14 +137,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
               <tbody>
                 {response.items.map((user) => (
                   <tr key={user.id}>
-                    <td>
-                      <strong>{user.username}</strong>
-                      <small dir="ltr">{user.id}</small>
-                      {user.isCurrent ? <small>حساب فعلی شما</small> : null}
-                    </td>
-                    <td><FullName firstName={user.firstName} lastName={user.lastName} /></td>
-                    <td><bdi>{user.email || "ثبت نشده"}</bdi></td>
-                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : "نوع تعریف تأیید نشده"}</td> : null}
+                    <td><UserIdentity user={user} staffRead={staffRead}/></td>
+                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : user.isCustomer===true ? "مشتری" : "نوع ثبت نشده"}</td> : null}
                     <td>
                       <span className={`admin-users__status ${user.enabled ? "admin-users__status--active" : "admin-users__status--limited"}`}>
                         {user.enabled ? "فعال" : "غیرفعال"}
@@ -148,11 +146,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                     </td>
                     <td>{createdAt(user.createdTimestamp)}</td>
                     <td>
-                      {staffRead ? <span>فقط مشاهده</span> : <div className="admin-users__row-actions">
-                        {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`}>پیگیری تعریف حساب</Link> : null}
-                        {user.enabledAction === "onboarding" ? <small>فعال‌سازی عمومی مجاز نیست؛ پیگیری گردش کار</small> : null}
-                        {user.isCurrent ? <small>حساب جاری قابل غیرفعال‌سازی نیست</small> : null}
-                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary>{user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"}</summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
+                      {staffRead ? <span>فقط مشاهده</span> : <div className="admin-users__row-actions admin-user-actions">
+                        {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`} className="admin-user-secondary">پیگیری حساب <span dir="ltr" aria-hidden="true">‹</span></Link> : null}
+                        {user.enabledAction === "onboarding" ? <small>ابتدا مراحل تعریف حساب را تکمیل کنید</small> : null}
+                        {user.isCurrent ? <small>حساب شما</small> : null}
+                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary className="admin-user-secondary">{user.provisioningId?(user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"):"مدیریت حساب"} <span dir="ltr" aria-hidden="true">‹</span></summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
                         <input type="hidden" name="enabled" value={user.enabledAction === "enable" ? "true" : "false"} />
                         <button className="admin-users__toggle" type="submit">
                           {user.enabledAction === "disable" ? "تأیید غیرفعال‌سازی" : "تأیید فعال‌سازی"}
@@ -163,13 +161,13 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                   </tr>
                 ))}
                 {response.items.length === 0 ? (
-                  <tr><td colSpan={staffRead ? 6 : 7} className="admin-users__empty-cell">کاربری با این مشخصات پیدا نشد.</td></tr>
+                  <tr><td colSpan={staffRead ? 4 : 5} className="admin-users__empty-cell">کاربری با این مشخصات پیدا نشد.</td></tr>
                 ) : null}
               </tbody>
             </table>
           </div>
           <footer className="admin-users__live-footer">
-            <span>صفحهٔ {response.page.toLocaleString("fa-IR")}</span>
+            <span>صفحهٔ {adminUserDigits(response.page.toLocaleString("fa-IR"))}</span>
             {page > 1 ? <Link href={`/admin/users?${new URLSearchParams({ page: String(page - 1), ...(search ? { search } : {}) }).toString()}`}>صفحهٔ قبل</Link> : null}
             {response.hasMore ? (
               <Link href={`/admin/users?${new URLSearchParams({ page: String(page + 1), ...(search ? { search } : {}) }).toString()}`}>
@@ -179,6 +177,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
           </footer>
         </>
       ) : null}
+      </section>
+      </>:null}
     </section>
   );
 }

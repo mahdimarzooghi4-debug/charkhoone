@@ -32,7 +32,7 @@ export function parseFinancialActivity(v: unknown, expectedPage: number, contrac
 
 const statusLabels: Record<string, string> = {
   Pending: "در انتظار", Created: "ایجادشده", Failed: "ناموفق", Unknown: "نامشخص",
-  ReconciliationRequired: "در انتظار تطبیق مالی", ArrearsBlocked: "مسدود به علت معوقه",
+  ReconciliationRequired: "در انتظار بررسی مالی", ArrearsBlocked: "مسدود به علت معوقه",
   Succeeded: "موفق", Reversed: "برگشت‌خورده", Open: "باز", Cancelled: "لغوشده",
 };
 export function financialStatusLabel(value: string) {

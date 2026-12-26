@@ -58,7 +58,6 @@ export default async function AdminManagePartnerPage({ params }: PageProps) {
         <div className="admin-partner-manage__divider" aria-hidden="true" />
         <div className="admin-partner-manage__grid">
           <Field label="نام همکار">{partner.name}</Field>
-          <Field label="شناسه همکار">{partner.id}</Field>
           <Field label="نوع اتصال">{partner.connection}</Field>
           <Field label="نوع همکار">{partner.type}</Field>
           <Field label="دوره تسویه">{partner.settlement}</Field>

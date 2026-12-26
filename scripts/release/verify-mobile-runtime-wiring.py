@@ -129,12 +129,21 @@ require('signIn()' in mobile_login and 'ورود با شماره موبایل' i
         "real mobile login must initiate OIDC rather than route to the demo")
 require('/credit-verification/status' in api and 'v.providerOtpRequired !== true' in api and
         'v.canStart !== false' in api and 'v.canVerify !== false' in api and
-        'getCreditVerificationStatus' in credit_otp_screen and 'editable={false}' in credit_otp_screen and
+        'getCreditVerificationStatus(apiRequest, applicationId, controller.signal)' in credit_otp_screen and
+        'data?.latestCreditApplication?.creditApplicationId' in credit_otp_screen and
+        'status !== "authenticated" || !applicationId' in credit_otp_screen and
         'credit-verification' in mobile_review and '/credit-verification' in mobile_review,
         "credit bureau OTP remains disabled and uses applicant-owned status API only")
-require('paid-credit-inquiry' not in credit_otp_screen and 'credit-eligibility/reconcile' not in credit_otp_screen and
-        'onChangeText' not in credit_otp_screen,
-        "mobile credit OTP must not collect or transmit a code before provider activation")
+# The unavailable screen now shows a status and back button, not disabled code fields.
+# Assert absence of collection and direct transmission instead of demanding a disabled input.
+for prohibited in ("paid-credit-inquiry", "credit-eligibility/reconcile", "onChangeText",
+                   "AppTextField", "TextInput", "<input", "<form", "onSubmit",
+                   "apiRequest(", "fetch("):
+    require(prohibited not in credit_otp_screen,
+            f"mobile credit OTP must not collect or transmit a code before provider activation: {prohibited}")
+require(credit_otp_screen.count("<AppButton ") == 1 and
+        'onPress={() => router.replace("/(tenant)/financing-under-review")}' in credit_otp_screen,
+        "unavailable credit OTP screen may offer only navigation back to the application")
 
 authoritative_screens = [
     "apps/mobile/app/(auth)/login.tsx",
@@ -246,7 +255,7 @@ require(
 )
 
 for prohibited in (
-    "/(tenant)/membership",
+    '"/(tenant)/membership"',
     "کد رهگیری",
     "سعادت‌آباد",
     "شرایط ویژه",
@@ -392,8 +401,10 @@ for route in (
 
 
 registration_screen = read("apps/mobile/app/(shared)/contract-tracking.tsx")
-for token in ("getMobileContractRegistration", "ensureMobileCustomerDraft", "useMobileAuth", "data.canCreateDraft", 'role === "Tenant"'):
+for token in ("getMobileContractRegistration", "readMobileIntake", "saveMobileIntake", "advanceMobileIntake", "completeSummary(draft)", "confirmed", "useMobileAuth", 'role === "Tenant"'):
     require(token in registration_screen, f"contract registration missing authoritative path: {token}")
+require('router.push("/(tenant)/membership-status")' in financing_approved and 'authoritativeApproved && application && allocation' in financing_approved, "approved bank result must route to real membership only after authoritative approval")
+require("sameSummary(summary,result.summary)" in api and "revision:intake.revision,confirmIdentity" in api,"intake must bind exact confirmed summary and continuation revision")
 for prohibited in ("LegacyMobileRouteUnavailable", "MockPreview", "khodnevis/reconcile", "identity/verify", "paid-credit-inquiry"):
     require(prohibited not in registration_screen, f"contract registration cannot enter unconfigured provider or mock route: {prohibited}")
 

@@ -291,18 +291,21 @@ parsed_grades = {grade: int(ratio) for grade, ratio in
 require(parsed_grades == expected_grades, "all fifteen grade-to-ratio mappings must remain unchanged")
 
 require('MockPreviewProvider' in preview_layout, "MOCK financial state must survive page transitions")
-for token in ('useSegments', 'segments[0] === "preview"', 'if (segments[0] === "preview") return navigator'):
+for token in ('useSegments', 'segments[0] === "preview"', 'if (segments[0] === "preview") return <AuthenticatedStack status="unauthenticated" preview />;'):
     require(token in root, f"preview must bypass OIDC runtime provider: {token}")
 require('EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1"' in index, "explicit preview flag missing")
 require('const previewBundle =' in root and
         'EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW === "1"' in root and
         'EXPO_PUBLIC_CHARKHOONE_DEMO_APK === "1"' in root and
-        'if (previewBundle) return navigator;' in root,
+        'if (previewBundle) return <AuthenticatedStack status="unauthenticated" preview />;' in root,
         "opted-in demo bundles must not mount real OIDC provider at root entry")
 require('Platform.OS === "web"' in index and
         'EXPO_PUBLIC_CHARKHOONE_DEMO_APK === "1"' in index and
-        'previewWeb || demoApk ? "/preview/login" : "/(auth)/login"' in index,
+        'previewWeb || demoApk ? <Redirect href="/preview/login" /> : <LiveIndex />' in index,
         "only explicitly opted-in preview/web-demo APK may bypass real OIDC and must start at login")
+require("navigationAccess(status, preview)" in root and '<Stack.Protected guard={access.account}>' in root and
+        '<Stack.Protected guard={access.signIn}>' in root and '<Stack.Protected guard={access.legal}>' in root,
+        "preview navigator must never register live protected/auth/legal screens without the OIDC provider")
 require('"/(auth)/login"' in index, "real auth entry must remain the default")
 require('EXPO_PUBLIC_CHARKHOONE_MOCK_PREVIEW: "1"' in launch, "preview launch must opt in explicitly")
 require(package["scripts"].get("preview:web") == "node ./scripts/start-preview-web.cjs", "single-command local web preview missing")
