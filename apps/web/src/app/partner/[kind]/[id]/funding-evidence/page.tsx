@@ -40,6 +40,7 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
       <input type="hidden" name="id" value={retry??randomUUID()}/><input type="hidden" name="allocationId" value={t.allocationId}/><input type="hidden" name="freezeId" value={t.freezeId}/>
       <h3>درخواست {(index+1).toLocaleString("fa-IR")} — {t.planTitle}</h3>
       <p className={own.note}>نسخه طرح: {t.planVersion.replace(/[0-9]/g,x=>String.fromCharCode(0x6f0+Number(x)))} | زمان درخواست: {d(t.requestedAtUtc)} | سهم مصوب بانک: {n(t.amountRial)} ریال</p>
+      <p className={own.note}>مرجع تأیید بانک: <bdi dir="ltr">{t.approvalReference}</bdi></p>
       <div className={own.fields}>
        <label>شماره مرجع بانکی<input required name="bankReference" dir="ltr" maxLength={120}/></label>
        <label>مبلغ واقعی رسید (ریال)<input required name="amountRial" dir="ltr" inputMode="numeric" maxLength={20}/></label>

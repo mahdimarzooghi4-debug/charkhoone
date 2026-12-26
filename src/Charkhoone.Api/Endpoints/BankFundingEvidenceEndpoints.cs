@@ -87,6 +87,7 @@ internal static class BankFundingEvidenceEndpoints
         public Guid CaseId { get; set; }
         public string PlanTitle { get; set; } = "";
         public string PlanVersion { get; set; } = "";
+        public string ApprovalReference { get; set; } = "";
         public decimal AmountRial { get; set; }
         public DateTimeOffset RequestedAtUtc { get; set; }
     }
@@ -217,7 +218,7 @@ internal static class BankFundingEvidenceEndpoints
         db.Database.SqlQuery<FundingChoice>($"""
             SELECT f."Id" AS "AllocationId", z."Id" AS "FreezeId", a."Id" AS "CaseId",
                 p."Title" AS "PlanTitle", p."Version" AS "PlanVersion",
-                f."BankApprovedLoanRial" AS "AmountRial", z."CreatedAtUtc" AS "RequestedAtUtc"
+                b."ExternalReference" AS "ApprovalReference", f."BankApprovedLoanRial" AS "AmountRial", z."CreatedAtUtc" AS "RequestedAtUtc"
             FROM funding_allocations f
             JOIN credit_applications a ON a."Id" = f."CreditApplicationId"
             JOIN lease_contracts c ON c."Id" = f."ContractId" AND c."CreditApplicationId" = a."Id"
@@ -231,6 +232,8 @@ internal static class BankFundingEvidenceEndpoints
                 AND a."Status" IN ('FundingPending','ExternalCheckIndeterminate')
                 AND c."Status" IN ('Draft','AwaitingFunding')
                 AND b."Status" = 'Approved' AND length(btrim(coalesce(b."ExternalReference",''))) > 0
+                AND NOT EXISTS (SELECT 1 FROM bank_approvals b2 JOIN funding_allocations f2 ON f2."CreditApplicationId" = b2."CreditApplicationId"
+                    WHERE f2."BankId" = f."BankId" AND b2."Id" <> b."Id" AND b2."ExternalReference" = b."ExternalReference")
                 AND b."ApprovedLoanRial" = f."BankApprovedLoanRial"
                 AND b."MaximumEligibleLoanRial" = f."MaximumEligibleLoanRial"
                 AND f."BankApprovedLoanRial" > 0 AND f."BankApprovedLoanRial" = trunc(f."BankApprovedLoanRial")
@@ -272,7 +275,7 @@ internal static class BankFundingEvidenceEndpoints
             targetPage = tp, historyPage = hp, pageSize = PageSize,
             targetsHasMore = choices.Count > PageSize, historyHasMore = history.Count > PageSize,
             targets = choices.Take(PageSize).Select(x => new { x.AllocationId, x.FreezeId, x.PlanTitle,
-                x.PlanVersion, amountRial = Money(x.AmountRial), x.RequestedAtUtc }),
+                x.PlanVersion, x.ApprovalReference, amountRial = Money(x.AmountRial), x.RequestedAtUtc }),
             items = history.Take(PageSize).Select(x => new { x.Id, x.BankReference,
                 amountRial = Money(x.AmountRial), x.PaidAtUtc, x.CreatedAtUtc, x.Status })
         });
