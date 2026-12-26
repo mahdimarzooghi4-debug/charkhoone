@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
@@ -56,6 +57,26 @@ public static class BankPlanAuthoringEndpoints
            await Actor(p,users,ct) is not {} actor)return null;
         return new(actor,subject,phone);
     }
+    // Parse explicitly rather than relying on framework model-binding errors, which
+    // are translated to HTTP 500 by the global exception handler in some hosts.
+    // Reject duplicate and unknown fields and never forward an ambiguous body.
+    private static async Task<T?> Parse<T>(HttpRequest request,string[] allowed,CancellationToken ct) where T:class
+    {
+        if(!request.HasJsonContentType()||request.ContentLength is >16384)return null;
+        if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=16384;
+        try
+        {
+            using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
+            if(doc.RootElement.ValueKind!=JsonValueKind.Object)return null;
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var field in doc.RootElement.EnumerateObject())
+                if(!allowed.Contains(field.Name,StringComparer.Ordinal)||!seen.Add(field.Name))return null;
+            return doc.RootElement.Deserialize<T>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch(JsonException){return null;}
+        catch(BadHttpRequestException){return null;}
+        catch(NotSupportedException){return null;}
+    }
     private static IResult Outcome(NominationOutcome outcome)=>outcome switch
     {
         NominationOutcome.Created or NominationOutcome.Existing=>Results.NoContent(),
@@ -93,32 +114,35 @@ public static class BankPlanAuthoringEndpoints
         var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct);
         return result is null?Results.NotFound():Results.Ok(result);
     }
-    private static async Task<IResult> Create(Guid partnerId,DraftInput input,ClaimsPrincipal principal,IUserIdentityLookup users,
+    private static async Task<IResult> Create(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        if(partnerId==Guid.Empty||input.Id==Guid.Empty||input.SourceVersionId==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500))
+        var input=await Parse<DraftInput>(request,["id","sourceVersionId","title","interestTerms"],ct);
+        if(input is null||partnerId==Guid.Empty||input.Id==Guid.Empty||input.SourceVersionId==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500))
             return Results.BadRequest();
         return Outcome(await service.CreateDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,input.Id,input.SourceVersionId,
             input.Title!,input.InterestTerms!,clock.GetUtcNow(),ct));
     }
-    private static async Task<IResult> Edit(Guid partnerId,Guid id,EditInput input,ClaimsPrincipal principal,IUserIdentityLookup users,
+    private static async Task<IResult> Edit(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        if(partnerId==Guid.Empty||id==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500)||
+        var input=await Parse<EditInput>(request,["title","interestTerms","expectedTitle","expectedTerms"],ct);
+        if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500)||
            !Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))return Results.BadRequest();
         return Outcome(await service.EditDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.Title!,
             input.InterestTerms!,input.ExpectedTitle!,input.ExpectedTerms!,clock.GetUtcNow(),ct));
     }
-    private static async Task<IResult> Publish(Guid partnerId,Guid id,PublishInput input,ClaimsPrincipal principal,IUserIdentityLookup users,
+    private static async Task<IResult> Publish(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        if(partnerId==Guid.Empty||id==Guid.Empty||!input.Confirm||!Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))
+        var input=await Parse<PublishInput>(request,["expectedTitle","expectedTerms","confirm"],ct);
+        if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!input.Confirm||!Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))
             return Results.BadRequest();
         return Outcome(await service.PublishAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.ExpectedTitle!,
             input.ExpectedTerms!,clock.GetUtcNow(),ct));
