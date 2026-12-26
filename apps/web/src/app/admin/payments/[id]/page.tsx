@@ -68,8 +68,8 @@ export default async function AdminPaymentDetailPage({ params }: PageProps) {
     const rows = [
       ["دستور پرداخت",data.paymentInstructionId ? "ثبت‌شده" : null], ["تعهد ماهانه",data.monthlyObligationId ? "ثبت‌شده" : null],
       ["قرارداد",data.contractId ? "ثبت‌شده" : null], ["ذی‌نفع ثبت‌شده",data.beneficiaryId ? "ثبت‌شده" : null],
-      ["ارائه‌دهنده",data.provider], ["شناسه تراکنش خارجی",data.externalTransactionId],
-      ["شناسه پیگیری خارجی",data.externalReference], ["کد نتیجه بررسی",data.reasonCode],
+      ["ارائه‌دهنده",data.provider], ["تراکنش بانکی",data.externalTransactionId ? "ثبت‌شده" : null],
+      ["شناسه پیگیری خارجی",data.externalReference], ["نتیجه بررسی",data.reasonCode ? "ثبت‌شده" : null],
     ];
     const formatDate = (value:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
     return <section className="admin-payment-detail" data-name="Admin / Payment Detail">

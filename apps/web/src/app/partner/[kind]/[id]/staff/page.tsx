@@ -33,19 +33,19 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   redirect(confirmed?.type==="cancel"?path+"?page="+page:path+"?error=1");
  }
  return <main dir="rtl" className={styles.page}>
-  <header className={styles.header}><div><p>تنظیمات / کارکنان</p><h1>مدیریت کارکنان {kind==="bank"?"بانک":"سازمان"}</h1><p>مرور و مدیریت کارکنان معرفی‌شده</p></div><Link href={back} className={styles.back}>بازگشت به تنظیمات ←</Link></header>
-  {query.error==="1"&&<p className={styles.error} role="alert">عملیات تأیید نشد. لطفاً اختیار و وضعیت معرفی را بررسی کنید.</p>}
+  <header className={styles.header}><div><p>تنظیمات / کارکنان</p><h1>مدیریت کارکنان {kind==="bank"?"بانک":"سازمان"}</h1><p>مرور و مدیریت کارکنان</p></div><Link href={back} className={styles.back}>بازگشت به تنظیمات ←</Link></header>
+  {query.error==="1"&&<p className={styles.error} role="alert">نتیجه تغییر مشخص نیست. وضعیت کارمند را بررسی کنید.</p>}
   <section className={styles.card}>
     <div className={styles.sectionHeading}><h2>معرفی کارمند</h2><span className={styles.pill}>{workspace.canNominate?"بدون حساب آماده":"دسترسی ندارد"}</span></div>
-    <p>{workspace.canNominate?"در حال حاضر حساب آماده و دارای دسترسی معتبر برای معرفی در دسترس نیست.":"اختیار معرفی کارکنان برای این حساب ثبت نشده است."}</p>
+    <p>{workspace.canNominate?"کاربری برای معرفی در دسترس نیست.":"شما دسترسی معرفی کارکنان ندارید."}</p>
     <p className={styles.notice}>معرفی کارمند، حساب جدید یا دسترسی مالی ایجاد نمی‌کند.</p>
   </section>
   <section className={styles.card}>
-    <div className={styles.sectionHeading}><h2>کارکنان معرفی‌شده</h2>{workspace.canList&&<span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span>}</div>
-    {!workspace.canList?<p role="status">اختیار مشاهده فهرست کارکنان برای این حساب ثبت نشده است.</p>:workspace.items.length===0?<p role="status">در این صفحه معرفی فعالی ثبت نشده است.</p>:<div className={styles.tableWrap}>
-      <table aria-label="کارکنان معرفی‌شده" className={styles.table}><thead><tr><th scope="col">نام ثبت‌شده در حساب</th><th scope="col">زمان معرفی</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></tr></thead>
+    <div className={styles.sectionHeading}><h2>کارکنان</h2>{workspace.canList&&<span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span>}</div>
+    {!workspace.canList?<p role="status">شما دسترسی مشاهده کارکنان ندارید.</p>:workspace.items.length===0?<p role="status">در این صفحه معرفی فعالی ثبت نشده است.</p>:<div className={styles.tableWrap}>
+      <table aria-label="کارکنان" className={styles.table}><thead><tr><th scope="col">نام ثبت‌شده در حساب</th><th scope="col">زمان معرفی</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></tr></thead>
        <tbody>{workspace.items.map(row=><tr key={row.id}><td>{row.displayName??"نام ثبت نشده"}</td><td>{new Date(row.nominatedAtUtc).toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})}</td><td><span className={styles.activePill}>معرفی شده</span></td><td>
-        {workspace.canCancel&&identifiable(workspace.items,row)?<form action={cancel} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input name="confirmCancel" value="yes" type="checkbox" required/>تأیید لغو معرفی</label><button type="submit">لغو معرفی</button></form>:<span className={styles.muted}>{!identifiable(workspace.items,row)?"هویت قابل تشخیص نیست":"اختیار لغو ثبت نشده"}</span>}
+        {workspace.canCancel&&identifiable(workspace.items,row)?<form action={cancel} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input name="confirmCancel" value="yes" type="checkbox" required/>تأیید لغو معرفی</label><button type="submit">لغو معرفی</button></form>:<span className={styles.muted}>{!identifiable(workspace.items,row)?"نام کاربر مشخص نیست":"دسترسی لغو ندارید"}</span>}
        </td></tr>)}</tbody></table>
     </div>}
     {workspace.canList&&<nav className={styles.pagination} aria-label="صفحه‌بندی کارکنان">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{workspace.hasMore&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد ←</Link>}</nav>}

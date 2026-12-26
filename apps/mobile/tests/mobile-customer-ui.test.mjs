@@ -119,3 +119,15 @@ test("other native pages with light system icons use a dark green safe area",()=
  for(const name of ["(owner)/contract-active","(shared)/contract-confirmation","(shared)/contracts","(shared)/properties","(shared)/tenant-contract-terms","(tenant)/credit-verification","(tenant)/financing-approved","(tenant)/financing-not-approved","(tenant)/financing-plans","(tenant)/home","(tenant)/membership-status","(tenant)/payments","(tenant)/plan-confirmation"]){assert.match(source(`../app/${name}.tsx`),/safe:\s*\{\s*flex:\s*1,\s*backgroundColor:\s*colors\.primary/);}
  assert.match(source("../app/_layout.tsx"),/<StatusBar style="light"/);
 });
+
+test("customer copy hides internal bank IDs and technical service terminology",()=>{
+ const plan=source("../app/(tenant)/financing-plans.tsx");
+ assert.doesNotMatch(plan, /\{plan\.bankId\}|شناسه بانک/);
+ assert.match(plan, /params: \{ applicationId: mode\.applicationId, planId: plan\.planId, version: plan\.version \}/);
+ const verification=source("../app/(tenant)/credit-verification.tsx");
+ assert.match(verification,/لطفاً کمی بعد دوباره تلاش کنید/);
+ assert.doesNotMatch(verification,/وضعیت سرویس|هزینه استعلام|<AppTextField/);
+ const contract=source("../app/(shared)/contract-tracking.tsx");
+ assert.match(contract,/با بررسی شماره موبایل و کد ملی خود موافقم/);
+ assert.match(contract,/accessibilityRole="checkbox"/);
+});

@@ -49,7 +49,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   ]);
   const authorized=[
     ...(authoring?[{route:"plan-authoring",label:"مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
-    ...(funding?[{route:"funding-evidence",label:"ثبت مستند پرداخت",caption:"ثبت مستند و پیگیری تطبیق مالی",icon:"payments"}]:[]),
+    ...(funding?[{route:"funding-evidence",label:"ثبت رسید پرداخت",caption:"ثبت و پیگیری رسید",icon:"payments"}]:[]),
   ];
   const refs=section==="requests"||section==="summary"?await requestBankReferences(await bankReadContext(true),id,section==="summary"?1:requestPage):null;
   const visibleRefs=refs?.bankId===data.bankId?refs:null;
@@ -157,7 +157,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
             {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("سوابق مالی","نیازمند مجوز جداگانه")}{info("مدیریت کارکنان","نیازمند مجوز جداگانه")}
           </section>
         </div>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div><p className={styles.smallNote}>برای معرفی کارکنان، اختیار مستقل مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></section>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div><p className={styles.smallNote}>برای معرفی کارکنان، دسترسی مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></section>
       </>}
     </section>
     <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>

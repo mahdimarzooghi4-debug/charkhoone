@@ -155,7 +155,7 @@ export default function PlanConfirmationScreen() {
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>شرایط ثبت‌شده طرح</Text>
+              <Text style={styles.cardTitle}>شرایط طرح</Text>
               <Text style={styles.termsText}>{plan.interestTerms}</Text>
               <Text style={styles.note}>
                 مبلغ نهایی تأمین مالی و آورده پس از بررسی درخواست مشخص می‌شود.

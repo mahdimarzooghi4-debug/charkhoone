@@ -43,8 +43,8 @@ function UserLoadError({ error }: { error: unknown }) {
         {authError
           ? "برای مشاهده فهرست، با حساب مدیر مجاز وارد شوید."
           : unavailable
-            ? "سرویس مدیریت حساب‌های هویتی در حال حاضر در دسترس نیست."
-            : "ارتباط امن پنل با سرویس هویت چارخونه برقرار نشد."}
+            ? "فهرست کاربران در دسترس نیست."
+            : "لطفاً دوباره تلاش کنید."}
       </p>
       {authError ? <Link href="/admin/login">ورود مجدد</Link> : null}
     </section>
@@ -74,17 +74,17 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
 
   const workflowOpen = Boolean(firstValue(query.category) || firstValue(query.provisioningId));
   const accountWorkflow = !staffRead ? <div id="define-account" className="admin-product__account-workflow">{!staffRead ? <section className="admin-users__create admin-users__protocol" aria-labelledby="create-user-heading">
-        <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
+        <h2 id="create-user-heading">حساب‌ها و دسترسی‌ها</h2>
         <p>مالک و مستأجر با شماره موبایل و کد تأیید خود ثبت‌نام می‌کنند. از این پنل فقط حساب کارکنان داخلی و مدیران بانک‌ها، سازمان‌ها و کارگزاری‌های ثبت‌شده تعریف می‌شود.</p>
         <p>مدیران پس از احراز هویت اولیه با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی. مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند.</p>
         <div className="admin-users__protocol-links">
-          <Link href="/admin/users/internal-staff">انتصاب و اختیارات کارمند موجود</Link>
+          <Link href="/admin/users/internal-staff">مدیریت دسترسی کارکنان</Link>
           <Link href="/admin/partners?kind=banks">مدیریت بانک‌ها</Link>
           <Link href="/admin/partners?kind=organizations">مدیریت سازمان‌ها</Link>
           <Link href="/admin/partners?kind=brokerages">مدیریت کارگزاری‌ها</Link>
         </div>
       </section> : null}
-      {!staffRead && (provisioningEnabled() ? <AccountProvisioning query={query}/> : <section className="admin-users__state"><strong>تعریف حساب جدید</strong><p>این قابلیت هنوز فعال نیست.</p></section>)}</div> : null;
+      {!staffRead && (provisioningEnabled() ? <AccountProvisioning query={query}/> : <section className="admin-users__state"><strong>ایجاد حساب</strong><p>این قابلیت هنوز فعال نیست.</p></section>)}</div> : null;
 
   return (
     <section className="admin-users admin-users--central-directory" data-name="Admin / Users">
@@ -92,11 +92,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         <div className="admin-users__heading">
           <div className="admin-product__breadcrumb">مدیریت چارخونه <i aria-hidden="true">‹</i> کاربران</div><h1>مدیریت کاربران</h1>
           <p>مدیریت حساب‌ها، کارکنان و مدیران</p>
-        </div>{!staffRead && provisioningEnabled() ? <a href="#define-account" className="admin-product__primary">تعریف حساب جدید <span aria-hidden="true">＋</span></a> : null}
+        </div>{!staffRead && provisioningEnabled() ? <a href="#define-account" className="admin-product__primary">ایجاد حساب <span aria-hidden="true">＋</span></a> : null}
       </header>
       {!staffRead ? <nav className="admin-users__management-nav" aria-label="مدیریت کاربران و کارکنان">
         <Link href="/admin/users" aria-current="page">حساب‌های کاربران</Link>
-        <Link href="/admin/users/internal-staff">کارکنان داخلی و اختیارات</Link>
+        <Link href="/admin/users/internal-staff">کارکنان و دسترسی‌ها</Link>
         {!staffManagementEnabled ? <small>مدیریت کارکنان هنوز فعال نیست.</small> : null}
       </nav> : null}
 
@@ -131,7 +131,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                   <th>نام کاربری</th>
                   <th>نام و نام خانوادگی</th>
                   <th>ایمیل</th>
-                  {!staffRead ? <th>نوع تعریف حساب</th> : null}
+                  {!staffRead ? <th>نوع حساب</th> : null}
                   <th>وضعیت حساب</th>
                   <th>تاریخ ایجاد</th>
                   <th>عملیات</th>
@@ -155,9 +155,9 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                     <td>{createdAt(user.createdTimestamp)}</td>
                     <td>
                       {staffRead ? <span>فقط مشاهده</span> : <div className="admin-users__row-actions">
-                        {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`}>پیگیری تعریف حساب</Link> : null}
+                        {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`}>پیگیری حساب</Link> : null}
                         {user.enabledAction === "onboarding" ? <small>ابتدا مراحل تعریف حساب را تکمیل کنید</small> : null}
-                        {user.isCurrent ? <small>حساب جاری قابل غیرفعال‌سازی نیست</small> : null}
+                        {user.isCurrent ? <small>نمی‌توانید حساب خودتان را غیرفعال کنید</small> : null}
                         {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary>{user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"}</summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
                         <input type="hidden" name="enabled" value={user.enabledAction === "enable" ? "true" : "false"} />
                         <button className="admin-users__toggle" type="submit">

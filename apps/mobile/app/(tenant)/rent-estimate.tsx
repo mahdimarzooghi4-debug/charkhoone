@@ -136,7 +136,7 @@ export default function RentEstimate() {
     if (!policy || busy || activeQuote.current) return;
     reset();
     if (!buildFinancingInputs(policy, cash, rent, grade, rate)) {
-      setError("مبلغ‌ها، رتبه یا نرخ سود در محدوده مجاز نیستند."); return;
+      setError("مبلغ، رتبه یا نرخ سود را بررسی کنید."); return;
     }
     Keyboard.dismiss();
     const controller = new AbortController();
@@ -226,8 +226,8 @@ export default function RentEstimate() {
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFormula }} onPress={() => setShowFormula(v => !v)} style={styles.formulaButton}>
           <Text style={styles.label}>مبنای محاسبه و فرمول‌ها {showFormula ? "−" : "+"}</Text>
         </Pressable>
-        {showFormula && <Text style={styles.description}>رهن کامل معادل = رهن نقدی + اجاره ماهانه ÷ ضریب تبدیل. تأمین مالی = رهن کامل × نسبت رتبه اعتباری. آورده مستأجر = رهن کامل − تأمین مالی. سود ماهانه = تأمین مالی × نرخ سود سالانه (درصد) ÷ ۱۰۰ ÷ ۱۲. دریافتی مالک = رهن کامل × ضریب تبدیل − کارمزد ۰.۵٪. مبالغ به ریال کامل و رو به پایین گرد می‌شوند.</Text>}
-        <Text style={styles.notice}>این محاسبه رایگان و برآوردی است؛ به معنای اعتبارسنجی، تأیید وام یا پرداخت نیست.</Text>
+        {showFormula && <Text style={styles.description}>معادل رهن کامل = رهن نقدی + اجاره ماهانه ÷ ضریب تبدیل. تأمین مالی = رهن کامل × نسبت رتبه اعتباری. آورده مستأجر = رهن کامل − تأمین مالی. سود ماهانه = تأمین مالی × نرخ سود سالانه (درصد) ÷ ۱۰۰ ÷ ۱۲. دریافتی مالک = رهن کامل × ضریب تبدیل − کارمزد ۰.۵٪. مبالغ به ریال کامل و رو به پایین گرد می‌شوند.</Text>}
+        <Text style={styles.notice}>این مبلغ تقریبی است. مبلغ نهایی پس از بررسی درخواست مشخص می‌شود.</Text>
       </View>
     </ScrollView>
   </BrandedSafeArea>;

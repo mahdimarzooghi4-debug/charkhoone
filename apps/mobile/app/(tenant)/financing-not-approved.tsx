@@ -83,7 +83,7 @@ export default function FinancingNotApprovedScreen() {
                 <Text style={styles.reasonTitle}>نتیجه بررسی بانک</Text>
                 <Row label="وضعیت" value={bankApprovalStatusLabel(approval.status)} />
 
-                <Row label="حداکثر واجد شرایط" value={formatRial(approval.maximumEligibleLoanRial)} />
+                <Row label="سقف تسهیلات" value={formatRial(approval.maximumEligibleLoanRial)} />
                 {approval.approvedLoanRial ? (
                   <Row label="مبلغ تأییدشده" value={formatRial(approval.approvedLoanRial)} />
                 ) : null}

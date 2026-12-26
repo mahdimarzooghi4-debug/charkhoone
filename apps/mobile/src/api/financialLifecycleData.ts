@@ -29,7 +29,7 @@ export function parseFinancialLifecycle(value:unknown,contractId:string):Financi
 export function cancellationLabel(status:string|null){
   switch(status){
     case null:return "هنوز پرونده تسویه فسخ ثبت نشده است";
-    case "Pending":return "تسویه فسخ در انتظار انتقال یا تطبیق";
+    case "Pending":return "تسویه قرارداد در حال بررسی است";
     case "Unknown":return "نتیجه تسویه فسخ نامشخص است";
     case "Failed":return "تسویه فسخ ناموفق؛ نیازمند بررسی";
     case "Completed":return "تسویه فسخ در سامانه تکمیل شده است";

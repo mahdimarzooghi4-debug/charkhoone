@@ -39,24 +39,24 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
   }
 
   return <main className={styles.page} dir="rtl">
-    <header className={styles.header}><div><small>پنل کارگزاری / تنظیمات</small><h1>کاربران همین کارگزاری</h1></div><Link href={`/partner/brokerage/${id}/settings`} className={styles.back}>تنظیمات <LeftArrow/></Link></header>
+    <header className={styles.header}><div><small>پنل کارگزاری / تنظیمات</small><h1>کارکنان کارگزاری</h1></div><Link href={`/partner/brokerage/${id}/settings`} className={styles.back}>تنظیمات <LeftArrow/></Link></header>
     <p>کاربران معرفی‌شده و نقش‌ آن‌ها را در این بخش مدیریت کنید.</p>
     {error && <p role="alert">تغییر ثبت نشد. دسترسی و وضعیت تازهٔ کاربر را بررسی کنید.</p>}
     {staff.length === 0 && <p role="status">هنوز کاربری معرفی نشده است.</p>}
     <ul className={styles.people}>{staff.map(user => <li key={user.userId} className={styles.person}>
       <div>
-        <strong>{brokerageHumanName(user.name) ?? "کاربر بدون نام نمایشی"}</strong>
-        <p>{user.role ? roles[user.role] : "آمادهٔ تعیین نقش"} <span className={user.isActive?styles.active:styles.inactive}>{user.isActive ? "فعال" : "غیرفعال"}</span></p>
+        <strong>{brokerageHumanName(user.name) ?? "نام ثبت نشده"}</strong>
+        <p>{user.role ? roles[user.role] : "در انتظار تعیین سمت"} <span className={user.isActive?styles.active:styles.inactive}>{user.isActive ? "فعال" : "غیرفعال"}</span></p>
       </div>
       {identifyBrokerageStaff(staff,user.userId) && <form action={update} className={styles.controls}>
         <input type="hidden" name="userId" value={user.userId} />
         <label>نقش <select name="role" defaultValue={user.role || "viewer"}>
           <option value="viewer">{roles.viewer}</option><option value="operations">{roles.operations}</option>
         </select></label>
-        <button type="submit" name="action" value="activate">{user.isActive ? "ثبت نقش" : "فعال‌کردن کاربر"}</button>
+        <button type="submit" name="action" value="activate">{user.isActive ? "ذخیره سمت" : "فعال‌کردن کاربر"}</button>
         {user.isActive && <button type="submit" name="action" value="deactivate">غیرفعال‌کردن</button>}
       </form>}
-      {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر برای تشخیص مطمئن کافی نیست.</small>}
+      {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر مشخص نیست.</small>}
     </li>)}</ul>
   </main>;
 }

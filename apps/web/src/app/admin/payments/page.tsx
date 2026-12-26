@@ -85,7 +85,7 @@ function FailureState({ error }: { error: unknown }) {
       <p>
         {needsAuthentication
           ? "برای مشاهده پرداخت‌ها، ورود معتبر و مجوز دسترسی لازم است."
-          : "ارتباط با سرویس پرداخت‌ها برقرار نیست. دوباره تلاش کنید."}
+          : "پرداخت‌ها در دسترس نیستند. دوباره تلاش کنید."}
       </p>
       {needsAuthentication ? <Link href="/admin/login">ورود به پنل مدیریت</Link> : null}
     </section>

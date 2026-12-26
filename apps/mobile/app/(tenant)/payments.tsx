@@ -106,7 +106,7 @@ export default function PaymentsScreen() {
     <SafeAreaView style={styles.safe}>
       <AppHeader title="دریافت و پرداخت" />
       <View style={styles.emptyCard}>
-        <Text style={styles.errorText}>شناسه قرارداد انتخاب‌شده معتبر نیست؛ سوابق سایر قراردادها نمایش داده نمی‌شود.</Text>
+        <Text style={styles.errorText}>قرارداد یافت نشد. قرارداد موردنظر را دوباره انتخاب کنید.</Text>
         <AppButton onPress={()=>router.replace("/(tenant)/payments")}>مشاهده همه قراردادهای خودم</AppButton>
       </View>
     </SafeAreaView>
@@ -142,7 +142,7 @@ export default function PaymentsScreen() {
                 <Text style={styles.stateText}>اصل معوقه: {localRial(currentFunding.arrears.principalRial)}</Text>
                 <Text style={styles.stateText}>بازده ازدست‌رفته صندوق: {localRial(currentFunding.arrears.lostFundReturnRial)}</Text>
                 <Text style={styles.amount}>جمع برآورد: {localRial(currentFunding.arrears.totalRial)}</Text>
-                {currentFunding.arrears.quoteAtUtc ? <Text style={styles.stateText}>زمان محاسبه: {formatDue(currentFunding.arrears.quoteAtUtc)}؛ مبلغ هنگام تطبیق نهایی ممکن است تغییر کند.</Text> : null}
+                {currentFunding.arrears.quoteAtUtc ? <Text style={styles.stateText}>زمان محاسبه: {formatDue(currentFunding.arrears.quoteAtUtc)}؛ مبلغ نهایی پس از بررسی مشخص می‌شود.</Text> : null}
               </> : null}
             </View> : null}
           </> : fundingFailed ? <><Text style={styles.emptyTitle}>دریافت وضعیت قرارداد ناموفق بود</Text><AppButton onPress={() => setRetry(value => value + 1)}>تلاش دوباره</AppButton></> : <Text style={styles.stateText}>در حال دریافت وضعیت مالی...</Text>}
@@ -165,7 +165,7 @@ export default function PaymentsScreen() {
           <Text style={styles.emptyTitle}>پیشرفت قرارداد</Text>
           <Text style={styles.stateText}>ماه‌های ثبت‌شده: {lifecycle.recordedMonthCount.toLocaleString("fa-IR")} · بسته‌شده: {lifecycle.closedMonthCount.toLocaleString("fa-IR")} · باز: {lifecycle.unclosedMonthCount.toLocaleString("fa-IR")}</Text>
           {lifecycle.lastRecordedDueAtUtc&&<Text style={styles.stateText}>آخرین سررسید ثبت‌شده: {formatDue(lifecycle.lastRecordedDueAtUtc)}</Text>}
-          <Text style={styles.stateText}>پرداخت‌های نقش شما در انتظار تطبیق: {lifecycle.ownPaymentsAwaitingReconciliationCount.toLocaleString("fa-IR")}</Text>
+          <Text style={styles.stateText}>پرداخت‌های در حال بررسی: {lifecycle.ownPaymentsAwaitingReconciliationCount.toLocaleString("fa-IR")}</Text>
           <Text style={styles.stateText}>موارد پوشش مالی حل‌نشده: {lifecycle.unresolvedCoverageCount.toLocaleString("fa-IR")}</Text>
           <Text style={styles.stateText}>بازده ازدست‌رفته محاسبه‌نشده: {lifecycle.openLostFundReturnCount.toLocaleString("fa-IR")}</Text>
           <Text style={styles.stateText}>تسویه فسخ: {cancellationLabel(lifecycle.cancellationSettlementStatus)}</Text>
@@ -185,8 +185,8 @@ export default function PaymentsScreen() {
             {m.closedAtUtc&&<Text style={styles.stateText}>بسته‌شده: {formatDue(m.closedAtUtc)}</Text>}
             {m.payments.length===0&&<Text style={styles.stateText}>پرداختی برای شما ثبت نشده است.</Text>}
             {m.payments.map(p=><View key={p.paymentInstructionId}>
-              <Text style={styles.stateText}>{localRial(p.amountRial)} — {p.requiresReconciliation?"در انتظار تطبیق مالی":financialStatusLabel(p.status)}</Text>
-              {p.requiresReconciliation&&<Text style={styles.errorText}>نیازمند تطبیق مالی</Text>}
+              <Text style={styles.stateText}>{localRial(p.amountRial)} — {p.requiresReconciliation?"در انتظار بررسی مالی":financialStatusLabel(p.status)}</Text>
+              {p.requiresReconciliation&&<Text style={styles.errorText}>نیازمند بررسی مالی</Text>}
             </View>)}
           </View>)}
           <Text style={styles.stateText}>سوابق تأییدشده در همین صفحه نمایش داده می‌شوند.</Text>
@@ -208,7 +208,7 @@ export default function PaymentsScreen() {
         {activity?.items.map(payment => (
           <View key={`${payment.paymentInstructionId}:${payment.role}`} style={styles.paymentCard}>
             <Text style={styles.emptyTitle}>{payment.role === "Tenant" ? "پرداخت سود بانک (مستأجر)" : "دریافت مالک"}</Text>
-            <View style={styles.row}><Text style={styles.value}>{payment.requiresReconciliation?"نیازمند تطبیق مالی":financialStatusLabel(payment.status)}</Text><Text style={styles.label}>وضعیت</Text></View>
+            <View style={styles.row}><Text style={styles.value}>{payment.requiresReconciliation?"نیازمند بررسی مالی":financialStatusLabel(payment.status)}</Text><Text style={styles.label}>وضعیت</Text></View>
             <View style={styles.row}><Text style={styles.amount}>{localRial(payment.amountRial)}</Text><Text style={styles.label}>مبلغ</Text></View>
             <View style={styles.row}><Text style={styles.value}>ماه {payment.contractMonthNumber.toLocaleString("fa-IR")}</Text><Text style={styles.label}>ماه قرارداد</Text></View>
             <View style={styles.row}><Text style={styles.value}>{formatDue(payment.dueAtUtc)}</Text><Text style={styles.label}>سررسید</Text></View>

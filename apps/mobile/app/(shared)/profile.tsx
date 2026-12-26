@@ -78,7 +78,7 @@ export default function ProfileScreen() {
           {nationalUnavailable||nationalProfile?.canSave===false?<Text style={styles.error}>امکان ثبت کد ملی در حال حاضر فراهم نیست.</Text>:null}
           <Text style={styles.value}>
             {nationalUnavailable ? "وضعیت در دسترس نیست" : nationalProfile?.saved
-              ? nationalProfile.verified ? "تطبیق مالکیت تأیید شده" : "تطبیق مالکیت هنوز تأیید نشده"
+              ? nationalProfile.verified ? "مالکیت شماره تأیید شده" : "مالکیت شماره هنوز تأیید نشده"
               : nationalProfile ? "هنوز کد ملی ثبت نشده" : "در حال بررسی وضعیت..."}
           </Text>
           <Text style={styles.note}>ثبت کد ملی به معنای تأیید هویت نیست.</Text>

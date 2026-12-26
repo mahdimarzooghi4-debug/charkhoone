@@ -106,7 +106,7 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={organizationIdentityName(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
      <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>پرسنل و پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>سوابق مالی</span><span className={styles.statusNeutral}>در دسترس نیست</span></div></Surface>
    </div>
-   {process.env.CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED==="true"&&<Surface title="مدیریت کارکنان"><p className={styles.note}>برای معرفی کارکنان، اختیار مستقل مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></Surface>}
+   {process.env.CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED==="true"&&<Surface title="مدیریت کارکنان"><p className={styles.note}>برای معرفی کارکنان، دسترسی مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></Surface>}
  </>:
  (()=>{const current=emptyPages[section as keyof typeof emptyPages];return <><Header title={current.title} subtitle={current.subtitle} name={name} managerName={managerName}/><Surface title={current.heading}><EmptyState title={current.empty} icon={current.icon}/></Surface></>;})()}
  </Frame>;

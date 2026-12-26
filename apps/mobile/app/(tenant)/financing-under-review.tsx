@@ -51,7 +51,7 @@ export default function FinancingUnderReviewScreen() {
     const ctrl=new AbortController();
     getIntakeBankSummary(apiRequest,application.creditApplicationId,ctrl.signal).then(result=>{
       if(!ctrl.signal.aborted&&current===generation.current)setSummary(result);
-    }).catch(()=>{if(!ctrl.signal.aborted&&current===generation.current)setSummaryError("جمع‌بندی معتبر هنوز در دسترس نیست.");});
+    }).catch(()=>{if(!ctrl.signal.aborted&&current===generation.current)setSummaryError("خلاصه درخواست در دسترس نیست.");});
     return ()=>{ctrl.abort();generation.current++;};
   },[status,application?.creditApplicationId,application?.status,apiRequest,refresh]);
   async function sendBank(){
@@ -88,7 +88,7 @@ export default function FinancingUnderReviewScreen() {
 
         {!loading && !error && !application ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>درخواست اعتباری ثبت‌شده‌ای وجود ندارد</Text>
+            <Text style={styles.cardTitle}>هنوز درخواستی ثبت نکرده‌اید</Text>
             <Text style={styles.body}>
               ابتدا درخواست تأمین مالی خود را ثبت کنید.
             </Text>
@@ -105,7 +105,7 @@ export default function FinancingUnderReviewScreen() {
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>مسیر درخواست</Text>
-              {["تأیید خلاصه قرارداد","اعتبارسنجی","جمع‌بندی و تأیید مشتری","ارسال به بانک","پاسخ بانک"].map((item,i)=>{
+              {["تأیید خلاصه قرارداد","اعتبارسنجی","تأیید درخواست","ارسال به بانک","پاسخ بانک"].map((item,i)=>{
                 const stage=application.status==="Draft"?0:["IdentityPending","OrganizationCheckPending","PlanSelectionPending","PropertyContractPending","ExternalChecksPending","ExternalCheckIndeterminate","NeedsDocuments"].includes(application.status)?1:application.status==="DecisionReady"?2:["BankApprovalPending","FundingPending"].includes(application.status)?4:application.status==="ApprovedFunded"?5:1;
                 return <View key={item} style={styles.step}><View style={[styles.stepDot,i===stage&&styles.stepActive]}><Text style={styles.stepNumber}>{i<stage?"✓":i+1}</Text></View><Text style={styles.body}>{item}</Text></View>;
               })}
@@ -114,8 +114,8 @@ export default function FinancingUnderReviewScreen() {
             {application.status==="DecisionReady"&&<View style={styles.card}>
               <Text style={styles.cardTitle}>جمع‌بندی درخواست</Text>
               {summary?<>
-                <View style={styles.resultHero}><Text style={styles.resultLabel}>رتبه اعتباری دریافتی</Text><Text style={styles.resultGrade}>{summary.grade}</Text></View>
-                <Row label="طرح انتخابی" value={summary.planTitle}/><Row label="سقف قابل درخواست" value={formatRial(summary.maximumEligibleLoanRial)}/><Row label="رهن کامل معادل" value={formatRial(summary.fullDepositRial)}/><Row label="آورده برآوردی" value={formatRial(summary.estimatedContributionRial)}/><Row label="مدت" value={`${summary.termMonths} ماه`}/><Text style={styles.body}>{summary.interestTerms}</Text>
+                <View style={styles.resultHero}><Text style={styles.resultLabel}>رتبه اعتباری</Text><Text style={styles.resultGrade}>{summary.grade}</Text></View>
+                <Row label="طرح انتخابی" value={summary.planTitle}/><Row label="سقف قابل درخواست" value={formatRial(summary.maximumEligibleLoanRial)}/><Row label="معادل رهن کامل" value={formatRial(summary.fullDepositRial)}/><Row label="آورده برآوردی" value={formatRial(summary.estimatedContributionRial)}/><Row label="مدت" value={`${summary.termMonths} ماه`}/><Text style={styles.body}>{summary.interestTerms}</Text>
                 <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted,disabled:busy||!summary.canSend}} disabled={busy||!summary.canSend} onPress={()=>setAccepted(v=>!v)} style={styles.step}><View style={styles.checkBox}><Text>{accepted?"✓":""}</Text></View><Text style={styles.body}>شرایط را خواندم و ارسال به بانک را تأیید می‌کنم.</Text></Pressable>
                 <AppButton disabled={!accepted||!summary.canSend||busy||!!summaryError} onPress={()=>void sendBank()}>ارسال به بانک</AppButton>
                 {!summary.canSend&&<Text style={styles.body}>ارسال به بانک هنوز در دسترس نیست.</Text>}
@@ -142,7 +142,7 @@ export default function FinancingUnderReviewScreen() {
                 <Text style={styles.cardTitle}>نتیجه بررسی بانک</Text>
                 <Row label="وضعیت" value={bankApprovalStatusLabel(approval.status)} />
 
-                <Row label="حداکثر واجد شرایط" value={formatRial(approval.maximumEligibleLoanRial)} />
+                <Row label="سقف تسهیلات" value={formatRial(approval.maximumEligibleLoanRial)} />
                 {approval.approvedLoanRial ? (
                   <Row label="مبلغ تأییدشده بانک" value={formatRial(approval.approvedLoanRial)} />
                 ) : null}
@@ -162,7 +162,7 @@ export default function FinancingUnderReviewScreen() {
 
             {application.status==="ApprovedFunded"&&<AppButton onPress={()=>router.push("/(tenant)/membership-status")}>تهیه یا استفاده از عضویت چارخونه</AppButton>}
             {(application.status === "ExternalChecksPending" || application.status === "ExternalCheckIndeterminate") &&
-              <AppButton onPress={() => router.push("/(tenant)/credit-verification")}>اعتبارسنجی و کد تأیید شرکت</AppButton>}
+              <AppButton onPress={() => router.push("/(tenant)/credit-verification")}>ادامه اعتبارسنجی</AppButton>}
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>

@@ -81,7 +81,7 @@ export default async function AdminDashboardPage() {
             <Link href="/admin/payments/manual" className="admin-dashboard__button admin-dashboard__button--primary">ثبت پرداخت دستی</Link>
             <Link href={previewMode ? "/admin/partners/new" : canRegisterPartner ? "/admin/partners#register-partner" : "/admin/partners"} className="admin-dashboard__button">{previewMode || canRegisterPartner ? "افزودن همکار" : "مدیریت همکاران"}</Link>
           </div>
-          <small className="admin-dashboard__action-note">{previewMode ? "پیش‌نمایش؛ بدون ثبت واقعی" : "ثبت دستی به صورت مستند در انتظار تطبیق و تأیید مالی"}</small>
+          <small className="admin-dashboard__action-note">{previewMode ? "پیش‌نمایش؛ بدون ثبت واقعی" : "ثبت رسید برای بررسی مالی"}</small>
         </div>
         <div className="admin-dashboard__heading" data-node-id="675:51">
           <div className="admin-product__breadcrumb">مدیریت چارخونه <i><ProductIcon name="arrow"/></i> مرور عملیات</div>
@@ -114,9 +114,9 @@ export default async function AdminDashboardPage() {
       </div>
 
       <section className="admin-dashboard__panel admin-dashboard__activity-panel">
-        <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="۱۰ فعالیت آخر ثبت‌شده" />
+        <SectionTitle title="آخرین فعالیت‌ها" note="۱۰ فعالیت آخر ثبت‌شده" />
         <div className="admin-dashboard__table-wrap">
-          <table className="admin-dashboard__activity-table" aria-label="آخرین فعالیت‌های عملیاتی">
+          <table className="admin-dashboard__activity-table" aria-label="آخرین فعالیت‌ها">
             <thead><tr>{["رویداد", "بخش", "زمان", "وضعیت"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{data && Array.isArray(data.activities) ? data.activities.length ? data.activities.map(item => <tr key={item.id}>
               <td>{activityActionLabel(item.action)}</td><td>{activitySectionLabel(item.aggregateType)}</td><td>{activityTime(item.occurredAtUtc)}</td><td><span className="admin-product__status">ثبت‌شده</span></td>

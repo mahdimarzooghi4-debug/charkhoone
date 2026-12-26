@@ -130,8 +130,8 @@ function FailureState({ error, backPath }: { error: unknown; backPath: "/admin" 
         {pilotError?.status === 401 || pilotError?.status === 403
           ? "برای مشاهده جزئیات، ورود معتبر و مجوز دسترسی لازم است."
           : pilotError?.status === 404
-            ? "پرونده با این شناسه یافت نشد."
-            : "ارتباط با سرویس پرونده‌ها برقرار نیست. دوباره تلاش کنید."}
+            ? "پرونده یافت نشد."
+            : "پرونده‌ها در دسترس نیستند. دوباره تلاش کنید."}
       </p>
       <Link className="admin-case-detail__back" href={backPath}>
         بازگشت
@@ -205,7 +205,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
   const backPath = access.mode === "staff" && !access.operations.canReadCaseQueue ? "/admin" : "/admin/cases";
   const { id } = await params;
   if (staffRead && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
-    return <p role="alert">شناسه پرونده نامعتبر است.</p>;
+    return <p role="alert">پرونده یافت نشد.</p>;
   const query = await searchParams;
 
   let item: PilotCaseDetail;
@@ -230,7 +230,6 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
 
   const previewMode = isAdminPreviewMode();
   const reconcileResult = firstValue(query.reconcile);
-  const reconcileCode = firstValue(query.code);
 
   return (
     <section className="admin-case-detail" data-name="Admin / Pilot Case Detail">
@@ -253,7 +252,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
             ? "ورودی پیش‌نمایش معتبر است. هیچ درخواستی به سرویس بیرونی ارسال نشد و رویدادی ثبت نشد."
             : reconcileResult === "ok"
               ? "برای نتیجهٔ پیگیری، وضعیت فعلی و رویدادهای ثبت‌شدهٔ پرونده را بررسی کنید."
-              : `درخواست پیگیری انجام نشد. کد: ${reconcileCode ?? "pilot_reconcile_failed"}`}
+              : "درخواست پیگیری انجام نشد. دوباره تلاش کنید."}
         </div>
       ) : null}
 
@@ -366,7 +365,6 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
                       {verification.externalReference
                         ? ` • ${verification.externalReference}`
                         : ""}
-                      {verification.reasonCode ? ` • ${verification.reasonCode}` : ""}
                     </span>
                   </p>
                 </div>
@@ -381,7 +379,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
 
         {!staffRead ? <section className="admin-case-detail__panel">
           <div className="admin-case-detail__section-heading">
-            <h2>آخرین رویدادهای سیستمی</h2>
+            <h2>آخرین فعالیت‌ها</h2>
             <p>جدیدترین رویدادهای ثبت‌شده پرونده</p>
           </div>
           {item.recentAuditEvents.length ? (

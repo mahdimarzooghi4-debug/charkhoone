@@ -52,7 +52,7 @@ export function PortalEmpty({title,description,icon="cases"}:{title:string;descr
   return <div className="brokerage-live-empty" role="status"><span className="brokerage-live-icon"><SidebarIcon name={icon}/></span><strong>{title}</strong>{description&&<p>{description}</p>}</div>;
 }
 export function BrokerageOperationsTable({label="سوابق عملیات مالی هنوز در دسترس نیست."}:{label?:string}) {
-  return <div className="brokerage-table-wrap"><div className="brokerage-action-table" role="table" aria-label="عملیات قابل پیگیری"><div className="brokerage-action-table__row brokerage-action-table__head" role="row">
+  return <div className="brokerage-table-wrap"><div className="brokerage-action-table" role="table" aria-label="فعالیت‌های اخیر"><div className="brokerage-action-table__row brokerage-action-table__head" role="row">
     {["اقدام","وضعیت","سررسید","مبلغ","نوع عملیات","پرونده / دوره"].map(title=><span key={title} role="columnheader">{title}</span>)}
   </div><PortalEmpty title={label} description="پس از فراهم شدن دسترسی، سوابق این بخش نمایش داده می‌شود."/></div></div>;
 }

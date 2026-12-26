@@ -104,8 +104,8 @@ export default function ContractTrackingScreen() {
       if(generation!==sessionGeneration.current)return;
       const code=reason instanceof Error?reason.message:"";
       setError(code.includes("national_id_required")?"ابتدا کد ملی را در حساب من ثبت کنید.":
-        code.includes("identity_provider_unavailable")?"در حال حاضر امکان تطبیق هویت فراهم نیست. پیش‌نویس شما محفوظ است.":
-        code.includes("identity_mismatch")?"کد ملی و شماره موبایل مطابقت ندارند.": "ثبت یا ادامه پرونده تأیید نشد. وضعیت درخواست را دوباره بررسی کنید.");
+        code.includes("identity_provider_unavailable")?"تأیید هویت انجام نشد. پیش‌نویس شما ذخیره است.":
+        code.includes("identity_mismatch")?"کد ملی و شماره موبایل مطابقت ندارند.": "نتیجه ثبت مشخص نیست. ابتدا وضعیت درخواست را بررسی کنید.");
     }finally{if(generation===sessionGeneration.current){setBusy(false);locked.current=false;}}
   }
 
@@ -155,7 +155,7 @@ export default function ContractTrackingScreen() {
             <Text style={styles.title}>وضعیت ثبت قرارداد</Text>
             {data ? <>
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>تطبیق شماره موبایل و کد ملی</Text>
+                <Text style={styles.fieldLabel}>تأیید هویت</Text>
                 <Text style={styles.fieldValue}>{data.identityVerified ? "تأیید شده" : "تأیید نشده"}</Text>
               </View>
               {role === "Tenant" && <View style={styles.field}>
@@ -163,7 +163,7 @@ export default function ContractTrackingScreen() {
                 <Text style={styles.fieldValue}>{registrationStatusLabel(data.registrationStatus)}</Text>
               </View>}
             </> : !error && <Text style={styles.body}>در حال دریافت وضعیت…</Text>}
-            <Text style={styles.notice}>ثبت قطعی قرارداد پس از تطبیق هویت و بررسی رسمی انجام می‌شود.</Text>
+            <Text style={styles.notice}>قرارداد پس از تأیید هویت و بررسی نهایی ثبت می‌شود.</Text>
             {role === "Owner" && <>
               <Text style={styles.body}>می‌توانید اطلاعات فایل را بررسی کنید و قراردادهایی را که قبلاً به حساب شما متصل شده‌اند، ببینید. ثبت درخواست جدید مالک در این مرحله در دسترس نیست.</Text>
               <AppButton variant="primary" onPress={() => router.push("/(shared)/contracts")}>قراردادهای ثبت‌شده من</AppButton>
@@ -185,7 +185,7 @@ export default function ContractTrackingScreen() {
               <AppButton variant="outline" onPress={() => router.push("/(tenant)/credit-verification")}>اعتبارسنجی</AppButton>}
             {(!data.application||data.application.status==="Draft")&&<>
               {intake&&<Text style={styles.body}>خلاصه تأییدشده پرونده ذخیره شده است.</Text>}
-              {!data.identityVerified&&<Pressable accessibilityRole="checkbox" accessibilityState={{checked:identityConsent,disabled:busy}} disabled={busy} onPress={()=>setIdentityConsent(v=>!v)} style={styles.consent}><Text style={[styles.body,styles.consentLabel]}>با تطبیق هویت موافقم. هزینه استعلام با چارخونه است.</Text><View style={[styles.checkbox,identityConsent&&styles.checked]}>{identityConsent&&<Text style={styles.checkmark}>✓</Text>}</View></Pressable>}
+              {!data.identityVerified&&<Pressable accessibilityRole="checkbox" accessibilityState={{checked:identityConsent,disabled:busy}} disabled={busy} onPress={()=>setIdentityConsent(v=>!v)} style={styles.consent}><Text style={[styles.body,styles.consentLabel]}>با بررسی شماره موبایل و کد ملی خود موافقم.</Text><View style={[styles.checkbox,identityConsent&&styles.checked]}>{identityConsent&&<Text style={styles.checkmark}>✓</Text>}</View></Pressable>}
               <AppButton variant="primary" disabled={!confirmed||!completeSummary(draft)||busy||!!error||(!identityConsent&&!data.identityVerified)} onPress={()=>void saveOrContinue(true)}>بعدی</AppButton>
               <AppButton variant="outline" disabled={!confirmed||!completeSummary(draft)||busy||!!error} onPress={()=>void saveOrContinue(false)}>ذخیره پیش‌نویس</AppButton>
             </>}

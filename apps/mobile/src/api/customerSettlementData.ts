@@ -26,8 +26,8 @@ export function parseCustomerSettlement(value:unknown,contractId:string):Custome
 export function settlementTransferLabel(status:string) {
   switch(status){
     case "NotStarted":return "تسویه هنوز آغاز نشده است";
-    case "Pending":return "در انتظار انتقال و تطبیق مالی";
-    case "Unknown":return "نتیجه انتقال نامشخص؛ نیازمند تطبیق";
+    case "Pending":return "در انتظار بررسی پرداخت";
+    case "Unknown":return "در انتظار بررسی نتیجه پرداخت";
     case "Failed":return "انتقال ناموفق";
     case "Succeeded":case "Confirmed":return "تأییدشده با مستندات مالی";
     case "NotRequired":return "انتقال لازم نیست";

@@ -72,7 +72,7 @@ test("case detail grant is separate from case queue and never opens reconciliati
 test("Figma dashboard keeps unavailable data explicit and does not restore sample financial claims", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../src/app/admin/page.tsx", import.meta.url), "utf8");
-  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌های عملیاتی"]) {
+  for (const title of ["کاربران ثبت‌شده", "پرونده‌های در جریان", "تراکنش‌های امروز", "در انتظار تسویه شرکا", "نیازمند اقدام", "وضعیت مالی و قراردادی شرکا", "عملکرد مالی امروز", "سلامت سرویس‌ها", "آخرین فعالیت‌ها"]) {
     assert.ok(source.includes(title), title);
   }
   assert.ok(source.includes("dashboardCount(data?.openCases)"));
@@ -220,7 +220,7 @@ test("manual evidence form enters only a pending-evidence API, never a successfu
   const route = await readFile(new URL("../src/app/admin/api/pilot/manual-payments/route.ts", import.meta.url), "utf8");
   assert.ok(source.includes('action="/admin/api/pilot/manual-payments"'));
   assert.ok(source.includes('name="receipt"'));
-  assert.ok(source.includes("در انتظار تطبیق و تأیید مالی"));
+  assert.ok(source.includes("در انتظار بررسی و تأیید مالی"));
   assert.ok(!source.includes('name="status"'));
   assert.ok(route.includes('request.headers.get("origin") !== origin.origin'));
   assert.ok(route.includes('"/api/v1/pilot/manual-payments"'));
@@ -361,7 +361,7 @@ test("manual payment uses real destination and issuing bank selection without ch
   assert.match(page, /<SearchableChoice name="issuerBankId"/);
   assert.doesNotMatch(page, /<input name="(?:targetId|issuerBankId)"/);
   assert.match(page, /disabled=\{!hasSelection\}/);
-  assert.match(page, /در انتظار تطبیق و تأیید مالی/);
+  assert.match(page, /در انتظار بررسی و تأیید مالی/);
   assert.match(page, /<input type="hidden" name="paymentType" value="partner"/);
 });
 
