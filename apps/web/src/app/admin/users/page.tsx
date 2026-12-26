@@ -76,7 +76,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
   const accountWorkflow = !staffRead ? <div id="define-account" className="admin-product__account-workflow">{!staffRead ? <section className="admin-users__create admin-users__protocol" aria-labelledby="create-user-heading">
         <h2 id="create-user-heading">تعریف حساب و انتصاب</h2>
         <p>مالک و مستأجر با شماره موبایل و کد تأیید خود ثبت‌نام می‌کنند. از این پنل فقط حساب کارکنان داخلی و مدیران بانک‌ها، سازمان‌ها و کارگزاری‌های ثبت‌شده تعریف می‌شود.</p>
-        <p>صاحب حساب پس از احراز هویت اولیه، اطلاعات ورود شخصی خود را تعیین می‌کند؛ این اطلاعات در اختیار مدیر سامانه نیست.</p>
+        <p>مدیران پس از احراز هویت اولیه با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی. مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند.</p>
         <div className="admin-users__protocol-links">
           <Link href="/admin/users/internal-staff">انتصاب و اختیارات کارمند موجود</Link>
           <Link href="/admin/partners?kind=banks">مدیریت بانک‌ها</Link>
