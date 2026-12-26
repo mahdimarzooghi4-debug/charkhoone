@@ -32,8 +32,8 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
     </aside>
   </div>;
 }
-export function PortalHeading({title,description,identity}:{title:string;description:string;identity?:string}) {
-  return <header className="brokerage-dashboard__header">{identity&&<div className="brokerage-operator"><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><SidebarIcon name="manager"/></span><div className="brokerage-operator__copy"><strong>{brokerageIdentityText(identity,"کارگزاری")}</strong><span>مدیر کارگزاری</span></div></div>}<div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
+export function PortalHeading({title,description}:{title:string;description:string;identity?:string}) {
+  return <header className="brokerage-dashboard__header"><div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
 }
 export function PortalPager({base,page,hasMore}:{base:string;page:number;hasMore:boolean}) {
   return <nav aria-label="صفحه‌بندی" className="brokerage-live-pager">

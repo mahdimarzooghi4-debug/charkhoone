@@ -2,15 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { brokerageId } from "@/lib/brokeragePortalData";
 import { getBrokerageOverview } from "../portalApi";
+import { staffRequest } from "./staff/staffApi";
 import { BrokeragePortalFrame,BrokerageOperationsTable,PortalHeading,PortalMetric,PortalQuickLink,LeftArrow,SidebarIcon } from "../BrokeragePortalFrame";
 export const dynamic="force-dynamic";
 export default async function BrokerageHomePage({params}:{params:Promise<{id:string}>}) {
   const {id}=await params;if(!brokerageId(id))notFound();
   const data=await getBrokerageOverview(id);if(!data)notFound();
   const base=`/partner/brokerage/${data.brokerageId}`;
+  const staffAccess=await staffRequest(id);
   return <BrokeragePortalFrame partner={data} active="home">
     <PortalHeading title="خانه" description="خلاصه وضعیت و پیگیری عملیات کارگزاری" identity={data.name}/>
-    <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>مدیریت دسترسی‌ها و توافق‌های کارگزاری</h2><p>دسترسی‌ها و توافق‌های کارگزاری را مدیریت کنید.</p><div className="brokerage-workspace__actions">{process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&<Link className="brokerage-live-action" href={base+"/staff"}><SidebarIcon name="personnel"/> مدیریت کاربران <LeftArrow/></Link>}<Link className="brokerage-workspace__secondary" href={base+"/agreements"}><SidebarIcon name="plans"/> توافق‌ها <LeftArrow/></Link></div></div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/> کارگزاری فعال</span><strong>دسترسی مدیریت</strong><small>ثبت‌شده برای همین مجموعه</small></div></section>
+    <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>مدیریت دسترسی‌ها و توافق‌های کارگزاری</h2><p>دسترسی‌ها و توافق‌های کارگزاری را مدیریت کنید.</p><div className="brokerage-workspace__actions">{staffAccess!==null&&<Link className="brokerage-live-action" href={base+"/staff"}><SidebarIcon name="personnel"/> مدیریت کاربران <LeftArrow/></Link>}<Link className="brokerage-workspace__secondary" href={base+"/agreements"}><SidebarIcon name="plans"/> توافق‌ها <LeftArrow/></Link></div></div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/> کارگزاری فعال</span><strong>دسترسی مدیریت</strong><small>ثبت‌شده برای همین مجموعه</small></div></section>
     <section className="brokerage-live-grid" aria-label="خلاصه کاربران کارگزاری">
       <PortalMetric title="کاربران ثبت‌شده" value={data.staffCount} icon="personnel" primary/>
       <PortalMetric title="کاربران فعال" value={data.activeStaffCount} icon="check"/>

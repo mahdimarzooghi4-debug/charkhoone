@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
 import { SidebarIcon, type SidebarIconName } from "@/components/organization/OrganizationSidebar";
 import { isStaffNominationId } from "@/lib/partnerStaffNominations";
 import { requestOrganizationOverview, requestAccessibleOrganizations } from "@/lib/organizationOverview";
 import { faDisplay, organizationIdentityName, organizationManagerDisplayName, planVersionDisplay } from "@/lib/organizationPresentation";
 import { organizationContext } from "./organizationContext";
+import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
 
 const nav=[['overview','خانه','home'],['personnel','پرسنل','personnel'],['bank-plans','طرح‌های بانکی','plans'],['cases','پرونده‌ها','cases'],['payments','دریافت و پرداخت','payments'],['settings','تنظیمات','settings']] as const;
@@ -27,10 +28,10 @@ function Frame({children,id,name,managerName,section}:{children:React.ReactNode;
    </aside>
  </div>;
 }
-function Header({title,subtitle,name,managerName,children}:{title:string;subtitle:string;name:string;managerName?:string|null;children?:React.ReactNode}){
+function Header({title,subtitle,children}:{title:string;subtitle:string;name:string;managerName?:string|null;children?:React.ReactNode}){
  return <header className={styles.header}>
   <div className={styles.headerCopy}><p className={styles.breadcrumb}>پنل سازمان / {title}</p><h1>{title}</h1><p>{subtitle}</p></div>
-  <div className={styles.headerAside}><div className={styles.headerIdentity}><strong>{managerName??organizationIdentityName(name)}</strong><span>{managerName?"مدیر سازمان":"پنل سازمانی"}</span></div>{children}</div>
+  {children&&<div className={styles.headerAside}>{children}</div>}
  </header>;
 }
 function Surface({title,children,action}:{title:string;children:React.ReactNode;action?:React.ReactNode}){
@@ -45,6 +46,7 @@ function Info({label,value}:{label:string;value:string}){
 export async function OrganizationSelector(){
  const context=await organizationContext();
  const rows=await requestAccessibleOrganizations(context);if(!rows)notFound();
+ if(rows.length===1)redirect("/partner/organization/"+encodeURIComponent(rows[0].id)+"/overview");
  return <Frame name="سازمان چارخونه" section="own"><Header title="سازمان من" subtitle="سازمان دارای دسترسی فعال برای شما" name="چارخونه"/>
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
  </Frame>;
@@ -57,6 +59,8 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
  // succeeded. Do not use display claims for authorization or expose a token.
  const managerName=organizationManagerDisplayName(context.authorization);
  const base=`/partner/organization/${id}`,name=r.organization.name,plans=r.plans.items;
+ const staffResult=section==="settings"||section==="personnel"?await delegatedStaffRequest("organization",id,{type:"workspace",page:1}):null;
+ const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
  const shortcuts=[
    ['bank-plans','طرح‌های بانکی','شرایط طرح‌های مجاز سازمان','plans'],
    ['personnel','پرسنل سازمان','معرفی و وضعیت پرسنل','personnel'],
@@ -106,8 +110,8 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={organizationIdentityName(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
      <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>پرسنل و پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>سوابق مالی</span><span className={styles.statusNeutral}>در دسترس نیست</span></div></Surface>
    </div>
-   {process.env.CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED==="true"&&<Surface title="مدیریت کارکنان"><p className={styles.note}>برای معرفی کارکنان، دسترسی مدیریت کارکنان لازم است.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></Surface>}
+   <Surface title="مدیریت کارکنان">{staffAccess?<><p className={styles.note}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<p className={styles.note} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</Surface>
  </>:
- (()=>{const current=emptyPages[section as keyof typeof emptyPages];return <><Header title={current.title} subtitle={current.subtitle} name={name} managerName={managerName}/><Surface title={current.heading}><EmptyState title={current.empty} icon={current.icon}/></Surface></>;})()}
+ (()=>{const current=emptyPages[section as keyof typeof emptyPages];return <><Header title={current.title} subtitle={current.subtitle} name={name} managerName={managerName}/><Surface title={current.heading}>{section==="personnel"&&staffAccess?<><p className={styles.note}>فهرست کارکنان معرفی‌شده و دسترسی‌های مجاز را در این بخش بررسی کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<EmptyState title={current.empty} icon={current.icon}/>}</Surface></>;})()}
  </Frame>;
 }

@@ -75,7 +75,8 @@ test("brokerage scoped product presentation uses real scoped metrics, Persian vi
  assert.match(home,/value=\{data\.staffCount\}/);
  assert.match(home,/value=\{data\.activeStaffCount\}/);
  assert.match(home,/value=\{data\.activeManagerCount\}/);
- assert.match(settings,/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"/);
+ assert.match(settings,/staffAccess!==null\?<Link/);
+ assert.match(read("../src/app/partner/brokerage/[id]/staff/staffApi.ts"),/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED !== "true"/);
  assert.match(agreements,/brokerageDisplayText\(item\.contractReference/);
  assert.doesNotMatch(frame+home+settings,/dashboard-avatar\.png|fundBalance|receivedRial/);
 });
@@ -86,7 +87,8 @@ test("second visual pass provides distinct line icons and keeps the actual staff
  assert.match(frame,/iconPaths:Record<SidebarIconName,string>/);
  assert.match(frame,/icon:"cases",section:"cases"/);
  assert.match(frame,/icon:"payments",section:"receive-transfer"/);
- assert.match(home,/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&<Link/);
+ assert.match(home,/staffAccess=await staffRequest\(id\)/);
+ assert.match(home,/staffAccess!==null&&<Link/);
  assert.doesNotMatch(home,/href=\{base\+"\/[^"]*(?:execute|settle|submit|create)/);
 });
 

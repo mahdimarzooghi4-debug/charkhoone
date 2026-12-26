@@ -1,6 +1,6 @@
 import { PartnerAccessPending } from "../PartnerAccessPending";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { brokeragePageNumber } from "@/lib/brokeragePortalData";
 import { listOwnBrokerages } from "./portalApi";
@@ -13,6 +13,7 @@ export default async function MyBrokeragesPage({searchParams}:{searchParams:Prom
   if(page===null)notFound();
   const result=await listOwnBrokerages(page);
   if(!result)notFound();
+  if(page===1&&!result.hasMore&&result.items.length===1)redirect("/partner/brokerage/"+encodeURIComponent(result.items[0].brokerageId));
   return <BrokeragePortalFrame>
     <PortalHeading title="کارگزاری‌های من" description="کارگزاری‌های مجاز برای مدیریت شما"/>
     <section className="brokerage-section">
