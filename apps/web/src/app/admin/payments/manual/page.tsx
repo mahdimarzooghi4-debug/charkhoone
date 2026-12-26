@@ -13,7 +13,7 @@ import { formatCaseStatus } from "@/lib/adminCaseLabels";
 type Query = Record<string,string|string[]|undefined>;
 const first = (v:Query[string]) => Array.isArray(v)?v[0]:v;
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const typeLabels: Record<string,string> = {tenant:"پرداخت مستأجر",owner:"تسویه مالک",partner:"تسویه شریک"};
+const typeLabels: Record<string,string> = {tenant:"پرداخت مستأجر",owner:"تسویه مالک",partner:"تسویه شریک","bank-funding":"مستند تأمین سهم بانک"};
 type TargetKind = "case" | PartnerKind;
 type Choices = { items: { id: string; label: string }[]; hasMore: boolean };
 const targetLabels: Record<TargetKind,string> = {case:"پرونده",banks:"بانک",organizations:"سازمان",brokerages:"کارگزاری"};
