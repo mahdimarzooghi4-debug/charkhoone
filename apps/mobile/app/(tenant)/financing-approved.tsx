@@ -85,7 +85,7 @@ export default function FinancingApprovedScreen() {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>جزئیات تأمین مالی</Text>
               <Row label="معادل رهن کامل" value={formatRial(allocation.fullDepositEquivalentRial)} />
-              <Row label="حداکثر واجد شرایط" value={formatRial(allocation.maximumEligibleLoanRial)} />
+              <Row label="سقف تسهیلات" value={formatRial(allocation.maximumEligibleLoanRial)} />
               <Row label="مبلغ تأییدشده بانک" value={formatRial(allocation.bankApprovedLoanRial)} />
               <Row label="آورده مورد نیاز مستأجر" value={formatRial(allocation.tenantContributionRial)} />
               <Text style={styles.body}>این مبلغ، تعهد ثبت‌شده تأمین مالی است و تأیید پرداخت یا مانده حساب نیست.</Text>
@@ -103,9 +103,10 @@ export default function FinancingApprovedScreen() {
 
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
-                طرح‌های عضویت در بخش عضویت حساب قابل بررسی هستند.
+                قبل از تأمین آورده، عضویت معتبر چارخونه را خریداری یا برای همین پرونده استفاده کنید.
               </Text>
             </View>
+            <AppButton onPress={()=>router.push("/(tenant)/membership-status")}>انتخاب عضویت چارخونه</AppButton>
           </>
         ) : null}
 

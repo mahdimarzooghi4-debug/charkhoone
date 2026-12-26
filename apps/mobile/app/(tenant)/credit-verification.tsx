@@ -5,7 +5,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
 import { AppHeader } from "@/components/AppHeader";
-import { AppTextField } from "@/components/AppTextField";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { useMobileBootstrap } from "@/api/useMobileBootstrap";
 import { getCreditVerificationStatus } from "@/api/mobileApi";
@@ -35,17 +34,11 @@ export default function CreditVerificationScreen() {
     <AppHeader title="اعتبارسنجی" />
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.card}>
-        <Text style={styles.title}>تأیید کد شرکت اعتبارسنجی</Text>
-        <Text style={styles.body}>با رضایت شما، شرکت اعتبارسنجی کد تأیید را به شماره موبایلتان ارسال می‌کند. هزینه استعلام بر عهده چارخونه است. این کد با کد ورود متفاوت است.</Text>
+        <Text style={styles.title}>اعتبارسنجی</Text>
         <Text accessibilityRole="alert" style={styles.body}>
-          {error || failed ? "وضعیت سرویس در دسترس نیست." :
-            unavailable ? "در حال حاضر امکان استعلام اعتبارسنجی وجود ندارد." :
-            loading || applicationId ? "در حال بررسی وضعیت سرویس…" : "درخواست تأمین مالی ثبت نشده است."}
+          {error || failed || unavailable ? "لطفاً کمی بعد دوباره تلاش کنید." :
+            loading || applicationId ? "در حال بررسی…" : "ابتدا درخواست تأمین مالی خود را ثبت کنید."}
         </Text>
-        <AppButton variant="primary" disabled style={styles.disabled}>دریافت کد اعتبارسنجی</AppButton>
-        <AppTextField label="کد پیامک شرکت اعتبارسنجی" editable={false} value="" />
-        <AppButton variant="primary" disabled style={styles.disabled}>تأیید کد</AppButton>
-        <Text style={styles.body}>تا زمان فراهم شدن امکان استعلام، کدی ارسال نمی‌شود و هزینه‌ای از شما دریافت نخواهد شد.</Text>
       </View>
       <AppButton onPress={() => router.replace("/(tenant)/financing-under-review")}>بازگشت به درخواست</AppButton>
     </ScrollView>
@@ -58,5 +51,4 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 18, gap: 14 },
   title: { color: colors.primary, fontFamily: fonts.semibold, fontSize: 17, textAlign: "right", writingDirection: "rtl" },
   body: { color: colors.text, fontFamily: fonts.regular, fontSize: 13, lineHeight: 22, textAlign: "right", writingDirection: "rtl" },
-  disabled: { opacity: 0.45 },
 });

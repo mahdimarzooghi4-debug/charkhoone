@@ -24,7 +24,7 @@ export function AppHeader({ title, bordered = false }: AppHeaderProps) {
 }
 
 const styles = StyleSheet.create({
-  wrapper: { width: "100%" },
+  wrapper: { width: "100%", backgroundColor: colors.primary },
   bar: {
     width: "100%",
     height: 56,

@@ -8,6 +8,7 @@ using Charkhoone.Application.Payments;
 using Charkhoone.Application.PilotOperations;
 using Charkhoone.Application.TenantContributionFunding;
 using Charkhoone.Infrastructure.BankFunding;
+using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Infrastructure.IdentityMessaging;
 using Charkhoone.Application.IdentityMessaging;
 using Charkhoone.Infrastructure.Contracts;
@@ -153,6 +154,9 @@ public static class DependencyInjection
             services.AddSingleton<IExternalCreditGradeAdapter, UnavailableExternalCreditGradeAdapter>();
         }
 
+        services.AddScoped<EfBankManualReview>();
+        services.AddScoped<ManualBankApprovalAdapter>();
+        services.AddScoped<BankApprovalAdapterSelection>();
         var bankApprovalAdapterMode = configuration["ExternalAdapters:BankApproval:Mode"];
         if (IsDevelopmentMock(bankApprovalAdapterMode))
         {

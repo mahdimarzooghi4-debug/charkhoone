@@ -3,6 +3,7 @@
 services:
   api:
     environment:
+      CentralAccountProvisioning__DirectoryCustomerRoleDisplayEnabled: "${CHARKHOONE_DIRECTORY_CUSTOMER_ROLE_DISPLAY_ENABLED:-false}"
       CentralPartnerDirectory__BanksEnabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
       CentralPartnerDirectory__OrganizationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
       CentralBrokerageRegistry__Enabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"

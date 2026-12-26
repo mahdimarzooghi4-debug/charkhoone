@@ -32,7 +32,7 @@ export default function ContractConfirmationScreen() {
     setData(null);setAccepted(false);setBusy(false);setError("");locked.current=false;
     if(status==="unauthenticated"||status==="config-error"){router.replace("/(auth)/login");return;}
     if(status!=="authenticated")return;
-    if(!contractId){setError("شناسه قرارداد معتبر نیست.");return;}
+    if(!contractId){setError("قرارداد یافت نشد.");return;}
     const controller=new AbortController();
     getMobileFinalConfirmation(apiRequest,contractId,controller.signal)
       .then(value=>{if(generation.current===current)setData(value);})

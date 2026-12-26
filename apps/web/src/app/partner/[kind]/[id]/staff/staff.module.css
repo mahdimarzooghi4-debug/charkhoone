@@ -1,4 +1,4 @@
-.page { display:grid; gap:18px; width:min(100%,900px); margin-inline:auto; padding:clamp(16px,4vw,32px); color:var(--ch-color-text); }
+.page { display:grid; gap:18px; width:min(100%,1120px); margin-inline:auto; padding:clamp(16px,4vw,32px); color:var(--ch-color-text); }
 .header h1,.header p,.card h2,.card p,.notice,.error { margin:0; }
 .header h1 { font-size:24px; color:var(--ch-color-primary); }
 .header p,.card p { color:var(--ch-color-muted); line-height:1.8; }
@@ -21,3 +21,10 @@
 .pagination { display:flex; flex-wrap:wrap; gap:14px; justify-content:center; color:var(--ch-color-muted); }
 .pagination a { color:var(--ch-color-primary); text-decoration:underline; }
 .page :is(a,button,input):focus-visible { outline:2px solid var(--ch-color-primary); outline-offset:3px; }
+
+.header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding-bottom:18px;border-bottom:1px solid #e1e9e5}
+.header h1{font-size:27px;font-weight:800}.header p{font-size:13px}.back{color:#103e37;text-decoration:none;font-size:13px;font-weight:700}
+.sectionHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:11px;border-bottom:1px solid #e1e9e5}
+.pill,.activePill{padding:3px 10px;border-radius:20px;background:#edf2ee;color:#52675e;font-size:12px;white-space:nowrap}.activePill{background:#e8f4eb;color:#206345}.count,.muted{color:#71857f;font-size:12px}
+.notice{font-size:12px;background:#f6faf8}.table{font-size:13px;min-width:680px}.table th{font-weight:750;color:#103e37}.cancelForm button{min-height:34px;padding:4px 10px;border-color:#e1c4c0;color:#9f2525}.cancelForm label{font-size:12px}
+@media(max-width:600px){.header{align-items:flex-start;flex-direction:column}.header h1{font-size:23px}.card{padding:16px}}

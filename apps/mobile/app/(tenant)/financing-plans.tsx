@@ -30,7 +30,6 @@ function PlanCard({
         <Text style={styles.planTitle}>{plan.title}</Text>
       </View>
 
-      <View style={styles.row}><Text selectable style={styles.value}>{plan.bankId}</Text><Text style={styles.label}>شناسه بانک</Text></View>
       <View style={styles.row}>
         <Text selectable style={styles.value}>{plan.version}</Text>
         <Text style={styles.label}>نسخه طرح</Text>
@@ -41,7 +40,7 @@ function PlanCard({
       </View>
 
       <View style={styles.termsBox}>
-        <Text style={styles.termsLabel}>شرایط ثبت‌شده طرح</Text>
+        <Text style={styles.termsLabel}>شرایط طرح</Text>
         <Text style={styles.termsText}>{plan.interestTerms}</Text>
       </View>
 
@@ -100,15 +99,15 @@ export default function FinancingPlansScreen() {
         <View style={styles.notice}>
           <Text style={styles.noticeTitle}>طرح‌های تأمین مالی</Text>
           <Text style={styles.noticeText}>
-            {mode?.kind === "selected" ? "طرح ثبت‌شده در درخواست شما؛ این انتخاب تأیید وام یا پرداخت بانک نیست." :
-              mode?.kind === "select" ? "طرح‌های قابل انتخاب برای درخواست شما در این بخش نمایش داده می‌شوند." :
-              "طرح‌های عمومی منتشرشده؛ انتخاب طرح فقط پس از رسیدن پرونده به مرحله انتخاب طرح امکان‌پذیر است."}
+            {mode?.kind === "selected" ? "طرح انتخاب‌شده شما؛ تأیید بانک در مرحله بعد انجام می‌شود." :
+              mode?.kind === "select" ? "طرح موردنظر خود را انتخاب کنید." :
+              "طرح‌ها را ببینید؛ پس از ثبت درخواست می‌توانید انتخاب کنید."}
           </Text>
           <Text style={styles.noticeText}>مبلغ وام، آورده و سود ماهانه پس از بررسی معتبر پرونده مشخص می‌شوند.</Text>
         </View>
         {plansLoading ? <Text style={styles.stateText}>در حال دریافت طرح‌ها...</Text> : null}
         {plansError && <View style={styles.card}><Text style={styles.description}>دریافت طرح‌ها ناموفق بود.</Text><Pressable accessibilityRole="button" onPress={()=>setRetry(n=>n+1)}><Text style={styles.selectText}>دوباره تلاش کنید</Text></Pressable></View>}
-        {!plansLoading && !plansError && plans?.length === 0 && <View style={styles.card}><Text style={styles.title}>طرح عمومی‌ای در دسترس نیست</Text><Text style={styles.description}>طرح‌های بانکی پس از انتشار در این بخش قرار می‌گیرند.</Text></View>}
+        {!plansLoading && !plansError && plans?.length === 0 && <View style={styles.card}><Text style={styles.title}>هنوز طرحی منتشر نشده است</Text><Text style={styles.description}>طرح‌های بانکی پس از انتشار در این بخش قرار می‌گیرند.</Text></View>}
         {!plansLoading && !plansError && plans?.map(plan => <PlanCard key={JSON.stringify([plan.planId,plan.version])}
           plan={plan} onPress={mode?.kind === "select" ? () => openConfirmation(plan) : undefined} />)}
         <Pressable

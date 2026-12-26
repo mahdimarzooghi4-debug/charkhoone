@@ -22,6 +22,195 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
     public Task InitializeAsync() => factory.MigrateAsync();
     public Task DisposeAsync() => Task.CompletedTask;
 
+
+    [Fact]
+    public async Task CentralUserDirectoryReadsCustomerProfileByExactSubjectWithoutWritingIdentity()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        await isolated.Factory.MigrateAsync();
+        var adminSubject = $"internal-staff-admin-{Guid.NewGuid():D}";
+        var customerSubject = Guid.NewGuid();
+        var issuerNamedSubject = Guid.NewGuid();
+        var unrelatedSubject = Guid.NewGuid();
+        var caseMismatchSubject = Guid.Parse("a" + Guid.NewGuid().ToString("D")[1..]);
+        const string initialName = "نام ثبت‌شده مشتری";
+        const string updatedName = "نام ویرایش‌شده مشتری";
+        var accounts = new[]
+        {
+            new { id = customerSubject.ToString("D"), username = "same-mobile", firstName = (string?)null, lastName = (string?)null, enabled = true, emailVerified = false },
+            new { id = issuerNamedSubject.ToString("D"), username = "issuer-name", firstName = (string?)"نام هویتی", lastName = (string?)"واقعی", enabled = true, emailVerified = false },
+            new { id = unrelatedSubject.ToString("D"), username = "same-mobile", firstName = (string?)null, lastName = (string?)null, enabled = true, emailVerified = false },
+            new { id = caseMismatchSubject.ToString("D"), username = "case-mismatch", firstName = (string?)null, lastName = (string?)null, enabled = true, emailVerified = false },
+        };
+        await using var db = new CharkhooneDbContext(
+            new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        db.Users.AddRange(
+            new UserRow { Id = Guid.NewGuid(), OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = unrelatedSubject, OidcSubject = Guid.NewGuid().ToString("D"), PreferredName = "نباید از شناسه داخلی خوانده شود", CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = Guid.NewGuid(), OidcSubject = caseMismatchSubject.ToString("D").ToUpperInvariant(), PreferredName = "نباید با مقایسه غیر دقیق خوانده شود", CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = Guid.NewGuid(), OidcSubject = issuerNamedSubject.ToString("D"), PreferredName = "نام نمایشی دیگر", CreatedAtUtc = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+
+        using var provider = new ProfileDirectoryFixture(System.Text.Json.JsonSerializer.Serialize(accounts));
+        using var host = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+
+        using var admin = host.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", adminSubject);
+        using var customer = host.CreateClient();
+        customer.DefaultRequestHeaders.Add("X-Test-Subject", customerSubject.ToString("D"));
+        const string mobilePath = "/api/v1/mobile/account";
+        const string directoryPath = "/api/v1/admin/users/directory";
+        Assert.Equal(HttpStatusCode.NoContent, (await customer.PostAsync(mobilePath + "/activate", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await customer.PutAsJsonAsync(mobilePath + "/name", new { preferredName = initialName })).StatusCode);
+        var self = await customer.GetFromJsonAsync<System.Text.Json.JsonElement>(mobilePath);
+        Assert.Equal(initialName, self.GetProperty("preferredName").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(directoryPath)).StatusCode);
+        Assert.Equal(0, provider.Calls);
+
+        var response = await admin.GetAsync(directoryPath);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var directory = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("items")
+            .EnumerateArray().ToDictionary(x => x.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        var account = directory[customerSubject.ToString("D")];
+        Assert.Equal(initialName, account.GetProperty("profileName").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, account.GetProperty("firstName").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, account.GetProperty("lastName").ValueKind);
+        Assert.Equal("نام هویتی", directory[issuerNamedSubject.ToString("D")].GetProperty("firstName").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, directory[issuerNamedSubject.ToString("D")].GetProperty("profileName").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, directory[unrelatedSubject.ToString("D")].GetProperty("profileName").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, directory[caseMismatchSubject.ToString("D")].GetProperty("profileName").ValueKind);
+        Assert.All(directory.Values, row =>
+        {
+            Assert.False(row.TryGetProperty("preferredName", out _));
+            Assert.False(row.TryGetProperty("avatarDataUrl", out _));
+        });
+        Assert.Equal(2, provider.Calls);
+
+        Assert.Equal(HttpStatusCode.OK, (await customer.PutAsJsonAsync(mobilePath + "/name", new { preferredName = updatedName })).StatusCode);
+        var current = (await admin.GetFromJsonAsync<System.Text.Json.JsonElement>(directoryPath)).GetProperty("items")
+            .EnumerateArray().Single(x => x.GetProperty("id").GetString() == customerSubject.ToString("D"));
+        Assert.Equal(updatedName, current.GetProperty("profileName").GetString());
+        Assert.Equal(4, provider.Calls);
+
+        // Legacy and scoped delegated projections must not be silently widened.
+        var legacy = (await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/admin/users")).GetProperty("items");
+        Assert.All(legacy.EnumerateArray(), row => Assert.False(row.TryGetProperty("profileName", out _)));
+        Assert.Equal(6, provider.Calls);
+    }
+
+    [Fact]
+    public async Task DirectoryCustomerLabelUsesExactExclusiveIssuerRoleAndDoesNotInferFromMobile()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        await isolated.Factory.MigrateAsync();
+        var customer = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var mixed = Guid.NewGuid();
+        var realmAdmin = Guid.NewGuid();
+        var malformed = Guid.NewGuid();
+        using var provider = new DirectoryRoleFixture(customer, unknown, mixed, realmAdmin, malformed);
+        using var host = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.UseSetting("CentralAccountProvisioning:DirectoryCustomerRoleDisplayEnabled", "true");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = host.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", $"internal-staff-admin-{Guid.NewGuid():D}");
+        var response = await admin.GetAsync("/api/v1/admin/users/directory");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rows = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("items")
+            .EnumerateArray().ToDictionary(x => x.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        Assert.True(rows[customer.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        foreach (var id in new[] { unknown, mixed, realmAdmin, malformed })
+            Assert.False(rows[id.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        Assert.All(rows.Values, row => Assert.False(row.TryGetProperty("roles", out _)));
+        // Legacy/delegated user directories must not expose role evidence.
+        var legacy = (await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/admin/users")).GetProperty("items");
+        Assert.All(legacy.EnumerateArray(), row => Assert.False(row.TryGetProperty("isCustomer", out _)));
+    }
+
+    private sealed class DirectoryRoleFixture(Guid customer, Guid unknown, Guid mixed, Guid realmAdmin, Guid malformed) : HttpMessageHandler
+    {
+        private readonly Guid client = Guid.NewGuid();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            object body;
+            if (request.Method == HttpMethod.Post && path.EndsWith("/protocol/openid-connect/token", StringComparison.Ordinal))
+                body = new { access_token = "synthetic-fixture-token" };
+            else
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                if (path == "/admin/realms/fixture/users")
+                    body = new[] { customer, unknown, mixed, realmAdmin, malformed }.Select((id, i) =>
+                        new { id = id.ToString("D"), username = $"0912000000{i}", enabled = true, emailVerified = false });
+                else if (path == "/admin/realms/fixture/clients")
+                    body = new[] { new { clientId = "charkhoone-api", id = client.ToString("D") } };
+                else
+                {
+                    var prefix = "/admin/realms/fixture/users/";
+                    Assert.StartsWith(prefix, path);
+                    var id = Guid.Parse(path[prefix.Length..].Split('/')[0]);
+                    Assert.Contains(id, new[] { customer, unknown, mixed, realmAdmin, malformed });
+                    if (path.EndsWith($"/role-mappings/clients/{client:D}/composite", StringComparison.Ordinal))
+                    {
+                        if (id == unknown) body = Array.Empty<object>();
+                        else if (id == malformed) body = new[] { new { name = "customer", clientRole = true, containerId = Guid.NewGuid().ToString("D") } };
+                        else if (id == mixed) body = new[] { "customer", "bank-staff" }.Select(name => new { name, clientRole = true, containerId = client.ToString("D") });
+                        else body = new[] { new { name = "customer", clientRole = true, containerId = client.ToString("D") } };
+                    }
+                    else
+                    {
+                        Assert.EndsWith("/role-mappings/realm/composite", path);
+                        body = id == realmAdmin ? new[] { new { name = "platform-admin", clientRole = false, containerId = "fixture" } } : Array.Empty<object>();
+                    }
+                }
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(body) });
+        }
+    }
+
+    private sealed class ProfileDirectoryFixture(string accountJson) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("identity.invalid", request.RequestUri!.Host);
+            if (request.Method == HttpMethod.Post && request.RequestUri.AbsolutePath == "/realms/fixture/protocol/openid-connect/token")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"synthetic-fixture-token"}""") });
+            // All provider requests other than acquiring the read token are GETs.
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/admin/realms/fixture/users", request.RequestUri.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(accountJson) });
+        }
+    }
+
     [Fact]
     public async Task BindingAndStaffNominationAreExplicitRepeatSafeAndNeverGrantRoles()
     {

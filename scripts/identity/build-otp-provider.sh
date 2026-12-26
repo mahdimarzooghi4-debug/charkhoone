@@ -15,7 +15,7 @@ mkdir -p "$work/META-INF/services"
 classpath="$(find "$keycloak/lib" -type f -name '*.jar' -print | sort | paste -sd: -)"
 javac --release 21 -classpath "$classpath" -d "$work" \
   "$root"/deploy/keycloak/otp-spi/src/main/java/ir/charkhoone/identity/*.java
-printf '%s\n' 'ir.charkhoone.identity.OtpLoginAuthenticator' \
+printf '%s\n' 'ir.charkhoone.identity.OtpLoginAuthenticator' 'ir.charkhoone.identity.BankUsernamePasswordForm$Factory' \
   > "$work/META-INF/services/org.keycloak.authentication.AuthenticatorFactory"
 printf '%s\n' 'ir.charkhoone.identity.OtpSessionEvidenceResource$Factory' 'ir.charkhoone.identity.NativeOtpResource$Factory' \
   > "$work/META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory"

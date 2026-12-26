@@ -17,7 +17,9 @@ export default function SignOutScreen() {
     setFailed(false);
     try {
       await signOut();
-      router.replace("/(auth)/login");
+      // The root Stack.Protected removes every account screen as soon as the
+      // provider has securely cleared the local session. Do not replace only
+      // this screen or navigate again after asynchronous server revocation.
     } catch { setFailed(true); } finally {
       setWorking(false);
     }

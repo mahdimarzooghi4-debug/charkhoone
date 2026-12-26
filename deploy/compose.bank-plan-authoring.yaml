@@ -1,0 +1,11 @@
+# Opt-in only after independent provider evidence, migration, grants and operator acceptance.
+services:
+  api:
+    environment:
+      BankPlanAuthoring__GrantAdministrationEnabled: "${CHARKHOONE_BANK_PLAN_GRANT_ADMIN_ENABLED:-false}"
+      BankPlanAuthoring__RuntimeEnabled: "${CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED:-false}"
+      CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED: "${CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:-false}"
+      CHARKHOONE_BANK_PLAN_AUTHORING_ORIGIN: "${CHARKHOONE_BANK_PLAN_AUTHORING_ORIGIN:-}"

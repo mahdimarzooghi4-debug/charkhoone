@@ -72,11 +72,11 @@ function FailureState({ error }: { error: unknown }) {
 
   return (
     <section className="admin-cases__table-card admin-cases__state-card" role="alert">
-      <h2>داده عملیاتی در دسترس نیست</h2>
+      <h2>اطلاعات در دسترس نیست</h2>
       <p>
         {needsAuthentication
           ? "برای مشاهده پرونده‌ها، ورود معتبر و مجوز دسترسی لازم است."
-          : "ارتباط با سرویس پرونده‌ها برقرار نیست. دوباره تلاش کنید."}
+          : "پرونده‌ها در دسترس نیستند. دوباره تلاش کنید."}
       </p>
       {needsAuthentication ? <Link href="/admin/login">ورود به پنل مدیریت</Link> : null}
     </section>
@@ -149,7 +149,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
         <article className="admin-cases__metric">
           <span>پرونده‌های دارای قرارداد</span>
           <strong>{contractCount.toLocaleString("fa-IR")}</strong>
-          <small>دارای شناسه قرارداد ثبت‌شده</small>
+          <small>دارای قرارداد</small>
         </article>
         <article className="admin-cases__metric">
           <span>دارای سوابق بررسی مالی</span>
@@ -189,7 +189,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
               <span role="columnheader">وضعیت مالی</span>
               <span role="columnheader">وضعیت قرارداد</span>
               <span role="columnheader">وضعیت پرونده</span>
-              <span role="columnheader">شناسه متقاضی و پرونده</span>
+              <span role="columnheader">متقاضی و پرونده</span>
             </div>
 
             {items.map((item) => (
@@ -233,8 +233,8 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
                 </span>
                 <span role="cell"><span title={item.applicationStatus} className={`admin-cases__badge admin-cases__badge--${statusTone(item.applicationStatus)}`}>{formatStatus(item.applicationStatus)}</span></span>
                 <span role="cell" className="admin-cases__identifiers">
-                  <bdi title={item.applicantUserId}>{item.applicantUserId}</bdi>
-                  <small>پرونده: <bdi title={item.creditApplicationId}>{item.creditApplicationId}</bdi></small>
+                  <span>متقاضی پرونده</span>
+                  <small>نام در دسترس نیست</small>
                 </span>
               </div>
             ))}

@@ -1,3 +1,4 @@
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { getPilotSettlements, type SettlementLeg } from "@/lib/pilotOperations";
@@ -14,8 +15,8 @@ function Leg({title,amount,status,reference,journal}:{title:string;amount?:strin
   return <div className="admin-payments__leg"><strong>{title}</strong>
     <span>{amount!=null?dashboardRial(amount):"مبلغ ثبت نشده"}</span>
     <span className={`admin-payments__badge admin-payments__badge--${tone}`}>{status ? (labels[status]??status) : "مدرک بازگشت ثبت نشده"}</span>
-    {reference?<small>مرجع: <bdi>{reference}</bdi></small>:null}
-    {journal?<small>سند حسابداری: <bdi>{journal}</bdi></small>:null}
+    {reference?<small>مرجع: <bdi>{adminUserDigits(reference)}</bdi></small>:null}
+    {journal?<small>سند حسابداری ثبت‌شده</small>:null}
   </div>;
 }
 
@@ -30,7 +31,7 @@ export default async function AdminSettlementsPage({searchParams}:{searchParams:
   const href=(n:number)=>`/admin/payments/settlements?kind=${kind}&page=${n}`;
   function row(item:SettlementLeg) {
     return <tr key={item.id}>
-      <td><bdi>{item.contractId}</bdi><small>شناسه تسویه: <bdi>{item.id}</bdi></small></td>
+      <td>قرارداد ثبت‌شده<small>تسویه ثبت‌شده</small></td>
       <td><Leg title="برگشت اصل سرمایه بانک" amount={item.bankAmountRial} status={item.bankStatus} reference={item.bankReference} journal={item.bankJournalEntryId}/></td>
       <td>{kind==="normal"?<Leg title="مانده مستأجر" amount={item.tenantAmountRial} status={item.tenantStatus} reference={item.tenantReference} journal={item.tenantJournalEntryId}/>:<Leg title="تسویه مالک (ابطال)" amount={item.ownerAmountRial} status={item.ownerStatus} reference={item.ownerReference} journal={item.ownerJournalEntryId}/>}</td>
       <td>{date(item.updatedAtUtc)}</td></tr>;
@@ -43,7 +44,7 @@ export default async function AdminSettlementsPage({searchParams}:{searchParams:
       <Link aria-current={kind==="cancellation"?"page":undefined} className={`admin-payments__filter admin-payments__filter--${kind==="cancellation"?"active":"neutral"}`} href="/admin/payments/settlements?kind=cancellation">ابطال قرارداد</Link>
     </nav><p className="admin-payments__source-note">وضعیت هر مسیر مستقل است؛ ثبت تسویه مالک به معنای برگشت اصل سرمایه بانک نیست.</p></section>
     {!result?<section className="admin-payments__table-card admin-payments__state-card" role="alert"><h2>اطلاعات تسویه در دسترس نیست</h2><p>با دسترسی معتبر دوباره تلاش کنید.</p></section>:
-      <section className="admin-payments__table-card"><div className="admin-payments__table-wrap"><table className="admin-payments__real-table"><thead><tr><th>قرارداد / شناسه تسویه</th><th>اصل سرمایه بانک</th><th>{kind==="normal"?"مانده مستأجر":"تسویه مالک"}</th><th>آخرین به‌روزرسانی</th></tr></thead><tbody>
+      <section className="admin-payments__table-card"><div className="admin-payments__table-wrap"><table className="admin-payments__real-table"><thead><tr><th>قرارداد / تسویه</th><th>اصل سرمایه بانک</th><th>{kind==="normal"?"مانده مستأجر":"تسویه مالک"}</th><th>آخرین به‌روزرسانی</th></tr></thead><tbody>
         {result.items.map(row)}{result.items.length===0?<tr><td colSpan={4} className="admin-payments__real-empty">۰ تسویه در این صفحه</td></tr>:null}</tbody></table></div>
         <footer className="admin-payments__footer"><nav className="admin-payments__pagination" aria-label="صفحه‌بندی تسویه‌ها">
           {page>1?<Link href={href(page-1)}>قبلی</Link>:<span>قبلی</span>}<strong>{page.toLocaleString("fa-IR")}</strong>{result.hasMore&&page<10000?<Link href={href(page+1)}>بعدی</Link>:<span>بعدی</span>}

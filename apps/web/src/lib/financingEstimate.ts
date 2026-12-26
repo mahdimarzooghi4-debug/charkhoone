@@ -18,4 +18,11 @@ export function parseFinancingEstimate(v:unknown,expected:EstimateInputs):Financ
 }
 export function normalizePersian(s:string){return s.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,\s]/g,"").replace(/٫/g,".");}
 export function rialFromToman(s:string){const x=normalizePersian(s);return /^\d{1,15}$/.test(x)?(BigInt(x)*10n).toString():null;}
-export function formatToman(s:string){if(!/^-?\d{1,28}$/.test(s))return "—";const value=BigInt(s);const v=value<0n?-value:value;return (value<0n?"−":"")+(v/10n).toLocaleString("fa-IR")+(v%10n?"٫"+Number(v%10n).toLocaleString("fa-IR"):"")+" تومان";}
+// Deterministic grouping avoids missing BigInt locale support on Android.
+const persianDigits = (s:string) => s.replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+const groupInteger = (s:string) => persianDigits(s.replace(/\B(?=(\d{3})+(?!\d))/g,"٬"));
+export function formatTomanInput(s:string) {
+ const x=normalizePersian(s);
+ return /^\d{1,15}$/.test(x)?groupInteger(x):x===""?"":persianDigits(s);
+}
+export function formatToman(s:string){if(!/^-?\d{1,28}$/.test(s))return "—";const value=BigInt(s);const v=value<0n?-value:value;return (value<0n?"−":"")+groupInteger((v/10n).toString())+(v%10n?"٫"+persianDigits((v%10n).toString()):"")+" تومان";}

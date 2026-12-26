@@ -54,11 +54,11 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
         return ToView(row);
     }
 
-    public async Task<SubmitCreditApplicationResult> SubmitAsync(
-        Guid applicationId,
-        Guid applicantUserId,
-        DateTimeOffset occurredAtUtc,
-        CancellationToken cancellationToken = default)
+    public Task<SubmitCreditApplicationResult> SubmitAsync(Guid applicationId,Guid applicantUserId,DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+        => SubmitCoreAsync(applicationId,applicantUserId,null,occurredAtUtc,cancellationToken);
+    public Task<SubmitCreditApplicationResult> SubmitConfirmedIntakeAsync(Guid applicationId,Guid applicantUserId,Guid summaryRevision,DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+        => SubmitCoreAsync(applicationId,applicantUserId,summaryRevision,occurredAtUtc,cancellationToken);
+    private async Task<SubmitCreditApplicationResult> SubmitCoreAsync(Guid applicationId,Guid applicantUserId,Guid? summaryRevision,DateTimeOffset occurredAtUtc,CancellationToken cancellationToken)
     {
         if (applicationId == Guid.Empty)
         {
@@ -80,6 +80,14 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
         {
             await transaction.RollbackAsync(cancellationToken);
             return new SubmitCreditApplicationResult(SubmitCreditApplicationOutcome.NotFound, null);
+        }
+
+        var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
+        if ((intake is null && summaryRevision is not null) ||
+            (intake is not null && (intake.UserId!=applicantUserId || summaryRevision!=intake.Revision)))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new SubmitCreditApplicationResult(SubmitCreditApplicationOutcome.InvalidState,ToView(row));
         }
 
         if (row.Status == CreditApplicationStatus.IdentityPending)

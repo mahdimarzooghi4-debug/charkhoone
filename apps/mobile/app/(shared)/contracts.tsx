@@ -103,7 +103,7 @@ export default function ContractsOverviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  filterRow:{flexDirection:"row",gap:8,flexWrap:"wrap"},
+  filterRow:{flexDirection:"row-reverse",direction:"ltr",gap:8,flexWrap:"wrap"},
   filter:{flexGrow:1,alignItems:"center",borderColor:colors.border,borderRadius:radii.md,borderWidth:1,padding:12},
   selected:{backgroundColor:colors.primary,borderColor:colors.primary},
   selectedText:{color:colors.page},

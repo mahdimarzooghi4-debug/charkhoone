@@ -64,3 +64,41 @@ test("isolated brokerage issuer token rejects header spoof and public HTTP",()=>
  const conf=read("../../../deploy/nginx/brokerage-routes.conf");assert.match(conf,/proxy_set_header Authorization ""/);assert.match(conf,/proxy_set_header X-Forwarded-Access-Token ""/);
  const admin=read("../src/app/admin/api/partners/brokerage-people/route.ts");assert.match(admin,/form.get\("confirm"\)!=="true"/);
 });
+
+test("brokerage scoped product presentation uses real scoped metrics, Persian visible digits and left arrows",()=>{
+ const frame=read("../src/app/partner/brokerage/BrokeragePortalFrame.tsx");
+ const home=read("../src/app/partner/brokerage/[id]/page.tsx");
+ const settings=read("../src/app/partner/brokerage/[id]/[section]/page.tsx");
+ const agreements=read("../src/app/partner/brokerage/[id]/agreements/page.tsx");
+ assert.match(frame,/M15 5l-7 7 7 7/);
+ assert.match(frame,/toLocaleString\("fa-IR"\)/);
+ assert.match(home,/value=\{data\.staffCount\}/);
+ assert.match(home,/value=\{data\.activeStaffCount\}/);
+ assert.match(home,/value=\{data\.activeManagerCount\}/);
+ assert.match(settings,/staffAccess!==null\?<Link/);
+ assert.match(read("../src/app/partner/brokerage/[id]/staff/staffApi.ts"),/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED !== "true"/);
+ assert.match(agreements,/brokerageDisplayText\(item\.contractReference/);
+ assert.doesNotMatch(frame+home+settings,/dashboard-avatar\.png|fundBalance|receivedRial/);
+});
+
+test("second visual pass provides distinct line icons and keeps the actual staff action gated",()=>{
+ const frame=read("../src/app/partner/brokerage/BrokeragePortalFrame.tsx");
+ const home=read("../src/app/partner/brokerage/[id]/page.tsx");
+ assert.match(frame,/iconPaths:Record<SidebarIconName,string>/);
+ assert.match(frame,/icon:"cases",section:"cases"/);
+ assert.match(frame,/icon:"payments",section:"receive-transfer"/);
+ assert.match(home,/staffAccess=await staffRequest\(id\)/);
+ assert.match(home,/staffAccess!==null&&<Link/);
+ assert.doesNotMatch(home,/href=\{base\+"\/[^"]*(?:execute|settle|submit|create)/);
+});
+
+import {brokerageHumanName,brokerageNameFromVerifiedAuthorization,identifyBrokerageStaff} from "../src/lib/brokerageDisplay.ts";
+test("brokerage human name display rejects identifiers and ambiguous staff cannot be selected",()=>{
+ const token=claims=>"Bearer e30."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".sig";
+ assert.equal(brokerageNameFromVerifiedAuthorization(token({given_name:"مریم",family_name:"احمدی"})),"مریم احمدی");
+ for(const name of ["staff@example.test","مریم 09123456789","مریم 11111111-1111-4111-8111-111111111111","09123456789"]) {
+  assert.equal(brokerageHumanName(name),null);assert.equal(brokerageNameFromVerifiedAuthorization(token({name})),null);
+ }
+ const one={userId:"one",name:"مریم احمدی",role:"viewer"};const two={userId:"two",name:"مریم  احمدی",role:"operations"};
+ assert.equal(identifyBrokerageStaff([one],"one"),one);assert.equal(identifyBrokerageStaff([one,two],"one"),null);assert.equal(identifyBrokerageStaff([one,{...two,name:null}],"two"),null);assert.equal(identifyBrokerageStaff([{...one,role:"manager"}],"one"),null);
+});

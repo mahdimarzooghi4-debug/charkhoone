@@ -64,6 +64,34 @@ public sealed class StaffInitialPasswordAdmissionTests
         Assert.Equal(OtpPurpose.InitialPassword, binding!.Purpose);
         Assert.Equal(subject.ToString("D"), binding.Subject);
         Assert.Equal(proof.Mobile, binding.Mobile);
+        // Each live portal must accept only the corresponding prepared manager,
+        // even if the disabled identity still has no application role.
+        var bank = Guid.NewGuid(); var org = Guid.NewGuid(); var brokerage = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({bank},{bank.ToString("D")},'Fixture bank')""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES ({org},'Fixture organization')""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({brokerage},'Fixture brokerage',false)""");
+        var partnerClients = new[] { "charkhoone-bank-web", "charkhoone-organization-web", "charkhoone-brokerage-web" };
+        var portalSettings = new OtpIssuerBridgeOptions("https://issuer.example/realms/test", "bridge", "application",
+            "issuer", "service-subject", "test", partnerClients);
+        var portalAdmission = new StaffInitialPasswordAdmission(portalSettings, partnerClients, Array.Empty<string>(), "customer");
+        var targets = new[] { ("bank-manager",bank), ("organization-manager",org), ("brokerage-manager",brokerage) };
+        for (var i = 0; i < targets.Length; i++)
+        {
+            var (category,partner) = targets[i]; var portalSubject = Guid.NewGuid(); var portalRequest = Guid.NewGuid();
+            var portalMobile = $"0912000001{i}";
+            var admittedPortal = await provisioning.AdmitAsync(portalRequest, category, partner, actor,
+                Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"), $"portal-{i}", portalMobile, DateTimeOffset.UtcNow, default);
+            Assert.Equal("admitted", admittedPortal.Outcome);
+            await provisioning.CompleteAsync(portalRequest, actor, "created", portalSubject, DateTimeOffset.UtcNow, default);
+            for (var j = 0; j < partnerClients.Length; j++)
+            {
+                var portalFlow = flow with { ClientId = partnerClients[j] };
+                var portalProof = proof with { ClientId = portalFlow.ClientId, Subject = portalSubject.ToString("D"), Mobile = portalMobile };
+                var resolved = await portalAdmission.ResolveAsync(portalFlow, portalProof, provisioning, registry, default);
+                Assert.Equal(i == j, resolved is not null);
+                Assert.Null(await portalAdmission.ResolveAsync(portalFlow, proof with { ClientId = portalFlow.ClientId }, provisioning, registry, default));
+            }
+        }
         using var kernel = new OtpChallengeKernel("test-key", new byte[32]);
         var store = new PostgresOtpChallengeStore(source, kernel);
         var challenge = (await store.IssueAsync(binding, new(6, TimeSpan.FromMinutes(2), 5)))!;

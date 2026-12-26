@@ -6,6 +6,7 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Domain.Payments;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Payments;
+using Charkhoone.Infrastructure.CreditApplications;
 using Microsoft.Extensions.Configuration;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -124,7 +125,7 @@ public sealed class EfTenantContributionFundingService(
             if (funding is null)
             {
                 // Started contribution checks must still reconcile; enforce only before initiating a new one.
-                if(configuration?.GetValue<bool>("MembershipUsage:Enabled")==true &&
+                if((configuration?.GetValue<bool>("MembershipUsage:Enabled")==true || await CustomerIntakeSummary.ReadAsync(dbContext,application.Id,cancellationToken) is not null) &&
                     !await EfMembershipUsageService.HasValidBindingAsync(dbContext,allocation,contract.TenantUserId,cancellationToken))
                 {
                     await transaction.RollbackAsync(cancellationToken);

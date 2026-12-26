@@ -1,12 +1,15 @@
 // Mobile consumes exactly the same validation/formatting contract as the live
 // web calculator; the real API performs all financial calculations.
 import {
-  grades, normalizePersian, rialFromToman, parseFinancingEstimate,
+  grades, normalizePersian, rialFromToman, parseFinancingEstimate, formatToman as sharedFormatToman,
   type Grade, type EstimateInputs, type FinancingEstimate,
 } from "../../../web/src/lib/financingEstimate.ts";
 import type { RentPolicy } from "./rentEstimate";
 
-export { grades, formatToman, type Grade, type FinancingEstimate } from "../../../web/src/lib/financingEstimate.ts";
+export { grades, formatTomanInput, type Grade, type FinancingEstimate } from "../../../web/src/lib/financingEstimate.ts";
+
+// Keep the authoritative value and grouping; mobile uses a dot as the decimal mark.
+export function formatToman(amount: string) { return sharedFormatToman(amount).replace("٫", "."); }
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 

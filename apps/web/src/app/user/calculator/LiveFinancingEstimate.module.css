@@ -45,3 +45,5 @@
 .details { padding:2px 0; }.details summary { color:var(--ch-color-primary); font-size:14px; font-weight:600; cursor:pointer; }.details p { padding:12px 0 0; color:#41524d; }
 @media (max-width:1180px) { .grid { grid-template-columns:1fr; } }
 @media (max-width:500px) { .card { padding:16px; gap:14px; }.form { grid-template-columns:1fr; gap:12px; }.metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }.metric{padding:10px}.metric strong{font-size:14px}.hero>strong { font-size:23px; }.formActions { gap:8px; }.headingIcon{width:36px;height:36px;padding:8px;} }
+
+.comparison{height:8px;overflow:hidden;border-radius:20px;background:#dfe9e4;grid-column:1/-1;direction:rtl}.comparison i{display:block;height:100%;border-radius:20px;background:#229a72}

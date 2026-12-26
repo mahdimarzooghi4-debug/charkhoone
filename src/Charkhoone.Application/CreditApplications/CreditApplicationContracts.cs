@@ -94,6 +94,10 @@ public interface ICreditApplicationService
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default);
 
+    Task<SubmitCreditApplicationResult> SubmitConfirmedIntakeAsync(Guid applicationId, Guid applicantUserId, Guid summaryRevision,
+        DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+        => Task.FromResult(new SubmitCreditApplicationResult(SubmitCreditApplicationOutcome.InvalidState,null));
+
     Task<SelectBankLoanPlanResult> SelectBankLoanPlanAsync(
         Guid applicationId,
         Guid applicantUserId,

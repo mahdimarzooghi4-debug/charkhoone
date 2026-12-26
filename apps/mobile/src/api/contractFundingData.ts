@@ -40,7 +40,7 @@ export function arrearsStatusLabel(status: string) {
   switch(status) {
     case "Available": return "معوقه قابل محاسبه";
     case "NoArrears": return "معوقه پوشش‌داده‌شده قابل بازپرداخت ثبت نشده است";
-    case "AwaitingReconciliation": return "تراکنش قبلی در انتظار تطبیق مالی";
+    case "AwaitingReconciliation": return "پرداخت قبلی در حال بررسی است";
     case "CancellationRequired": return "فرایند فسخ؛ بازپرداخت عادی معوقه بسته است";
     case "NotActive": return "قرارداد فعال نیست";
     default: return "محاسبه معوقه در دسترس نیست";

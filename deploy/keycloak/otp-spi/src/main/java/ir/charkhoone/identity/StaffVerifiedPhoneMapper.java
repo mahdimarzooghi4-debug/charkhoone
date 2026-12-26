@@ -55,6 +55,10 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
             };
             if (category == null) return;
         }
+        // A bank token cannot receive organization/brokerage (or internal staff)
+        // evidence, even if a different application role exists at the issuer.
+        var expectedCategory = BankUsernamePasswordForm.categoryForClient(client.getClientId());
+        if (expectedCategory != null && !expectedCategory.equals(category)) return;
         try {
             var bridge = OtpBridgeClient.configured(realm.getName());
             var mobile = bridge == null ? null : category == null

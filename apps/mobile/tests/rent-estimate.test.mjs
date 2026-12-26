@@ -28,7 +28,7 @@ test("request uses server result verbatim, not a local conversion",async()=>{
   assert.throws(()=>parseQuote({fullDepositRial:"300",conversionRatio:"0"}));
 });
 
-import { buildFinancingInputs, getFinancingQuote, grades, formatToman } from "../src/api/financingEstimate.ts";
+import { buildFinancingInputs, getFinancingQuote, grades, formatToman, formatTomanInput } from "../src/api/financingEstimate.ts";
 
 const fullPolicy = {minDepositRial:0,maxDepositRial:10_000_000_000,minRentRial:0,maxRentRial:500_000_000,conversionRatio:.03};
 const exactInputs = {cashDepositRial:"5000000000",monthlyRentRial:"200000000",creditSubGrade:"C3",annualInterestPercent:"23"};
@@ -62,7 +62,7 @@ test("full native financing request uses live API and displays authoritative ten
   }, fullPolicy,"۵۰۰٬۰۰۰٬۰۰۰","۲۰٬۰۰۰٬۰۰۰","C3","۲۳", signal);
   assert.deepEqual(seen,[["/api/v1/public/calculator/financing?cashDepositRial=5000000000&monthlyRentRial=200000000&creditSubGrade=C3&annualInterestPercent=23",{cache:"no-store",signal}]]);
   assert.deepEqual(result,fullResult);
-  assert.equal(formatToman(result.fullDepositRial),"۱٬۱۶۶٬۶۶۶٬۶۶۶٫۶ تومان");
+  assert.equal(formatToman(result.fullDepositRial),"۱٬۱۶۶٬۶۶۶٬۶۶۶.۶ تومان");
   assert.equal(formatToman(result.ownerNetRial),"۳۴٬۸۲۵٬۰۰۰ تومان");
 });
 
@@ -90,4 +90,8 @@ test("negative monthly difference survives the real response as a cost increase 
   const quote = await getFinancingQuote(async()=>result,fullPolicy,"100","0","A1","23");
   assert.equal(quote.monthlyDifferenceRial,"-10");
   assert.equal(formatToman(quote.monthlyDifferenceRial),"−۱ تومان");
+});
+
+test("Persian grouping does not rely on Android BigInt localization",()=>{
+ const old=BigInt.prototype.toLocaleString;try{BigInt.prototype.toLocaleString=function(){return this.toString()};assert.equal(formatToman("9007199254740993001"),"۹۰۰٬۷۱۹٬۹۲۵٬۴۷۴٬۰۹۹٬۳۰۰.۱ تومان");assert.equal(formatTomanInput("۱۲۳۴۵۶۷۸۹"),"۱۲۳٬۴۵۶٬۷۸۹");assert.equal(formatTomanInput(""),"");assert.equal(formatTomanInput("0"),"۰");assert.equal(buildFinancingInputs(fullPolicy,"۱٫۵","۱۰","A1","23"),null);}finally{BigInt.prototype.toLocaleString=old;}
 });

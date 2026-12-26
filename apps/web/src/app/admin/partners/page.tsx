@@ -40,7 +40,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
       <nav className="admin-directory-tabs" aria-label="نوع همکار">
         {partnerKinds.map(item => <Link key={item} href={`/admin/partners?kind=${item}`} aria-current={item === kind ? "page" : undefined}>{partnerLabels[item]}</Link>)}
       </nav>
-      {first(query.result) === "registered" ? <p className="admin-users__notice" role="status">اطلاعات پایه ثبت شد. این ثبت به معنای فعال‌سازی یا اعطای مجوز نیست.</p> : null}
+      {first(query.result) === "registered" ? <p className="admin-users__notice" role="status">اطلاعات پایه ثبت شد. این ثبت به معنای فعال‌سازی یا فعال‌کردن دسترسی نیست.</p> : null}
       {first(query.result) === "error" ? <p className="admin-users__notice admin-users__notice--error" role="alert">ثبت تأیید نشد. می‌توانید دوباره تلاش کنید.</p> : null}
       {first(query.result) === "deleted" ? <p role="status">همکار حذف شد.</p> : null}
       {first(query.result) === "delete-conflict" ? <p role="alert">حذف ممکن نیست؛ همکار دارای سابقه وابسته، کارگزاری فعال یا شناسه بانکی بیرونی است.</p> : null}
@@ -58,7 +58,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
           <label>نام {kindName}<input name="name" required maxLength={120} placeholder={`نام ${kindName} را وارد کنید`} /></label>
           <button type="submit">ثبت {kindName}</button>
         </form>
-        <small>شناسه هفت‌رقمی همکار خودکار اختصاص داده می‌شود. ثبت اطلاعات پایه به معنای فعال‌سازی یا اعطای مجوز نیست.</small>
+        <small>شناسه هفت‌رقمی همکار خودکار اختصاص داده می‌شود. ثبت اطلاعات پایه به معنای فعال‌سازی یا فعال‌کردن دسترسی نیست.</small>
       </section> : null}
       {result ? <>
         <div className="admin-partner-directory__list-heading"><h2>فهرست {partnerLabels[kind]}</h2><small>{result.items.length.toLocaleString("fa-IR")} همکار در این صفحه</small></div>

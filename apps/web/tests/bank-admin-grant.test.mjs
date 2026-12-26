@@ -22,5 +22,16 @@ test('separate admin-only opt-in grant control requires exact confirmation and H
  assert.match(lib,/CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED === "true"/);
  assert.match(lib,/method:bankOp.revoke\?"POST":"PUT"/);
  assert.match(page,/readAdminPanelAccess\(\)/);
- assert.match(page,/هیچ اختیار تأیید وام، پرداخت یا تسویه ایجاد نمی‌کنند/);
+ assert.match(page,/تأیید وام، پرداخت و تسویه مجاز نیست/);
+});
+
+test('access controls use plain Persian and retain explicit confirmation',()=>{
+ const page=readFileSync(new URL('../src/app/admin/partners/people/page.tsx',import.meta.url),'utf8');
+ const staff=readFileSync(new URL('../src/app/admin/users/internal-staff/page.tsx',import.meta.url),'utf8');
+ for(const text of [page,staff]){
+   assert.match(text,/ذخیره دسترسی‌ها/);
+   assert.doesNotMatch(text,/ثبت صریح|تأیید صریح/);
+ }
+ assert.match(page,/name="confirm" value="true" required/);
+ assert.match(page,/این تغییر را تأیید می‌کنم/);
 });

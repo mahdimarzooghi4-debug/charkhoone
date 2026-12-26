@@ -6,3 +6,7 @@
 .controls :is(select,button) { font: inherit; padding: 7px 10px; min-height: 44px; border: 1px solid var(--ch-color-border); border-radius: 8px; background: #fff; color: var(--ch-color-primary); }
 .controls button { cursor: pointer; }
 .controls :is(button,select):focus-visible { outline: 2px solid var(--ch-color-primary); outline-offset: 3px; }
+
+.header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:20px;border-bottom:1px solid var(--ch-color-border)}
+.header h1{margin:8px 0;color:var(--ch-color-primary);font-size:26px}.header small{color:#647d73}.back{display:inline-flex;align-items:center;gap:8px;color:var(--ch-color-primary);font-weight:600}.back svg{width:18px;height:18px;color:var(--ch-color-accent)}
+.person{padding:18px 20px;gap:16px;border-radius:16px}.person strong{color:var(--ch-color-primary)}.person p{display:flex;gap:10px;align-items:center;font-size:13px}.active,.inactive{border-radius:18px;padding:4px 9px;font-size:11px}.active{background:#e6f4eb;color:#246548}.inactive{background:#edf1ef;color:#536760}.controls label{color:#526f65;font-size:13px}.controls button[value="activate"]{background:var(--ch-color-primary);color:white}.controls button[value="deactivate"]{color:#9a3838}

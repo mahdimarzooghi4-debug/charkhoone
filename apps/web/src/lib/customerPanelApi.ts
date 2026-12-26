@@ -1,3 +1,4 @@
+import {parseIntake,parseIntakeBankSummary,intakeId} from "./customerIntakeData";
 import { parseMonthlyProgress } from "./monthlyProgressData";
 import { parseFinancialLifecycle } from "./financialLifecycleData";
 import { parseCustomerSettlement } from "./customerSettlementData";
@@ -12,7 +13,7 @@ import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
-type CustomerEndpoint = `/api/v1/customer/properties?page=${number}` | "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
+type CustomerEndpoint = "/api/v1/mobile/membership/purchases/prepare" | "/api/v1/customer/contract-intake" | `/api/v1/customer/contract-intake/${string}/next` | `/api/v1/customer/contract-intake/${string}/bank-summary` | `/api/v1/customer/contract-intake/${string}/bank-confirm` | `/api/v1/customer/properties?page=${number}` | "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" | "/api/v1/mobile/account/photo" | "/api/v1/mobile/account/national-id" |
   "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
   `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}${string}` |
@@ -128,4 +129,14 @@ export async function readMonthlyProgress(contractId:string){
  const response=await customerApi(`/api/v1/customer/contracts/${contractId}/monthly-progress`);
  const payload:unknown=await response?.json().catch(()=>null);
  return {state:response?.ok?parseMonthlyProgress(payload,contractId):null,unauthorized:response?.status===401};
+}
+
+export async function readCustomerIntake(){
+ const response=await customerApi("/api/v1/customer/contract-intake");
+ try{return {intake:response?.ok?parseIntake(await response.json()):null,available:!!response?.ok,unauthorized:response?.status===401};}catch{return {intake:null,available:false,unauthorized:false};}
+}
+export async function readIntakeBankSummary(id:string){
+ if(!intakeId(id))return null;
+ const response=await customerApi(`/api/v1/customer/contract-intake/${id}/bank-summary`);
+ try{return response?.ok?parseIntakeBankSummary(await response.json(),id):null;}catch{return null;}
 }

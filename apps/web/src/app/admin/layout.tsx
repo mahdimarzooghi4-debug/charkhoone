@@ -5,6 +5,7 @@ import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import "./admin.css";
 import "./users.css";
 import "./preview.css";
+import "./product.css";
 
 // Admin flags and session-dependent presentation must be read at request time,
 // never frozen by a standalone image build with default-off environment variables.

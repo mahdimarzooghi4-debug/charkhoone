@@ -3,6 +3,7 @@ import { confirmationId, confirmationRevision, confirmedResult } from "@/lib/fin
 import { parseCreatedDraft, parsePlanChoice, matchesPlanSelection } from "@/lib/customerPanelData";
 import { membershipId, canUseMembership, parseMembershipUsage } from "@/lib/membershipData";
 import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases, readFinalConfirmation } from "@/lib/customerPanelApi";
+import { completeSummary, parseIntake, sameSummary, intakeId } from "@/lib/customerIntakeData";
 import { revalidatePath } from "next/cache";
 import { normalizeCustomerNationalId,parseCustomerNationalId } from "@/lib/customerNationalIdData";
 
@@ -117,4 +118,39 @@ export async function recordFinalConfirmation(_previous: {message:string;ok:bool
   revalidatePath("/user/contracts"); revalidatePath("/customer-panel/contracts");
   if (!response?.ok || !confirmedResult(result,id)) return {ok:false,message:"ثبت تأیید مشخص نیست؛ وضعیت را دوباره بررسی کنید."};
   return {ok:true,message:"تأیید شما ثبت شد. فعال‌سازی پس از بررسی نهایی سامانه انجام می‌شود."};
+}
+
+export async function saveConfirmedCustomerIntake(_previous:{message:string;ok:boolean},form:FormData){
+ const raw=form.get("summary"),intent=form.get("intent");
+ if(form.get("confirmSummary")!=="yes"||typeof raw!=="string"||raw.length>16000||!["draft","next"].includes(String(intent)))return {ok:false,message:"تأیید خلاصه قرارداد ضروری است."};
+ let fields:unknown;try{fields=JSON.parse(raw);}catch{return {ok:false,message:"خلاصه معتبر نیست."};}
+ if(!fields||typeof fields!=="object"||Array.isArray(fields)||!completeSummary(fields as Parameters<typeof completeSummary>[0]))return {ok:false,message:"اطلاعات ضروری قرارداد کامل نیست."};
+ const summary=fields as NonNullable<Parameters<typeof completeSummary>[0]>;
+ const saved=await customerApi("/api/v1/customer/contract-intake","POST",{role:"Tenant",confirm:true,fields:summary});
+ let intake;try{intake=saved?.ok?parseIntake(await saved.json()):null;}catch{intake=null;}
+ revalidatePath("/user/contracts/register");revalidatePath("/customer-panel/register");
+ if(!intake||!sameSummary(summary,intake.summary))return {ok:false,message:"ذخیره خلاصه تأیید نشد."};
+ if(intent==="draft")return {ok:true,message:"پیش‌نویس شما ذخیره شد؛ هنوز به بانک ارسال نشده است."};
+ const advance=await customerApi(`/api/v1/customer/contract-intake/${intake.applicationId}/next`,"POST",{revision:intake.revision,confirmIdentity:form.get("confirmIdentity")==="yes"});
+ const result=await advance?.json().catch(()=>null);
+ revalidatePath("/user/contracts/register");revalidatePath("/customer-panel/register");
+ if(!advance?.ok||result?.applicationId!==intake.applicationId||result.status!=="IdentityPending")return {ok:false,message:result?.code==="national_id_required"?"ابتدا کد ملی را در حساب من ثبت کنید.":result?.code==="identity_consent_required"?"رضایت تطبیق هویت را تأیید کنید.":result?.code==="identity_mismatch"?"شماره موبایل و کد ملی تطبیق ندارند.":"ادامه پرونده هنوز ممکن نیست؛ پیش‌نویس شما محفوظ است."};
+ return {ok:true,message:"درخواست وارد مسیر بررسی هویت شد. وضعیت پرونده را پیگیری کنید."};
+}
+export async function confirmCustomerBankSummary(_previous:{message:string;ok:boolean},form:FormData){
+ const id=form.get("applicationId"),revision=form.get("revision");
+ if(!intakeId(id)||typeof revision!=="string"||! /^[a-f0-9]{64}$/.test(revision)||form.get("confirmBank")!=="yes")return {ok:false,message:"تأیید جمع‌بندی ضروری است."};
+ const r=await customerApi(`/api/v1/customer/contract-intake/${id}/bank-confirm`,"POST",{revision,confirm:true});
+ const result=await r?.json().catch(()=>null);
+ revalidatePath("/user/contracts/register");revalidatePath("/customer-panel/register");
+ return r?.ok&&result?.applicationId===id&&typeof result.status==="string"?{ok:true,message:"پاسخ ثبت شد؛ وضعیت درخواست را پیگیری کنید."}:{ok:false,message:"ارسال تأیید نشد. وضعیت درخواست را دوباره بررسی کنید."};
+}
+
+export async function prepareCustomerMembership(_previous:{message:string;ok:boolean},form:FormData){
+ const applicationId=form.get("applicationId"),planId=form.get("planId"),revision=Number(form.get("revision"));
+ if(!intakeId(applicationId)||!intakeId(planId)||!Number.isSafeInteger(revision)||revision<1||form.get("confirm")!=="yes")return {ok:false,message:"انتخاب طرح را تأیید کنید."};
+ const r=await customerApi("/api/v1/mobile/membership/purchases/prepare","POST",{applicationId,planId,revision,confirm:true});
+ const result=await r?.json().catch(()=>null);
+ revalidatePath("/user/contracts/register/plans/membership");revalidatePath("/customer-panel/membership");
+ return r?.ok&&intakeId(result?.purchaseId)&&result.planId===planId&&result.revision===revision&&result.paymentAvailable===false?{ok:true,message:"طرح انتخاب شد؛ عضویت پس از تأیید پرداخت فعال می‌شود."}:{ok:false,message:"انتخاب طرح تأیید نشد."};
 }
