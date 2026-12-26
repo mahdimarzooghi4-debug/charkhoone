@@ -20,7 +20,7 @@ export default async function BankSelector({params}:{params:Promise<{kind:string
   if(!banks)notFound();
   if(banks.length===1)redirect("/partner/bank/"+encodeURIComponent(banks[0].partnerId)+"/summary");
   return <main dir="rtl" className={shell.page}><section className={shell.mainContent}>
-    <header className={shell.header}><div>{context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=/">خروج از حساب</a>}<img src="/brand/dashboard-logo.png" alt="چارخونه" width={150} height={62}/></div><div className={shell.headerCopy}><h1>پنل بانک</h1><p>بانک دارای دسترسی مجاز برای حساب شما</p></div></header>
+    <header className={shell.header}><div>{context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank">خروج از حساب</a>}<img src="/brand/dashboard-logo.png" alt="چارخونه" width={150} height={62}/></div><div className={shell.headerCopy}><h1>پنل بانک</h1><p>بانک دارای دسترسی مجاز برای حساب شما</p></div></header>
     {banks.length===0?<article className={shell.kpi}><p>در حال حاضر دسترسی فعال مشاهده اطلاعات بانک برای این حساب ثبت نشده است. مدیریت مرکزی می‌تواند دسترسی را بررسی کند.</p></article>:
       banks.map(bank=><Link key={bank.partnerId} className={shell.quickCard} href={"/partner/bank/"+bank.partnerId+"/summary"}><span>{bank.bankName} · ورود به پنل</span>‹</Link>)}
   </section></main>;

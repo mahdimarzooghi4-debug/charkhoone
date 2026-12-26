@@ -141,7 +141,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
     </section>
     <aside className={shell.sidebar}><div className={shell.brand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/><div className={shell.bankIdentity}><strong>{data.bankName}</strong><span>دسترسی مشاهده اطلاعات</span></div></div>
       <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
-        {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=/" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
+        {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
       </nav>
     </aside>
   </main>;
