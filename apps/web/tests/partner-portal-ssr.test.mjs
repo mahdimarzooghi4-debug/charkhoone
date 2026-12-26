@@ -155,7 +155,7 @@ test("built admin users page presents Persian digits and private credential poli
   assert.doesNotMatch(followHtml,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
   const peoplePath="/admin/partners/people?kind=banks&partner="+partnerId;
   const people=await fetch(base+peoplePath,{headers});assert.equal(people.status,200);
-  const peopleHtml=await people.text();assert(peopleHtml.includes('value="bank-summary-grant"'));assert(peopleHtml.includes("ثبت مجوز مشاهده"));
+  const peopleHtml=await people.text();assert(peopleHtml.includes('value="bank-summary-grant"'));assert(peopleHtml.includes("فعال‌کردن دسترسی مشاهده"));
   assert(peopleHtml.includes('href="/admin/partners/bank-plan-authoring?partner='+partnerId+'"'));
   const foreignPeople=await fetch(base+"/admin/partners/people?kind=banks&partner="+id,{headers});
   assert(!(await foreignPeople.text()).includes('href="/admin/partners/bank-plan-authoring?partner='));
