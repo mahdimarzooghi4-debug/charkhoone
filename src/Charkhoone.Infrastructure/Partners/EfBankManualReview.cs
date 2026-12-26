@@ -1,6 +1,7 @@
 using System.Globalization;
 using Charkhoone.Application.BankFunding;
 using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;

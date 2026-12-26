@@ -6,6 +6,7 @@ using Charkhoone.Application.BankFunding;
 using Charkhoone.Application.Contracts;
 using Charkhoone.Domain.Contracts;
 using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Infrastructure.Persistence;
