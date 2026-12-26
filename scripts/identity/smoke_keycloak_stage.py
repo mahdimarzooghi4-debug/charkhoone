@@ -411,7 +411,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
             # Create an isolated confidential web client at runtime; no production URL or secret.
             mobile_template = next(c for c in json.loads((imported / realm_json.name).read_text())['clients']
                                    if c['clientId'] == MOBILE)
-            web_client = 'charkhoone-partner-web-rehearsal'
+            web_client = 'charkhoone-bank-web'
             web_callback = base + '/fixture-web-callback'
             web_secret = secrets.token_urlsafe(32)
             web = dict(mobile_template, clientId=web_client, publicClient=False,
@@ -778,6 +778,28 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert decode(call(lookup_url, body=lookup, token=lookup_token)) == {'subject': plain_id}
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000009'),
                                    token=lookup_token)) == {'subject': None}
+                # Supplementary acceptance of the actual bank-only provider, in
+                # this disposable realm. Preserve the previous fixture binding
+                # so the existing OTP regression suite continues unchanged.
+                bank_alias = 'bank-password-and-initial-proof-rehearsal'
+                assert call(flows, token=fresh_admin_token, body=dict(alias=bank_alias, providerId='basic-flow',
+                    topLevel=True, builtIn=False, description='CI-only bank login')).status == 201
+                bank_flow_id = next(x['id'] for x in decode(call(flows, token=fresh_admin_token)) if x['alias'] == bank_alias)
+                assert call(f'{flows}/{bank_alias}/executions/execution', token=fresh_admin_token,
+                    body=dict(provider='charkhoone-bank-username-password')).status in (201, 204)
+                bank_execution = next(x for x in decode(call(f'{flows}/{bank_alias}/executions', token=fresh_admin_token))
+                    if x.get('providerId') == 'charkhoone-bank-username-password')
+                bank_execution['requirement'] = 'REQUIRED'
+                assert call(f'{flows}/{bank_alias}/executions', method='PUT', token=fresh_admin_token,
+                    body=bank_execution).status == 204
+                bank_original = decode(call(f'{admin}/clients?clientId={web_client}', token=fresh_admin_token))[0]
+                bank_config = dict(bank_original, authenticationFlowBindingOverrides={'browser': bank_flow_id})
+                assert call(f"{admin}/clients/{bank_config['id']}", method='PUT', token=fresh_admin_token, body=bank_config).status == 204
+                # Actual correct and incorrect password on the bank-specific
+                # form; the underlying verifier and role mapping remain intact.
+                assert login('partner-manager-fixture', partner_password+'wrong', web_client, web_callback, web_secret,
+                    expect_password_rejection=True) is None
+                assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret) == (partner_subject, {'bank-staff'})
                 # Staff proof is a distinct web-only, non-authenticating flow.
                 def staff_form(page):
                     match = re.search(r'<form\b[^>]*\baction="([^"]+)"', page)
@@ -801,13 +823,13 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
                 def staff_code_page(username, mobile):
                     browser, page = staff_start()
-                    assert 'value="staff-initial-password"' in page
+                    assert 'value="staff-initial-password"' in page and 'ورود به پنل بانک' in page
                     with call(staff_form(page), form=dict(operation='staff-initial-password'), browser=browser) as r:
                         page = r.read().decode()
                     assert 'staff-username' in page and 'staff-mobile' in page
                     with call(staff_form(page), form=dict(operation='identify', username=username, mobile=mobile), browser=browser) as r:
                         page = r.read().decode()
-                    assert 'ارسال کد تأیید شماره' in page and not code_file.exists()
+                    assert 'دریافت کد تأیید' in page and not code_file.exists()
                     with call(staff_form(page), form=dict(operation='send'), browser=browser) as r:
                         page = r.read().decode()
                     assert 'staff-code' in page
@@ -914,6 +936,12 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert decode(call(f'{admin}/users/{staff_id}/credentials', token=fresh_admin_token))[0]['id'] == credentials[0]['id']
                 assert decode(call(f'{admin}/users/{staff_id}/sessions', token=fresh_admin_token)) == []
                 assert decode(call(lookup_url, body=dict(lookup, mobile='09120000004'), token=lookup_token)) == {'subject': None}
+                assert login('staff-initial-fixture', staff_password, web_client, web_callback, web_secret) == (staff_id, set())
+                # Restore the previous fixture binding before the original
+                # staff OTP/login/recovery coverage. No live client is touched.
+                assert call(f"{admin}/clients/{bank_original['id']}", method='PUT', token=fresh_admin_token,
+                    body=bank_original).status == 204
+                print('PASS: actual bank password form + initial proof + private password + central activation; before activation no login or role')
                 print('PASS: real central activation and separate scoped identity binding')
                 assert login(None, None, otp_code_file=code_file, mobile='09120000000') == (plain_id, {'customer'})
                 assert login(None, None, web_client, web_callback, web_secret,
