@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
-import { SidebarIcon, type SidebarIconName } from "@/components/organization/OrganizationSidebar";
+
 import type { OwnBrokerage } from "@/lib/brokeragePortalData";
 import { brokerageDisplayText } from "@/lib/brokerageDisplay";
 import { brokerageOperatorName } from "./portalApi";
 
+export type SidebarIconName="home"|"personnel"|"plans"|"cases"|"payments"|"settings"|"revenue"|"logout"|"manager"|"check";
+const iconPaths:Record<SidebarIconName,string>={home:"M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6",personnel:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",plans:"M4 3h12l4 4v14H4zM16 3v5h4M8 12h8M8 16h6",cases:"M3 20V7h7l2 3h9v10zM3 11h18",payments:"M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4",settings:"M4 7h16M4 17h16M8 4v6M16 14v6",revenue:"M4 20V4m0 16h16M8 15v-3m5 3V9m5 6V5",logout:"M10 5H5v14h5M9 12h12m-4-4 4 4-4 4",manager:"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",check:"M4 12l5 5L20 6"};
+export function SidebarIcon({name}:{name:SidebarIconName}){return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]}/></svg>}
 type Section="own"|"home"|"cases"|"agreements"|"receive-transfer"|"settings";
 export function LeftArrow(){return <svg aria-hidden="true" className="brokerage-left-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7"/></svg>;}
 export async function BrokeragePortalFrame({children,partner,active="own"}:{children:React.ReactNode;partner?:OwnBrokerage;agreements?:boolean;active?:Section}) {
@@ -13,9 +16,9 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
   const managerName=partner?await brokerageOperatorName():null;
   const items:{label:string;href:string;icon:SidebarIconName;section:Section}[]=base?[
     {label:"خانه",href:base,icon:"home",section:"home"},
-    {label:"پرونده‌ها",href:base+"/cases",icon:"personnel",section:"cases"},
-    {label:"منابع و سود",href:base+"/agreements",icon:"plans",section:"agreements"},
-    {label:"دریافت و انتقال",href:base+"/receive-transfer",icon:"cases",section:"receive-transfer"},
+    {label:"پرونده‌ها",href:base+"/cases",icon:"cases",section:"cases"},
+    {label:"منابع و سود",href:base+"/agreements",icon:"revenue",section:"agreements"},
+    {label:"دریافت و انتقال",href:base+"/receive-transfer",icon:"payments",section:"receive-transfer"},
     {label:"تنظیمات",href:base+"/settings",icon:"settings",section:"settings"},
   ]:[{label:"کارگزاری‌های من",href:"/partner/brokerage",icon:"home",section:"own"}];
   return <div className="brokerage-shell brokerage-live">
@@ -30,7 +33,7 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
   </div>;
 }
 export function PortalHeading({title,description,identity}:{title:string;description:string;identity?:string}) {
-  return <header className="brokerage-dashboard__header">{identity&&<div className="brokerage-operator"><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><img src="/brand/dashboard-nav-user.svg" width={22} height={22} alt=""/></span><div className="brokerage-operator__copy"><strong>{brokerageDisplayText(identity,"کارگزاری")}</strong><span>مدیر کارگزاری</span></div></div>}<div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
+  return <header className="brokerage-dashboard__header">{identity&&<div className="brokerage-operator"><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><SidebarIcon name="manager"/></span><div className="brokerage-operator__copy"><strong>{brokerageDisplayText(identity,"کارگزاری")}</strong><span>مدیر کارگزاری</span></div></div>}<div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
 }
 export function PortalPager({base,page,hasMore}:{base:string;page:number;hasMore:boolean}) {
   return <nav aria-label="صفحه‌بندی" className="brokerage-live-pager">

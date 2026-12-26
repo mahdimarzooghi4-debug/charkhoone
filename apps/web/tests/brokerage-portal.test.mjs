@@ -79,3 +79,13 @@ test("brokerage scoped product presentation uses real scoped metrics, Persian vi
  assert.match(agreements,/brokerageDisplayText\(item\.contractReference/);
  assert.doesNotMatch(frame+home+settings,/dashboard-avatar\.png|fundBalance|receivedRial/);
 });
+
+test("second visual pass provides distinct line icons and keeps the actual staff action gated",()=>{
+ const frame=read("../src/app/partner/brokerage/BrokeragePortalFrame.tsx");
+ const home=read("../src/app/partner/brokerage/[id]/page.tsx");
+ assert.match(frame,/iconPaths:Record<SidebarIconName,string>/);
+ assert.match(frame,/icon:"cases",section:"cases"/);
+ assert.match(frame,/icon:"payments",section:"receive-transfer"/);
+ assert.match(home,/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&<Link/);
+ assert.doesNotMatch(home,/href=\{base\+"\/[^"]*(?:execute|settle|submit|create)/);
+});
