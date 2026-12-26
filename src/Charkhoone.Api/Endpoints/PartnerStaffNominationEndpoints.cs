@@ -28,6 +28,10 @@ public static class PartnerStaffNominationEndpoints
         route.MapGet("", (Guid partnerId, int? page, int? pageSize, ClaimsPrincipal principal, IUserIdentityLookup users,
             EfPartnerStaffNominations service, IConfiguration config, CancellationToken ct) =>
             ListAsync(kind, partnerId, page, pageSize, principal, users, service, config, ct, delegated));
+        if (delegated)
+            route.MapGet("/workspace", (Guid partnerId, int? page, ClaimsPrincipal principal, IUserIdentityLookup users,
+                EfPartnerStaffNominations service, IConfiguration config, HttpContext http, CancellationToken ct) =>
+                WorkspaceAsync(kind, partnerId, page, principal, users, service, config, http, ct));
         route.MapPut("/{nominationId:guid}", (Guid partnerId, Guid nominationId, HttpRequest request,
             ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
             IConfiguration config, TimeProvider time, CancellationToken ct) =>
@@ -76,6 +80,20 @@ public static class PartnerStaffNominationEndpoints
         StaffNominationOutcome.NotFound => Results.NotFound(),
         _ => Results.Conflict(new { code = "staff_nomination_conflict" })
     };
+
+    private static async Task<IResult> WorkspaceAsync(CentralPartnerKind kind, Guid partner, int? page,
+        ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service, IConfiguration config,
+        HttpContext http, CancellationToken ct)
+    {
+        if (!Enabled(kind, config) || !DelegatedEnabled(kind, config)) return Results.NotFound();
+        var context = await DelegatedActor(kind, principal, users, ct);
+        if (context is null) return Results.Forbid();
+        var number = page ?? 1;
+        if (partner == Guid.Empty || number is < 1 or > 10000) return Invalid();
+        var workspace = await service.WorkspaceAsync(kind, partner, number, 25, context, ct);
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return workspace is null ? Results.NotFound() : Results.Ok(workspace);
+    }
 
     private static async Task<IResult> ListAsync(CentralPartnerKind kind, Guid partner, int? page, int? pageSize,
         ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service, IConfiguration config,

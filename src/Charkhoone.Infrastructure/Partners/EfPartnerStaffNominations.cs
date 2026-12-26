@@ -13,6 +13,14 @@ public sealed class StaffNomination
     public DateTimeOffset NominatedAtUtc { get; set; }
     public DateTimeOffset? CancelledAtUtc { get; set; }
 }
+public sealed class ScopedStaffRow
+{
+    public Guid Id { get; set; }
+    public string? DisplayName { get; set; }
+    public DateTimeOffset NominatedAtUtc { get; set; }
+}
+public sealed record ScopedStaffWorkspace(Guid PartnerId, bool CanList, bool CanNominate, bool CanCancel,
+    IReadOnlyList<ScopedStaffRow> Items, int Page, int PageSize, bool HasMore, bool NominationCandidatesAvailable);
 public sealed record StaffNominationResult(StaffNominationOutcome Outcome, StaffNomination? Entry = null);
 
 public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
@@ -55,6 +63,49 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         }).ToListAsync(ct);
         return rows;
+    }
+
+    // Delegated UX may reveal a name only for a nomination already scoped to
+    // this exact partner, and only under independent list authority. The
+    // original administrative and legacy appointment contract is unchanged.
+    public async Task<ScopedStaffWorkspace?> WorkspaceAsync(CentralPartnerKind kind, Guid partner, int page,
+        int size, StaffDelegationActor delegated, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await LockAsync(kind, partner, ct) == Guid.Empty) return null;
+        var list = await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.List, ct);
+        var nominate = await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.Nominate, ct);
+        var cancel = await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.Cancel, ct);
+        if (!list && !nominate && !cancel) return null;
+        // A missing provisioning record is NOT affirmative partner scope.
+        // The current central_account_provisioning category constraint does
+        // not support 'partner-staff'. Therefore no safe new candidate
+        // directory exists; do not broaden to arbitrary legacy identities.
+        List<ScopedStaffRow> rows = [];
+        if (list)
+        {
+            var offset = (page - 1) * size;
+            var limit = size + 1;
+            rows = await db.Database.SqlQuery<ScopedStaffRow>(kind switch
+            {
+                CentralPartnerKind.Bank => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND (p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> 'partner-staff' OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner})) THEN NULL ELSE u."PreferredName" END AS "DisplayName", n."NominatedAtUtc" FROM central_bank_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
+                CentralPartnerKind.Organization => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND (p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> 'partner-staff' OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner})) THEN NULL ELSE u."PreferredName" END AS "DisplayName", n."NominatedAtUtc" FROM central_organization_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            }).ToListAsync(ct);
+            foreach (var row in rows) row.DisplayName = SafeDisplayName(row.DisplayName);
+        }
+        // DisplayName is the persisted profile name, not a verified legal name.
+        // No username, phone, subject, or raw user ID is projected.
+        return new(partner, list, nominate, cancel, rows.Take(size).ToArray(), page, size, rows.Count > size, false);
+    }
+
+    private static string? SafeDisplayName(string? value)
+    {
+        var clean = value?.Trim();
+        if (string.IsNullOrEmpty(clean) || clean.Length > 120 ||
+            !System.Text.RegularExpressions.Regex.IsMatch(clean, @"^\p{L}[\p{L}\p{M} .‌'-]{1,119}$") ||
+            Guid.TryParse(clean, out _)) return null;
+        return clean;
     }
 
     public async Task<StaffNominationResult> NominateAsync(CentralPartnerKind kind, Guid partner, Guid id, Guid target,

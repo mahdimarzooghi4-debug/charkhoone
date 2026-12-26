@@ -5,8 +5,11 @@ export type StaffNomination = {
   id: string; partnerId: string; userId: string; nominatedAtUtc: string; cancelledAtUtc: string | null;
 };
 export type StaffNominationPage = { items: StaffNomination[]; page: number; pageSize: number; hasMore: boolean };
+export type ScopedStaffRow = { id:string; displayName:string|null; nominatedAtUtc:string };
+export type ScopedStaffWorkspace = { partnerId:string; canList:boolean; canNominate:boolean; canCancel:boolean; items:ScopedStaffRow[]; page:number; pageSize:25; hasMore:boolean; nominationCandidatesAvailable:false };
 export type StaffNominationOperation =
   { type: "list"; page: number } |
+  { type: "workspace"; page: number } |
   { type: "nominate"; nominationId: string; userId: string } |
   { type: "cancel"; nominationId: string };
 export type StaffNominationContext = {
@@ -15,7 +18,7 @@ export type StaffNominationContext = {
   allowPrivateBankApi?: boolean;
   allowPrivateOrganizationApi?: boolean;
 };
-export type StaffNominationResult = { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination };
+export type StaffNominationResult = { type: "workspace"; workspace:ScopedStaffWorkspace } | { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination };
 
 const record = (v: unknown): v is Record<string,unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export function isPartnerStaffKind(value: unknown): value is PartnerStaffKind {
@@ -63,6 +66,21 @@ function parsePage(value: unknown, partnerId: string, requestedPage: number): St
   }
   return { items, page: requestedPage, pageSize:25, hasMore:value.hasMore };
 }
+function parseWorkspace(value:unknown,partnerId:string,requestedPage:number):ScopedStaffWorkspace|null {
+  if(!record(value)||!isStaffNominationId(value.partnerId)||value.partnerId.toLowerCase()!==partnerId.toLowerCase()||
+    typeof value.canList!=="boolean"||typeof value.canNominate!=="boolean"||typeof value.canCancel!=="boolean"||
+    (!value.canList&&!value.canNominate&&!value.canCancel)||value.page!==requestedPage||value.pageSize!==25||
+    typeof value.hasMore!=="boolean"||value.nominationCandidatesAvailable!==false||!Array.isArray(value.items)||
+    value.items.length>25||(!value.canList&&(value.items.length!==0||value.hasMore)))return null;
+  const items:ScopedStaffRow[]=[],seen=new Set<string>();
+  for(const item of value.items){
+    if(!record(item)||!isStaffNominationId(item.id)||!isDate(item.nominatedAtUtc)||seen.has(item.id.toLowerCase())||
+      (item.displayName!==null&&(typeof item.displayName!=="string"||item.displayName!==item.displayName.trim()||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(item.displayName))))return null;
+    seen.add(item.id.toLowerCase());items.push({id:item.id,displayName:item.displayName,nominatedAtUtc:item.nominatedAtUtc});
+  }
+  return {partnerId:value.partnerId,canList:value.canList,canNominate:value.canNominate,canCancel:value.canCancel,items,page:requestedPage,pageSize:25,hasMore:value.hasMore,nominationCandidatesAvailable:false};
+}
+
 export async function requestPartnerStaffNominations(context:StaffNominationContext,
   kind: PartnerStaffKind, partnerId: string, operation: StaffNominationOperation,
   fetcher: typeof fetch = fetch): Promise<StaffNominationResult | null> {
@@ -76,9 +94,9 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
   if (!base) return null;
   const path = "/api/v1/partners/" + (kind === "bank" ? "banks" : "organizations") + "/" + partnerId + "/staff-nominations";
   let target: URL, method:string, body: string | undefined;
-  if (operation.type === "list") {
+  if (operation.type === "list" || operation.type === "workspace") {
     if (!isBoundedPage(operation.page)) return null;
-    method = "GET"; target = new URL(path + "?page=" + operation.page + "&pageSize=25", base);
+    method = "GET"; target = new URL(path + (operation.type==="workspace"?"/workspace?page="+operation.page:"?page="+operation.page+"&pageSize=25"), base);
   } else {
     const expected = origin(context.configuredBrowserOrigin, context.allowLocalHttp);
     if (!expected || expected.origin !== context.configuredBrowserOrigin || context.browserOrigin !== expected.origin ||
@@ -97,6 +115,10 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
       signal:AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     const value:unknown = await response.json();
+    if(operation.type==="workspace"){
+      const workspace=parseWorkspace(value,partnerId,operation.page);
+      return workspace?{type:"workspace",workspace}:null;
+    }
     if (operation.type === "list") {
       const page = parsePage(value, partnerId, operation.page);
       return page ? { type:"list", page } : null;
