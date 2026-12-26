@@ -486,7 +486,8 @@ test("admin account identifiers display Persian digits without changing canonica
   const directory = await readFile(new URL("../src/app/admin/users/page.tsx", import.meta.url), "utf8");
   const provisioning = await readFile(new URL("../src/app/admin/users/AccountProvisioning.tsx", import.meta.url), "utf8");
   const mobile = await readFile(new URL("../src/app/admin/users/ProvisioningMobileField.tsx", import.meta.url), "utf8");
-  assert.match(directory, /adminUserDigits\(user.id\)/);
+  assert.doesNotMatch(directory, /adminUserDigits\(user.id\)/);
+  assert.doesNotMatch(directory, /نام ثبت‌شده در پروفایل/);
   assert.match(directory, /encodeURIComponent\(user.id\)\}\/enabled/);
   assert.match(directory, /adminUserDigits\(name.text\)/);
   assert.match(directory, /profileName=\{staffRead \? null : user.profileName\}/);

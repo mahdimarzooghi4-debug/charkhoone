@@ -93,8 +93,8 @@ test("built admin users page presents Persian digits and private credential poli
   const response=await fetch(base+"/admin/users?category=bank-manager&page=2",{headers,redirect:"manual"});
   assert.equal(response.status,200);const html=await response.text();
   assert.match(html,/<strong>manager۱۲۳<\/strong>/);
-  assert.match(html,/<small dir="ltr">۱۲۳۴۵۶۷۸-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲<\/small>/);
-  assert(html.includes("مدیر آزمایشی ۱۲"));assert(html.includes("نام ثبت‌شده در پروفایل"));
+  assert.doesNotMatch(html,/<small dir="ltr">۱۲۳۴۵۶۷۸-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲<\/small>/);
+  assert(html.includes("مدیر آزمایشی ۱۲"));assert(!html.includes("نام ثبت‌شده در پروفایل"));
   assert(html.includes("manager۱۲۳@example.invalid"));
   assert(html.includes("بانک آزمایشی ۲"));assert(html.includes("۱۰۰۰۰۰۱"));
   assert(html.includes("با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی"));

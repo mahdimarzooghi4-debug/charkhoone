@@ -28,7 +28,7 @@ function createdAt(timestamp: number | null) {
 
 function FullName({ firstName, lastName, profileName }: { firstName: string | null; lastName: string | null; profileName?: string | null }) {
   const name = directoryUserName(firstName, lastName, profileName);
-  return <>{adminUserDigits(name.text)}{name.fromProfile ? <small>نام ثبت‌شده در پروفایل</small> : null}</>;
+  return <>{adminUserDigits(name.text)}</>;
 }
 
 function UserLoadError({ error }: { error: unknown }) {
@@ -139,7 +139,6 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                   <tr key={user.id}>
                     <td>
                       <strong>{adminUserDigits(user.username)}</strong>
-                      <small dir="ltr">{adminUserDigits(user.id)}</small>
                       {user.isCurrent ? <small>حساب فعلی شما</small> : null}
                     </td>
                     <td><FullName firstName={user.firstName} lastName={user.lastName} profileName={staffRead ? null : user.profileName} /></td>
