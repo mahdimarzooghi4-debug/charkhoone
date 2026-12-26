@@ -1,7 +1,7 @@
 // Keep the admin partner grant transport narrowly scoped to the existing API contracts.
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const route = new RegExp(
-  "^/api/v1/admin/(banks|organizations)/(" + uuid + ")/manager-nominations/(" + uuid + ")/(read-summary-grant|request-reference-grant|organization-read-grant)(/revoke)?$", "i",
+  "^/api/v1/admin/(banks|organizations)/(" + uuid + ")/manager-nominations/(" + uuid + ")/(read-summary-grant|request-reference-grant|manual-review-grant|funding-evidence-grant|organization-read-grant)(/revoke)?$", "i",
 );
 export function isPartnerGrantRoute(target: URL, init: RequestInit): boolean {
   if (target.search || target.hash || init.body != null) return false;

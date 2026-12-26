@@ -1,3 +1,4 @@
+import { bankOperationalGrantEnabled, readBankOperationalGrant, type BankOperationalCapability, type BankOperationalGrant } from "@/lib/bankOperationalGrant";
 import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
 import { formatPartnerCode, readPartner, type PartnerEntry } from "@/lib/adminPartnerDirectory";
@@ -37,6 +38,17 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     try{bankSummary=await bankAdminGrant(partner,manager.id,manager.userId,"summary");}catch(e){bankSummaryError=!missing(e);}
     try{bankRequests=await bankAdminGrant(partner,manager.id,manager.userId,"request-references");}catch(e){bankRequestsError=!missing(e);}
   }
+  const operationalCapabilities: {capability:BankOperationalCapability;title:string;description:string}[] = [
+    {capability:"manual-review",title:"بررسی و تصمیم‌گیری دستی درخواست‌ها",description:"بررسی درخواست‌های مجاز همین بانک؛ مستقل از مشاهده و مستند پرداخت."},
+    {capability:"funding-evidence",title:"ثبت مستند پرداخت بانکی",description:"ثبت رسید و مرجع پرداخت خارج از پنل؛ بدون اجرای پرداخت یا تغییر مانده مالی."},
+  ];
+  const selectedManager=manager;
+  const operationalGrants = kind==="banks"&&selectedManager ? await Promise.all(operationalCapabilities.filter(item=>bankOperationalGrantEnabled(item.capability)).map(async item=>{
+    let data:BankOperationalGrant|undefined,failed=false;
+    if(!selectedPartner||!isUuid(selectedPartner.id)||selectedPartner.id.toLowerCase()!==partner.toLowerCase()||typeof selectedPartner.bankId!=="string"||!selectedPartner.bankId.trim()||!isUuid(selectedManager.partnerId)||selectedManager.partnerId.toLowerCase()!==partner.toLowerCase()||selectedManager.cancelledAtUtc!==null)failed=true;
+    else try{data=await readBankOperationalGrant(partner,selectedManager.id,selectedManager.userId,selectedPartner.bankId,item.capability);}catch(e){failed=!missing(e);}
+    return {...item,data,failed};
+  })) : [];
   let orgGrant:{authorizedAtUtc:string;revokedAtUtc:string|null}|undefined;let orgGrantError=false;
   const orgGrantVisible=kind==="organizations"&&organizationGrantWebEnabled();
   if(orgGrantVisible&&manager){try{orgGrant=await organizationAdminGrant(partner,manager.id,manager.userId);}catch(e){orgGrantError=!missing(e);}}
@@ -110,6 +122,22 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       {bankGrantPanel("summary",bankSummary,bankSummaryError,"مشاهده طرح‌ها و خلاصه درخواست‌ها")}
       {bankGrantPanel("request-references",bankRequests,bankRequestsError,"مشاهده فهرست درخواست‌های ارسال‌شده به بانک")}
       <p>فهرست درخواست‌ها فقط شناسه، طرح، تاریخ و وضعیت ثبت‌شده را نشان می‌دهد. اطلاعات هویتی و مبلغ تأییدنشده نمایش داده نمی‌شود.</p>
+    </section>:null}
+    {manager && operationalGrants.length ? <section className="admin-users__create admin-product__operational-grants">
+      <h2>مجوزهای مستقل عملیاتی بانک</h2>
+      <p>هر مجوز فقط برای بانک و مدیر معرفی‌شده فعلی ثبت می‌شود. هیچ مجوز دیگری به‌صورت خودکار فعال نمی‌شود.</p>
+      {operationalGrants.map(item=><div className="admin-product__grant-row" key={item.capability}>
+        <div><h3>{item.title}</h3><p>{item.description}</p></div>
+        {item.failed ? <Unavailable/> : <>
+          <span className={"admin-users__status "+(item.data&&!item.data.revokedAtUtc?"admin-users__status--active":"admin-users__status--limited")}>{item.data?.revokedAtUtc?"لغوشده":item.data?"مجاز":"مجوز ثبت نشده"}</span>
+          {item.data?.revokedAtUtc?<small>برای اختیار جدید، معرفی و تأیید جدید لازم است.</small>:<form method="post" action="/admin/api/partners/bank-operational-grant">
+            <input type="hidden" name="partner" value={partner}/><input type="hidden" name="nominationId" value={manager.id}/>
+            <input type="hidden" name="capability" value={item.capability}/><input type="hidden" name="operation" value={item.data?"revoke":"grant"}/>
+            <label><input type="checkbox" name="confirm" value="true" required/> تأیید صریح {item.data?"لغو":"اعطای"} همین مجوز</label>
+            <button type="submit">{item.data?"لغو مجوز":"اعطای مجوز"}</button>
+          </form>}
+        </>}
+      </div>)}
     </section>:null}
     <section className="admin-users__create"><h2>کارکنان معرفی‌شده</h2>
       {staff ? <>
