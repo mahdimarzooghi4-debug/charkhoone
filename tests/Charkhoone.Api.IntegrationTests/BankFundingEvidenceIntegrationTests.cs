@@ -117,10 +117,41 @@ public sealed class BankFundingEvidenceIntegrationTests(CharkhooneApiFactory fac
             =>manager.PostAsync(read,new StringContent(JsonSerializer.Serialize(new {id=request,allocationId=allocation,freezeId=freeze,
                 bankReference=reference,amountRial=amount,paidAtLocal=local,method="transfer",reason="Bank receipt",
                 receiptBase64=receipt??Convert.ToBase64String(Encoding.ASCII.GetBytes("%PDF-1.4 fixture"))}),Encoding.UTF8,"application/json"));
-        Assert.Equal(HttpStatusCode.NotFound,(await Submit(Guid.NewGuid(),alien.Allocation,alien.Freeze,"REF01")).StatusCode);
+        // Holding another bank application must not block an unauthorized receipt attempt.
+        await using(var foreignLock=await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={alien.Application} FOR UPDATE""").SingleAsync();
+            using var denied=await Submit(Guid.NewGuid(),alien.Allocation,alien.Freeze,"REF01").WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(HttpStatusCode.NotFound,denied.StatusCode);
+            await foreignLock.RollbackAsync();
+        }
         Assert.Equal(HttpStatusCode.BadRequest,(await Submit(requestId,target.Allocation,target.Freeze,"REF01","999999")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await Submit(requestId,target.Allocation,target.Freeze,"REF01",receipt:"AAAA")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await Submit(requestId,target.Allocation,target.Freeze,"ref۰۱")).StatusCode);
+        // Regression: a concurrent worker/manual decision locks application
+        // before bank. Observe the actual receipt query blocked on application;
+        // bank lock must remain obtainable, proving there is no lock inversion.
+        Task<HttpResponseMessage> pending;
+        await using(var applicationLock=await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={target.Application} FOR UPDATE""").SingleAsync();
+            pending=Submit(requestId,target.Allocation,target.Freeze,"ref۰۱");
+            await using var observer=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options);
+            var waiting=false;
+            for(var i=0;i<100&&!waiting;i++)
+            {
+                waiting=await observer.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                        AND wait_event_type='Lock' AND query LIKE '%funding_allocations%' AND query LIKE '%FOR UPDATE OF a%') AS "Value"
+                    """).SingleAsync();
+                if(!waiting)await Task.Delay(50);
+            }
+            Assert.True(waiting,"Receipt submit must wait for the application's authoritative lock.");
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '2s'");
+            Assert.Equal(partner,await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM central_bank_directory WHERE "Id"={partner} FOR UPDATE""").SingleAsync());
+            await applicationLock.CommitAsync();
+        }
+        using(var response=await pending.WaitAsync(TimeSpan.FromSeconds(10)))
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Submit(requestId,target.Allocation,target.Freeze,"REF01")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Submit(Guid.NewGuid(),target.Allocation,target.Freeze,"REF02")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Submit(Guid.NewGuid(),second.Allocation,second.Freeze,"REF01")).StatusCode);

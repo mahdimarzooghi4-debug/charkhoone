@@ -47,3 +47,24 @@ export async function submitFundingEvidence(partnerId:string,id:string,payload:R
  if(!res?.ok)return false;
  try{const p=await res.json();return p.id===id&&p.status==="PendingReconciliation";}catch{return false;}
 }
+
+// Labels only: never substitute an account identifier or contact for a human
+// name. Business bank tracking references are deliberately unaffected.
+export function safeEvidenceName(value:unknown):string|null {
+ if(typeof value!=="string")return null;
+ const name=value.trim().replace(/\s+/g," ");
+ const digits=name.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660));
+ if(!name||name.length>120||!/[\p{L}]/u.test(name)||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069@]/u.test(value)||
+ /[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/i.test(name)||/\d(?:[\s()+-]*\d){6,}/.test(digits))return null;
+ return name;
+}
+export function evidenceManagerName(authorization:string|null):string|null {
+ const match=authorization?.match(/^Bearer [A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/i);
+ if(!match||match[1].length>32768)return null;
+ try{
+  const c:unknown=JSON.parse(Buffer.from(match[1],"base64url").toString("utf8"));
+  if(!object(c))return null;
+  const first=safeEvidenceName(c.given_name),last=safeEvidenceName(c.family_name);
+  return first&&last?safeEvidenceName(first+" "+last):safeEvidenceName(c.name);
+ }catch{return null;}
+}
