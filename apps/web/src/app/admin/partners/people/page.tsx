@@ -1,3 +1,4 @@
+import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
 import { formatPartnerCode, readPartner, type PartnerEntry } from "@/lib/adminPartnerDirectory";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
@@ -78,14 +79,14 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
-      <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · شناسه همکار: <bdi>{formatPartnerCode(selectedPartner?.partnerCode,kind)}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
+      <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(selectedPartner?.partnerCode,kind))}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
     <p>معرفی اشخاص به معنای فعال‌سازی حساب یا اعطای مجوز مالی نیست. ابتدا حساب واقعی کاربر را انتخاب کنید.</p>
     <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">عملیات توسط سرویس تأیید شد.</p> : null}
     {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">عملیات تأیید نشد. لطفاً وضعیت را بررسی کنید.</p> : null}
     <section className="admin-users__create"><h2>مدیر معرفی‌شده</h2>
       {managerError ? <Unavailable /> : manager ? <>
-        <p>شناسه کاربر: <bdi>{manager.userId}</bdi></p>
+        <p>{account.userId===manager.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام مدیر در این پاسخ در دسترس نیست"}</p><small>سمت: مدیر مجموعه</small>
         {cancelForm("manager-cancel", manager.id, "لغو معرفی مدیر")}
         <h3>اختیار مدیریت معرفی کارکنان</h3>
         {grantError ? <Unavailable /> : grant ? <>
@@ -113,8 +114,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <section className="admin-users__create"><h2>کارکنان معرفی‌شده</h2>
       {staff ? <>
         {account.scopedId === undefined ? nomineeForm("staff-nominate","معرفی کارمند") : null}
-        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>شناسه داخلی کاربر</th><th>عملیات</th></tr></thead>
-          <tbody>{staff.items.map(row => <tr key={row.id}><td dir="ltr">{row.userId}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
+        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند معرفی‌شده</th><th>عملیات</th></tr></thead>
+          <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام کارمند در این پاسخ در دسترس نیست"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
             {staff.items.length === 0 ? <tr><td colSpan={2}>فهرست خالی است.</td></tr> : null}</tbody>
         </table></div>
         <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>

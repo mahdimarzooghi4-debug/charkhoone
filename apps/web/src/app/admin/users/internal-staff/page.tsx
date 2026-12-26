@@ -68,7 +68,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
       <section className="admin-users__create"><h2>کارکنان معرفی‌شده</h2>
       {staff.items.length===0?<p>فهرست خالی است.</p>:staff.items.map(row=>{
         const state=grants.find(g=>g.id===row.id);
-        return <section className="internal-staff-record" key={row.id}><h3>شناسه داخلی کاربر</h3><p><bdi>{row.userId}</bdi></p>
+        return <section className="internal-staff-record" key={row.id}><h3>کارمند معرفی‌شده</h3><p>نام در این پاسخ در دسترس نیست.</p>
           {actionForm("cancel",row.id,"لغو معرفی کارمند")}
           <h3>مجوزهای مشاهده مجموعه‌ها</h3>
           {state?.unavailable?<p role="alert">وضعیت مجوز در دسترس نیست.</p>:state?.grant?grantView(state.grant,row.id):<form action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">

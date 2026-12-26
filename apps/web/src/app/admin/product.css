@@ -1,0 +1,61 @@
+
+/* Admin product presentation: shared visual language, no access or workflow changes. */
+.admin-shell__frame {
+  --ck-admin-ink: #123b39;
+  --ck-admin-muted: #526a68;
+  --ck-admin-border: #dce5e2;
+  --ck-admin-accent: #ff9100;
+  --ck-admin-surface: #fff;
+}
+.admin-shell__frame .admin-users,
+.admin-shell__frame .admin-dashboard { min-height: 0; gap: 18px; }
+.admin-shell__frame .admin-dashboard__header,
+.admin-shell__frame .admin-users__header { padding-bottom: 16px; border-bottom: 1px solid var(--ck-admin-border); align-items: center; }
+.admin-shell__frame .admin-users__heading h1,
+.admin-shell__frame .admin-dashboard__heading h1 { font-size: clamp(20px, 2vw, 25px); color: var(--ck-admin-ink); line-height: 1.6; font-weight: 800; }
+.admin-shell__frame .admin-users__heading p,
+.admin-shell__frame .admin-dashboard__heading p { color: var(--ck-admin-muted); font-size: 13px; line-height: 1.9; }
+.admin-shell__frame .admin-dashboard__metric,
+.admin-shell__frame .admin-dashboard__panel,
+.admin-shell__frame .admin-users__create,
+.admin-shell__frame .admin-users__state,
+.admin-shell__frame .admin-users__search-form,
+.admin-shell__frame .internal-staff-record {
+  border: 1px solid var(--ck-admin-border); border-radius: 14px;
+  background: var(--ck-admin-surface); padding: 18px 22px;
+  box-shadow: 0 2px 6px #123b3906;
+}
+.admin-shell__frame .admin-dashboard__metric { min-height: 100px; border-inline-start: 4px solid #cae0d9; }
+.admin-shell__frame .admin-dashboard__metric strong { color: var(--ck-admin-ink); }
+.admin-shell__frame .admin-dashboard__section-title h2,
+.admin-shell__frame .admin-users__create h2,
+.admin-shell__frame .admin-users__state h2 { color: var(--ck-admin-ink); font-size: 16px; font-weight: 800; margin: 0 0 12px; }
+.admin-shell__frame .admin-users__create h3 { font-size: 14px; color: var(--ck-admin-ink); margin-block: 18px 8px; }
+.admin-shell__frame .admin-users__create p,
+.admin-shell__frame .admin-users__state p { line-height: 1.9; margin-block: 6px 12px; }
+.admin-shell__frame .admin-users__create form { gap: 12px; }
+.admin-shell__frame .admin-users__create label,
+.admin-shell__frame .admin-users__search-form label { line-height: 1.7; }
+.admin-shell__frame .admin-users__create input:not([type=hidden]):not([type=checkbox]),
+.admin-shell__frame .admin-users__create select,
+.admin-shell__frame .admin-users__search-form input { min-height: 42px; border-radius: 9px; border: 1px solid var(--ck-admin-border); background: #f7faf9; }
+.admin-shell__frame .admin-users__create input[type=checkbox] { accent-color: var(--ck-admin-ink); inline-size: 17px; block-size: 17px; vertical-align: middle; }
+.admin-shell__frame .admin-users__create button,
+.admin-shell__frame .admin-users__search-form button,
+.admin-shell__frame .admin-users__toggle { border-radius: 9px; min-height: 38px; font-weight: 700; }
+.admin-shell__frame .admin-users__create button:disabled { opacity: .5; cursor: not-allowed; }
+.admin-shell__frame .admin-users__table-wrap { overflow-x: auto; border: 1px solid var(--ck-admin-border); border-radius: 12px; }
+.admin-shell__frame .admin-users__live-table { border-collapse: collapse; background: white; }
+.admin-shell__frame .admin-users__live-table th { background: #f0f5f3; color: var(--ck-admin-ink); text-align: start; font-weight: 700; white-space: normal; }
+.admin-shell__frame .admin-users__live-table td,
+.admin-shell__frame .admin-users__live-table th { padding: 12px 14px; vertical-align: middle; border-bottom: 1px solid #e8eeeb; }
+.admin-shell__frame .admin-users__live-table tbody tr:last-child td { border-bottom: 0; }
+.admin-shell__frame .admin-users__live-table tbody tr:hover { background: #f7faf9; }
+.admin-shell .admin-sidebar__link--active { border-inline-start: 3px solid var(--ck-admin-accent); }
+.admin-shell__frame :where(a,button,input,select,textarea):focus-visible { outline: 2px solid #d97900; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .admin-shell__frame .admin-users__create,
+  .admin-shell__frame .admin-dashboard__panel { padding: 14px; }
+  .admin-shell__frame .admin-dashboard__header,
+  .admin-shell__frame .admin-users__header { align-items: flex-start; }
+}

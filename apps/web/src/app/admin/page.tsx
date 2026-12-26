@@ -124,10 +124,10 @@ export default async function AdminDashboardPage() {
         <SectionTitle title="آخرین فعالیت‌های عملیاتی" note="۱۰ فعالیت آخر ثبت‌شده" />
         <div className="admin-dashboard__table-wrap">
           <table className="admin-dashboard__activity-table" aria-label="آخرین فعالیت‌های عملیاتی">
-            <thead><tr>{["رویداد", "شناسه", "بخش", "زمان", "وضعیت"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+            <thead><tr>{["رویداد", "بخش", "زمان", "وضعیت"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{data && Array.isArray(data.activities) ? data.activities.length ? data.activities.map(item => <tr key={item.id}>
-              <td>{activityActionLabel(item.action)}</td><td dir="ltr"><bdi>{item.aggregateId}</bdi></td><td>{activitySectionLabel(item.aggregateType)}</td><td>{activityTime(item.occurredAtUtc)}</td><td>ثبت‌شده</td>
-            </tr>) : <tr><td colSpan={5} className="admin-dashboard__empty-activity">هنوز رویدادی ثبت نشده است.</td></tr> : <tr><td colSpan={5} className="admin-dashboard__empty-activity">فهرست فعالیت‌ها در دسترس نیست.</td></tr>}</tbody>
+              <td>{activityActionLabel(item.action)}</td><td>{activitySectionLabel(item.aggregateType)}</td><td>{activityTime(item.occurredAtUtc)}</td><td>ثبت‌شده</td>
+            </tr>) : <tr><td colSpan={4} className="admin-dashboard__empty-activity">هنوز رویدادی ثبت نشده است.</td></tr> : <tr><td colSpan={4} className="admin-dashboard__empty-activity">فهرست فعالیت‌ها در دسترس نیست.</td></tr>}</tbody>
           </table>
         </div>
       </section>

@@ -33,6 +33,7 @@ function toFaDigits(value: string) {
 
 function formatIdentifier(value: string | null | undefined) {
   if (!value) return "—";
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return "ثبت‌شده";
   return toFaDigits(
     value
       .replace(/^contract-/, "قرارداد ")
@@ -219,7 +220,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           </Link>
           <div className="admin-case-detail__heading">
             <h1>جزئیات پرونده</h1>
-            <p>{toFaDigits(id)}</p>
+            <p>جزئیات پرونده در دسترس نیست.</p>
           </div>
         </header>
         <FailureState error={error} backPath={backPath} />
@@ -239,7 +240,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
         </Link>
         <div className="admin-case-detail__heading">
           <h1>جزئیات پرونده</h1>
-          <p>{toFaDigits(item.creditApplicationId)}</p>
+          <p>اطلاعات ثبت‌شده پرونده</p>
         </div>
       </header>
 
@@ -274,8 +275,8 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           </article>
           <article>
             <span>متقاضی</span>
-            <strong title={item.applicantUserId}>{item.applicantUserId}</strong>
-            <small>شناسه داخلی متقاضی</small>
+            <strong>نام متقاضی در دسترس نیست</strong>
+            <small>متقاضی پرونده</small>
           </article>
           <article>
             <span>عملیات پیشنهادی</span>
@@ -290,8 +291,8 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
 
         <section className="admin-case-detail__panel admin-case-detail__detail-panel">
           <div className="admin-case-detail__section-heading">
-            <h2>شناسه‌های مرتبط پرونده</h2>
-            <p>شناسه‌های ثبت‌شده طرح، قرارداد، مالک و ملک</p>
+            <h2>اطلاعات مرتبط پرونده</h2>
+            <p>وضعیت ثبت طرح، قرارداد، مالک و ملک</p>
           </div>
           <dl className="admin-case-detail__facts">
             <div>
@@ -391,7 +392,7 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
                   <p>
                     <strong>{auditActionLabels[event.action] ?? event.action}</strong>
                     <span>
-                      {event.actorId} • {event.reason}
+                      {event.reason}
                     </span>
                   </p>
                 </div>
