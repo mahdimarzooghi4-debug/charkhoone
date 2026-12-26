@@ -1,6 +1,6 @@
 # Bank-only username/password and staff setup — unbound candidate
 
-The provider JAR adds `charkhoone-bank-username-password`, a subclass of Keycloak 26.7.3's standard username/password execution. It strictly accepts the enabled client `charkhoone-bank-web`. Routine submissions still run the built-in execution. Existing preselected-user and conditional passkey screens use the built-in presentation. This does not create a new login URL or modify the realm's default browser flow, customer/mobile login, admin login, password policy, MFA, or application authorization.
+The provider JAR adds `charkhoone-bank-username-password`, a subclass of Keycloak 26.7.3's standard username/password execution. It strictly accepts the enabled clients `charkhoone-bank-web`, `charkhoone-organization-web`, and `charkhoone-brokerage-web`. Each must bind its own reviewed browser flow and scope its own application role; the shared presentation derives the Persian institution type from the exact client ID. The initial-password admission and phone claim independently require that client’s provisioning category. Routine submissions still run the built-in execution. Existing preselected-user and conditional passkey screens use the built-in presentation. This does not create a new login URL or modify the realm's default browser flow, customer/mobile login, admin login, password policy, MFA, or application authorization.
 
 ## Safe staged admission (not an activation script)
 

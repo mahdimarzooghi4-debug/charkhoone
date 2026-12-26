@@ -69,9 +69,13 @@ final class StaffInitialPasswordFlow {
 
     private static void show(AuthenticationFlowContext c, String phase, String message) {
         c.getAuthenticationSession().setAuthNote(PHASE, phase);
-        c.challenge(c.form().setAttribute("otpPhase", "staff-" + phase)
-                .setAttribute("otpMessage", message).createForm(BankUsernamePasswordForm.bank(c)
-                        ? "charkhoone-bank-staff.ftl" : "charkhoone-otp-login.ftl"));
+        var form = c.form().setAttribute("otpPhase", "staff-" + phase).setAttribute("otpMessage", message);
+        if (BankUsernamePasswordForm.partner(c)) {
+            form.setAttribute("partnerLabel", BankUsernamePasswordForm.label(c));
+            c.challenge(form.createForm("charkhoone-bank-staff.ftl"));
+        } else {
+            c.challenge(form.createForm("charkhoone-otp-login.ftl"));
+        }
     }
 
     private static void clear(AuthenticationFlowContext c) {

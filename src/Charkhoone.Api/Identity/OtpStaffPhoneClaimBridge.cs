@@ -27,6 +27,7 @@ public static class OtpStaffPhoneClaimBridge
                 if (request.Realm != settings.Realm || request.ClientId is null ||
                     !allowed.Contains(request.ClientId) || !settings.IsAllowedClient(request.ClientId) ||
                     request.Category is not ("bank-manager" or "organization-manager" or "brokerage-manager") ||
+                    (StaffInitialPasswordAdmission.ExpectedPartnerCategory(request.ClientId) is { } category && category != request.Category) ||
                     !Guid.TryParseExact(request.Subject, "D", out var subject) || subject == Guid.Empty ||
                     request.Subject != subject.ToString("D")) return Results.StatusCode(403);
                 var mobile = await provisioning.FindActivatedPartnerManagerMobileAsync(subject, request.Category, ct);

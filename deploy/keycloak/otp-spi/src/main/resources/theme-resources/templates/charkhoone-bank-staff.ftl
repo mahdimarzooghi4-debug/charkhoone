@@ -9,7 +9,7 @@
 <#elseif otpPhase == "staff-password-written" || otpPhase == "staff-password-confirmed">
   <#assign step=4><#assign title="نتیجه راه‌اندازی حساب">
 </#if>
-<@bank.page title=title step=step>
+<@bank.page title=title step=step partner=(partnerLabel!"بانک")>
   <#if otpMessage?has_content>
     <p class="bank-message" role="status"><#if otpPhase == "staff-code" && otpMessage == "در صورت امکان، کد تأیید ارسال می‌شود.">درخواست ارسال کد تأیید ثبت شد. کد دریافتی را وارد کنید.<#else>${otpMessage}</#if></p>
   </#if>

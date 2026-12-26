@@ -34,6 +34,14 @@ public sealed class StaffInitialPasswordAdmission
             throw new ArgumentException("Explicit staff initial-password client and role policy required.");
     }
 
+    internal static string? ExpectedPartnerCategory(string? clientId) => clientId switch
+    {
+        "charkhoone-bank-web" => "bank-manager",
+        "charkhoone-organization-web" => "organization-manager",
+        "charkhoone-brokerage-web" => "brokerage-manager",
+        _ => null
+    };
+
     public bool AcceptsActivationRoles(string[]? roleIds) => roleIds is not null && roleIds.All(roles.Contains);
     public bool Accepts(OtpIssuerFlow flow) => flow.Realm == settings.Realm &&
         flow.Purpose == nameof(OtpPurpose.InitialPassword) && clients.Contains(flow.ClientId) &&
@@ -51,8 +59,18 @@ public sealed class StaffInitialPasswordAdmission
             evidence.Mobile is null || evidence.Mobile.Length != 11 ||
             !evidence.Mobile.StartsWith("09", StringComparison.Ordinal) || !evidence.Mobile.All(char.IsAsciiDigit))
             return null;
-        if (await provisioning.FindInitialPasswordRequestAsync(subject, evidence.Mobile, ct) is null ||
-            (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct)))
+        var requestId = await provisioning.FindInitialPasswordRequestAsync(subject, evidence.Mobile, ct);
+        if (requestId is null) return null;
+        // Exact production partner clients accept only their own prepared category.
+        // Existing explicitly allowlisted non-partner fixture/internal clients remain
+        // governed by the existing issuer and provisioning contract.
+        if (ExpectedPartnerCategory(flow.ClientId) is { } category)
+        {
+            var entry = await provisioning.FindForSubjectAsync(subject, ct);
+            if (entry is null || entry.Id != requestId || entry.Category != category || entry.State != "created")
+                return null;
+        }
+        if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
             return null;
         return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,
             evidence.Subject, evidence.Mobile);

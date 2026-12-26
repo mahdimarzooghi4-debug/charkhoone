@@ -1,6 +1,7 @@
 <#ftl output_format="HTML" auto_esc=true>
 <#import "charkhoone-bank-layout.ftl" as bank>
-<@bank.page title="ورود به پنل بانک">
+<#assign panel=partnerLabel!"بانک">
+<@bank.page title=("ورود به پنل " + panel) partner=panel>
   <p class="bank-description">نام کاربری و رمز عبور حساب فعال خود را وارد کنید.</p>
   <#if bankLoginRejected?? && bankLoginRejected>
     <p class="bank-message bank-error" role="alert">ورود انجام نشد. اطلاعات ورود و وضعیت حساب خود را بررسی کنید.</p>

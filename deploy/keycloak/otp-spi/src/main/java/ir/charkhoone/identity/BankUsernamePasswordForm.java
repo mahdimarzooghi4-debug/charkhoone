@@ -9,7 +9,7 @@ import org.keycloak.authentication.authenticators.browser.UsernamePasswordForm;
 import org.keycloak.authentication.authenticators.browser.UsernamePasswordFormFactory;
 import org.keycloak.models.KeycloakSession;
 
-/** Bank-only presentation of the standard password execution, with a separate
+/** Exact partner-client presentation of the standard password execution, with a separate
  * existing first-time staff proof action. Never validates passwords itself. */
 public final class BankUsernamePasswordForm extends UsernamePasswordForm {
     static final String CLIENT = "charkhoone-bank-web";
@@ -17,16 +17,35 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
 
     public BankUsernamePasswordForm(KeycloakSession session) { super(session); }
 
-    static boolean bank(AuthenticationFlowContext context) {
-        var auth = context.getAuthenticationSession();
-        return auth != null && auth.getClient() != null && auth.getClient().isEnabled() &&
-                CLIENT.equals(auth.getClient().getClientId());
+    static String categoryForClient(String clientId) {
+        if (clientId == null) return null;
+        return switch (clientId) {
+            case CLIENT -> "bank-manager";
+            case "charkhoone-organization-web" -> "organization-manager";
+            case "charkhoone-brokerage-web" -> "brokerage-manager";
+            default -> null;
+        };
     }
+
+    static String label(AuthenticationFlowContext context) {
+        var auth = context.getAuthenticationSession();
+        if (auth == null || auth.getClient() == null || !auth.getClient().isEnabled()) return null;
+        var category = categoryForClient(auth.getClient().getClientId());
+        if (category == null) return null;
+        return switch (category) {
+            case "bank-manager" -> "بانک";
+            case "organization-manager" -> "سازمان";
+            case "brokerage-manager" -> "کارگزاری";
+            default -> null;
+        };
+    }
+
+    static boolean partner(AuthenticationFlowContext c) { return label(c) != null; }
 
     private boolean customPage(AuthenticationFlowContext c) {
         // Keep preselected users, passwordless/passkeys and upstream flow
         // conditions in Keycloak's standard UI without weakening their policy.
-        return bank(c) && !isUserAlreadySetBeforeUsernamePasswordAuth(c) &&
+        return partner(c) && !isUserAlreadySetBeforeUsernamePasswordAuth(c) &&
                 !Boolean.parseBoolean(c.getAuthenticationSession().getAuthNote(USERNAME_HIDDEN)) &&
                 !isConditionalPasskeysEnabled(c.getUser());
     }
@@ -37,14 +56,14 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
     }
 
     @Override public void authenticate(AuthenticationFlowContext c) {
-        if (!bank(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS); return; }
+        if (!partner(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS); return; }
         // Resume cannot restart or convert an in-progress staff proof into login.
         if (StaffInitialPasswordFlow.active(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS); return; }
         super.authenticate(c);
     }
 
     @Override public void action(AuthenticationFlowContext c) {
-        if (!bank(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS); return; }
+        if (!partner(c)) { c.failure(AuthenticationFlowError.INVALID_CREDENTIALS); return; }
         if (StaffInitialPasswordFlow.active(c)) { StaffInitialPasswordFlow.action(c); return; }
         var fields = c.getHttpRequest().getDecodedFormParameters();
         var operations = fields.get("operation");
@@ -63,7 +82,7 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
 
     @Override protected Response challenge(AuthenticationFlowContext c, MultivaluedMap<String, String> fields) {
         if (!customPage(c)) return super.challenge(c, fields);
-        var form = c.form().setAttribute("bankSetupEnabled", setupAvailable(c))
+        var form = c.form().setAttribute("partnerLabel", label(c)).setAttribute("bankSetupEnabled", setupAvailable(c))
                 .setAttribute("bankUsername", fields.getFirst("username"))
                 .setAttribute("bankRemember", "on".equals(fields.getFirst("rememberMe")));
         // createForm(customTemplate) does not supply Keycloak's usual LoginBean.
@@ -75,7 +94,7 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
         if (!customPage(c)) return super.challenge(c, error, field);
         // This changes only the response body. The caller's forceChallenge /
         // failureChallenge and event still control brute-force accounting.
-        return c.form().setExecution(c.getExecution().getId())
+        return c.form().setExecution(c.getExecution().getId()).setAttribute("partnerLabel", label(c))
                 .setAttribute("bankSetupEnabled", setupAvailable(c))
                 .setAttribute("bankLoginRejected", error != null)
                 .createForm("charkhoone-bank-login.ftl");
@@ -83,8 +102,8 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
 
     public static final class Factory extends UsernamePasswordFormFactory {
         @Override public String getId() { return "charkhoone-bank-username-password"; }
-        @Override public String getDisplayType() { return "CharKhoone Bank Username Password Form"; }
-        @Override public String getHelpText() { return "Bank-only standard password execution with gated initial staff setup."; }
+        @Override public String getDisplayType() { return "CharKhoone Partner Username Password Form"; }
+        @Override public String getHelpText() { return "Exact bank, organization and brokerage password execution with gated initial staff setup."; }
         @Override public Authenticator create(KeycloakSession session) { return new BankUsernamePasswordForm(session); }
     }
 }

@@ -50,7 +50,7 @@ test('history restoration resets progress without automatic POST',()=>{
 });
 test('older supported browser submits the named button rather than dropping operation=send',()=>assert.equal(run({modern:false}).sent(),1));
 
-test('bank username-password presentation is a separately bound exact-client provider',()=>{
+test('partner username-password presentation is a separately bound exact-client provider',()=>{
   const base=new URL('../../deploy/keycloak/otp-spi/src/main/',import.meta.url);
   const java=readFileSync(new URL('java/ir/charkhoone/identity/BankUsernamePasswordForm.java',base),'utf8');
   const staff=readFileSync(new URL('java/ir/charkhoone/identity/StaffInitialPasswordFlow.java',base),'utf8');
@@ -59,14 +59,19 @@ test('bank username-password presentation is a separately bound exact-client pro
   assert.match(java,/extends UsernamePasswordForm/);
   assert.match(java,/super\.authenticate\(c\)/);
   assert.match(java,/super\.action\(c\)/);
-  assert.match(java,/if \(!bank\(c\)\) \{ c\.failure/);
+  assert.match(java,/if \(!partner\(c\)\) \{ c\.failure/);
+  assert.match(java,/case "charkhoone-organization-web" -> "organization-manager"/);
+  assert.match(java,/case "charkhoone-brokerage-web" -> "brokerage-manager"/);
+  assert.match(java,/case CLIENT -> "bank-manager"/);
   assert.match(java,/StaffInitialPasswordFlow\.active\(c\)\) \{ StaffInitialPasswordFlow\.action\(c\); return; \}/);
   assert.match(java,/StaffInitialPasswordFlow\.enabled\(c\.getRealm\(\), c\.getAuthenticationSession\(\)\)/);
   assert.match(java,/StaffInitialPasswordFlow\.begin\(c\)/);
   assert.match(java,/!isConditionalPasskeysEnabled\(c\.getUser\(\)\)/);
   assert.match(java,/fields\.containsKey\("username"\) \|\| fields\.containsKey\("password"\)/);
   assert.doesNotMatch(java,/\.success\(|\.setUser\(|\.setEnabled\(|\.grantRole\(|\.updateCredential\(/);
-  assert.match(staff,/BankUsernamePasswordForm\.bank\(c\)\s*\? "charkhoone-bank-staff\.ftl" : "charkhoone-otp-login\.ftl"/);
+  assert.match(staff,/BankUsernamePasswordForm\.partner\(c\)/);
+  assert.match(staff,/form\.createForm\("charkhoone-bank-staff\.ftl"\)/);
+  assert.match(staff,/form\.createForm\("charkhoone-otp-login\.ftl"\)/);
   assert.match(build,/BankUsernamePasswordForm\$Factory/);
 });
 
@@ -94,6 +99,9 @@ test('bank templates use the existing Keycloak form action and exact staff opera
   for (const name of ['password-new','password-confirm']) assert.ok(staff.includes('name="'+name+'" type="password" autocomplete="new-password"'));
   assert.match(staff,/staff-password-confirmed[\s\S]*حساب شما هنوز فعال نیست/);
   assert.match(layout,/wordmark\.png/);
+  assert.match(layout,/پنل \$\{partner\}/);
+  assert.match(login,/partner=panel/);
+  assert.match(staff,/partner=\(partnerLabel!"بانک"\)/);
   assert.match(layout,/bank\.css\?v=1/);
   assert.match(css,/grid-template-columns:minmax\(0,44%\) minmax\(0,56%\)/);
 });

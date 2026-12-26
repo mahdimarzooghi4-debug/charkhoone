@@ -1,5 +1,5 @@
 <#ftl output_format="HTML" auto_esc=true>
-<#macro page title step=0>
+<#macro page title step=0 partner="بانک">
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -15,15 +15,15 @@
     <aside class="bank-brand">
       <div class="bank-brand-inner">
         <img src="${url.resourcesPath}/charkhoone-otp/wordmark.png" width="1616" height="388" alt="چارخونه – همراه مالک، حامی مستأجر">
-        <p class="bank-kicker">پنل بانک</p>
-        <h2>ورود امن کارکنان و مدیران بانک</h2>
-        <p>دسترسی به پنل بانکی فقط برای حساب‌های فعال و دارای مجوز است.</p>
+        <p class="bank-kicker">پنل ${partner}</p>
+        <h2>ورود امن کارکنان و مدیران ${partner}</h2>
+        <p>دسترسی به پنل ${partner} فقط برای حساب‌های فعال و دارای مجوز است.</p>
       </div>
     </aside>
     <div class="bank-content">
       <section class="bank-card" aria-labelledby="bank-heading">
         <div class="bank-card-heading">
-          <p class="bank-kicker">چارخونه | پنل بانک</p>
+          <p class="bank-kicker">چارخونه | پنل ${partner}</p>
           <h1 id="bank-heading">${title}</h1>
         </div>
         <#if step gt 0>
