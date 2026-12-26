@@ -27,7 +27,7 @@ test("primary pages are independent and legal navigation retains the auth provid
   assert.doesNotMatch(primary, /router\.push\(/);
   for (const [file, tab] of [["(tenant)/home", "home"], ["(tenant)/payments", "payments"], ["(shared)/contracts", "contracts"], ["(shared)/profile", "profile"]]) {
     const page = source(`../app/${file}.tsx`);
-    assert.match(page, /import \{ SafeAreaView \} from "react-native-safe-area-context"/);
+    assert.match(page, /import \{ (SafeAreaView|BrandedSafeArea) \}/);
     assert.ok(page.includes(`<PrimaryNavigation active="${tab}"`));
   }
   assert.match(source("../src/components/LegalDocumentScreen.tsx"), /router\.canGoBack\(\)[\s\S]*router\.back\(\)/);
@@ -87,11 +87,11 @@ test("real screens render through the Persian text boundary, without changing or
     assert.match(source(`../src/components/${component}.tsx`), /import \{ PersianText as Text \}/, component);
   }
   const calc = source("../app/(tenant)/rent-estimate.tsx");
-  assert.match(calc, /value=\{toPersianContractText\(cash\)\}/);
-  assert.match(calc, /value=\{toPersianContractText\(rent\)\}/);
+  assert.match(calc, /value=\{formatTomanInput\(cash\)\}/);
+  assert.match(calc, /value=\{formatTomanInput\(rent\)\}/);
   assert.match(calc, /getFinancingQuote\(apiRequest, policy, cash, rent, grade, rate, controller.signal\)/);
   assert.match(calc, /value=\{toPersianContractText\(rate\)\}/);
-  for (const label of ["برآورد شرایط تأمین مالی", "آورده مستأجر", "معادل رهن اجاره", "مقایسه پرداختی مستأجر", "مجموع سود ۱۲ ماه", "برآورد دریافتی ماهانه مالک", "کارمزد خدمات (۰٫۵٪)", "خالص دریافتی مالک"]) {
+  for (const label of ["برآورد شرایط تأمین مالی", "رهن کامل", "آورده نقدی مستأجر", "پرداخت ماهانه مستأجر", "سود ماهانه", "مجموع سود ۱۲ ماه", "ناخالص دریافتی مالک", "کارمزد خدمات (۰.۵٪)", "خالص دریافتی ماهانه مالک", "خالص دریافتی ۱۲ ماه"]) {
     assert.ok(calc.includes(label), label);
   }
 });
@@ -105,4 +105,14 @@ test("calculator Persian digits are display-only and quotes retain canonical num
   }, toPersianContractText("0100"), toPersianContractText("١٠"));
   assert.equal(requestPath, "/api/v1/public/calculator?cashDepositRial=100&monthlyRentRial=10");
   assert.deepEqual(quote, response);
+});
+
+test("status inset and compact single result retain the original green hero", () => {
+ const inset=source("../src/components/BrandedSafeArea.tsx");assert.match(inset,/edges=\{\["top"\]\}/);assert.match(inset,/backgroundColor: colors.primary/);for(const file of ["(shared)/profile","(shared)/contract-tracking","(tenant)/rent-estimate","(tenant)/financing-under-review"])assert.match(source(`../app/${file}.tsx`),/BrandedSafeArea/);
+ const calc=source("../app/(tenant)/rent-estimate.tsx");assert.equal(calc.split("پرداخت‌های مستأجر").length-1,1);assert.match(calc,/styles\.rangeLeftText\]\}>حداکثر ۵۵٪/);assert.match(calc,/hero: \{ backgroundColor: colors.primary, borderRadius: radii.md, padding: 15, gap: 6/);assert.match(calc,/metricRow: \{ flexDirection: "row-reverse"/);
+});
+
+test("other native pages with light system icons use a dark green safe area",()=>{
+ for(const name of ["(owner)/contract-active","(shared)/contract-confirmation","(shared)/contracts","(shared)/properties","(shared)/tenant-contract-terms","(tenant)/credit-verification","(tenant)/financing-approved","(tenant)/financing-not-approved","(tenant)/financing-plans","(tenant)/home","(tenant)/membership-status","(tenant)/payments","(tenant)/plan-confirmation"]){assert.match(source(`../app/${name}.tsx`),/safe:\s*\{\s*flex:\s*1,\s*backgroundColor:\s*colors\.primary/);}
+ assert.match(source("../app/_layout.tsx"),/<StatusBar style="light"/);
 });

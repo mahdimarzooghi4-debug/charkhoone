@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { BrandedSafeArea } from "@/components/BrandedSafeArea";
 import { useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import { AppButton } from "@/components/AppButton";
@@ -109,7 +109,7 @@ export default function ContractTrackingScreen() {
     }finally{if(generation===sessionGeneration.current){setBusy(false);locked.current=false;}}
   }
 
-  return <SafeAreaView style={styles.safe}>
+  return <BrandedSafeArea style={styles.safe}>
     <AppHeader title="ثبت و پیگیری قرارداد" />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {status === "authenticated" ? <>
@@ -197,7 +197,7 @@ export default function ContractTrackingScreen() {
         </> : null}
       </> : <Text style={styles.state}>در حال بررسی ورود…</Text>}
     </ScrollView>
-  </SafeAreaView>;
+  </BrandedSafeArea>;
 }
 
 const styles = StyleSheet.create({

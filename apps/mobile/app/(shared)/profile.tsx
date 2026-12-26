@@ -4,7 +4,7 @@ import { activateMobileAccount, getCustomerNationalId, saveCustomerNationalId } 
 import { normalizeNationalId, type CustomerNationalIdProfile } from "@/api/nationalIdData";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { BrandedSafeArea } from "@/components/BrandedSafeArea";
 import { useRouter } from "expo-router";
 import Svg,{Path} from "react-native-svg";
 import { toPersianContractText } from "@/pdf/contractPdfTypes";
@@ -57,7 +57,7 @@ export default function ProfileScreen() {
   if(status!=="authenticated")return null;
   const chevron=<Svg width={20} height={20} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2} strokeLinecap="round"/></Svg>;
   return (
-    <SafeAreaView style={styles.safe}>
+    <BrandedSafeArea style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}><Text style={styles.screenTitle}>{editing?"ویرایش حساب":"حساب من"}</Text>{editing?<Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={()=>{setEditing(false);setNationalInput("");setNationalMessage("");}}>{chevron}</Pressable>:null}</View>
         <EditableMobileAccount editing={editing} onEdit={()=>setEditing(true)} />
@@ -92,7 +92,7 @@ export default function ProfileScreen() {
       </ScrollView>
 
       <PrimaryNavigation active="profile" />
-    </SafeAreaView>
+    </BrandedSafeArea>
   );
 }
 

@@ -3,13 +3,13 @@ import { useRouter } from "expo-router";
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
 import { toPersianContractText } from "@/pdf/contractPdfTypes";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { BrandedSafeArea } from "@/components/BrandedSafeArea";
 import { BrandLogo } from "@/components/BrandLogo";
 import Svg, { Path } from "react-native-svg";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { getRentPolicy, type RentPolicy } from "@/api/rentEstimate";
 import {
-  buildFinancingInputs, getFinancingQuote, grades, formatToman,
+  buildFinancingInputs, getFinancingQuote, grades, formatToman, formatTomanInput,
   type Grade, type FinancingEstimate,
 } from "@/api/financingEstimate";
 import { colors, fonts, radii } from "@/theme";
@@ -17,12 +17,14 @@ import { colors, fonts, radii } from "@/theme";
 export function comparisonWidth(a:string,b:string,value:string):number {
   const x=BigInt(a),y=BigInt(b),max=x>y?x:y;return max===0n?0:Number(BigInt(value)*10000n/max)/100;
 }
-const percent = (value: number) => value.toLocaleString("fa-IR", { maximumFractionDigits: 4 }) + "٪";
+const percent = (value: number) => value.toLocaleString("fa-IR", { maximumFractionDigits: 4 }).replace("٫", ".") + "٪";
 
-function Metric({ label, amount, emphasis = false }: { label: string; amount: string; emphasis?: boolean }) {
-  return <View style={[styles.metric, emphasis && styles.emphasis]}>
+function Metric({ label, amount, emphasis = false, note }: { label: string; amount: string; emphasis?: boolean; note?: string }) {
+  const formatted = formatToman(amount);
+  return <View accessible accessibilityLabel={`${label}: ${formatted}${note ? `; ${note}` : ""}`} style={[styles.metric, emphasis && styles.emphasis]}>
     <Text style={styles.metricLabel}>{label}</Text>
-    <Text style={[styles.metricAmount, emphasis && styles.emphasisAmount]}>{formatToman(amount)}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={styles.metricAmount}>{formatted}</Text>
+    {note ? <Text style={styles.metricNote}>{note}</Text> : null}
   </View>;
 }
 
@@ -31,9 +33,9 @@ function FinancingResults({ quote }: { quote: FinancingEstimate }) {
   const maximum = BigInt(quote.maximumGradeLoanRial);
   const progress = maximum === 0n ? 0 : Number(BigInt(quote.estimatedLoanRial) * 10000n / maximum) / 100;
   return <View accessibilityLiveRegion="polite" style={styles.results}>
-    <View style={styles.card}>
-      <Text style={styles.heading}>برآورد شرایط تأمین مالی</Text>
-      <Text style={styles.description}>سقف بر اساس رتبه فرضی؛ نه مبلغ مصوب بانک.</Text>
+    <View style={styles.resultCard}>
+      <Text style={styles.resultHeading}>برآورد شرایط تأمین مالی</Text>
+      <Text style={styles.resultHint}>مبلغ نهایی پس از تأیید بانک مشخص می‌شود.</Text>
       <View style={styles.hero}>
         <Text style={styles.heroLabel}>مبلغ برآوردی تأمین مالی</Text>
         <Text style={styles.heroAmount}>{formatToman(quote.estimatedLoanRial)}</Text>
@@ -44,33 +46,51 @@ function FinancingResults({ quote }: { quote: FinancingEstimate }) {
         </View>
         <View style={styles.range}>
           <View style={styles.rangeItem}><Text style={styles.rangeLabel}>حداقل ۳۰٪</Text><Text style={styles.rangeAmount}>{formatToman(quote.minimumGradeLoanRial)}</Text></View>
-          <View style={styles.rangeItem}><Text style={styles.rangeLabel}>حداکثر ۵۵٪</Text><Text style={styles.rangeAmount}>{formatToman(quote.maximumGradeLoanRial)}</Text></View>
+          <View style={[styles.rangeItem,styles.rangeLeft]}><Text style={[styles.rangeLabel,styles.rangeLeftText]}>حداکثر ۵۵٪</Text><Text style={[styles.rangeAmount,styles.rangeLeftText]}>{formatToman(quote.maximumGradeLoanRial)}</Text></View>
         </View>
       </View>
-      <Metric label="رهن کامل معادل" amount={quote.fullDepositRial} />
-      <Metric label="آورده مستأجر" amount={quote.tenantContributionRial} emphasis />
-      <Metric label="معادل رهن اجاره" amount={quote.rentEquivalentRial} />
-      <Metric label="پرداختی ماهانه مستأجر (فقط سود)" amount={quote.monthlyInterestRial} />
-      <Text style={styles.hint}>ضریب اعمال‌شده: {percent(Number(quote.conversionRatio) * 100)} · مدت: {quote.termMonths} ماه</Text>
+      <View style={styles.metricRow}>
+        <Metric label="رهن کامل" amount={quote.fullDepositRial} />
+        <Metric label="آورده نقدی مستأجر" amount={quote.tenantContributionRial} emphasis />
+      </View>
+      <Text style={styles.resultHint}>ضریب تبدیل: {percent(Number(quote.conversionRatio) * 100)} · مدت: {quote.termMonths} ماه</Text>
     </View>
 
-    <View style={styles.card}>
-      <View style={styles.sectionHeader}><Text style={styles.heading}>مقایسه پرداختی مستأجر</Text><Text style={styles.tag}>مستأجر</Text></View>
-      <Metric label="اجاره فعلی ماهانه" amount={quote.monthlyRentRial} />
-      <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyRentRial)}%`,backgroundColor:"#9DBEB3"}]}/></View>
-      <Metric label="سود ماهانه بانک" amount={quote.monthlyInterestRial} />
-      <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyInterestRial)}%`}]}/></View>
-      <Metric label={difference >= 0n ? "کاهش پرداختی ماهانه" : "افزایش پرداختی ماهانه"} amount={(difference < 0n ? -difference : difference).toString()} emphasis />
-      <Metric label="مجموع سود ۱۲ ماه" amount={quote.twelveMonthInterestRial} />
-      <Text style={styles.notice}>اصل وام در پرداخت ماهانه محاسبه نشده است. اصل وام و نحوه بازپرداخت باید در قرارداد بانک مشخص شود.</Text>
+    <View style={styles.resultCard}>
+      <View style={styles.sectionHeader}><Text style={styles.resultHeading}>پرداخت‌های مستأجر</Text><Text style={[styles.tag,styles.tenantTag]}>مستأجر</Text></View>
+      <View style={styles.metricRow}>
+        <Metric label="پرداخت ماهانه مستأجر" amount={quote.monthlyInterestRial} emphasis />
+        <Metric label="سود ماهانه" amount={quote.monthlyInterestRial} />
+      </View>
+      <View style={styles.metricRow}>
+        <Metric label="مجموع سود ۱۲ ماه" amount={quote.twelveMonthInterestRial} />
+        <Metric label={difference >= 0n ? "کاهش پرداختی ماهانه" : "افزایش پرداختی ماهانه"} amount={(difference < 0n ? -difference : difference).toString()} emphasis />
+      </View>
+      <Text style={styles.resultHint}>پرداخت ماهانه فقط شامل سود است؛ بازپرداخت اصل مبلغ در قرارداد مشخص می‌شود.</Text>
+      <View style={styles.comparisonRow}>
+        <View style={styles.comparisonItem}>
+          <Text style={styles.metricLabel}>اجاره فعلی ماهانه</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.comparisonAmount}>{formatToman(quote.monthlyRentRial)}</Text>
+          <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyRentRial)}%`,backgroundColor:"#9DBEB3"}]}/></View>
+        </View>
+        <View style={styles.comparisonItem}>
+          <Text style={styles.metricLabel}>پرداخت با چارخونه</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.comparisonAmount}>{formatToman(quote.monthlyInterestRial)}</Text>
+          <View style={styles.comparisonTrack}><View style={[styles.comparisonFill,{width:`${comparisonWidth(quote.monthlyRentRial,quote.monthlyInterestRial,quote.monthlyInterestRial)}%`}]}/></View>
+        </View>
+      </View>
     </View>
 
-    <View style={styles.card}>
-      <View style={styles.sectionHeader}><Text style={styles.heading}>برآورد دریافتی ماهانه مالک</Text><Text style={styles.tag}>مالک</Text></View>
-      <Metric label="ناخالص دریافتی" amount={quote.ownerGrossRial} />
-      <Metric label="کارمزد خدمات (۰٫۵٪)" amount={quote.ownerFeeRial} />
-      <Metric label="خالص دریافتی مالک" amount={quote.ownerNetRial} emphasis />
-      <Text style={styles.notice}>دریافتی مالک مستقل از سود بانکی مستأجر است. این برآورد به معنی پرداخت یا تسویه تأییدشده نیست.</Text>
+    <View style={styles.resultCard}>
+      <View style={styles.sectionHeader}><Text style={styles.resultHeading}>دریافت‌های مالک</Text><Text style={styles.tag}>مالک</Text></View>
+      <View style={styles.metricRow}>
+        <Metric label="ناخالص دریافتی مالک" amount={quote.ownerGrossRial} note="ماهانه" />
+        <Metric label="کارمزد خدمات (۰.۵٪)" amount={quote.ownerFeeRial} />
+      </View>
+      <View style={styles.metricRow}>
+        <Metric label="خالص دریافتی ماهانه مالک" amount={quote.ownerNetRial} emphasis />
+        <Metric label="خالص دریافتی ۱۲ ماه" amount={(BigInt(quote.ownerNetRial) * BigInt(quote.termMonths)).toString()} />
+      </View>
     </View>
   </View>;
 }
@@ -137,16 +157,16 @@ export default function RentEstimate() {
   }
 
   if (status !== "authenticated") return null;
-  if (resultScreen && quote) return <SafeAreaView style={[styles.safe, styles.lightSafe]}>
-    <View style={styles.lightHeader}><Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => setResultScreen(false)} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable><Text style={styles.lightTitle}>نتیجه برآورد</Text></View>
-    <ScrollView contentContainerStyle={styles.content} key="results">
+  if (resultScreen && quote) return <BrandedSafeArea style={[styles.safe, styles.lightSafe]}>
+    <View style={styles.lightHeader}><Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => setResultScreen(false)} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.surface} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable><Text style={styles.lightTitle}>نتیجه برآورد</Text></View>
+    <ScrollView contentContainerStyle={styles.resultContent} key="results">
       <FinancingResults quote={quote}/>
       <Pressable accessibilityRole="button" onPress={() => setResultScreen(false)} style={styles.button}><Text style={styles.buttonText}>ویرایش اطلاعات</Text></Pressable>
     </ScrollView>
-  </SafeAreaView>;
-  return <SafeAreaView style={[styles.safe, styles.lightSafe]}>
+  </BrandedSafeArea>;
+  return <BrandedSafeArea style={[styles.safe, styles.lightSafe]}>
     <View style={styles.lightHeader}>
-      <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => router.replace("/(tenant)/home")} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={() => router.replace("/(tenant)/home")} style={styles.back}><Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M15 5 L8 12 L15 19" fill="none" stroke={colors.surface} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg></Pressable>
       <Text style={styles.lightTitle}>ماشین‌حساب رهن</Text>
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -161,12 +181,12 @@ export default function RentEstimate() {
         </View>
         <View style={styles.inputColumns}>
           <View style={styles.inputColumn}><Text style={styles.label}>رهن نقدی (تومان)</Text>
-            <TextInput accessibilityLabel="رهن نقدی به تومان" keyboardType="number-pad" value={toPersianContractText(cash)}
-              editable={!busy} maxLength={24} onChangeText={value => { setCash(value); reset(); }} style={styles.input} />
+            <TextInput accessibilityLabel="رهن نقدی به تومان" keyboardType="number-pad" value={formatTomanInput(cash)}
+              editable={!busy} maxLength={24} onChangeText={value => { setCash(value); reset(); }} style={[styles.input, styles.amountInput]} />
           </View>
           <View style={styles.inputColumn}><Text style={styles.label}>اجاره ماهانه (تومان)</Text>
-            <TextInput accessibilityLabel="اجاره ماهانه به تومان" keyboardType="number-pad" value={toPersianContractText(rent)}
-              editable={!busy} maxLength={24} onChangeText={value => { setRent(value); reset(); }} style={styles.input} />
+            <TextInput accessibilityLabel="اجاره ماهانه به تومان" keyboardType="number-pad" value={formatTomanInput(rent)}
+              editable={!busy} maxLength={24} onChangeText={value => { setRent(value); reset(); }} style={[styles.input, styles.amountInput]} />
           </View>
         </View>
         <Text style={styles.label}>رتبه اعتباری فرضی</Text>
@@ -206,22 +226,23 @@ export default function RentEstimate() {
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFormula }} onPress={() => setShowFormula(v => !v)} style={styles.formulaButton}>
           <Text style={styles.label}>مبنای محاسبه و فرمول‌ها {showFormula ? "−" : "+"}</Text>
         </Pressable>
-        {showFormula && <Text style={styles.description}>رهن کامل معادل = رهن نقدی + اجاره ماهانه ÷ ضریب تبدیل. تأمین مالی = رهن کامل × نسبت رتبه اعتباری. آورده مستأجر = رهن کامل − تأمین مالی. سود ماهانه = تأمین مالی × نرخ سود سالانه (درصد) ÷ ۱۰۰ ÷ ۱۲. دریافتی مالک = رهن کامل × ضریب تبدیل − کارمزد ۰٫۵٪. مبالغ به ریال کامل و رو به پایین گرد می‌شوند.</Text>}
+        {showFormula && <Text style={styles.description}>رهن کامل معادل = رهن نقدی + اجاره ماهانه ÷ ضریب تبدیل. تأمین مالی = رهن کامل × نسبت رتبه اعتباری. آورده مستأجر = رهن کامل − تأمین مالی. سود ماهانه = تأمین مالی × نرخ سود سالانه (درصد) ÷ ۱۰۰ ÷ ۱۲. دریافتی مالک = رهن کامل × ضریب تبدیل − کارمزد ۰.۵٪. مبالغ به ریال کامل و رو به پایین گرد می‌شوند.</Text>}
         <Text style={styles.notice}>این محاسبه رایگان و برآوردی است؛ به معنای اعتبارسنجی، تأیید وام یا پرداخت نیست.</Text>
       </View>
     </ScrollView>
-  </SafeAreaView>;
+  </BrandedSafeArea>;
 }
 
 const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.primary },
   lightSafe:{backgroundColor:colors.page},
-  lightHeader:{direction:"ltr",minHeight:54,paddingHorizontal:16,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
-  lightTitle:{...rtl,color:colors.primary,fontFamily:fonts.bold,fontSize:21},
+  lightHeader:{backgroundColor:colors.primary,direction:"ltr",minHeight:54,paddingHorizontal:16,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
+  lightTitle:{...rtl,color:colors.surface,fontFamily:fonts.bold,fontSize:21},
   inputColumns:{flexDirection:"row-reverse",direction:"ltr",gap:9},
   inputColumn:{flex:1,gap:5},
   rateRow:{flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between",gap:8},
+  amountInput:{writingDirection:"ltr",textAlign:"right"},
   rateInput:{width:80,textAlign:"center"},
   gradeSelect:{minHeight:46,flexDirection:"row-reverse",direction:"ltr",alignItems:"center",justifyContent:"space-between",borderColor:colors.border,borderWidth:1,borderRadius:10,paddingHorizontal:13},
   modalBackdrop:{flex:1,backgroundColor:"#0D3B3666"},
@@ -235,7 +256,16 @@ const styles = StyleSheet.create({
   back: { minHeight: 44, justifyContent: "center", paddingHorizontal: 6 },
   backText: { color: colors.surface, fontFamily: fonts.medium, fontSize: 13 },
   content: { flexGrow: 1, backgroundColor: colors.page, padding: 20, gap: 12 },
-  results: { gap: 12 },
+  resultContent: { flexGrow: 1, backgroundColor: colors.page, padding: 12, gap: 7 },
+  results: { gap: 7 },
+  resultCard: { backgroundColor: colors.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, padding: 9, gap: 5 },
+  resultHeading: { ...rtl, color: colors.primary, fontFamily: fonts.bold, fontSize: 15 },
+  resultHint: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 10, lineHeight: 15 },
+  metricRow: { flexDirection: "row-reverse", direction: "ltr", gap: 5 },
+  comparisonRow: { flexDirection: "row-reverse", direction: "ltr", gap: 8 },
+  comparisonItem: { flex: 1, minWidth: 0, gap: 2 },
+  comparisonAmount: { ...rtl, color: colors.primary, fontFamily: fonts.medium, fontSize: 11 },
+  metricNote: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 10 },
   heading: { ...rtl, color: colors.primary, fontFamily: fonts.bold, fontSize: 19 },
   description: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 13, lineHeight: 22 },
   card: { backgroundColor: colors.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 10 },
@@ -260,17 +290,20 @@ const styles = StyleSheet.create({
   heroBadgeText: { color: colors.primary, fontFamily: fonts.bold, fontSize: 13 },
   track: { height: 8, width: "100%", borderRadius: 4, backgroundColor: "#38635D", overflow: "hidden" },
   trackFill: { alignSelf: "flex-end", height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  range: { flexDirection: "row-reverse", gap: 8, width: "100%" },
+  range: { flexDirection: "row-reverse", direction: "ltr", gap: 8, width: "100%" },
   rangeItem: { flex: 1, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#38635D", gap: 2 },
+  rangeLeft: { alignItems: "flex-start", direction: "ltr" },
+  rangeLeftText: { textAlign: "left", alignSelf: "flex-start" },
   rangeLabel: { ...rtl, color: "#D8E7E3", fontFamily: fonts.regular, fontSize: 12 },
   rangeAmount: { ...rtl, color: colors.surface, fontFamily: fonts.medium, fontSize: 13 },
-  metric: { padding: 11, gap: 2, borderRadius: radii.sm, backgroundColor: colors.page },
-  metricLabel: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 12, lineHeight: 19 },
-  metricAmount: { ...rtl, color: colors.primary, fontFamily: fonts.bold, fontSize: 16, lineHeight: 25 },
-  emphasis: { backgroundColor: colors.accentSoft },
+  metric: { flex: 1, minWidth: 0, minHeight: 43, paddingHorizontal: 7, paddingVertical: 5, gap: 1, borderRadius: radii.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  metricLabel: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 11, lineHeight: 16 },
+  metricAmount: { ...rtl, color: colors.primary, fontFamily: fonts.bold, fontSize: 14, lineHeight: 21 },
+  emphasis: { backgroundColor: colors.surface, borderColor: colors.border },
   emphasisAmount: { color: colors.primary },
   sectionHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
   tag: { color: colors.primary, backgroundColor: colors.infoSoft, fontFamily: fonts.semibold, fontSize: 12, borderRadius: radii.sm, paddingHorizontal: 8, paddingVertical: 4 },
+  tenantTag: { backgroundColor: colors.accentSoft, color: "#7A4300" },
   notice: { ...rtl, color: colors.text, fontFamily: fonts.regular, fontSize: 12, lineHeight: 21, backgroundColor: colors.infoSoft, borderRadius: radii.sm, padding: 9 },
   formulaButton: { minHeight: 44, justifyContent: "center" },
   error: { ...rtl, color: "#991B1B", fontFamily: fonts.medium, fontSize: 13, lineHeight: 22, backgroundColor: "#FEE2E2", padding: 12, borderRadius: radii.md },

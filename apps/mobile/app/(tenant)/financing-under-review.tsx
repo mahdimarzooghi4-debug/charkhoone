@@ -1,7 +1,7 @@
 import { useEffect,useState,useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { PersianText as Text } from "@/components/PersianText";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { BrandedSafeArea } from "@/components/BrandedSafeArea";
 import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
 import { applicationStatusLabel, bankApprovalStatusLabel } from "@/api/contractRegistrationData";
@@ -74,7 +74,7 @@ export default function FinancingUnderReviewScreen() {
   const plan = application?.selectedPlan ?? null;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <BrandedSafeArea style={styles.safe}>
       <AppHeader title="وضعیت درخواست" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {loading ? <Text style={styles.stateText}>در حال دریافت وضعیت درخواست…</Text> : null}
@@ -174,7 +174,7 @@ export default function FinancingUnderReviewScreen() {
 
         <AppButton onPress={() => router.replace("/(tenant)/home")}>بازگشت به خانه</AppButton>
       </ScrollView>
-    </SafeAreaView>
+    </BrandedSafeArea>
   );
 }
 
