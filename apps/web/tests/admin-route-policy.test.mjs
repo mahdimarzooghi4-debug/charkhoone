@@ -490,7 +490,7 @@ test("admin account identifiers display Persian digits without changing canonica
   assert.doesNotMatch(directory, /نام ثبت‌شده در پروفایل/);
   assert.match(directory, /encodeURIComponent\(user.id\)\}\/enabled/);
   assert.match(directory, /adminUserDigits\(name.text\)/);
-  assert.match(directory, /profileName=\{staffRead \? null : user.profileName\}/);
+  assert.match(directory, /directoryUserName\(user.firstName,user.lastName,staffRead\?null:user.profileName\)/);
   assert.doesNotMatch(provisioning, /adminUserDigits\((?:requested|record\.subject|record\.internalUserId|row\.id)\)/);
   assert.doesNotMatch(provisioning, /شناسه درخواست:|شناسه حساب:/);
   assert.match(provisioning, /name="id" value=\{requested\}/);
@@ -498,8 +498,8 @@ test("admin account identifiers display Persian digits without changing canonica
   assert.match(mobile, /value=\{adminUserDigits\(mobile\)\}/);
   assert.match(mobile, /setMobile\(adminUserAsciiDigits/);
   assert.match(mobile, /type="hidden" name="mobile" value=\{mobile\}/);
-  assert.match(directory, /با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی/);
-  assert.match(directory, /مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند/);
+  assert.match(provisioning, /مدیران با نام کاربری و رمز عبور شخصی وارد می‌شوند/);
+  assert.match(provisioning, /رمز یا کد تأیید در اختیار مدیر سامانه قرار نمی‌گیرد/);
   assert.doesNotMatch(provisioning + mobile, /name="(?:password|otp)"|type="password"/);
 });
 

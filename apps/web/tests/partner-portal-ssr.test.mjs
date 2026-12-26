@@ -101,7 +101,7 @@ test("built admin users page presents Persian digits and private credential poli
   const a=req.headers.authorization,p=new URL(req.url,"http://local").pathname;let body=null,status=404;
   if(a==="Bearer admin.fixture") {
    if(p==="/api/v1/internal-staff/directories/panel-access")body={mode:"admin"};
-   if(p==="/api/v1/admin/users/directory")body={items:[account],page:2,pageSize:25,hasMore:true};
+   if(p==="/api/v1/admin/users/directory")body={items:[account,{...account,id:"22222222-2222-4222-8222-222222222222",username:"09120000001",profileName:"مشتری آزمایشی",provisioningCategory:null,provisioningId:null,isCustomer:true},{...account,id:"33333333-3333-4333-8333-333333333333",username:"09120000002",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false}],page:2,pageSize:25,hasMore:true};
    if(p==="/api/v1/admin/banks")body={items:[{id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001}],page:1,pageSize:25,hasMore:false};
    if(p===`/api/v1/admin/banks/${partnerId}`)body={id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001,bankId:"fixture-bank"};
    if(p===`/api/v1/admin/banks/${partnerId}/manager-nominations/current`)body={id:nominationId,partnerId,userId:id,nominatedAtUtc:"2026-12-25T00:00:00Z",cancelledAtUtc:null};
@@ -138,22 +138,37 @@ test("built admin users page presents Persian digits and private credential poli
  const headers={authorization:"Bearer admin.fixture"};
  try{
   let ready=false;for(let i=0;i<60;i++){try{const r=await fetch(base+"/admin/login",{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}assert(ready,logs.slice(-2000));
-  const response=await fetch(base+"/admin/users?category=bank-manager&page=2",{headers,redirect:"manual"});
+  const response=await fetch(base+"/admin/users?page=2",{headers,redirect:"manual"});
   assert.equal(response.status,200);const html=await response.text();
-  assert.match(html,/<strong>manager۱۲۳<\/strong>/);
+  assert(html.includes("manager۱۲۳"));
   assert.doesNotMatch(html,/<small dir="ltr">۱۲۳۴۵۶۷۸-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲<\/small>/);
   assert(html.includes("مدیر آزمایشی ۱۲"));assert(!html.includes("نام ثبت‌شده در پروفایل"));
   assert(html.includes("manager۱۲۳@example.invalid"));
-  assert(html.includes("بانک آزمایشی ۲"));assert(html.includes("۱۰۰۰۰۰۱"));
-  assert(html.includes("با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی"));
-  assert(html.includes("مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند"));
-  assert(html.includes(`value="${partnerId}"`));
+  assert.match(html,/<td>مشتری<\/td>/);assert.match(html,/<td>نوع ثبت نشده<\/td>/);
+  assert(html.includes('href="/admin/users?category=internal-staff"'));
+  assert(html.includes('href="/admin/users?view=requests"'));
   assert(html.includes(`href="/admin/users?provisioningId=${provisioningId}"`));
   assert(html.includes(`action="/admin/api/users/${id}/enabled"`));
   assert(html.includes("صفحهٔ <!-- -->۲"));assert(html.includes('href="/admin/users?page=3"'));
-  assert(html.includes('placeholder="۰۹…"'));assert.match(html,/<input type="hidden" name="mobile" value=""/);
-  assert.doesNotMatch(html,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
+  assert(!html.includes('action="/admin/api/users/provisioning"'));
+  assert(!html.includes('id="account-requests"'));
   assert(!html.includes("admin.fixture"));
+  const create=await fetch(base+"/admin/users?category=bank-manager",{headers});
+  assert.equal(create.status,200);const createHtml=await create.text();
+  assert(createHtml.includes("بانک آزمایشی ۲"));assert(createHtml.includes("۱۰۰۰۰۰۱"));
+  assert(createHtml.includes("صاحب حساب، موبایل خود را تأیید و رمز شخصی‌اش را انتخاب می‌کند."));
+  assert(createHtml.includes(`value="${partnerId}"`));
+  assert(createHtml.includes('placeholder="۰۹…"'));assert.match(createHtml,/<input type="hidden" name="mobile" value=""/);
+  assert.doesNotMatch(createHtml,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
+  assert(!createHtml.includes('action="/admin/api/users/'+id+'/enabled"'));
+  assert(!createHtml.includes('id="account-requests"'));
+  const history=await fetch(base+"/admin/users?view=requests",{headers});
+  assert.equal(history.status,200);const historyHtml=await history.text();
+  assert(historyHtml.includes('id="account-requests"'));
+  assert(historyHtml.includes("بانک آزمایشی ۲"));
+  assert(historyHtml.includes(`href="/admin/users?provisioningId=${provisioningId}"`));
+  assert(!historyHtml.includes('action="/admin/api/users/provisioning"'));
+  assert(!historyHtml.includes('action="/admin/api/users/'+id+'/enabled"'));
   const follow=await fetch(base+"/admin/users?provisioningId="+provisioningId,{headers});
   assert.equal(follow.status,200);const followHtml=await follow.text();
   assert(!followHtml.includes("۲۳۴۵۶۷۸۹-۲۳۴۵-۴۳۴۵-۸۲۳۴-۲۳۴۵۶۷۸۹۰۱۲۳"));
@@ -192,7 +207,12 @@ test("built admin users page presents Persian digits and private credential poli
   assert.equal(staff.status,200);const staffHtml=await staff.text();
   assert(!staffHtml.includes("مدیر آزمایشی ۱۲"));
   assert(!staffHtml.includes('action="/admin/api/users/provisioning"'));
-  assert(!staffHtml.includes("تعریف حساب جدید"));
+  assert(!staffHtml.includes("ایجاد حساب"));
+  for(const path of ["/admin/users?category=bank-manager","/admin/users?view=requests","/admin/users?provisioningId="+provisioningId]){
+    const denied=await fetch(base+path,{headers:{authorization:"Bearer staff.fixture"}});
+    assert.equal(denied.status,200);const deniedHtml=await denied.text();
+    assert(!deniedHtml.includes('action="/admin/api/users/provisioning"'));assert(!deniedHtml.includes('id="account-requests"'));assert(!deniedHtml.includes('value="'+partnerId+'"'));
+  }
   const form={id:provisioningId,category:"bank-manager",partnerId,username:"manager123",mobile:"۰۹۱۲۳۴۵۶۷۸۹",email:"",firstName:"",lastName:""};
   const submitted=await fetch(base+"/admin/api/users/provisioning",{method:"POST",headers:{...headers,origin},body:new URLSearchParams(form),redirect:"manual"});
   assert.equal(submitted.status,303);

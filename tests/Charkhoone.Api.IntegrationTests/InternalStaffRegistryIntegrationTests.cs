@@ -112,6 +112,89 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.Equal(6, provider.Calls);
     }
 
+    [Fact]
+    public async Task DirectoryCustomerLabelUsesExactExclusiveIssuerRoleAndDoesNotInferFromMobile()
+    {
+        await using var isolated = new IsolatedQueueDatabase(factory.ConnectionString);
+        await isolated.Factory.MigrateAsync();
+        var customer = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var mixed = Guid.NewGuid();
+        var realmAdmin = Guid.NewGuid();
+        var malformed = Guid.NewGuid();
+        using var provider = new DirectoryRoleFixture(customer, unknown, mixed, realmAdmin, malformed);
+        using var host = isolated.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
+            builder.UseSetting("Authentication:Audience", "charkhoone-api");
+            builder.UseSetting("KeycloakAdmin:BaseUrl", "https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm", "fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId", "fixture-client");
+            builder.UseSetting("KeycloakAdmin:ClientSecret", "fixture-only-not-a-real-credential");
+            builder.UseSetting("CentralAccountProvisioning:DirectoryCustomerRoleDisplayEnabled", "true");
+            builder.ConfigureServices(services =>
+            {
+                services.AddTransient<IClaimsTransformation, FixtureRole>();
+                services.AddHttpClient(nameof(KeycloakAdminUsersClient)).ConfigurePrimaryHttpMessageHandler(() => provider);
+            });
+        });
+        using var admin = host.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Test-Subject", $"internal-staff-admin-{Guid.NewGuid():D}");
+        var response = await admin.GetAsync("/api/v1/admin/users/directory");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rows = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("items")
+            .EnumerateArray().ToDictionary(x => x.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        Assert.True(rows[customer.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        foreach (var id in new[] { unknown, mixed, realmAdmin, malformed })
+            Assert.False(rows[id.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        Assert.All(rows.Values, row => Assert.False(row.TryGetProperty("roles", out _)));
+        // Legacy/delegated user directories must not expose role evidence.
+        var legacy = (await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/admin/users")).GetProperty("items");
+        Assert.All(legacy.EnumerateArray(), row => Assert.False(row.TryGetProperty("isCustomer", out _)));
+    }
+
+    private sealed class DirectoryRoleFixture(Guid customer, Guid unknown, Guid mixed, Guid realmAdmin, Guid malformed) : HttpMessageHandler
+    {
+        private readonly Guid client = Guid.NewGuid();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            object body;
+            if (request.Method == HttpMethod.Post && path.EndsWith("/protocol/openid-connect/token", StringComparison.Ordinal))
+                body = new { access_token = "synthetic-fixture-token" };
+            else
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                if (path == "/admin/realms/fixture/users")
+                    body = new[] { customer, unknown, mixed, realmAdmin, malformed }.Select((id, i) =>
+                        new { id = id.ToString("D"), username = $"0912000000{i}", enabled = true, emailVerified = false });
+                else if (path == "/admin/realms/fixture/clients")
+                    body = new[] { new { clientId = "charkhoone-api", id = client.ToString("D") } };
+                else
+                {
+                    var prefix = "/admin/realms/fixture/users/";
+                    Assert.StartsWith(prefix, path);
+                    var id = Guid.Parse(path[prefix.Length..].Split('/')[0]);
+                    Assert.Contains(id, new[] { customer, unknown, mixed, realmAdmin, malformed });
+                    if (path.EndsWith($"/role-mappings/clients/{client:D}/composite", StringComparison.Ordinal))
+                    {
+                        if (id == unknown) body = Array.Empty<object>();
+                        else if (id == malformed) body = new[] { new { name = "customer", clientRole = true, containerId = Guid.NewGuid().ToString("D") } };
+                        else if (id == mixed) body = new[] { "customer", "bank-staff" }.Select(name => new { name, clientRole = true, containerId = client.ToString("D") });
+                        else body = new[] { new { name = "customer", clientRole = true, containerId = client.ToString("D") } };
+                    }
+                    else
+                    {
+                        Assert.EndsWith("/role-mappings/realm/composite", path);
+                        body = id == realmAdmin ? new[] { new { name = "platform-admin", clientRole = false, containerId = "fixture" } } : Array.Empty<object>();
+                    }
+                }
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(body) });
+        }
+    }
+
     private sealed class ProfileDirectoryFixture(string accountJson) : HttpMessageHandler
     {
         public int Calls { get; private set; }

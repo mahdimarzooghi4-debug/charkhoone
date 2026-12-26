@@ -71,11 +71,12 @@ public static class PlatformUserEndpoints
         SearchAsync(search, page, pageSize, users, ct);
 
     private static Task<IResult> DirectoryAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users,
-        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, CharkhooneDbContext db, HttpContext http, CancellationToken ct)
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, CharkhooneDbContext db, IConfiguration config, HttpContext http, CancellationToken ct)
     {
         if (pageSize is > 25) return Task.FromResult<IResult>(Results.BadRequest());
         http.Response.Headers["Cache-Control"] = "no-store";
-        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning, db);
+        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning, db,
+            config.GetValue<bool>("CentralAccountProvisioning:DirectoryCustomerRoleDisplayEnabled"));
     }
 
     private static async Task<IResult> SearchAsync(
@@ -85,7 +86,7 @@ public static class PlatformUserEndpoints
         KeycloakAdminUsersClient users,
         CancellationToken cancellationToken, ClaimsPrincipal? principal = null,
         IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null,
-        CharkhooneDbContext? db = null)
+        CharkhooneDbContext? db = null, bool classifyCustomers = false)
     {
         var term = search?.Trim();
         if (term?.Length > 120)
@@ -137,12 +138,21 @@ public static class PlatformUserEndpoints
                     .Where(u => subjects.Contains(u.OidcSubject) && u.PreferredName != null)
                     .Select(u => new { u.OidcSubject, u.PreferredName })
                     .ToDictionaryAsync(u => u.OidcSubject, u => u.PreferredName, StringComparer.Ordinal, cancellationToken);
+            var records = new Dictionary<string, CentralAccountProvisioningEntry?>(StringComparer.Ordinal);
+            foreach (var user in result.Items)
+                if (Guid.TryParse(user.Id, out var key) && key != Guid.Empty && !records.ContainsKey(user.Id))
+                    records[user.Id] = await provisioning.FindForSubjectAsync(key, cancellationToken);
+            var customers = classifyCustomers ? await users.ReadExclusiveCustomerSubjectsAsync(
+                records.Where(row => row.Value is null && row.Key != subject).Select(row => row.Key), cancellationToken)
+                : new HashSet<string>(StringComparer.Ordinal);
             var items = new List<object>();
             foreach (var user in result.Items)
             {
                 var valid = Guid.TryParse(user.Id, out var id) && id != Guid.Empty;
                 var current = string.Equals(subject, user.Id, StringComparison.OrdinalIgnoreCase);
-                var record = valid ? await provisioning.FindForSubjectAsync(id, cancellationToken) : null;
+                var record = valid && records.TryGetValue(user.Id, out var existing) ? existing : null;
+                if (valid && record is null && customers.Contains(user.Id))
+                    record = await provisioning.FindForSubjectAsync(id, cancellationToken);
                 var restricted = !user.Enabled && (record is not null ||
                     await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
                 var profileName = valid && string.IsNullOrWhiteSpace(user.FirstName) && string.IsNullOrWhiteSpace(user.LastName)
@@ -150,6 +160,7 @@ public static class PlatformUserEndpoints
                 items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName, profileName,
                     user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
                     provisioningCategory = record?.State == "created" ? record.Category : null,
+                    isCustomer = record is null && !current && customers.Contains(user.Id),
                     provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,
                     enabledAction = !valid || current ? "none" : restricted ? "onboarding" : user.Enabled ? "disable" : "enable" });
             }

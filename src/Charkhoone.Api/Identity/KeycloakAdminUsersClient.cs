@@ -274,6 +274,82 @@ public sealed class KeycloakAdminUsersClient(
         { return KeycloakAccountProtectionEvidence.Unavailable; }
     }
 
+    // Display-only evidence for a bounded page in the central administrator's directory.
+    // Unknown, ambiguous, missing or unavailable roles are not customers; never use
+    // this evidence to grant access or decide whether an account may be changed.
+    public async Task<HashSet<string>> ReadExclusiveCustomerSubjectsAsync(
+        IEnumerable<string> pageSubjects, CancellationToken ct)
+    {
+        var subjects = pageSubjects.Where(s => Guid.TryParseExact(s, "D", out var id) &&
+                id != Guid.Empty && id.ToString("D") == s)
+            .Distinct(StringComparer.Ordinal).Take(26).ToArray();
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var settings = ReadSettings();
+        if (settings is null || subjects.Length == 0 || subjects.Length > 25) return result;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var client = httpClientFactory.CreateClient(nameof(KeycloakAdminUsersClient));
+            var token = await GetAccessTokenAsync(client, settings, budget.Token);
+            if (string.IsNullOrWhiteSpace(token)) return result;
+
+            async Task<JsonDocument?> ReadAsync(string path)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, BuildAdminUri(settings, path));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                ApplyPublicHostHeaders(request, settings);
+                using var response = await client.SendAsync(request, budget.Token);
+                if (!response.IsSuccessStatusCode) return null;
+                await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
+                return await JsonDocument.ParseAsync(stream, cancellationToken: budget.Token);
+            }
+
+            using var clients = await ReadAsync("clients?clientId=charkhoone-api");
+            if (clients is null || clients.RootElement.ValueKind != JsonValueKind.Array ||
+                clients.RootElement.GetArrayLength() != 1) return result;
+            var api = clients.RootElement[0];
+            if (api.ValueKind != JsonValueKind.Object ||
+                !api.TryGetProperty("clientId", out var name) || name.ValueKind != JsonValueKind.String ||
+                name.GetString() != "charkhoone-api" ||
+                !api.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(key.GetString(), "D", out var clientUuid) || clientUuid == Guid.Empty)
+                return result;
+
+            async Task<string?> CustomerAsync(string subject)
+            {
+                try
+                {
+                    var path = $"users/{Uri.EscapeDataString(subject)}/role-mappings";
+                    using var roles = await ReadAsync($"{path}/clients/{clientUuid:D}/composite");
+                    if (roles is null || !TryReadRoleNames(roles.RootElement, true, clientUuid.ToString("D"), out var clientNames) ||
+                        clientNames.Count != 1 || clientNames[0] != "customer") return null;
+                    using var realm = await ReadAsync($"{path}/realm/composite");
+                    if (realm is null || !TryReadRoleNames(realm.RootElement, false, null, out var realmNames) ||
+                        realmNames.Any(n => n is "platform-admin" or "bank-staff" or "organization-staff" or "brokerage-staff-manager"))
+                        return null;
+                    return subject;
+                }
+                catch (HttpRequestException) { return null; }
+                catch (JsonException) { return null; }
+                catch (InvalidOperationException) { return null; }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+            }
+
+            foreach (var group in subjects.Chunk(4))
+            {
+                if (budget.IsCancellationRequested) break;
+                var verified = await Task.WhenAll(group.Select(CustomerAsync));
+                foreach (var item in verified) if (item is not null) result.Add(item);
+            }
+            return result;
+        }
+        catch (HttpRequestException) { return result; }
+        catch (JsonException) { return result; }
+        catch (InvalidOperationException) { return result; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return result; }
+    }
+
     private static bool TryReadRoleNames(JsonElement roles, bool clientRole, string? container, out List<string> names)
     {
         names = [];

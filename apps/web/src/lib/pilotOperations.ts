@@ -151,6 +151,7 @@ export type PlatformUser = {
   createdTimestamp: number | null;
   isCurrent?: boolean;
   provisioningCategory?: string | null;
+  isCustomer?: boolean;
   provisioningId?: string | null;
   enabledAction?: "enable" | "disable" | "onboarding" | "none";
 };
