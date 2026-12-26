@@ -10,6 +10,7 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
+using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Api.Endpoints;
@@ -133,14 +134,15 @@ public static class CustomerIntakeEndpoints
         return new(app,intake,assessment,terms,plan,CustomerIntakeSummary.BankRevision(intake,app,assessment,terms,plan));
     }
     private static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
-    private static async Task<IResult> ReadBankSummaryAsync(Guid id,ClaimsPrincipal p,IUserIdentityLookup lookup,CharkhooneDbContext db,IExternalBankApprovalAdapter adapter,HttpContext http,CancellationToken ct)
+    private static async Task<IResult> ReadBankSummaryAsync(Guid id,ClaimsPrincipal p,IUserIdentityLookup lookup,CharkhooneDbContext db,IExternalBankApprovalAdapter adapter,EfBankManualReview manualReview,HttpContext http,CancellationToken ct)
     {
         NoStore(http);var user=await User(p,lookup,ct);if(user is null)return Results.Forbid();
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
         var v=await BankRead(db,id,user.Value,ct);if(v is null)return Results.Conflict(new {code="bank_summary_not_ready"});
-        return Results.Ok(new {applicationId=id,revision=v.Revision,grade=v.Eligibility.ExternalSubGrade,planTitle=v.Plan.Title,interestTerms=v.Plan.InterestTerms,termMonths=v.Plan.TermMonths,maximumEligibleLoanRial=v.Eligibility.MaximumEligibleLoanRial!.Value.ToString("0",Inv),fullDepositRial=v.Terms.FullDepositEquivalentRial.ToString("0",Inv),estimatedContributionRial=(v.Terms.FullDepositEquivalentRial-v.Eligibility.MaximumEligibleLoanRial.Value).ToString("0",Inv),canSend=adapter.Provider!="unconfigured",consentRecorded=v.Intake.BankConsentRevision==v.Revision});
+        var canSend=adapter.Provider==EfBankManualReview.ProviderName ? await manualReview.CanReceiveAsync(v.Plan.BankId,ct) : adapter.Provider!="unconfigured";
+        return Results.Ok(new {applicationId=id,revision=v.Revision,grade=v.Eligibility.ExternalSubGrade,planTitle=v.Plan.Title,interestTerms=v.Plan.InterestTerms,termMonths=v.Plan.TermMonths,maximumEligibleLoanRial=v.Eligibility.MaximumEligibleLoanRial!.Value.ToString("0",Inv),fullDepositRial=v.Terms.FullDepositEquivalentRial.ToString("0",Inv),estimatedContributionRial=(v.Terms.FullDepositEquivalentRial-v.Eligibility.MaximumEligibleLoanRial.Value).ToString("0",Inv),canSend,consentRecorded=v.Intake.BankConsentRevision==v.Revision});
     }
-    private static async Task<IResult> ConfirmBankAsync(Guid id,BankRequest request,ClaimsPrincipal p,IUserIdentityLookup lookup,CharkhooneDbContext db,IExternalBankApprovalAdapter adapter,IBankFundingService funding,TimeProvider clock,HttpContext http,CancellationToken ct)
+    private static async Task<IResult> ConfirmBankAsync(Guid id,BankRequest request,ClaimsPrincipal p,IUserIdentityLookup lookup,CharkhooneDbContext db,IExternalBankApprovalAdapter adapter,EfBankManualReview manualReview,IBankFundingService funding,TimeProvider clock,HttpContext http,CancellationToken ct)
     {
         NoStore(http);if(!request.Confirm||string.IsNullOrEmpty(request.Revision))return Results.BadRequest(new {code="explicit_bank_consent_required"});
         var user=await User(p,lookup,ct);if(user is null)return Results.Forbid();
@@ -150,7 +152,7 @@ public static class CustomerIntakeEndpoints
             if(locked is null)return Results.NotFound();
             var view=await BankRead(db,id,user.Value,ct);
             if(view is null||view.Revision!=request.Revision)return Results.Conflict(new {code="bank_summary_changed"});
-            if(adapter.Provider=="unconfigured")return Results.Problem(statusCode:503,extensions:new Dictionary<string,object?>{{"code","bank_provider_unavailable"}});
+            if(adapter.Provider=="unconfigured"||(adapter.Provider==EfBankManualReview.ProviderName&&!await manualReview.CanReceiveAsync(view.Plan.BankId,ct)))return Results.Problem(statusCode:503,extensions:new Dictionary<string,object?>{{"code","bank_provider_unavailable"}});
             await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE public.customer_intake_summaries SET bank_consent_revision={view.Revision},bank_consent_at={clock.GetUtcNow()} WHERE application_id={id} AND user_id={user.Value}""",ct);
             await tx.CommitAsync(ct);
         }

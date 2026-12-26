@@ -193,6 +193,7 @@ api.MapPartnerStaffNominationEndpoints();
 api.MapOrganizationPanelEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapBankReadSummaryEndpoints();
+api.MapBankManualReviewEndpoints();
 api.MapInternalStaffRegistryEndpoints();
 api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();

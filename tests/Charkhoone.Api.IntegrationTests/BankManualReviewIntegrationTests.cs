@@ -1,0 +1,183 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using Charkhoone.Application.BankFunding;
+using Charkhoone.Application.Contracts;
+using Charkhoone.Domain.Contracts;
+using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Infrastructure.CreditApplications;
+using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Persistence.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Charkhoone.Api.IntegrationTests;
+
+public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factory):IClassFixture<CharkhooneApiFactory>
+{
+    [Fact]
+    public async Task ManualDecisionIsScopedToCurrentConsentedPlanAndReconcilesThroughExistingFundingService()
+    {
+        await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);
+        var host=isolated.Factory;await host.MigrateAsync();
+        var admin=Guid.NewGuid();var manager=Guid.NewGuid();var applicant=Guid.NewGuid();var owner=Guid.NewGuid();
+        var bank=Guid.NewGuid();var foreign=Guid.NewGuid();var nomination=Guid.NewGuid();var app=Guid.NewGuid();var contract=Guid.NewGuid();
+        var plan=Guid.NewGuid();var bankKey=$"fixture-bank-{bank:D}";var foreignKey=$"fixture-bank-{foreign:D}";
+        var adminSubject=$"review-admin-{admin:D}";var managerSubject=manager.ToString("D");var applicantSubject=$"private-customer-{applicant:D}";
+        var now=DateTimeOffset.UtcNow;
+        await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+        {
+            db.Users.AddRange(new[]{(admin,adminSubject),(manager,managerSubject),(applicant,applicantSubject),(owner,$"private-owner-{owner:D}")}.
+              Select(x=>new UserRow{Id=x.Item1,OidcSubject=x.Item2,CreatedAtUtc=now.AddDays(-4)}));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES
+                ({bank},{bankKey},'Review bank'),({foreign},{foreignKey},'Foreign bank')
+                """);
+            var hash=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO central_account_provisioning
+                  ("Id","Category","BankId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject",
+                   "RequestedAtUtc","CompletedAtUtc","ActivationState","ActivationActorId","ActivationRequestedAtUtc","ActivationCompletedAtUtc")
+                VALUES ({Guid.NewGuid()},'bank-manager',{bank},{admin},{hash},{hash},'09123334456','created',{manager},
+                  {now},{now},'activated',{admin},{now},{now})
+                """);
+            db.BankLoanPlanVersions.Add(new BankLoanPlanVersionRow {Id=Guid.NewGuid(),PlanId=plan,Version="public-v1",BankId=bankKey,
+                Title="Exact fixture plan",InterestTerms="Trusted persisted terms",Scope=BankLoanPlanScope.Public,Status=BankLoanPlanStatus.Published,
+                TermMonths=12,CreatedAtUtc=now.AddDays(-4)});
+            db.CreditApplications.Add(new CreditApplicationRow{Id=app,ApplicantUserId=applicant,Status=CreditApplicationStatus.DecisionReady,
+                BankLoanPlanId=plan,BankLoanPlanVersion="public-v1",CreatedAtUtc=now.AddHours(-4),UpdatedAtUtc=now.AddHours(-1)});
+            db.LeaseContracts.Add(new LeaseContractRow {Id=contract,TenantUserId=applicant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
+                CreditApplicationId=app,Status=LeaseContractStatus.Draft,BankLoanPlanId=plan,BankLoanPlanVersion="public-v1",
+                CreatedAtUtc=now.AddHours(-3),UpdatedAtUtc=now.AddHours(-2)});
+            await db.SaveChangesAsync();
+        }
+        await using(var services=host.Services.CreateAsyncScope())
+        {
+            var service=services.ServiceProvider.GetRequiredService<ILeaseContractTermsService>();
+            var captured=await service.CaptureAsync(new CaptureLeaseContractTermsCommand(contract,1405,6,27,
+                1_000_000_000m,30_000_000m,"fixture-owner-beneficiary","fixture-bank-beneficiary",$"manual-review:{contract:D}",
+                Enumerable.Range(1,12).Select(i=>new LeaseContractScheduleMonthInput(i,now.AddDays(10).AddMonths(i-1),90_000_000m,10_000_000m)).ToArray()),
+                now.AddMinutes(-45));
+            Assert.Equal(CaptureLeaseContractTermsOutcome.Captured,captured.Outcome);
+        }
+        await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+        {
+            db.CreditEligibilityAssessments.Add(new CreditEligibilityAssessmentRow {Id=Guid.NewGuid(),CreditApplicationId=app,
+                Provider="fixture-credit-grade",Status="Valid",ExternalSubGrade="A1",FullDepositEquivalentRial=2_000_000_000m,
+                LoanRatio=0.55m,MaximumEligibleLoanRial=1_100_000_000m,IdempotencyKey=$"credit-grade:{app:D}:v1",
+                ExternalReference="fixture-grade",AttemptCount=1,CreatedAtUtc=now.AddMinutes(-30),UpdatedAtUtc=now.AddMinutes(-30)});
+            await db.SaveChangesAsync();
+            var rev=Guid.NewGuid();
+            var fields=new Dictionary<string,CustomerIntakeSummary.Field>{["trackingCode"]=new("1234567890123",1),["owner"]=new("Private owner",1),
+              ["tenant"]=new("Private tenant",1),["start"]=new("1405/06/27",1),["end"]=new("1406/06/27",1),
+              ["depositRial"]=new("1000000000",1),["rentRial"]=new("30000000",1)};
+            var cipher=CustomerIntakeSummary.Encrypt(app,applicant,rev,fields,new byte[32]);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+              INSERT INTO public.customer_intake_summaries(application_id,user_id,revision,ciphertext,confirmed_at)
+              VALUES({app},{applicant},{rev},{cipher},{now})
+              """);
+        }
+
+        using var enabled=host.WithWebHostBuilder(b=>{
+            b.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
+            b.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled","true");
+            b.UseSetting("BankManualReview:GrantAdministrationEnabled","true");
+            b.UseSetting("BankManualReview:Enabled","true");
+            b.UseSetting("ExternalAdapters:BankApproval:Mode","ManualReview");
+            b.UseSetting("ExternalAdapters:Fund:Mode","Unavailable");
+            b.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject)));
+        });
+        HttpClient Client(string subject){var c=enabled.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject);return c;}
+        using var a=Client(adminSubject);using var m=Client(managerSubject);using var customer=Client(applicantSubject);
+        using var wrong=Client(managerSubject);wrong.DefaultRequestHeaders.Add("X-Test-Phone","09120001122");wrong.DefaultRequestHeaders.Add("X-Test-Phone-Verified","true");
+        using var anon=enabled.CreateClient();
+        var nom=$"/api/v1/admin/banks/{bank:D}/manager-nominations/{nomination:D}";
+        var grant=nom+"/manual-review-grant";
+        var queue=$"/api/v1/partners/banks/{bank:D}/manual-review";
+        var summary=$"/api/v1/customer/contract-intake/{app:D}/bank-summary";
+        var confirm=$"/api/v1/customer/contract-intake/{app:D}/bank-confirm";
+        Assert.Equal(HttpStatusCode.Created,(await a.PutAsJsonAsync(nom,new {userId=manager})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(queue)).StatusCode);
+        var before=await customer.GetFromJsonAsync<JsonElement>(summary);
+        Assert.False(before.GetProperty("canSend").GetBoolean());
+        var revision=before.GetProperty("revision").GetString()!;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await customer.PostAsJsonAsync(confirm,new{revision,confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await m.PutAsync(grant,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await a.PutAsync(grant,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await a.PutAsync(grant,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await wrong.GetAsync(queue)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anon.GetAsync(queue)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync($"/api/v1/partners/banks/{foreign:D}/manual-review")).StatusCode);
+        var after=await customer.GetFromJsonAsync<JsonElement>(summary);
+        Assert.True(after.GetProperty("canSend").GetBoolean());
+        Assert.Equal(revision,after.GetProperty("revision").GetString());
+        var sent=await customer.PostAsJsonAsync(confirm,new{revision,confirm=true});
+        Assert.Equal(HttpStatusCode.OK,sent.StatusCode);
+        var sentBody=await sent.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("BankApprovalPending",sentBody.GetProperty("status").GetString());
+        Assert.Equal("BankApprovalIndeterminate",sentBody.GetProperty("outcome").GetString());
+        var list=await m.GetAsync(queue);
+        Assert.Equal(HttpStatusCode.OK,list.StatusCode);Assert.True(list.Headers.CacheControl!.NoStore);
+        var raw=await list.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(applicant.ToString("D"),raw);Assert.DoesNotContain(applicantSubject,raw);Assert.DoesNotContain("Private tenant",raw);
+        var item=Assert.Single(JsonDocument.Parse(raw).RootElement.GetProperty("items").EnumerateArray().ToList());
+        Assert.Equal(revision,item.GetProperty("revision").GetString());
+        var approval=item.GetProperty("approvalId").GetGuid();var decide=queue+$"/{approval:D}/decision";
+        object Decision(string rev,string amount,string reference)=>new{revision=rev,decision="Approved",approvedLoanRial=amount,decisionReference=reference};
+        Assert.Equal(HttpStatusCode.Conflict,(await m.PutAsJsonAsync(decide,Decision(new string('f',64),"900000000","official-fixture"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await m.PutAsJsonAsync(decide,Decision(revision,"1100000001","official-fixture"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await wrong.PutAsJsonAsync(decide,Decision(revision,"900000000","official-fixture"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await m.PutAsJsonAsync(decide,Decision(revision,"900000000","official-fixture"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await m.PutAsJsonAsync(decide,Decision(revision,"900000000","official-fixture"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await m.PutAsJsonAsync(decide,Decision(revision,"800000000","official-fixture"))).StatusCode);
+        await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+        {
+            Assert.False(await db.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==app));
+            Assert.False(await db.FrozenPrincipals.AnyAsync(x=>x.ContractId==contract));
+            Assert.Equal("Indeterminate",(await db.BankApprovals.SingleAsync(x=>x.Id==approval)).Status);
+            Assert.Equal(CreditApplicationStatus.BankApprovalPending,(await db.CreditApplications.SingleAsync(x=>x.Id==app)).Status);
+        }
+        // Separate authoritative reconciliation consumes the recorded decision,
+        // but the unavailable fund adapter cannot confirm any freeze or funding.
+        await using(var services=enabled.Services.CreateAsyncScope())
+        {
+            var funding=services.ServiceProvider.GetRequiredService<IBankFundingService>();
+            var result=await funding.ProcessAsync(app,applicant,now.AddMinutes(2));
+            Assert.Equal(ProcessBankFundingOutcome.FundingIndeterminate,result.Outcome);
+        }
+        await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+        {
+            Assert.Equal(900_000_000m,(await db.FundingAllocations.SingleAsync(x=>x.CreditApplicationId==app)).BankApprovedLoanRial);
+            Assert.False(await db.FrozenPrincipals.AnyAsync(x=>x.ContractId==contract));
+            Assert.NotEqual(CreditApplicationStatus.ApprovedFunded,(await db.CreditApplications.SingleAsync(x=>x.Id==app)).Status);
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==approval&&x.Action=="bank_manual_decision_recorded"));
+        }
+        Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grant+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(queue)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await a.PutAsync(grant,null)).StatusCode);
+    }
+    private sealed class FixtureClaims(string admin,string manager):IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p)
+        {
+            if(p.Identity is ClaimsIdentity id)
+            {
+                if(p.FindFirstValue("sub")==admin&&!p.HasClaim(x=>x.Type=="realm_access"))
+                    id.AddClaim(new Claim("realm_access","""{"roles":["platform-admin"]}"""));
+                if(p.FindFirstValue("sub")==manager&&!p.HasClaim(x=>x.Type=="charkhoone_roles"))
+                {
+                    id.AddClaim(new Claim("charkhoone_roles","bank-staff"));
+                    if(!p.HasClaim(x=>x.Type=="phone_number_verified"))id.AddClaim(new Claim("phone_number_verified","true"));
+                    if(!p.HasClaim(x=>x.Type=="phone_number"))id.AddClaim(new Claim("phone_number","09123334456"));
+                }
+            }
+            return Task.FromResult(p);
+        }
+    }
+}
