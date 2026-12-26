@@ -109,3 +109,28 @@ test('initial staff proof uses the same configured SMS.ir OTP transport',()=>{
   assert.match(delivery,/transport\.SendAsync\(challenge\.Binding\.Mobile, issued\.Code, ct\)/);
   assert.match(transport,/IdentityMessaging:SmsIr:TemplateId/);
 });
+
+test('bank setup localizes only mobile and code with caret, paste, autofill and no submission', () => {
+  const base=new URL('../../deploy/keycloak/otp-spi/src/main/resources/theme-resources/',import.meta.url);
+  const localizer=readFileSync(new URL('resources/charkhoone-otp/bank-digits.js',base),'utf8');
+  const layout=readFileSync(new URL('templates/charkhoone-bank-layout.ftl',base),'utf8');
+  assert.match(layout, /<#if step gt 0><script defer src="\$\{url.resourcesPath\}\/charkhoone-otp\/bank-digits\.js\?v=1"><\/script><\/#if>/);
+  function field(value) {
+    const events={};
+    return {value,selectionStart:2,selectionEnd:3,events,addEventListener(k,v){events[k]=v;},setSelectionRange(s,e){this.selectionStart=s;this.selectionEnd=e;}};
+  }
+  const mobile=field('0912٩۸76543'), code=field('12٣۴56'), username=field('bank123'), password=field('password123');
+  const byId={'staff-mobile':mobile,'staff-code':code,'staff-username':username,'staff-password-new':password};
+  const windowEvents={};
+  vm.runInNewContext(localizer,{document:{getElementById(id){return byId[id];}},window:{addEventListener(k,v){windowEvents[k]=v;}}});
+  assert.equal(mobile.value,'۰۹۱۲۹۸۷۶۵۴۳');assert.equal(code.value,'۱۲۳۴۵۶');
+  assert.equal(mobile.selectionStart,2);assert.equal(mobile.selectionEnd,3);
+  assert.equal(username.value,'bank123');assert.equal(password.value,'password123');
+  mobile.value='09123456789';mobile.events.input({isComposing:false});assert.equal(mobile.value,'۰۹۱۲۳۴۵۶۷۸۹');
+  code.value='123456';code.events.change();assert.equal(code.value,'۱۲۳۴۵۶');
+  code.value='456789';code.events.input({isComposing:true});assert.equal(code.value,'456789');
+  code.events.compositionend();assert.equal(code.value,'۴۵۶۷۸۹');
+  code.value='654321';windowEvents.pageshow();assert.equal(code.value,'۶۵۴۳۲۱');
+  vm.runInNewContext(localizer,{document:{getElementById(){return null;}},window:{addEventListener(){}}});
+  assert.doesNotMatch(localizer,/fetch\(|requestSubmit\(|\.submit\(/);
+});
