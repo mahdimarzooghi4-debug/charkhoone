@@ -15,9 +15,12 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
  const bankToken='fixture.'+Buffer.from(JSON.stringify({given_name:'مدیر',family_name:'آزمایشی',preferred_username:'banktest'})).toString('base64url')+'.fixture';
  const id='11111111-1111-4111-8111-111111111111',foreign='22222222-2222-4222-8222-222222222222',reference='33333333-3333-4333-8333-333333333333';
- const api=httpsServer({key:readFileSync(key),cert:readFileSync(cert)},(req,res)=>{
+ const planWrites=[];
+ const api=httpsServer({key:readFileSync(key),cert:readFileSync(cert)},async(req,res)=>{
   const a=req.headers.authorization,p=req.url;let body=null;
   if(a==='Bearer '+bankToken){
+   if(p===`/api/v1/partners/banks/${id}/plan-authoring?page=1`)body={partnerId:id,bankName:'Owned Bank',page:1,hasMoreDrafts:false,hasMoreSources:false,canPublish:true,termMonths:12,drafts:[{id:reference,planId:reference,version:'v1',sourceVersionId:null,title:'Draft plan',interestTerms:'Exact terms',createdAtUtc:'2026-12-25T00:00:00Z',publishedAtUtc:null}],publishedPlans:[{id:foreign,title:'Published plan',interestTerms:'Original terms',version:'v1'}]};
+   if(p===`/api/v1/partners/banks/${id}/plan-authoring/draft/${reference}/publish`&&req.method==='POST'){let raw='';for await(const chunk of req)raw+=chunk;planWrites.push(JSON.parse(raw));res.writeHead(204);res.end();return;}
    if(p==='/api/v1/partners/banks/accessible')body=[{partnerId:id,bankId:'test-bank',bankName:'Owned Bank'}];
    if(p===`/api/v1/partners/banks/${id}/read-summary?page=1&pageSize=20`)body={partnerId:id,bankId:'test-bank',bankName:'Owned Bank',page:1,pageSize:20,hasMore:false,items:[{planId:foreign,version:'v1',title:'Bank plan',scope:'Public',status:'Published',interestTerms:'Terms',termMonths:12,applications:[]}]};
    if(p===`/api/v1/partners/banks/${id}/request-references?page=1&pageSize=20`)body={partnerId:id,bankId:'test-bank',bankName:'Owned Bank',page:1,pageSize:20,hasMore:false,items:[{applicationId:reference,planId:foreign,version:'v1',planTitle:'Bank plan',status:'BankApprovalPending',createdAtUtc:'2026-12-25T00:00:00Z'}]};
@@ -37,11 +40,24 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
  });
  api.listen(0,'127.0.0.1');await once(api,'listening');
  const probe=httpServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));const base='http://127.0.0.1:'+port;
- const env={...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),NODE_EXTRA_CA_CERTS:cert,CHARKHOONE_API_BASE_URL:'https://127.0.0.1:'+api.address().port,CHARKHOONE_BANK_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BANK_READ_WEB_ENABLED:'true',CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_AGREEMENTS_WEB_ENABLED:'true',CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED:'true',CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:'true',NEXT_TELEMETRY_DISABLED:'1'};
+ const env={...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),NODE_EXTRA_CA_CERTS:cert,CHARKHOONE_API_BASE_URL:'https://127.0.0.1:'+api.address().port,CHARKHOONE_BANK_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BANK_READ_WEB_ENABLED:'true',CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:'true',CHARKHOONE_BANK_PLAN_AUTHORING_ORIGIN:'https://bank.example.invalid',CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_AGREEMENTS_WEB_ENABLED:'true',CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED:'true',CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:'true',NEXT_TELEMETRY_DISABLED:'1'};
  const child=spawn(process.execPath,['.next/standalone/server.js'],{cwd:process.cwd(),env,stdio:['ignore','pipe','pipe']});let logs='';child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
  try{
   let ready=false;for(let i=0;i<60;i++){try{const r=await fetch(base+'/login',{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}assert(ready,logs.slice(-2000));
   const single=await fetch(base+'/partner/bank',{headers:{'x-forwarded-access-token':bankToken},redirect:'manual'});assert.equal(single.status,307);assert.equal(single.headers.get('location'),'/partner/bank/'+id+'/summary');
+  const authoring='/partner/bank/'+id+'/plan-authoring', bankHeaders={'x-forwarded-access-token':bankToken};
+  const authored=await fetch(base+authoring,{headers:bankHeaders});assert.equal(authored.status,200);const authorHtml=await authored.text();
+  for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','انتشار طرح','ایجاد طرح عمومی'])assert(authorHtml.includes(label),label);
+  assert(!authorHtml.includes(bankToken));assert(!authorHtml.includes('/brand/bank-mark.svg'));
+  assert.equal((await fetch(base+authoring,{headers:{authorization:'Bearer '+bankToken}})).status,404);
+  assert.equal((await fetch(base+'/partner/bank/'+foreign+'/plan-authoring',{headers:bankHeaders})).status,404);
+  const postFields={action:'publish',id:reference,expectedTitle:'Draft plan',expectedTerms:'Exact terms',confirm:'true'};
+  const rejected=await fetch(base+authoring+'/actions',{method:'POST',headers:{...bankHeaders,origin:'https://wrong.example.invalid'},body:new URLSearchParams(postFields),redirect:'manual'});assert.equal(rejected.status,403);
+  const extra=await fetch(base+authoring+'/actions',{method:'POST',headers:{...bankHeaders,origin:'https://bank.example.invalid'},body:new URLSearchParams({...postFields,rate:'1'}),redirect:'manual'});assert.equal(extra.status,400);
+  const unconfirmed=await fetch(base+authoring+'/actions',{method:'POST',headers:{...bankHeaders,origin:'https://bank.example.invalid'},body:new URLSearchParams({...postFields,confirm:'false'}),redirect:'manual'});assert.equal(unconfirmed.status,400);
+  assert.equal(planWrites.length,0);
+  const confirmed=await fetch(base+authoring+'/actions',{method:'POST',headers:{...bankHeaders,origin:'https://bank.example.invalid'},body:new URLSearchParams(postFields),redirect:'manual'});assert.equal(confirmed.status,303);assert(confirmed.headers.get('location').endsWith('?result=saved'));
+  assert.deepEqual(planWrites,[{expectedTitle:'Draft plan',expectedTerms:'Exact terms',confirm:true}]);
   const many=await fetch(base+'/partner/bank',{headers:{'x-forwarded-access-token':'bank.multi'},redirect:'manual'});assert.equal(many.status,404); // the central manager contract deliberately permits at most one bank
   const empty=await fetch(base+'/partner/bank',{headers:{'x-forwarded-access-token':'bank.none'},redirect:'manual'});assert.equal(empty.status,200);assert((await empty.text()).includes('در حال حاضر دسترسی فعال'));
   const spoofSelector=await fetch(base+'/partner/bank',{headers:{authorization:'Bearer bank.token'},redirect:'manual'});assert.equal(spoofSelector.status,404);
