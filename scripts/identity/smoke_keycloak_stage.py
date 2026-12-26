@@ -602,16 +602,16 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 # Real independently scoped partner password presentation, without
                 # assigning any role via the form or changing the default flow.
                 partner_clients = []
-                for key, label, role in [('bank','بانک','bank-staff'),
+                for partner_kind, label, role in [('bank','بانک','bank-staff'),
                         ('organization','سازمان','organization-staff'),
                         ('brokerage','کارگزاری','brokerage-staff-manager')]:
-                    pcid = 'charkhoone-' + key + '-web'
-                    pcb = base + '/fixture-' + key + '-callback'
+                    pcid = 'charkhoone-' + partner_kind + '-web'
+                    pcb = base + '/fixture-' + partner_kind + '-callback'
                     pcs = secrets.token_urlsafe(32)
                     assert call(f'{admin}/clients', token=token, body=dict(web, clientId=pcid,
                         secret=pcs, redirectUris=[pcb], fullScopeAllowed=False)).status == 201
                     cfg = decode(call(f'{admin}/clients?clientId={pcid}', token=token))[0]
-                    alias = 'fixture-' + key + '-password'
+                    alias = 'fixture-' + partner_kind + '-password'
                     assert call(flows, token=token, body=dict(alias=alias, providerId='basic-flow',
                         topLevel=True, builtIn=False, description='CI-only partner password')).status == 201
                     partner_flow_id = next(x['id'] for x in decode(call(flows, token=token)) if x['alias'] == alias)
@@ -625,7 +625,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert call(f"{admin}/clients/{cfg['id']}", method='PUT', token=token, body=cfg).status == 204
                     assert call(f"{admin}/clients/{cfg['id']}/scope-mappings/clients/{client_id}",
                         token=token, body=[roles[role]]).status == 204
-                    pname = 'fixture-' + key + '-manager'
+                    pname = 'fixture-' + partner_kind + '-manager'
                     psid, ppwd, _ = make_user(pname, [role])
                     verifier = secrets.token_urlsafe(55)
                     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
