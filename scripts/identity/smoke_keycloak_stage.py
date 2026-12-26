@@ -381,7 +381,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     CHARKHOONE_OTP_EVIDENCE_CLIENT=EVIDENCE_CLIENT,
                     CHARKHOONE_OTP_EVIDENCE_AUDIENCE=EVIDENCE_AUDIENCE,
                     CHARKHOONE_OTP_EVIDENCE_APP_CLIENT=API,
-                    CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS=MOBILE + ',charkhoone-partner-web-rehearsal,' + CUSTOMER_WEB)
+                    CHARKHOONE_OTP_EVIDENCE_ALLOWED_CLIENTS=MOBILE + ',charkhoone-bank-web,' + CUSTOMER_WEB)
     with (work / 'server.log').open('w+') as log:
         proc = subprocess.Popen([str(instance / 'bin/kc.sh'), 'start-dev',
                                  '--import-realm', '--http-port=0', '--http-host=127.0.0.1',
