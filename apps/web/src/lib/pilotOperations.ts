@@ -144,6 +144,7 @@ export type PlatformUser = {
   email: string | null;
   firstName: string | null;
   lastName: string | null;
+  profileName?: string | null;
   enabled: boolean;
   emailVerified: boolean;
   createdTimestamp: number | null;

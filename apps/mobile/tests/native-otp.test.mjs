@@ -69,3 +69,13 @@ test('native build is opted in and legal headers place back on left and brand on
  assert.ok(legal.indexOf('accessibilityLabel="بازگشت"') < legal.indexOf('<BrandLogo variant="header"'));
  assert.match(legal,/direction: "ltr"/);
 });
+
+test('native SMS input is behind the opaque six-box display even on autofill',()=>{
+ const form=readFileSync(new URL('../src/components/NativeOtpForm.tsx',import.meta.url),'utf8');
+ assert.ok(form.indexOf('<TextInput ref={codeInput}') < form.indexOf('<View pointerEvents="none"'));
+ assert.match(form,/codeRow: \{ position:"relative", zIndex:1, width:"100%", backgroundColor:colors.primary/);
+ assert.match(form,/codeInput: \{ position:"absolute", zIndex:0/);
+ assert.match(form,/autoComplete="sms-otp" textContentType="oneTimeCode" importantForAutofill="yes"/);
+ assert.match(form,/accessible=\{false\} accessibilityRole="none" style=\{styles.codeWrap\}/);
+ assert.match(form,/nativeAdvance\("verify", code\)/);
+});

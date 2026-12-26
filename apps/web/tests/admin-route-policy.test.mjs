@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { directoryUserName } from "../src/lib/adminDirectoryName.ts";
 import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
@@ -462,4 +463,40 @@ test("customer status and error displays do not echo internal diagnostics", asyn
   assert.doesNotMatch(login, /backend فقط|reverse proxy|Authorization: Bearer|مرز امنیتی|allowlist PilotOperations/);
   const errors = await Promise.all(["admin/cases/page.tsx","admin/cases/[id]/page.tsx","admin/payments/page.tsx","admin/users/page.tsx"].map(path => readFile(new URL("../src/app/"+path, import.meta.url), "utf8")));
   errors.forEach(source => assert.doesNotMatch(source, /کد:.*HTTP|pilot_web_unexpected_error|pilot_payment_web_unexpected_error/));
+});
+
+test("central directory shows genuine profile name only when issuer name is absent", () => {
+  assert.deepEqual(directoryUserName(null, null, "نام حساب من"), {text:"نام حساب من", fromProfile:true});
+  assert.deepEqual(directoryUserName("نام هویتی", null, "نام نمایشی دیگر"), {text:"نام هویتی", fromProfile:false});
+  assert.deepEqual(directoryUserName("نام", "خانوادگی", "نام دیگر"), {text:"نام خانوادگی", fromProfile:false});
+  assert.deepEqual(directoryUserName(" ", null, null), {text:"ثبت نشده", fromProfile:false});
+  assert.deepEqual(directoryUserName(null, null, undefined), {text:"ثبت نشده", fromProfile:false});
+});
+
+test("admin account identifiers display Persian digits without changing canonical transport", async () => {
+  const { adminUserDigits, adminUserAsciiDigits } = await import("../src/lib/adminUserDisplay.ts");
+  const canonical = "ab121212-1234-4321-8123-123456789012";
+  const display = "ab۱۲۱۲۱۲-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲";
+  assert.equal(adminUserDigits(canonical), display);
+  assert.equal(adminUserAsciiDigits(display), canonical);
+  assert.equal(adminUserDigits("شماره ٩١2"),"شماره ۹۱۲");
+  assert.equal(adminUserDigits(1250),"۱۲۵۰");
+  assert.equal(adminUserAsciiDigits("۰۹١٢۳۴۵۶۷۸۹"),"09123456789");
+  const { readFile } = await import("node:fs/promises");
+  const directory = await readFile(new URL("../src/app/admin/users/page.tsx", import.meta.url), "utf8");
+  const provisioning = await readFile(new URL("../src/app/admin/users/AccountProvisioning.tsx", import.meta.url), "utf8");
+  const mobile = await readFile(new URL("../src/app/admin/users/ProvisioningMobileField.tsx", import.meta.url), "utf8");
+  assert.match(directory, /adminUserDigits\(user.id\)/);
+  assert.match(directory, /encodeURIComponent\(user.id\)\}\/enabled/);
+  assert.match(directory, /adminUserDigits\(name.text\)/);
+  assert.match(directory, /profileName=\{staffRead \? null : user.profileName\}/);
+  assert.match(provisioning, /adminUserDigits\(requested\)/);
+  assert.match(provisioning, /name="id" value=\{requested\}/);
+  assert.match(provisioning, /value=\{item.id\}/);
+  assert.match(mobile, /value=\{adminUserDigits\(mobile\)\}/);
+  assert.match(mobile, /setMobile\(adminUserAsciiDigits/);
+  assert.match(mobile, /type="hidden" name="mobile" value=\{mobile\}/);
+  assert.match(directory, /با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی/);
+  assert.match(directory, /مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند/);
+  assert.doesNotMatch(provisioning + mobile, /name="(?:password|otp)"|type="password"/);
 });

@@ -44,3 +44,89 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   for(const [role,path] of [['bank',`/partner/bank/${foreign}/summary`],['broker',`/partner/brokerage/${foreign}`],['org',`/partner/organization/${foreign}/overview`]])assert.equal((await fetch(base+path,{headers:{'x-forwarded-access-token':`${role}.token`},redirect:'manual'})).status,404,path);
  }finally{child.kill();await new Promise(r=>api.close(r));rmSync(dir,{recursive:true,force:true});}
 });
+
+test("built admin users page presents Persian digits and private credential policy while provisioning transport stays canonical", async () => {
+ const id = "12345678-1234-4321-8123-123456789012";
+ const provisioningId = "23456789-2345-4345-8234-234567890123";
+ const partnerId = "34567890-3456-4345-8345-345678901234";
+ const posted = [];
+ const account = {
+  id, username: "manager123", firstName:null, lastName:null, profileName:"مدیر آزمایشی 12",
+  email:"manager123@example.invalid", enabled:false, emailVerified:false, createdTimestamp:Date.UTC(2026,11,25),
+  provisioningCategory:"bank-manager", provisioningId, enabledAction:"enable",
+ };
+ const registration = {
+  id:provisioningId,category:"bank-manager",partnerId,state:"created",subject:id,
+  mobileRegistered:true,mobileVerified:true,passwordConfirmed:true,activationState:"not_started",
+  activationAvailable:true,activationAuthorized:false,accountState:"disabled",
+ };
+ const api=httpServer(async(req,res)=>{
+  const a=req.headers.authorization,p=new URL(req.url,"http://local").pathname;let body=null,status=404;
+  if(a==="Bearer admin.fixture") {
+   if(p==="/api/v1/internal-staff/directories/panel-access")body={mode:"admin"};
+   if(p==="/api/v1/admin/users/directory")body={items:[account],page:2,pageSize:25,hasMore:true};
+   if(p==="/api/v1/admin/banks")body={items:[{id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001}],page:1,pageSize:25,hasMore:false};
+   if(p==="/api/v1/admin/users/provisioning")body={items:[{id:provisioningId,category:"bank-manager",state:"created",subject:id,activationState:"not_started",partnerName:"بانک آزمایشی 2",requestedAtUtc:"2026-12-25T00:00:00Z"}],page:1,hasMore:false};
+   if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="GET")body=registration;
+   if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="PUT"){
+    let raw="";for await(const chunk of req)raw+=chunk;posted.push(JSON.parse(raw));body=registration;
+   }
+  }
+  if(a==="Bearer staff.fixture") {
+   if(p==="/api/v1/internal-staff/directories/panel-access")body={mode:"staff",permissions:{canReadBanks:false,canReadOrganizations:false,canReadBrokerages:false},operations:{canReadCaseQueue:false,canReadPaymentQueue:false,canReadUserDirectory:true,canCreateUser:false,canReadCaseDetail:false}};
+   if(p==="/api/v1/internal-staff/operations/users")body={items:[account],page:1,pageSize:25,hasMore:false};
+  }
+  if(body!==null)status=200;
+  res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(body??{}));
+ });
+ api.listen(0,"127.0.0.1");await once(api,"listening");
+ const probe=httpServer();probe.listen(0,"127.0.0.1");await once(probe,"listening");const port=probe.address().port;await new Promise(r=>probe.close(r));
+ const base="http://127.0.0.1:"+port, origin="https://admin.example.invalid";
+ const env={...process.env,NODE_ENV:"production",HOSTNAME:"127.0.0.1",PORT:String(port),CHARKHOONE_API_BASE_URL:"http://127.0.0.1:"+api.address().port,
+  CHARKHOONE_ADMIN_PREVIEW_MODE:"false",CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true",CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED:"true",
+  CHARKHOONE_ADMIN_PARTNER_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"};
+ const child=spawn(process.execPath,[".next/standalone/server.js"],{cwd:process.cwd(),env,stdio:["ignore","pipe","pipe"]});let logs="";
+ child.stdout.on("data",d=>logs+=d);child.stderr.on("data",d=>logs+=d);
+ const headers={authorization:"Bearer admin.fixture"};
+ try{
+  let ready=false;for(let i=0;i<60;i++){try{const r=await fetch(base+"/admin/login",{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}assert(ready,logs.slice(-2000));
+  const response=await fetch(base+"/admin/users?category=bank-manager&page=2",{headers,redirect:"manual"});
+  assert.equal(response.status,200);const html=await response.text();
+  assert.match(html,/<strong>manager۱۲۳<\/strong>/);
+  assert.match(html,/<small dir="ltr">۱۲۳۴۵۶۷۸-۱۲۳۴-۴۳۲۱-۸۱۲۳-۱۲۳۴۵۶۷۸۹۰۱۲<\/small>/);
+  assert(html.includes("مدیر آزمایشی ۱۲"));assert(html.includes("نام ثبت‌شده در پروفایل"));
+  assert(html.includes("manager۱۲۳@example.invalid"));
+  assert(html.includes("بانک آزمایشی ۲"));assert(html.includes("۱۰۰۰۰۰۱"));
+  assert(html.includes("با نام کاربری و رمز عبور شخصی وارد می‌شوند، نه کد پیامکی"));
+  assert(html.includes("مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند"));
+  assert(html.includes(`value="${partnerId}"`));
+  assert(html.includes(`href="/admin/users?provisioningId=${provisioningId}"`));
+  assert(html.includes(`action="/admin/api/users/${id}/enabled"`));
+  assert(html.includes("صفحهٔ <!-- -->۲"));assert(html.includes('href="/admin/users?page=3"'));
+  assert(html.includes('placeholder="۰۹…"'));assert.match(html,/<input type="hidden" name="mobile" value=""/);
+  assert.doesNotMatch(html,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
+  assert(!html.includes("admin.fixture"));
+  const follow=await fetch(base+"/admin/users?provisioningId="+provisioningId,{headers});
+  assert.equal(follow.status,200);const followHtml=await follow.text();
+  assert(followHtml.includes("۲۳۴۵۶۷۸۹-۲۳۴۵-۴۳۴۵-۸۲۳۴-۲۳۴۵۶۷۸۹۰۱۲۳"));
+  assert(followHtml.includes("ثبت رمز شخصی توسط صاحب حساب تأیید شده است"));
+  assert(followHtml.includes(`name="id" value="${provisioningId}"`));
+  assert(followHtml.includes('name="action" value="activate"'));
+  assert.doesNotMatch(followHtml,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
+  const staff=await fetch(base+"/admin/users",{headers:{authorization:"Bearer staff.fixture"}});
+  assert.equal(staff.status,200);const staffHtml=await staff.text();
+  assert(!staffHtml.includes("مدیر آزمایشی ۱۲"));
+  assert(!staffHtml.includes('action="/admin/api/users/provisioning"'));
+  assert(!staffHtml.includes("تعریف حساب جدید"));
+  const form={id:provisioningId,category:"bank-manager",partnerId,username:"manager123",mobile:"۰۹۱۲۳۴۵۶۷۸۹",email:"",firstName:"",lastName:""};
+  const submitted=await fetch(base+"/admin/api/users/provisioning",{method:"POST",headers:{...headers,origin},body:new URLSearchParams(form),redirect:"manual"});
+  assert.equal(submitted.status,303);
+  assert.equal(submitted.headers.get("location"),origin+"/admin/users?provisioningId="+provisioningId);
+  assert.deepEqual(posted,[{category:"bank-manager",partnerId,username:"manager123",mobile:"09123456789",email:null,firstName:null,lastName:null}]);
+  for(const forbidden of ["password","otp"]){
+   const denied=await fetch(base+"/admin/api/users/provisioning",{method:"POST",headers:{...headers,origin},body:new URLSearchParams({...form,[forbidden]:"unwanted"}),redirect:"manual"});
+   assert.equal(denied.status,400);
+  }
+  assert.equal(posted.length,1);
+ }finally{child.kill();await new Promise(r=>api.close(r));}
+});

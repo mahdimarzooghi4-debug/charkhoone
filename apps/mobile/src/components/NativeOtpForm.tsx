@@ -75,16 +75,16 @@ export function NativeOtpForm({onBack}: {onBack?: () => void}) {
       keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" maxLength={11}
       value={toPersianContractText(mobile)} onChangeText={v => { setMobile(asciiDigits(v).slice(0, 11)); setError(""); }}
       placeholder="۰۹۱۲۳۴۵۶۷۸۹" placeholderTextColor={colors.muted} style={styles.input} />
-      : codeStep ? <Pressable accessibilityRole="none" style={styles.codeWrap} onPress={() => codeInput.current?.focus()}>
+      : codeStep ? <Pressable accessible={false} accessibilityRole="none" style={styles.codeWrap} onPress={() => codeInput.current?.focus()}>
+        <TextInput ref={codeInput} accessibilityLabel="کد تأیید شش رقمی" editable={!locked} keyboardType="number-pad"
+          autoComplete="sms-otp" textContentType="oneTimeCode" importantForAutofill="yes" maxLength={6}
+          value={code} onChangeText={v => { setCode(asciiDigits(v).replace(/[^0-9]/g, "").slice(0, 6)); setError(""); }}
+          caretHidden underlineColorAndroid="transparent" style={styles.codeInput} />
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.codeRow}>
           {Array.from({length:6}, (_, i) => <View key={i} style={[styles.digit, i === Math.min(code.length,5) && styles.digitActive]}>
             <Text style={styles.digitText}>{code[i] || " "}</Text>
           </View>)}
         </View>
-        <TextInput ref={codeInput} accessibilityLabel="کد تأیید شش رقمی" editable={!locked} keyboardType="number-pad"
-          autoComplete="sms-otp" textContentType="oneTimeCode" importantForAutofill="yes" maxLength={6}
-          value={code} onChangeText={v => { setCode(asciiDigits(v).replace(/[^0-9]/g, "").slice(0, 6)); setError(""); }}
-          caretHidden style={styles.codeInput} />
       </Pressable> : null}
     {status === "config-error" ? <Text accessibilityRole="alert" style={styles.info}>ورود در حال حاضر در دسترس نیست. اتصال اینترنت را بررسی و اپ را دوباره باز کنید.</Text> : null}
     {error || prompt?.message ? <Text accessibilityRole="alert" style={styles.info}>{error || prompt?.message}</Text> : null}
@@ -107,12 +107,12 @@ const styles = StyleSheet.create({
   title: { color: colors.page, fontFamily: fonts.bold, fontSize: 24, textAlign: "right", writingDirection: "rtl" },
   description: { color: colors.border, fontFamily: fonts.regular, fontSize: 14, lineHeight: 25, textAlign: "right", writingDirection: "rtl" },
   input: { width: "100%", minHeight: 54, borderRadius: radii.md, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, paddingHorizontal: 16, color: colors.text, fontFamily: fonts.medium, fontSize: 17, textAlign: "center", writingDirection: "ltr" },
-  codeWrap: { width: "100%", position:"relative", height:58 },
-  codeRow: { flexDirection:"row", direction:"ltr", gap:6, height:58 },
+  codeWrap: { width: "100%", position:"relative", height:58, overflow:"hidden" },
+  codeRow: { position:"relative", zIndex:1, width:"100%", backgroundColor:colors.primary, flexDirection:"row", direction:"ltr", gap:6, height:58 },
   digit: { flex:1, backgroundColor:colors.surface, borderRadius:10, borderWidth:1, borderColor:colors.border, alignItems:"center", justifyContent:"center" },
   digitActive: { borderWidth:2, borderColor:colors.accent },
   digitText: { fontFamily:fonts.bold, fontSize:25, color:colors.primary, writingDirection:"ltr" },
-  codeInput: { position:"absolute", top:0, left:0, right:0, bottom:0, color:"transparent", backgroundColor:"transparent", fontSize:20, writingDirection:"ltr", textAlign:"left" },
+  codeInput: { position:"absolute", zIndex:0, top:0, left:0, right:0, bottom:0, color:"transparent", backgroundColor:"transparent", fontSize:20, writingDirection:"ltr", textAlign:"left" },
   info: { color: colors.page, fontFamily: fonts.medium, fontSize: 13, lineHeight: 22, textAlign: "right", writingDirection: "rtl", width: "100%" },
   primary: { backgroundColor: colors.accent, minHeight: 52, borderRadius: radii.md },
   secondary: { backgroundColor: colors.surface, minHeight: 48 },

@@ -21,6 +21,9 @@ test("primary pages are independent and legal navigation retains the auth provid
   const root = source("../app/_layout.tsx");
   assert.doesNotMatch(root, /segments\[0\]\s*===\s*"legal"/);
   assert.match(root, /<MobileAuthProvider>/);
+  assert.match(root, /<Stack.Protected guard=\{access.account\}>/);
+  assert.match(root, /<Stack.Protected guard=\{access.legal\}>/);
+  assert.match(root, /<LiveNavigator \/>/);
   assert.match(root, /animation: "none", gestureEnabled: false/);
   const primary = source("../src/components/PrimaryNavigation.tsx");
   assert.match(primary, /router\.replace\(tab\.route\)/);

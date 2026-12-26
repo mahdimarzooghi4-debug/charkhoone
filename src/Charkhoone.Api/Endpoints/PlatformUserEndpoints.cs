@@ -6,6 +6,8 @@ using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -69,11 +71,11 @@ public static class PlatformUserEndpoints
         SearchAsync(search, page, pageSize, users, ct);
 
     private static Task<IResult> DirectoryAsync(string? search, int? page, int? pageSize, KeycloakAdminUsersClient users,
-        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, HttpContext http, CancellationToken ct)
+        ClaimsPrincipal principal, IUserIdentityLookup identity, EfCentralAccountProvisioning provisioning, CharkhooneDbContext db, HttpContext http, CancellationToken ct)
     {
         if (pageSize is > 25) return Task.FromResult<IResult>(Results.BadRequest());
         http.Response.Headers["Cache-Control"] = "no-store";
-        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning);
+        return SearchAsync(search, page, pageSize, users, ct, principal, identity, provisioning, db);
     }
 
     private static async Task<IResult> SearchAsync(
@@ -82,7 +84,8 @@ public static class PlatformUserEndpoints
         int? pageSize,
         KeycloakAdminUsersClient users,
         CancellationToken cancellationToken, ClaimsPrincipal? principal = null,
-        IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null)
+        IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null,
+        CharkhooneDbContext? db = null)
     {
         var term = search?.Trim();
         if (term?.Length > 120)
@@ -115,11 +118,25 @@ public static class PlatformUserEndpoints
             return IdentityUnavailable();
         }
 
-        if (result is not null && principal is not null && identity is not null && provisioning is not null)
+        if (result is not null && principal is not null && identity is not null && provisioning is not null && db is not null)
         {
             var subject = principal.FindFirstValue("sub");
             if (string.IsNullOrWhiteSpace(subject)) return Results.Unauthorized();
             var actor = await identity.FindInternalUserIdAsync(subject, cancellationToken);
+            // A customer's editable profile name is not the issuer's verified
+            // name. Read only the exact stored OIDC subjects in this page that
+            // have no name in the issuer; never join on username, email, or
+            // the local database primary key.
+            var subjects = result.Items
+                .Where(u => string.IsNullOrWhiteSpace(u.FirstName) && string.IsNullOrWhiteSpace(u.LastName)
+                    && Guid.TryParseExact(u.Id, "D", out var userId) && userId != Guid.Empty)
+                .Select(u => u.Id).Distinct(StringComparer.Ordinal).ToArray();
+            var profileNames = subjects.Length == 0
+                ? new Dictionary<string, string?>(StringComparer.Ordinal)
+                : await db.Users.AsNoTracking()
+                    .Where(u => subjects.Contains(u.OidcSubject) && u.PreferredName != null)
+                    .Select(u => new { u.OidcSubject, u.PreferredName })
+                    .ToDictionaryAsync(u => u.OidcSubject, u => u.PreferredName, StringComparer.Ordinal, cancellationToken);
             var items = new List<object>();
             foreach (var user in result.Items)
             {
@@ -128,7 +145,9 @@ public static class PlatformUserEndpoints
                 var record = valid ? await provisioning.FindForSubjectAsync(id, cancellationToken) : null;
                 var restricted = !user.Enabled && (record is not null ||
                     await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
-                items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName,
+                var profileName = valid && string.IsNullOrWhiteSpace(user.FirstName) && string.IsNullOrWhiteSpace(user.LastName)
+                    && profileNames.TryGetValue(user.Id, out var storedName) ? storedName : null;
+                items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName, profileName,
                     user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
                     provisioningCategory = record?.State == "created" ? record.Category : null,
                     provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,

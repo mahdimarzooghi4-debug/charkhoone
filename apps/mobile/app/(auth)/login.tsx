@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
 import { AppButton } from "@/components/AppButton";
 import { NativeOtpForm } from "@/components/NativeOtpForm";
 import { AuthScaffold } from "@/components/AuthScaffold";
@@ -8,14 +7,9 @@ import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { colors, fonts } from "@/theme";
 
 export default function LoginScreen() {
-  const router = useRouter();
   const { status, error, signIn, nativeOtpEnabled } = useMobileAuth();
   const [submitting, setSubmitting] = useState(false);
   const [nativePhone, setNativePhone] = useState(false);
-
-  useEffect(() => {
-    if (status === "authenticated") router.replace("/(tenant)/home");
-  }, [router, status]);
 
   const beginSignIn = async () => {
     setSubmitting(true);
