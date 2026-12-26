@@ -50,6 +50,8 @@ test("built admin users page presents Persian digits and private credential poli
  const provisioningId = "23456789-2345-4345-8234-234567890123";
  const partnerId = "34567890-3456-4345-8345-345678901234";
  const posted = [];
+ const nominationId="45678901-4567-4456-8456-456789012345", grantCalls=[]; let summaryGranted=false;
+ const grantPath=`/api/v1/admin/banks/${partnerId}/manager-nominations/${nominationId}/read-summary-grant`;
  const account = {
   id, username: "manager123", firstName:null, lastName:null, profileName:"مدیر آزمایشی 12",
   email:"manager123@example.invalid", enabled:false, emailVerified:false, createdTimestamp:Date.UTC(2026,11,25),
@@ -66,6 +68,11 @@ test("built admin users page presents Persian digits and private credential poli
    if(p==="/api/v1/internal-staff/directories/panel-access")body={mode:"admin"};
    if(p==="/api/v1/admin/users/directory")body={items:[account],page:2,pageSize:25,hasMore:true};
    if(p==="/api/v1/admin/banks")body={items:[{id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001}],page:1,pageSize:25,hasMore:false};
+   if(p===`/api/v1/admin/banks/${partnerId}`)body={id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001};
+   if(p===`/api/v1/admin/banks/${partnerId}/manager-nominations/current`)body={id:nominationId,partnerId,userId:id,nominatedAtUtc:"2026-12-25T00:00:00Z",cancelledAtUtc:null};
+   if(p===`/api/v1/admin/banks/${partnerId}/staff-nominations`)body={items:[],page:1,pageSize:25,hasMore:false};
+   if(p===grantPath&&req.method==="GET"&&summaryGranted)body={nominationId,userId:id,bankId:"fixture-bank",capability:"summary",authorizedAtUtc:"2026-12-25T00:00:00Z",revokedAtUtc:null};
+   if(p===grantPath&&req.method==="PUT"){let raw="";for await(const chunk of req)raw+=chunk;grantCalls.push({path:p,body:raw});summaryGranted=true;res.writeHead(204);res.end();return;}
    if(p==="/api/v1/admin/users/provisioning")body={items:[{id:provisioningId,category:"bank-manager",state:"created",subject:id,activationState:"not_started",partnerName:"بانک آزمایشی 2",requestedAtUtc:"2026-12-25T00:00:00Z"}],page:1,hasMore:false};
    if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="GET")body=registration;
    if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="PUT"){
@@ -83,7 +90,7 @@ test("built admin users page presents Persian digits and private credential poli
  const probe=httpServer();probe.listen(0,"127.0.0.1");await once(probe,"listening");const port=probe.address().port;await new Promise(r=>probe.close(r));
  const base="http://127.0.0.1:"+port, origin="https://admin.example.invalid";
  const env={...process.env,NODE_ENV:"production",HOSTNAME:"127.0.0.1",PORT:String(port),CHARKHOONE_API_BASE_URL:"http://127.0.0.1:"+api.address().port,
-  CHARKHOONE_ADMIN_PREVIEW_MODE:"false",CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true",CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED:"true",
+  CHARKHOONE_ADMIN_PREVIEW_MODE:"false",CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true",CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED:"true",CHARKHOONE_ADMIN_PARTNER_PEOPLE_ENABLED:"true",CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED:"true",
   CHARKHOONE_ADMIN_PARTNER_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"};
  const child=spawn(process.execPath,[".next/standalone/server.js"],{cwd:process.cwd(),env,stdio:["ignore","pipe","pipe"]});let logs="";
  child.stdout.on("data",d=>logs+=d);child.stderr.on("data",d=>logs+=d);
@@ -114,6 +121,14 @@ test("built admin users page presents Persian digits and private credential poli
   assert(followHtml.includes(`name="id" value="${provisioningId}"`));
   assert(followHtml.includes('name="action" value="activate"'));
   assert.doesNotMatch(followHtml,/<input[^>]+(?:name="(?:password|otp)"|type="password")/);
+  const peoplePath="/admin/partners/people?kind=banks&partner="+partnerId;
+  const people=await fetch(base+peoplePath,{headers});assert.equal(people.status,200);
+  const peopleHtml=await people.text();assert(peopleHtml.includes('value="bank-summary-grant"'));assert(peopleHtml.includes("ثبت مجوز مشاهده"));
+  const grantForm={kind:"banks",partner:partnerId,nominationId,action:"bank-summary-grant",confirm:"true"};
+  const noConfirm=await fetch(base+"/admin/api/partners/people",{method:"POST",headers:{...headers,origin},body:new URLSearchParams({...grantForm,confirm:"false"}),redirect:"manual"});assert.equal(noConfirm.status,403);assert.equal(grantCalls.length,0);
+  const grantResult=await fetch(base+"/admin/api/partners/people",{method:"POST",headers:{...headers,origin},body:new URLSearchParams(grantForm),redirect:"manual"});assert.equal(grantResult.status,303);assert(grantResult.headers.get("location").includes("result=saved"));
+  assert.deepEqual(grantCalls,[{path:grantPath,body:""}]);
+  const grantReadback=await fetch(base+peoplePath,{headers});assert.equal(grantReadback.status,200);assert((await grantReadback.text()).includes('value="bank-summary-revoke"'));
   const staff=await fetch(base+"/admin/users",{headers:{authorization:"Bearer staff.fixture"}});
   assert.equal(staff.status,200);const staffHtml=await staff.text();
   assert(!staffHtml.includes("مدیر آزمایشی ۱۲"));

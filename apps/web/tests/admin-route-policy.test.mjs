@@ -502,3 +502,19 @@ test("admin account identifiers display Persian digits without changing canonica
   assert.match(directory, /مدیر سامانه رمز یا کد پیامکی شخص را تعیین، دریافت یا مشاهده نمی‌کند/);
   assert.doesNotMatch(provisioning + mobile, /name="(?:password|otp)"|type="password"/);
 });
+
+test("partner grant transport admits only the exact existing read, authorize, and revoke paths", async () => {
+  const { isPartnerGrantRoute } = await import("../src/lib/partnerGrantRoutePolicy.ts");
+  const id="11111111-1111-4111-8111-111111111111", nom="22222222-2222-4222-8222-222222222222";
+  const bank="/api/v1/admin/banks/"+id+"/manager-nominations/"+nom+"/";
+  const org="/api/v1/admin/organizations/"+id+"/manager-nominations/"+nom+"/";
+  const ok=(p,method,body)=>isPartnerGrantRoute(new URL(p,"https://api.example.invalid"),{method,body});
+  for(const p of [bank+"read-summary-grant",bank+"request-reference-grant",org+"organization-read-grant"]){
+    assert(ok(p,"GET"));assert(ok(p,"PUT"));assert(ok(p+"/revoke","POST"));
+    assert(!ok(p,"POST"));assert(!ok(p,"DELETE"));assert(!ok(p+"/revoke","GET"));
+    assert(!ok(p+"?other=1","GET"));assert(!ok(p+"#other","GET"));
+    assert(!ok(p,"PUT","{}"));
+  }
+  for(const p of [bank+"organization-read-grant",org+"read-summary-grant",bank+"finance",bank.replace(nom,"bad")+
+      "read-summary-grant",bank.replace(id,"00000000-0000-0000-0000-000000000000")+"read-summary-grant"])assert(!ok(p,"GET"));
+});
