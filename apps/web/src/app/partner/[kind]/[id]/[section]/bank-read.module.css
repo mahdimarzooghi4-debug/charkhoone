@@ -13,3 +13,55 @@
 .terms { position:relative; direction:rtl; font-size:12px; overflow-wrap:anywhere; text-align:right; }
 .terms summary { cursor:pointer; color:var(--ch-color-primary); font-weight:600; }
 .terms[open] span { display:block; padding:10px 0; }
+
+/* Scoped product presentation of the authenticated bank panel. */
+.productPanel { min-height:100svh; font-family:var(--ch-font-family); color:var(--ch-color-primary); }
+.productMain { gap:20px; padding:28px clamp(20px,3vw,40px); }
+.productHeader { padding-bottom:18px; }
+.productHeader h1 { font-size:28px; font-weight:800; letter-spacing:-.3px; }
+.breadcrumb { font-size:12px !important; color:#64817a !important; }
+.productSidebar { padding:30px 18px 22px; }
+.productBrand > img { width:160px; max-width:100%; height:auto; }
+.productIdentity { width:100%; gap:5px; padding:14px 0; border-top:1px solid #ffffff20; border-bottom:1px solid #ffffff18; }
+.productIdentity strong { font-size:15px; font-weight:700; }
+.productIdentity .managerName { font-size:13px; color:#fff; overflow-wrap:anywhere; }
+.metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.metricCard { background:#fff; border:1px solid var(--ch-color-border); border-radius:16px; padding:18px 20px; min-height:116px; display:flex; flex-direction:column; gap:7px; color:var(--ch-color-primary); }
+.metricTop { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; color:#55776e; }
+.metricCard strong { font-size:30px; font-weight:800; line-height:1.2; }
+.metricCard small { color:#6b827a; font-size:11px; }
+.metricPrimary { background:var(--ch-color-primary); color:#fff; border-color:transparent; }
+.metricPrimary .metricTop,.metricPrimary small { color:#d5e6e1; }
+.metricIcon { width:36px; height:36px; border-radius:10px; background:#edf4f0; display:grid; place-items:center; }
+.metricIcon img { width:19px; height:19px; filter:brightness(0) saturate(100%) invert(19%) sepia(24%) saturate(1184%) hue-rotate(117deg); }
+.metricPrimary .metricIcon { background:#ffffff18; }
+.metricPrimary .metricIcon img { filter:brightness(0) invert(1); }
+.surface { display:flex; flex-direction:column; gap:15px; background:#fff; border:1px solid var(--ch-color-border); border-radius:16px; padding:19px 22px; }
+.sectionHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.sectionHeading h2 { font-size:17px; font-weight:800; }
+.viewAll { flex:0 0 auto; font-size:12px; font-weight:700; color:var(--ch-color-primary); text-decoration:none; }
+.viewAll span,.leftArrow { color:var(--ch-color-accent); }
+.leftArrow { flex:0 0 18px; }
+.quickCard { min-height:78px; border-radius:14px; }
+.table th { background:#f3f6f5; color:#53716a; font-size:12px; font-weight:600; }
+.table td { color:#274d44; font-size:13px; }
+.table th,.table td { padding:12px 14px; }
+.table tbody tr:hover { background:#fbfcfb; }
+.statusChip { display:inline-flex; width:max-content; max-width:100%; padding:4px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+.approved { background:#e6f4eb; color:#246548; }
+.waiting { background:#fff0d9; color:#885114; }
+.review { background:#e5f1fc; color:#225b92; }
+.neutral { background:#ecf0ef; color:#586d65; }
+.reference summary { cursor:pointer; color:var(--ch-color-primary); font-weight:600; }
+.reference[open] > bdi { display:block; margin-top:8px; overflow-wrap:anywhere; }
+.emptyState { min-height:156px; display:grid; place-content:center; text-align:center; gap:12px; border:1px dashed #dce8e1; border-radius:14px; background:#f8faf9; color:#506e62; padding:22px; }
+.emptyState strong { font-size:14px; font-weight:600; }
+.emptyIcon { width:48px; height:48px; margin:auto; border-radius:50%; background:#e5efea; display:grid; place-items:center; }
+.emptyIcon img { width:23px; height:23px; filter:brightness(0) saturate(100%) invert(19%) sepia(24%) saturate(1184%) hue-rotate(117deg); }
+.settingsGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.infoRow { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid #e8eee9; padding:12px 0; font-size:13px; overflow-wrap:anywhere; }
+.infoRow span { color:#647d73; }
+.infoRow strong { text-align:left; font-size:13px; color:var(--ch-color-primary); }
+.primaryLink { align-self:flex-start; border-radius:9px; background:var(--ch-color-primary); color:#fff; padding:10px 20px; font-size:13px; font-weight:600; text-decoration:none; }
+@media(max-width:1040px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.settingsGrid{grid-template-columns:1fr;}}
+@media(max-width:560px){.productMain{padding:18px 16px;}.productHeader h1{font-size:23px;}.metrics{grid-template-columns:1fr;gap:12px;}.metricCard{min-height:100px;}.surface{padding:15px;}.sectionHeading{flex-wrap:wrap;}.table{min-width:580px;}}

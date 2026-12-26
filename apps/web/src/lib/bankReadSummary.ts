@@ -98,3 +98,21 @@ export async function requestBankReferences(context:BankReadContext,partnerId:st
   if(!id(partnerId)||!pageNum(page))return null;
   return parseBankRequestPage(await requestPayload(context,"/api/v1/partners/banks/"+partnerId+"/request-references?page="+page+"&pageSize=20",fetcher),partnerId,page);
 }
+
+// Presentation only: callers must first receive a successful bank-scoped response
+// for this same verified access token. Never use these display claims for access.
+export function bankManagerDisplayName(authorization:string|null):string|null {
+  const match=authorization?.match(/^Bearer [A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/i);
+  if(!match||match[1].length>32768)return null;
+  try{
+    const claims=JSON.parse(Buffer.from(match[1],"base64url").toString("utf8"));
+    if(!obj(claims))return null;
+    const clean=(v:unknown):string|null=>{
+      if(typeof v!=="string")return null;
+      const s=v.trim().replace(/\s+/g," ");
+      return s.length&&s.length<=120&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s)&&!/^\+?[0-9۰-۹٠-٩\s-]+$/u.test(s)?s:null;
+    };
+    const first=clean(claims.given_name),last=clean(claims.family_name);
+    return first&&last? first+" "+last:clean(claims.name)??clean(claims.preferred_username);
+  }catch{return null;}
+}
