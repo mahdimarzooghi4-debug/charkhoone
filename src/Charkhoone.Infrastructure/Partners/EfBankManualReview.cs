@@ -31,6 +31,13 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
 {
     public const string ProviderName = "manual-bank-review";
     public const string PendingReason = "manual_bank_review_pending";
+
+    // Deliberately not a configuration flag. A bank manager cannot safely
+    // correlate consented queue rows to external bank decisions until a
+    // reviewed, signed/consented genuine bank-facing reference contract is
+    // implemented. Domain candidates remain testable; operational admission,
+    // queue presentation and decision submission remain blocked.
+    public static bool OperationalDecisionsReady() => false;
     public static bool Enabled(IConfiguration configuration) =>
         configuration.GetValue<bool>("CentralPartnerDirectory:BanksEnabled") &&
         configuration.GetValue<bool>("CentralPartnerDirectory:ManagerNominationsEnabled") &&
@@ -242,7 +249,17 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         }
         else if(amountRial is not null)return ManualBankDecisionOutcome.Invalid;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        var applicationId=await db.BankApprovals.AsNoTracking().Where(x=>x.Id==approvalId).Select(x=>x.CreditApplicationId).SingleOrDefaultAsync(ct);
+        // Cheap scoped precheck before taking an application row lock. A
+        // foreign/unknown approval, invalid nomination or mismatched verified
+        // phone must never cause a lock on somebody else's application.
+        var preScope=await CurrentScope(partner,ct);
+        if(!Owns(preScope,user,subject,phone))return ManualBankDecisionOutcome.NotFound;
+        var applicationId=await (from a in db.CreditApplications.AsNoTracking()
+          join b in db.BankApprovals.AsNoTracking() on a.Id equals b.CreditApplicationId
+          where b.Id==approvalId && b.Provider==ProviderName && b.Status=="Indeterminate" &&
+            (a.Status==CreditApplicationStatus.BankApprovalPending||a.Status==CreditApplicationStatus.ExternalCheckIndeterminate) &&
+            db.BankLoanPlanVersions.Any(p=>p.PlanId==a.BankLoanPlanId&&p.Version==a.BankLoanPlanVersion&&p.BankId==preScope!.BankId)
+          select a.Id).SingleOrDefaultAsync(ct);
         if(applicationId==Guid.Empty)return ManualBankDecisionOutcome.NotFound;
         // Global order: application row, bank directory row. Compare consent and exact plan under lock.
         var locked=await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={applicationId} FOR UPDATE""").SingleOrDefaultAsync(ct);
@@ -299,6 +316,8 @@ public sealed class ManualBankApprovalAdapter(CharkhooneDbContext db, EfBankManu
     public string Provider=>EfBankManualReview.ProviderName;
     public async Task<BankApprovalResponse> CheckAsync(BankApprovalRequest request,CancellationToken cancellationToken=default)
     {
+        if(!EfBankManualReview.OperationalDecisionsReady())
+            return new(BankApprovalDecisionStatus.Indeterminate,Provider,ReasonCode:EfBankManualReview.PendingReason);
         await using var tx=await db.Database.BeginTransactionAsync(cancellationToken);
         var locked=await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={request.CreditApplicationId} FOR UPDATE""").SingleOrDefaultAsync(cancellationToken);
         if(locked==Guid.Empty)return new(BankApprovalDecisionStatus.Indeterminate,Provider,ReasonCode:EfBankManualReview.PendingReason);

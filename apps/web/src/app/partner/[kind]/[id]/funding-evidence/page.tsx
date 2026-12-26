@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import PersianDateField from "@/components/admin/PersianDateField";
-import { readFundingEvidence, validId, evidencePage } from "@/lib/bankFundingEvidence";
+import { readFundingEvidence, validId, evidencePage, safeEvidenceName, evidenceManagerName } from "@/lib/bankFundingEvidence";
+import { bankIdentityName, bankHumanName } from "@/lib/bankDisplay";
 import { bankReadContext } from "../../bankReadContext";
-import { bankManagerDisplayName } from "@/lib/bankReadSummary";
 import shell from "@/app/bank/panel.module.css";
 import styles from "../[section]/bank-read.module.css";
 import own from "./funding-evidence.module.css";
@@ -19,14 +19,14 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
  const q=await searchParams,tp=evidencePage(q.targetPage),hp=evidencePage(q.historyPage);
  const data=await readFundingEvidence(id,tp,hp);
  if(!data)notFound();
- const ctx=await bankReadContext(),manager=bankManagerDisplayName(ctx.authorization);
+ const ctx=await bankReadContext(),manager=bankHumanName(evidenceManagerName(ctx.authorization)),bankName=bankIdentityName(safeEvidenceName(data.bankName)??"بانک");
  const prefix="/partner/bank/"+id, base=prefix+"/funding-evidence";
  const recorded=q.result==="recorded"&&validId(q.retry)&&data.items.some(e=>e.id===q.retry);
  const retry=(q.result==="unconfirmed"||q.result==="invalid")&&validId(q.retry)?q.retry:null;
  return <main className={shell.page+" "+styles.productPanel} dir="rtl">
   <section className={shell.mainContent+" "+styles.productMain}>
    <header className={shell.header+" "+styles.productHeader}>
-    <div className={shell.userInfo}><div className={shell.userCopy}><strong>{manager??data.bankName}</strong><span>مدیر بانک</span></div></div>
+    <div className={shell.userInfo}><div className={shell.userCopy}><strong>{manager??bankName}</strong><span>مدیر بانک</span></div></div>
     <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / دریافت و پرداخت</p><h1>مستند تأمین سهم بانک</h1><p>ثبت رسید انتقال خارج از سامانه، در انتظار تطبیق مالی</p></div>
    </header>
    <Link href={prefix+"/receive-pay"} className={styles.primaryLink}>بازگشت به دریافت و پرداخت <span dir="ltr" aria-hidden="true">‹</span></Link>
@@ -67,8 +67,8 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
    <section className={styles.surface}><div className={own.integrationHeader}><h2 className={shell.sectionTitle}>اتصال سامانه بانک و صندوق</h2><span className={styles.statusChip+" "+styles.waiting}>تأیید نشده</span></div><p className={own.note}>اتصال عملیاتی پرداخت برای این بانک در این صفحه تأیید نشده است. برای راه‌اندازی، مشخصات رسمی API، هویت و مقصد صندوق، نحوه اعتبارسنجی پاسخ و تطبیق بانکی باید توسط مسئولان مجاز تأیید شود. این پنل هیچ پرداخت آزمایشی یا خودکار انجام نمی‌دهد.</p></section>
   </section>
   <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
-   <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{data.bankName}</strong>{manager&&<span className={styles.managerName}>{manager}</span>}<span>مدیر بانک</span></div></div>
-   <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link className={shell.navItem+(key==="receive-pay"?" "+shell.navActive:"")} href={prefix+"/"+key} key={key}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt=""/></Link>)}
+   <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankName}</strong>{manager&&<span className={styles.managerName}>{manager}</span>}<span>مدیر بانک</span></div></div>
+   <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link className={shell.navItem+(key==="receive-pay"?" "+shell.navActive:"")} href={prefix+"/"+key} key={key} data-bank-nav={key} aria-current={key==="receive-pay"?"page":undefined}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt=""/></Link>)}
     <a className={shell.navItem+" "+shell.logout} href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank"><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt=""/></a>
    </nav>
   </aside>

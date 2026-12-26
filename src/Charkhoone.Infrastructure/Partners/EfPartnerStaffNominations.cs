@@ -88,8 +88,8 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
             var limit = size + 1;
             rows = await db.Database.SqlQuery<ScopedStaffRow>(kind switch
             {
-                CentralPartnerKind.Bank => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND (p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> 'partner-staff' OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner})) THEN NULL ELSE u."PreferredName" END AS "DisplayName", n."NominatedAtUtc" FROM central_bank_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
-                CentralPartnerKind.Organization => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND (p."State" <> 'created' OR p."ActivationState" <> 'activated' OR p."Category" <> 'partner-staff' OR COALESCE(p."BankId",p."OrganizationId",p."BrokerageId") IS DISTINCT FROM {partner})) THEN NULL ELSE u."PreferredName" END AS "DisplayName", n."NominatedAtUtc" FROM central_organization_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
+                CentralPartnerKind.Bank => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND p."State" = 'created' AND p."ActivationState" = 'activated' AND p."Category" = 'partner-staff' AND p."BankId" = {partner} AND p."OrganizationId" IS NULL AND p."BrokerageId" IS NULL) AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x WHERE x."Subject"::text = u."OidcSubject" AND (x."State" <> 'created' OR x."ActivationState" <> 'activated' OR x."Category" <> 'partner-staff' OR COALESCE(x."BankId",x."OrganizationId",x."BrokerageId") IS DISTINCT FROM {partner})) THEN u."PreferredName" ELSE NULL END AS "DisplayName", n."NominatedAtUtc" FROM central_bank_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
+                CentralPartnerKind.Organization => $"""SELECT n."Id", CASE WHEN EXISTS (SELECT 1 FROM central_account_provisioning p WHERE p."Subject"::text = u."OidcSubject" AND p."State" = 'created' AND p."ActivationState" = 'activated' AND p."Category" = 'partner-staff' AND p."OrganizationId" = {partner} AND p."BankId" IS NULL AND p."BrokerageId" IS NULL) AND NOT EXISTS (SELECT 1 FROM central_account_provisioning x WHERE x."Subject"::text = u."OidcSubject" AND (x."State" <> 'created' OR x."ActivationState" <> 'activated' OR x."Category" <> 'partner-staff' OR COALESCE(x."BankId",x."OrganizationId",x."BrokerageId") IS DISTINCT FROM {partner})) THEN u."PreferredName" ELSE NULL END AS "DisplayName", n."NominatedAtUtc" FROM central_organization_staff_nominations n INNER JOIN users u ON n."UserId" = u."Id" WHERE n."PartnerId" = {partner} AND n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}""",
                 _ => throw new ArgumentOutOfRangeException(nameof(kind))
             }).ToListAsync(ct);
             foreach (var row in rows) row.DisplayName = SafeDisplayName(row.DisplayName);
@@ -104,9 +104,17 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
         var clean = value?.Trim();
         if (string.IsNullOrEmpty(clean) || clean.Length > 120 ||
             !System.Text.RegularExpressions.Regex.IsMatch(clean, @"^\p{L}[\p{L}\p{M} .‌'-]{1,119}$") ||
-            Guid.TryParse(clean, out _)) return null;
+            Guid.TryParse(clean, out _) || System.Text.RegularExpressions.Regex.IsMatch(clean, @"\b(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{64})\b")) return null;
         return clean;
     }
+
+    private Task<bool> HasPositiveStaffScopeAsync(CentralPartnerKind kind, Guid partner, Guid target, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>(kind switch
+        {
+            CentralPartnerKind.Bank => $"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning p JOIN users u ON p."Subject"::text = u."OidcSubject" WHERE u."Id" = {target} AND p."Category" = 'partner-staff' AND p."State" = 'created' AND p."ActivationState" = 'activated' AND p."BankId" = {partner} AND p."OrganizationId" IS NULL AND p."BrokerageId" IS NULL) AS "Value" """,
+            CentralPartnerKind.Organization => $"""SELECT EXISTS (SELECT 1 FROM central_account_provisioning p JOIN users u ON p."Subject"::text = u."OidcSubject" WHERE u."Id" = {target} AND p."Category" = 'partner-staff' AND p."State" = 'created' AND p."ActivationState" = 'activated' AND p."OrganizationId" = {partner} AND p."BankId" IS NULL AND p."BrokerageId" IS NULL) AS "Value" """,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        }).SingleAsync(ct);
 
     public async Task<StaffNominationResult> NominateAsync(CentralPartnerKind kind, Guid partner, Guid id, Guid target,
         Guid actor, DateTimeOffset now, CancellationToken ct, StaffDelegationActor? delegated = null)
@@ -117,6 +125,11 @@ public sealed class EfPartnerStaffNominations(CharkhooneDbContext db)
         if (delegated is not null && (delegated.UserId != actor ||
             !await EfPartnerStaffDelegations.AllowsAsync(db, kind, partner, delegated, StaffCapability.Nominate, ct)))
             return new(StaffNominationOutcome.NotFound);
+        // Unlike central-admin legacy nomination, delegated nomination needs
+        // affirmative prepared, activated and exact partner-staff scope.
+        // Current schema cannot produce that category: deny without a write.
+        if (delegated is not null && !await HasPositiveStaffScopeAsync(kind, partner, target, ct))
+            return new(StaffNominationOutcome.Conflict);
         var prior = await FindAsync(kind, id, ct);
         if (prior is not null)
             return prior.PartnerId == partner && prior.UserId == target && prior.CancelledAtUtc is null

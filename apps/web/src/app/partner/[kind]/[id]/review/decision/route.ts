@@ -1,8 +1,8 @@
 import {bankReadContext} from "../../../bankReadContext";
-import {normalizeRial,reviewId,reviewRequest} from "@/lib/bankManualReview";
+import {normalizeRial,reviewId,reviewRequest,manualReviewUiReady} from "@/lib/bankManualReview";
 export async function POST(request:Request,{params}:{params:Promise<{kind:string;id:string}>}){
  const {kind,id}=await params;
- if(kind!=="bank"||!reviewId(id)||process.env.CHARKHOONE_BANK_WEB_INGRESS_ENABLED!=="true"||process.env.CHARKHOONE_BANK_MANUAL_REVIEW_WEB_ENABLED!=="true")return new Response(null,{status:404});
+ if(!manualReviewUiReady()||kind!=="bank"||!reviewId(id)||process.env.CHARKHOONE_BANK_WEB_INGRESS_ENABLED!=="true"||process.env.CHARKHOONE_BANK_MANUAL_REVIEW_WEB_ENABLED!=="true")return new Response(null,{status:404});
  const origin=process.env.CHARKHOONE_BANK_MANUAL_REVIEW_ORIGIN;
  if(!origin||!/^https:\/\/[^/]+$/.test(origin)||request.headers.get("origin")!==origin)return new Response(null,{status:403});
  if(!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))return new Response(null,{status:415});
@@ -16,5 +16,8 @@ export async function POST(request:Request,{params}:{params:Promise<{kind:string
  const amount=decision==="Approved"?normalizeRial(form.get("approvedLoanRial")??""):null;
  if((decision==="Approved"&&!amount)||(decision==="Declined"&&form.has("approvedLoanRial")))return new Response(null,{status:400});
  const response=await reviewRequest(await bankReadContext(),id,"/"+approval+"/decision","PUT",{revision,decision,approvedLoanRial:amount,decisionReference:reference});
- return new Response(null,{status:303,headers:{location:"/partner/bank/"+id+"/review?result="+(response?.ok?"recorded":"failed"),"cache-control":"no-store"}});
+ if(!response?.ok)return new Response(null,{status:409,headers:{"cache-control":"no-store"}});
+ // Neutral redirect; successful decision state is rendered only from the
+ // immutable API readback, never from a client-controlled query parameter.
+ return new Response(null,{status:303,headers:{location:"/partner/bank/"+id+"/review","cache-control":"no-store"}});
 }

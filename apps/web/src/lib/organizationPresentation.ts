@@ -1,6 +1,6 @@
 /** Presentation only. Never change canonical identifiers, URL parameters, or API values. */
 export function faDisplay(value:string):string {
-  return value.replace(/[0-9]/g, digit=>"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(/[٠-٩]/g,digit=>"۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0)-0x660]);
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,"").replace(/\b(?:[0-9a-f]{32}|[0-9a-f]{64})\b/gi,"").replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi,"").trim().replace(/[0-9]/g, digit=>"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(/[٠-٩]/g,digit=>"۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0)-0x660]) || "—";
 }
 export function planVersionDisplay(version:string):string {
   const clean=version.trim();
@@ -21,10 +21,15 @@ export function organizationManagerDisplayName(authorization:string|null):string
     const c=claims as Record<string,unknown>;
     const clean=(v:unknown):string|null=>{
       if(typeof v!=="string")return null;
-      const s=v.trim().replace(/\s+/gu," ");
-      return s.length&&s.length<=120&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069@]/u.test(s)&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)&&!/^\+?[0-9۰-۹٠-٩\s-]+$/u.test(s)?faDisplay(s):null;
+      const s=v.trim().replace(/ +/g," ").normalize("NFC");
+      return s.length&&s.length<=120&&!/\b(?:[a-f0-9]{32}|[a-f0-9]{64})\b/i.test(s)&&/^\p{L}[\p{L}\p{M} '’\u200c-]*$/u.test(s)?s:null;
     };
     const first=clean(c.given_name),last=clean(c.family_name);
     return first&&last?first+" "+last:clean(c.name);
   }catch{return null;}
+}
+
+export function organizationIdentityName(value:string):string{
+ if(/[@\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value)||/(?:[+۰-۹٠-٩0-9][\s-]*){10,}/u.test(value))return "سازمان";
+ const result=faDisplay(value);return result==="—"?"سازمان":result;
 }

@@ -1,4 +1,18 @@
 import type {BankReadContext} from "./bankReadSummary";
+// No runtime, URL or environment override. Unlock only after the actual
+// consent-bound bank-facing correlation contract is implemented and reviewed.
+export function manualReviewUiReady():boolean{return false;}
+export function reviewDisplay(value:string):string{return value.replace(/[0-9]/g,c=>"۰۱۲۳۴۵۶۷۸۹"[Number(c)]);}
+export function safeBankManagerName(authorization:string|null):string|null{
+ const match=authorization?.match(/^Bearer [A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/i);
+ if(!match||match[1].length>32768)return null;
+ try{
+  const c=JSON.parse(Buffer.from(match[1],"base64url").toString("utf8"));
+  const clean=(v:unknown)=>typeof v==="string"&&v.length<=120&&/^[\p{L}\p{M}‌' -]+$/u.test(v)&&v.trim().length>0?v.trim():null;
+  const first=clean(c?.given_name),last=clean(c?.family_name);
+  return first&&last?first+" "+last:null;
+ }catch{return null;}
+}
 export type ReviewItem={approvalId:string;applicationId:string;planTitle:string;grade:string;maximumEligibleLoanRial:string;revision:string;decisionRecorded:boolean;createdAtUtc:string};
 export type ReviewPage={page:number;pageSize:number;hasMore:boolean;items:ReviewItem[]};
 export const reviewId=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v)&&v!=="00000000-0000-0000-0000-000000000000";

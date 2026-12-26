@@ -41,8 +41,11 @@ public static class BankManualReviewEndpoints
         admin.MapPost("/revoke",(Guid partnerId,Guid nominationId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,EfBankManualReview review,IConfiguration cfg,TimeProvider clock,CancellationToken ct)=>
             MutateGrant(partnerId,nominationId,request,p,users,review,cfg,clock,true,ct));
         var bank=api.MapGroup("/partners/banks/{partnerId:guid}/manual-review").RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
-        bank.MapGet("",ReadQueue);
-        bank.MapPut("/{approvalId:guid}/decision",Decide);
+        // No operational decision surface before an approved, consent-bound
+        // human bank-facing correlation contract exists. Do not bind a body or
+        // expose candidate queue records in this release.
+        bank.MapGet("",Blocked);
+        bank.MapPut("/{approvalId:guid}/decision",Blocked);
         return api;
     }
 
@@ -68,10 +71,14 @@ public static class BankManualReviewEndpoints
         return result switch{NominationOutcome.Created or NominationOutcome.Existing=>Results.NoContent(),
           NominationOutcome.NotFound=>Results.NotFound(),_=>Results.Conflict()};
     }
+    private static IResult Blocked(HttpContext http){NoStore(http);return Results.NotFound();}
+
+    // Unmapped candidate handlers retained for review; domain methods are
+    // exercised in isolated integration tests, not reachable via HTTP.
     private static async Task<IResult> ReadQueue(Guid partnerId,int? page,int? pageSize,ClaimsPrincipal p,IUserIdentityLookup users,
       EfBankManualReview review,IConfiguration cfg,HttpContext http,CancellationToken ct)
     {
-        NoStore(http);if(!EfBankManualReview.Enabled(cfg))return Results.NotFound();
+        NoStore(http);if(!EfBankManualReview.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
         if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
         int number=page??1,size=pageSize??20;
         if(partnerId==Guid.Empty||number<1||number>10000||size<1||size>25)return Results.BadRequest();
@@ -81,7 +88,7 @@ public static class BankManualReviewEndpoints
     private static async Task<IResult> Decide(Guid partnerId,Guid approvalId,DecisionInput input,ClaimsPrincipal p,IUserIdentityLookup users,
       EfBankManualReview review,IConfiguration cfg,TimeProvider clock,HttpContext http,CancellationToken ct)
     {
-        NoStore(http);if(!EfBankManualReview.Enabled(cfg))return Results.NotFound();
+        NoStore(http);if(!EfBankManualReview.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
         if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
         if(partnerId==Guid.Empty||approvalId==Guid.Empty||input.Revision is null||input.Decision is null||input.DecisionReference is null)
             return Results.BadRequest();

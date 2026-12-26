@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
 
 import type { OwnBrokerage } from "@/lib/brokeragePortalData";
-import { brokerageDisplayText } from "@/lib/brokerageDisplay";
+import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { brokerageOperatorName } from "./portalApi";
 
 export type SidebarIconName="home"|"personnel"|"plans"|"cases"|"payments"|"settings"|"revenue"|"logout"|"manager"|"check";
@@ -25,7 +25,7 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
     <main className="brokerage-shell__main"><section className="brokerage-dashboard">{children}</section></main>
     <aside className="brokerage-sidebar" aria-label="ناوبری پنل کارگزاری">
       <div className="brokerage-sidebar__brand"><BrandLogo source="hub" className="brokerage-sidebar__logo"/>
-        <div className="brokerage-sidebar__identity"><strong>{partner?brokerageDisplayText(partner.name,"کارگزاری"):"کارگزاری چارخونه"}</strong>{managerName&&<span className="brokerage-manager-name">{managerName}</span>}<span>{partner?"مدیر کارگزاری":"پنل کارگزاری"}</span></div>
+        <div className="brokerage-sidebar__identity"><strong>{partner?brokerageIdentityText(partner.name,"کارگزاری"):"کارگزاری چارخونه"}</strong>{managerName&&<span className="brokerage-manager-name">{managerName}</span>}<span>{partner?"مدیر کارگزاری":"پنل کارگزاری"}</span></div>
       </div>
       <nav className="brokerage-sidebar__nav">{items.map(item=><Link key={item.label} href={item.href} className={`brokerage-sidebar__link${item.section===active?" brokerage-sidebar__link--active":""}`} aria-current={item.section===active?"page":undefined}><span>{item.label}</span><SidebarIcon name={item.icon}/></Link>)}</nav>
       {process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED==="true"&&<a href="/brokerage-auth/sign_out?rd=/" className="brokerage-sidebar__link brokerage-sidebar__logout"><span>خروج از حساب</span><SidebarIcon name="logout"/></a>}
@@ -33,7 +33,7 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
   </div>;
 }
 export function PortalHeading({title,description,identity}:{title:string;description:string;identity?:string}) {
-  return <header className="brokerage-dashboard__header">{identity&&<div className="brokerage-operator"><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><SidebarIcon name="manager"/></span><div className="brokerage-operator__copy"><strong>{brokerageDisplayText(identity,"کارگزاری")}</strong><span>مدیر کارگزاری</span></div></div>}<div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
+  return <header className="brokerage-dashboard__header">{identity&&<div className="brokerage-operator"><span className="brokerage-operator__avatar brokerage-operator__avatar--generic" aria-hidden="true"><SidebarIcon name="manager"/></span><div className="brokerage-operator__copy"><strong>{brokerageIdentityText(identity,"کارگزاری")}</strong><span>مدیر کارگزاری</span></div></div>}<div className="brokerage-dashboard__copy"><p className="brokerage-live-eyebrow">پنل کارگزاری / {title}</p><h1>{title}</h1><p>{description}</p></div></header>;
 }
 export function PortalPager({base,page,hasMore}:{base:string;page:number;hasMore:boolean}) {
   return <nav aria-label="صفحه‌بندی" className="brokerage-live-pager">

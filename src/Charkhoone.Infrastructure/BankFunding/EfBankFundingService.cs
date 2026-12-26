@@ -142,7 +142,7 @@ public sealed class EfBankFundingService(
             // Manual review cannot globally admit another bank or an intake that
             // lacks explicit customer consent. Lock order is application -> bank.
             var manual = selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
-            if (manual && allocation is null && (intake is null || manualReview is null ||
+            if (manual && allocation is null && (!EfBankManualReview.OperationalDecisionsReady() || intake is null || manualReview is null ||
                 !await manualReview.CanReceiveAsync(plan.BankId, cancellationToken)))
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -319,7 +319,7 @@ public sealed class EfBankFundingService(
         {
             // Revalidate the exact immutable decision under the application lock.
             // A revocation or changed consent cannot race a trusted manual result.
-            if (manualReview is null)
+            if (!EfBankManualReview.OperationalDecisionsReady() || manualReview is null)
                 return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState, ToView(application, contract, null, null));
             var current = await manualReview.CurrentResponseAsync(new BankApprovalRequest(
                 approvalId, applicationId, applicantUserId, plan.PlanId, plan.Version, plan.BankId,

@@ -4,7 +4,7 @@ import { isId, staffRequest } from "./staffApi";
 import styles from "./staff.module.css";
 import Link from "next/link";
 import { LeftArrow } from "../../BrokeragePortalFrame";
-import { brokerageDisplayText } from "@/lib/brokerageDisplay";
+import { brokerageHumanName, identifyBrokerageStaff } from "@/lib/brokerageDisplay";
 
 export const dynamic = "force-dynamic";
 const roles = { manager: "مدیر کارگزاری", viewer: "فقط مشاهده", operations: "عملیات" };
@@ -30,9 +30,12 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     if (typeof userId !== "string" || !isId(userId)) redirect(path + "?error=1");
     if (action !== "activate" && action !== "deactivate") redirect(path + "?error=1");
     if (action === "activate" && role !== "viewer" && role !== "operations") redirect(path + "?error=1");
+    const current=await staffRequest(id);
+    if(!current||!identifyBrokerageStaff(current,userId))redirect(path+"?error=1");
     const result = await staffRequest(id, action === "deactivate"
       ? { userId, active: false } : { userId, active: true, role: role as "viewer" | "operations" });
-    redirect(result ? path : path + "?error=1");
+    const confirmed=result?.length===1&&result[0].userId===userId&&result[0].isActive===(action==="activate")&&(action==="deactivate"||result[0].role===role);
+    redirect(confirmed ? path : path + "?error=1");
   }
 
   return <main className={styles.page} dir="rtl">
@@ -42,10 +45,10 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     {staff.length === 0 && <p role="status">هنوز کاربری معرفی نشده است.</p>}
     <ul className={styles.people}>{staff.map(user => <li key={user.userId} className={styles.person}>
       <div>
-        <strong>{brokerageDisplayText(user.name || "", "کاربر بدون نام نمایشی") }</strong>
+        <strong>{brokerageHumanName(user.name) ?? "کاربر بدون نام نمایشی"}</strong>
         <p>{user.role ? roles[user.role] : "آمادهٔ تعیین نقش"} <span className={user.isActive?styles.active:styles.inactive}>{user.isActive ? "فعال" : "غیرفعال"}</span></p>
       </div>
-      {user.role !== "manager" && <form action={update} className={styles.controls}>
+      {identifyBrokerageStaff(staff,user.userId) && <form action={update} className={styles.controls}>
         <input type="hidden" name="userId" value={user.userId} />
         <label>نقش <select name="role" defaultValue={user.role || "viewer"}>
           <option value="viewer">{roles.viewer}</option><option value="operations">{roles.operations}</option>
@@ -53,6 +56,7 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
         <button type="submit" name="action" value="activate">{user.isActive ? "ثبت نقش" : "فعال‌کردن کاربر"}</button>
         {user.isActive && <button type="submit" name="action" value="deactivate">غیرفعال‌کردن</button>}
       </form>}
+      {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر برای تشخیص مطمئن کافی نیست.</small>}
     </li>)}</ul>
   </main>;
 }

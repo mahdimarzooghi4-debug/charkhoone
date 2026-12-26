@@ -1,7 +1,7 @@
 import { PartnerAccessPending } from "../PartnerAccessPending";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { brokerageDisplayText } from "@/lib/brokerageDisplay";
+import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { brokeragePageNumber } from "@/lib/brokeragePortalData";
 import { listOwnBrokerages } from "./portalApi";
 import { BrokeragePortalFrame,PortalHeading,PortalPager,PortalEmpty,LeftArrow } from "./BrokeragePortalFrame";
@@ -18,7 +18,7 @@ export default async function MyBrokeragesPage({searchParams}:{searchParams:Prom
     <section className="brokerage-section">
       {result.items.length===0?<PortalEmpty title="در این صفحه کارگزاری فعالی وجود ندارد." icon="home"/>:
         <div className="brokerage-live-grid">{result.items.map(partner=><article key={partner.brokerageId} className="brokerage-live-card">
-          <strong>{brokerageDisplayText(partner.name,"کارگزاری")}</strong><span className="brokerage-badge brokerage-badge--success">مدیریت فعال</span>
+          <strong>{brokerageIdentityText(partner.name,"کارگزاری")}</strong><span className="brokerage-badge brokerage-badge--success">مدیریت فعال</span>
           <Link className="brokerage-live-action" href={`/partner/brokerage/${partner.brokerageId}`}>ورود به پنل <LeftArrow/></Link>
         </article>)}</div>}
       <PortalPager base="/partner/brokerage" page={page} hasMore={result.hasMore}/>

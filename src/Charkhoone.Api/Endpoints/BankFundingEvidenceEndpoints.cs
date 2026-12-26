@@ -336,7 +336,23 @@ internal static class BankFundingEvidenceEndpoints
             Amount = Money(amount), paid, input.Method, reason, receiptHash = digest
         })));
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (await LockBank(db, partnerId, ct) == Guid.Empty || await Scope(db, partnerId, manager, ct) is not { } scope)
+        // Precheck authorization without locking: never let an arbitrary signed
+        // bank-staff caller acquire locks on another bank's application.
+        if (await Scope(db, partnerId, manager, ct) is not { } preliminary)
+            return Results.NotFound();
+        // Global funding/manual decision order is application -> bank. Only lock
+        // the exact persisted matching allocation and freeze, within this bank.
+        var locked = await db.Database.SqlQuery<Guid>($"""
+            SELECT a."Id" AS "Value" FROM credit_applications a
+            JOIN funding_allocations f ON f."CreditApplicationId" = a."Id"
+            JOIN fund_principal_freezes z ON z."FundingAllocationId" = f."Id"
+            JOIN central_bank_directory b ON b."BankId" = f."BankId"
+            WHERE f."Id" = {input.AllocationId} AND z."Id" = {input.FreezeId}
+              AND b."Id" = {partnerId} AND f."BankId" = {preliminary.BankId}
+            FOR UPDATE OF a
+            """).SingleOrDefaultAsync(ct);
+        if (locked == Guid.Empty || await LockBank(db, partnerId, ct) == Guid.Empty ||
+            await Scope(db, partnerId, manager, ct) is not { } scope || scope.BankId != preliminary.BankId)
             return Results.NotFound();
 
         // A byte-identical retry remains readable after the actual external fund
@@ -347,22 +363,12 @@ internal static class BankFundingEvidenceEndpoints
                 JOIN fund_principal_freezes z ON z."Id" = e."BankFundingFreezeId" AND z."FundingAllocationId" = f."Id"
                 WHERE e."Id" = {input.Id} AND e."PaymentType" = 'bank-funding'
                     AND e."IssuerBankId" = {partnerId} AND e."ActorSubject" = {manager.Subject}
-                    AND f."BankId" = {scope.BankId} AND f."CreditApplicationId" = e."CaseId"
+                    AND f."BankId" = {scope.BankId} AND f."CreditApplicationId" = e."CaseId" AND e."CaseId" = {locked}
                     AND e."BankFundingAllocationId" = {input.AllocationId} AND e."BankFundingFreezeId" = {input.FreezeId}
                     AND e."PayloadHash" = {payloadHash}) AS "Value"
             """).SingleAsync(ct);
         if (same) return Results.Ok(new { input.Id, status = "PendingReconciliation" });
 
-        // Worker and funding service lock this same application before actual
-        // freeze state changes. Lock it before rechecking the exact evidence target.
-        var locked = await db.Database.SqlQuery<Guid>($"""
-            SELECT a."Id" AS "Value" FROM credit_applications a
-            JOIN funding_allocations f ON f."CreditApplicationId" = a."Id"
-            JOIN fund_principal_freezes z ON z."FundingAllocationId" = f."Id"
-            WHERE f."Id" = {input.AllocationId} AND z."Id" = {input.FreezeId} AND f."BankId" = {scope.BankId}
-            FOR UPDATE OF a
-            """).SingleOrDefaultAsync(ct);
-        if (locked == Guid.Empty) return Results.NotFound();
         // Another valid evidence for this allocation is conflicting, not a
         // second payment. Foreign identifiers are rejected before this check.
         var already = await db.Database.SqlQuery<bool>($"""

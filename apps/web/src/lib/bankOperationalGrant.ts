@@ -32,4 +32,8 @@ export async function mutateBankOperationalGrant(partner:string,nomination:strin
   catch(e) { if(!(e instanceof PilotApiError&&e.status===404)) throw e; }
   if(revoke ? !grant||grant.revokedAtUtc!==null : grant?.revokedAtUtc!=null) throw new Error("Invalid grant state");
   await pilotApiRequest<void>(grantPath+(revoke?"/revoke":""),{method:revoke?"POST":"PUT"});
+  const [freshBank,freshManager]=await Promise.all([readPartner("banks",partner),currentManager("banks",partner)]);
+  if(!sameId(freshBank.id,partner)||typeof freshBank.bankId!=="string"||freshBank.bankId!==bank.bankId||!sameId(freshManager.partnerId,partner)||!sameId(freshManager.id,nomination)||!sameId(freshManager.userId,manager.userId)||freshManager.cancelledAtUtc!==null)throw new Error("Unconfirmed current nomination");
+  const after=await readBankOperationalGrant(partner,nomination,freshManager.userId,freshBank.bankId,capability);
+  if((revoke&&after.revokedAtUtc===null)||(!revoke&&after.revokedAtUtc!==null))throw new Error("Unconfirmed grant state");
 }

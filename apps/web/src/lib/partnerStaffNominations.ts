@@ -75,7 +75,7 @@ function parseWorkspace(value:unknown,partnerId:string,requestedPage:number):Sco
   const items:ScopedStaffRow[]=[],seen=new Set<string>();
   for(const item of value.items){
     if(!record(item)||!isStaffNominationId(item.id)||!isDate(item.nominatedAtUtc)||seen.has(item.id.toLowerCase())||
-      (item.displayName!==null&&(typeof item.displayName!=="string"||item.displayName!==item.displayName.trim()||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(item.displayName))))return null;
+      (item.displayName!==null&&(typeof item.displayName!=="string"||item.displayName!==item.displayName.trim()||/\b(?:[a-f0-9]{32}|[a-f0-9]{64})\b/i.test(item.displayName)||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(item.displayName))))return null;
     seen.add(item.id.toLowerCase());items.push({id:item.id,displayName:item.displayName,nominatedAtUtc:item.nominatedAtUtc});
   }
   return {partnerId:value.partnerId,canList:value.canList,canNominate:value.canNominate,canCancel:value.canCancel,items,page:requestedPage,pageSize:25,hasMore:value.hasMore,nominationCandidatesAvailable:false};

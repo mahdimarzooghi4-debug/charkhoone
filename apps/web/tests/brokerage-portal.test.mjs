@@ -89,3 +89,14 @@ test("second visual pass provides distinct line icons and keeps the actual staff
  assert.match(home,/CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&<Link/);
  assert.doesNotMatch(home,/href=\{base\+"\/[^"]*(?:execute|settle|submit|create)/);
 });
+
+import {brokerageHumanName,brokerageNameFromVerifiedAuthorization,identifyBrokerageStaff} from "../src/lib/brokerageDisplay.ts";
+test("brokerage human name display rejects identifiers and ambiguous staff cannot be selected",()=>{
+ const token=claims=>"Bearer e30."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".sig";
+ assert.equal(brokerageNameFromVerifiedAuthorization(token({given_name:"مریم",family_name:"احمدی"})),"مریم احمدی");
+ for(const name of ["staff@example.test","مریم 09123456789","مریم 11111111-1111-4111-8111-111111111111","09123456789"]) {
+  assert.equal(brokerageHumanName(name),null);assert.equal(brokerageNameFromVerifiedAuthorization(token({name})),null);
+ }
+ const one={userId:"one",name:"مریم احمدی",role:"viewer"};const two={userId:"two",name:"مریم  احمدی",role:"operations"};
+ assert.equal(identifyBrokerageStaff([one],"one"),one);assert.equal(identifyBrokerageStaff([one,two],"one"),null);assert.equal(identifyBrokerageStaff([one,{...two,name:null}],"two"),null);assert.equal(identifyBrokerageStaff([{...one,role:"manager"}],"one"),null);
+});

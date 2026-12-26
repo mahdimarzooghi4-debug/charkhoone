@@ -1,3 +1,6 @@
+import { manualReviewUiReady } from "@/lib/bankManualReview";
+import { bankPlanGrantWebEnabled, readBankPlanGrant } from "@/lib/adminBankPlanAuthoring";
+import { planGrantLinkScope, planGrantDiscoveryLink } from "@/lib/bankOperationalGrantData";
 import { bankOperationalGrantEnabled, readBankOperationalGrant, type BankOperationalCapability, type BankOperationalGrant } from "@/lib/bankOperationalGrant";
 import { adminUserDigits } from "@/lib/adminUserDisplay";
 import Link from "next/link";
@@ -43,12 +46,18 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     {capability:"funding-evidence",title:"ثبت مستند پرداخت بانکی",description:"ثبت رسید و مرجع پرداخت خارج از پنل؛ بدون اجرای پرداخت یا تغییر مانده مالی."},
   ];
   const selectedManager=manager;
-  const operationalGrants = kind==="banks"&&selectedManager ? await Promise.all(operationalCapabilities.filter(item=>bankOperationalGrantEnabled(item.capability)).map(async item=>{
+  const operationalGrants = kind==="banks"&&selectedManager ? await Promise.all(operationalCapabilities.filter(item=>bankOperationalGrantEnabled(item.capability)&&(item.capability!=="manual-review"||manualReviewUiReady())).map(async item=>{
     let data:BankOperationalGrant|undefined,failed=false;
     if(!selectedPartner||!isUuid(selectedPartner.id)||selectedPartner.id.toLowerCase()!==partner.toLowerCase()||typeof selectedPartner.bankId!=="string"||!selectedPartner.bankId.trim()||!isUuid(selectedManager.partnerId)||selectedManager.partnerId.toLowerCase()!==partner.toLowerCase()||selectedManager.cancelledAtUtc!==null)failed=true;
     else try{data=await readBankOperationalGrant(partner,selectedManager.id,selectedManager.userId,selectedPartner.bankId,item.capability);}catch(e){failed=!missing(e);}
     return {...item,data,failed};
   })) : [];
+  const planGrantEnabled=bankPlanGrantWebEnabled();
+  let planGrant:Awaited<ReturnType<typeof readBankPlanGrant>>|undefined;
+  if(planGrantLinkScope(planGrantEnabled,kind,partner,selectedPartner,manager)){
+    try{planGrant=await readBankPlanGrant(partner);}catch{/* fail closed on stale or denied grant */}
+  }
+  const planGrantLink=planGrantDiscoveryLink(planGrantEnabled,kind,partner,selectedPartner,manager,planGrant);
   let orgGrant:{authorizedAtUtc:string;revokedAtUtc:string|null}|undefined;let orgGrantError=false;
   const orgGrantVisible=kind==="organizations"&&organizationGrantWebEnabled();
   if(orgGrantVisible&&manager){try{orgGrant=await organizationAdminGrant(partner,manager.id,manager.userId);}catch(e){orgGrantError=!missing(e);}}
@@ -123,6 +132,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       {bankGrantPanel("request-references",bankRequests,bankRequestsError,"مشاهده فهرست درخواست‌های ارسال‌شده به بانک")}
       <p>فهرست درخواست‌ها فقط شناسه، طرح، تاریخ و وضعیت ثبت‌شده را نشان می‌دهد. اطلاعات هویتی و مبلغ تأییدنشده نمایش داده نمی‌شود.</p>
     </section>:null}
+    {planGrantLink&&<section className="admin-users__create admin-product__operational-grants"><h2>مدیریت طرح‌های بانک</h2><p>اختیار مستقل ایجاد و انتشار طرح‌های عمومی، فقط برای مدیر فعلی این بانک.</p><Link className="admin-users__toggle" href={planGrantLink}>مدیریت اختیار طرح‌ها ←</Link></section>}
+    {kind==="banks"&&manager&&bankOperationalGrantEnabled("manual-review")&&!manualReviewUiReady()&&<section className="admin-users__create"><h2>بررسی دستی درخواست‌ها</h2><p>تا زمان تکمیل مرجع معتبر و قابل تطبیق پرونده، ثبت تصمیم بانک در پنل در دسترس نیست.</p></section>}
     {manager && operationalGrants.length ? <section className="admin-users__create admin-product__operational-grants">
       <h2>مجوزهای مستقل عملیاتی بانک</h2>
       <p>هر مجوز فقط برای بانک و مدیر معرفی‌شده فعلی ثبت می‌شود. هیچ مجوز دیگری به‌صورت خودکار فعال نمی‌شود.</p>

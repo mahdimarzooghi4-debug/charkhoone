@@ -393,6 +393,7 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         var actor = Guid.NewGuid();
         var manager = Guid.NewGuid();
         var staff = Guid.NewGuid();
+        var foreignStaff = Guid.NewGuid();
         var partner = Guid.NewGuid();
         var other = Guid.NewGuid();
         var nomination = Guid.NewGuid();
@@ -404,13 +405,24 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         db.Users.AddRange(
             new UserRow { Id = actor, OidcSubject = adminSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
             new UserRow { Id = manager, OidcSubject = managerSubject, CreatedAtUtc = DateTimeOffset.UtcNow },
-            new UserRow { Id = staff, OidcSubject = $"staff-{staff:D}", PreferredName = "مریم احمدی", CreatedAtUtc = DateTimeOffset.UtcNow });
+            new UserRow { Id = staff, OidcSubject = $"staff-{staff:D}", PreferredName = "مریم احمدی", CreatedAtUtc = DateTimeOffset.UtcNow },
+            new UserRow { Id = foreignStaff, OidcSubject = foreignStaff.ToString("D"), PreferredName = "نام خصوصی", CreatedAtUtc = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO central_bank_directory ("Id", "BankId", "Name") VALUES
                 ({partner}, {$"fixture-{partner:D}"}, 'Fixture bank'), ({other}, {$"fixture-{other:D}"}, 'Other bank');
             INSERT INTO central_organization_directory ("Id", "Name") VALUES ({partner}, 'Fixture organization');
+            """);
+
+        var foreignHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        var foreignMobile = "09" + Random.Shared.Next(100000000, 999999999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var now = DateTimeOffset.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO central_account_provisioning ("Id","Category","BankId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject",
+                "RequestedAtUtc","CompletedAtUtc","ActivationState","ActivationActorId","ActivationRequestedAtUtc","ActivationCompletedAtUtc")
+            VALUES ({Guid.NewGuid()},'bank-manager',{other},{actor},{foreignHash},{foreignHash},{foreignMobile},'created',{foreignStaff},
+                {now},{now},'activated',{actor},{now},{now})
             """);
 
         using var enabled = factory.WithWebHostBuilder(builder =>
@@ -459,7 +471,11 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(StaffPath("banks", other))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = manager })).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = staff })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await delegated.PutAsJsonAsync($"{bank}/{staffNomination:D}", new { userId = staff })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await delegated.PutAsJsonAsync($"{bank}/{Guid.NewGuid():D}", new { userId = foreignStaff })).StatusCode);
+        Assert.Empty((await delegated.GetFromJsonAsync<StaffPage>(bank))!.Items);
+        Assert.Equal(HttpStatusCode.NotFound, (await delegated.PutAsJsonAsync($"{StaffPath("banks", other)}/{staffNomination:D}", new { userId = staff })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PutAsJsonAsync($"/api/v1/admin/banks/{partner:D}/staff-nominations/{staffNomination:D}", new { userId = staff })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.PostAsync($"{bank}/{staffNomination:D}/cancel", null)).StatusCode);
         Assert.Equal(staff, Assert.Single((await delegated.GetFromJsonAsync<StaffPage>(bank))!.Items).UserId);
         using var workspace = System.Text.Json.JsonDocument.Parse(await delegated.GetStringAsync(bank + "/workspace"));
@@ -469,7 +485,7 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.False(scoped.GetProperty("canCancel").GetBoolean());
         Assert.False(scoped.GetProperty("nominationCandidatesAvailable").GetBoolean());
         var named = Assert.Single(scoped.GetProperty("items").EnumerateArray());
-        Assert.Equal("مریم احمدی", named.GetProperty("displayName").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, named.GetProperty("displayName").ValueKind);
         Assert.False(named.TryGetProperty("userId", out _));
         Assert.False(named.TryGetProperty("subject", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org + "/workspace")).StatusCode);
@@ -491,7 +507,8 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org)).StatusCode);
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffDelegation" && x.AggregateId == nomination && x.Action == "staff_delegation_authorized"));
         Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffDelegation" && x.AggregateId == nomination && x.Action == "staff_delegation_revoked"));
-        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == staffNomination && x.ActorId == $"user:{manager:D}"));
+        Assert.Equal(0, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == staffNomination && x.ActorId == $"user:{manager:D}"));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.AggregateType == "BankStaffNomination" && x.AggregateId == staffNomination && x.ActorId == $"user:{actor:D}"));
     }
 
     private sealed class DelegationFixtureRole(string subject) : IClaimsTransformation

@@ -13,3 +13,14 @@ export function parseOperationalGrant(value:unknown,nomination:string,user:strin
   if(!sameId(r.nominationId,nomination)||!sameId(r.userId,user)||r.bankId!==bankId||!validDate(r.authorizedAtUtc)||!(r.revokedAtUtc===null||validDate(r.revokedAtUtc))) return null;
   return {nominationId:nomination,userId:user,bankId,authorizedAtUtc:r.authorizedAtUtc,revokedAtUtc:r.revokedAtUtc as string|null};
 }
+
+type PlanGrantPartner={id:string;bankId?:string|null};
+type PlanGrantManager={id:string;partnerId:string;userId:string;cancelledAtUtc:string|null};
+export function planGrantLinkScope(enabled:boolean,kind:string,partner:string,bank:PlanGrantPartner|undefined,manager:PlanGrantManager|undefined):boolean {
+ return enabled&&kind==="banks"&&isUuid(partner)&&!!bank&&sameId(bank.id,partner)&&typeof bank.bankId==="string"&&!!bank.bankId.trim()&&
+   !!manager&&sameId(manager.partnerId,partner)&&isUuid(manager.id)&&isUuid(manager.userId)&&manager.cancelledAtUtc===null;
+}
+export function planGrantDiscoveryLink(enabled:boolean,kind:string,partner:string,bank:PlanGrantPartner|undefined,manager:PlanGrantManager|undefined,grant:{nominationId:string}|undefined):string|null {
+ return planGrantLinkScope(enabled,kind,partner,bank,manager)&&!!manager&&!!grant&&sameId(grant.nominationId,manager.id)
+  ? "/admin/partners/bank-plan-authoring?partner="+encodeURIComponent(partner):null;
+}
