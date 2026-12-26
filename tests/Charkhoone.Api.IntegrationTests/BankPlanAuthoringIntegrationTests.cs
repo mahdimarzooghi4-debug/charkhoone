@@ -16,15 +16,17 @@ namespace Charkhoone.Api.IntegrationTests;
 
 public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory factory) : IClassFixture<CharkhooneApiFactory>
 {
-    [Fact]
-    public async Task ExactActivatedManagerAndIndependentCapabilityPublishVersionWithoutSecondApproval()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExactActivatedManagerAndIndependentCapabilityPublishVersionWithoutSecondApproval(bool knownLender)
     {
         await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);
         var host=isolated.Factory;
         await host.MigrateAsync();
         var adminId=Guid.NewGuid();var managerId=Guid.NewGuid();var rolelessId=Guid.NewGuid();
         var partner=Guid.NewGuid();var foreign=Guid.NewGuid();var nomination=Guid.NewGuid();
-        var bankId=$"fixture-{partner:D}"; var foreignKey=bankId.ToUpperInvariant();
+        var bankId=knownLender?$"fixture-{partner:D}":$"central-directory:{partner:D}"; var foreignKey=bankId.ToUpperInvariant();
         var adminSubject=$"plan-admin-{adminId:D}";var managerSubject=managerId.ToString("D");var rolelessSubject=rolelessId.ToString("D");
         var now=DateTimeOffset.UtcNow;
         await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options);
@@ -47,7 +49,7 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             Version="v1",BankId=bank,Title=title,InterestTerms="Existing terms",Scope=BankLoanPlanScope.Public,
             Status=BankLoanPlanStatus.Published,TermMonths=12,CreatedAtUtc=now};
         var source=Published(bankId,"Existing bank plan");var foreignSource=Published(foreignKey,"Foreign plan");
-        db.BankLoanPlanVersions.AddRange(source,foreignSource);await db.SaveChangesAsync();
+        if(knownLender)db.BankLoanPlanVersions.Add(source);db.BankLoanPlanVersions.Add(foreignSource);await db.SaveChangesAsync();
         using var enabled=host.WithWebHostBuilder(builder=>{
             builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
             builder.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled","true");
@@ -85,12 +87,22 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
         using(var response=await manager.GetAsync(read)){
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
             var body=await response.Content.ReadAsStringAsync();Assert.Contains("Exact terms",body);Assert.DoesNotContain("Foreign plan",body);
+            using var json=JsonDocument.Parse(body);Assert.Equal(knownLender,json.RootElement.GetProperty("canPublish").GetBoolean());
         }
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(draft,new{title="Edited",interestTerms="New exact terms",expectedTitle="Stale",expectedTerms="Exact terms"})).StatusCode);
         var edit=new{title="Edited",interestTerms="New exact terms",expectedTitle="New",expectedTerms="Exact terms"};
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PutAsJsonAsync(draft,edit)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await manager.PostAsJsonAsync(publish,new{expectedTitle="Edited",expectedTerms="New exact terms",confirm=false})).StatusCode);
         var publishInput=new{expectedTitle="Edited",expectedTerms="New exact terms",confirm=true};
+        if(!knownLender)
+        {
+            Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
+            Assert.False(await db.BankLoanPlanVersions.AnyAsync(x=>x.Id==draftId));
+            Assert.Equal(0,await db.AuditEvents.CountAsync(x=>x.AggregateId==draftId&&x.Action=="bank_plan_published"));
+            Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read)).StatusCode);
+            return;
+        }
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(publish,publishInput)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(draft,edit)).StatusCode);
