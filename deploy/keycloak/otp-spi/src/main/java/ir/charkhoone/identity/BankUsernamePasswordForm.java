@@ -63,8 +63,11 @@ public final class BankUsernamePasswordForm extends UsernamePasswordForm {
 
     @Override protected Response challenge(AuthenticationFlowContext c, MultivaluedMap<String, String> fields) {
         if (!customPage(c)) return super.challenge(c, fields);
-        var form = c.form().setAttribute("bankSetupEnabled", setupAvailable(c));
-        if (!fields.isEmpty()) form.setFormData(fields);
+        var form = c.form().setAttribute("bankSetupEnabled", setupAvailable(c))
+                .setAttribute("bankUsername", fields.getFirst("username"))
+                .setAttribute("bankRemember", "on".equals(fields.getFirst("rememberMe")));
+        // createForm(customTemplate) does not supply Keycloak's usual LoginBean.
+        // Only these ordinary non-secret hint values are passed to our template.
         return form.createForm("charkhoone-bank-login.ftl");
     }
 

@@ -7,11 +7,11 @@
   </#if>
   <form method="post" action="${url.loginAction}" class="bank-form">
     <label for="username">نام کاربری</label>
-    <input id="username" name="username" type="text" autocomplete="username" value="${(login.username)!''}" required>
+    <input id="username" name="username" type="text" autocomplete="username" value="${bankUsername!''}" required>
     <label for="password">رمز عبور</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <#if realm.rememberMe?? && realm.rememberMe>
-      <label class="bank-checkbox"><input type="checkbox" name="rememberMe" <#if (login.rememberMe)??>checked</#if>> مرا به خاطر بسپار</label>
+      <label class="bank-checkbox"><input type="checkbox" name="rememberMe" <#if bankRemember?? && bankRemember>checked</#if>> مرا به خاطر بسپار</label>
     </#if>
     <button class="bank-primary" type="submit">ورود</button>
     <#if realm.resetPasswordAllowed?? && realm.resetPasswordAllowed>
