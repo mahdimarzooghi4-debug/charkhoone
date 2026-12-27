@@ -94,8 +94,9 @@ public sealed class EfPhoneNationalMatchService(
     public async Task<DateTimeOffset?> ReadVerifiedPairUntilAsync(Guid userId,string verifiedMobile,string nationalId,CancellationToken cancellationToken=default)
     {
         var mobile=NormalizeMobile(verifiedMobile);var key=GetHmacKey();var validFor=GetEvidenceValidity();
-        if(userId==Guid.Empty||mobile is null||!ValidNationalId(nationalId)||key is null||validFor is null)return null;
+        if(key is null)return null;
         try{
+            if(userId==Guid.Empty||mobile is null||!ValidNationalId(nationalId)||validFor is null)return null;
             var now=timeProvider.GetUtcNow();var cutoff=now-validFor.Value;
             var prefix="phone:"+Digest(key,mobile)+";national:"+Digest(key,nationalId)+";";
             var proof=await db.AuditEvents.AsNoTracking().Where(x=>x.AggregateType==AggregateType&&x.AggregateId==userId&&
