@@ -229,7 +229,6 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         managerClient.DefaultRequestHeaders.Add("X-Test-Subject", $"central-manager-fixture-{manager:D}");
         peerClient.DefaultRequestHeaders.Add("X-Test-Subject", $"central-manager-fixture-{peer:D}");
         string Roster(Guid id) => $"/api/v1/brokerages/{id:D}/staff";
-        const string pendingPath="/api/v1/brokerages/initial-activation/pending";
         string Revoke(Guid id, Guid user) => $"/api/v1/admin/brokerages/{id:D}/managers/{user:D}/revoke";
         string Suspend(Guid id) => $"/api/v1/admin/brokerages/{id:D}/suspend";
 
@@ -423,6 +422,7 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         string Prepare(Guid id) => $"{Register(id)}/initial-manager/{target:D}";
         string Authorize(Guid id) => $"{Prepare(id)}/authorize-activation";
         string Confirm(Guid id) => $"/api/v1/brokerages/{id:D}/initial-activation/confirm";
+        const string pendingPath="/api/v1/brokerages/initial-activation/pending";
         string Roster(Guid id) => $"/api/v1/brokerages/{id:D}/staff";
 
         foreach (var id in new[] { brokerage, cancelled })
