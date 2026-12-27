@@ -102,3 +102,10 @@ test("brokerage human name display rejects identifiers and ambiguous staff canno
  const one={userId:"one",name:"مریم احمدی",role:"viewer"};const two={userId:"two",name:"مریم  احمدی",role:"operations"};
  assert.equal(identifyBrokerageStaff([one],"one"),one);assert.equal(identifyBrokerageStaff([one,two],"one"),null);assert.equal(identifyBrokerageStaff([one,{...two,name:null}],"two"),null);assert.equal(identifyBrokerageStaff([{...one,role:"manager"}],"one"),null);
 });
+
+test("staff route uses the scoped overview and same partner frame",()=>{
+ const page=read("../src/app/partner/brokerage/[id]/staff/page.tsx");
+ assert.match(page,/Promise.all\(\[staffRequest\(id\), getBrokerageOverview\(id\)\]\)/);
+ assert.match(page,/<BrokeragePortalFrame partner=\{partner\} active="settings">/);
+ assert.match(page,/if \(!staff \|\| !partner\) notFound\(\)/);
+});

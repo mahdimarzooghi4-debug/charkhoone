@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { isId, staffRequest } from "./staffApi";
 import styles from "./staff.module.css";
 import Link from "next/link";
-import { LeftArrow } from "../../BrokeragePortalFrame";
+import { LeftArrow, BrokeragePortalFrame, PortalHeading } from "../../BrokeragePortalFrame";
+import { getBrokerageOverview } from "../../portalApi";
 import { brokerageHumanName, identifyBrokerageStaff } from "@/lib/brokerageDisplay";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +16,8 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
 }) {
   const { id } = await params;
   if (!isId(id)) notFound();
-  const staff = await staffRequest(id);
-  if (!staff) notFound();
+  const [staff, partner] = await Promise.all([staffRequest(id), getBrokerageOverview(id)]);
+  if (!staff || !partner) notFound();
   const path = `/partner/brokerage/${id}/staff`;
   const error = (await searchParams).error === "1";
 
@@ -38,8 +39,8 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     redirect(confirmed ? path : path + "?error=1");
   }
 
-  return <main className={styles.page} dir="rtl">
-    <header className={styles.header}><div><small>پنل کارگزاری / تنظیمات</small><h1>کارکنان کارگزاری</h1></div><Link href={`/partner/brokerage/${id}/settings`} className={styles.back}>تنظیمات <LeftArrow/></Link></header>
+  return <BrokeragePortalFrame partner={partner} active="settings">
+    <PortalHeading title="کارکنان کارگزاری" description="مدیریت کارکنان و اختیارات همین مجموعه"/><section className="brokerage-live-surface brokerage-section"><Link href={`/partner/brokerage/${id}/settings`} className={styles.back}>تنظیمات <LeftArrow/></Link>
     <p>کاربران معرفی‌شده و نقش‌ آن‌ها را در این بخش مدیریت کنید.</p>
     {error && <p role="alert">تغییر ثبت نشد. دسترسی و وضعیت تازهٔ کاربر را بررسی کنید.</p>}
     {staff.length === 0 && <p role="status">هنوز کاربری معرفی نشده است.</p>}
@@ -58,5 +59,5 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
       </form>}
       {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر مشخص نیست.</small>}
     </li>)}</ul>
-  </main>;
+  </section></BrokeragePortalFrame>;
 }

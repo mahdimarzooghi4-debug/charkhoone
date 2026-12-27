@@ -30,7 +30,19 @@ public static class BrokerageStaffEndpoints
         if (!config.GetValue<bool>("BrokerageStaff:Enabled")) return Results.NotFound();
         if (await ResolveManagerAsync(principal, users, ct) is not { } manager) return Results.Forbid();
         var list = await staff.ListAsync(brokerageId, manager, ct);
-        return list is null ? Missing() : Results.Ok(list);
+        if (list is null) return Missing();
+        // Only the current, successfully authorized manager may get a display fallback
+        // from their own signed identity claims; never label a different roster member.
+        var own = list.SingleOrDefault(row => row.UserId == manager && row.Role == "manager" && row.IsActive);
+        if (own is not null && string.IsNullOrWhiteSpace(own.Name))
+        {
+            var first = principal.FindFirstValue("given_name");
+            var last = principal.FindFirstValue("family_name");
+            var name = !string.IsNullOrWhiteSpace(first) && !string.IsNullOrWhiteSpace(last)
+                ? $"{first} {last}" : principal.FindFirstValue("name");
+            if (name is { Length: > 0 and <= 120 } && !name.Any(char.IsControl)) own.Name = name;
+        }
+        return Results.Ok(list);
     }
 
     private static async Task<IResult> UpdateAsync(Guid brokerageId, Guid userId, UpdateStaff request,
