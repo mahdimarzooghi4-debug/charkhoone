@@ -2,12 +2,12 @@ import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
 import type { PartnerKind } from "@/lib/adminPartnerDirectory";
 
-export const provisioningCategories = ["internal-staff","bank-manager","organization-manager","brokerage-manager","bank-staff","organization-staff"] as const;
+export const provisioningCategories = ["internal-staff","bank-manager","organization-manager","brokerage-manager","bank-staff","organization-staff","brokerage-staff"] as const;
 export type ProvisioningCategory = typeof provisioningCategories[number];
 export const provisioningLabels: Record<ProvisioningCategory,string> = {
   "internal-staff":"کارمند چارخونه","bank-manager":"مدیر بانک",
   "organization-manager":"مدیر سازمان","brokerage-manager":"مدیر کارگزاری",
-  "bank-staff":"کارمند بانک","organization-staff":"کارمند سازمان",
+  "bank-staff":"کارمند بانک","organization-staff":"کارمند سازمان","brokerage-staff":"کارمند کارگزاری",
 };
 export function isProvisioningCategory(value: unknown): value is ProvisioningCategory {
   return typeof value === "string" && provisioningCategories.some(category => category === value);
@@ -16,7 +16,7 @@ export function provisioningPartnerKind(category: ProvisioningCategory): Partner
   switch (category) {
     case "bank-manager": case "bank-staff": return "banks";
     case "organization-manager": case "organization-staff": return "organizations";
-    case "brokerage-manager": return "brokerages";
+    case "brokerage-manager": case "brokerage-staff": return "brokerages";
     default: return null;
   }
 }

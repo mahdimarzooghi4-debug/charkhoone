@@ -69,8 +69,14 @@ public sealed class StaffInitialPasswordAdmission
         var category=ExpectedPartnerCategory(flow.ClientId);
         if(EfCentralAccountProvisioning.IsScopedStaff(entry.Category))
         {
-            if(entry.Category=="bank-staff"?category!="bank-manager"||entry.BankId is null||entry.OrganizationId is not null||entry.BrokerageId is not null:
-                category!="organization-manager"||entry.OrganizationId is null||entry.BankId is not null||entry.BrokerageId is not null)return null;
+            var matches=entry.Category switch
+            {
+                "bank-staff"=>category=="bank-manager"&&entry.BankId is not null&&entry.OrganizationId is null&&entry.BrokerageId is null,
+                "organization-staff"=>category=="organization-manager"&&entry.OrganizationId is not null&&entry.BankId is null&&entry.BrokerageId is null,
+                "brokerage-staff"=>category=="brokerage-manager"&&entry.BrokerageId is not null&&entry.BankId is null&&entry.OrganizationId is null,
+                _=>false
+            };
+            if(!matches)return null;
         }
         else if(category is not null&&entry.Category!=category)return null;
         if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, flow.ClientId, flow.SessionId, ct))

@@ -71,4 +71,37 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),"bank-staff",same,manager,"09120000002","علی احمدی",delegated,delegated.VerifiedMobile)).Outcome);
         Assert.Null(await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true));
     }
+    [Fact]
+    public async Task BrokerageManagerPreparesOnlyOwnScopedEmployeeWithoutGrantingPanelAuthority()
+    {
+        var connection=Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
+            ??"Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
+        await using var isolated=new IsolatedQueueDatabase(connection);
+        await isolated.Factory.MigrateAsync();
+        await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        var now=DateTimeOffset.UtcNow;var admin=Guid.NewGuid();var manager=Guid.NewGuid();var subject=Guid.NewGuid();var own=Guid.NewGuid();var other=Guid.NewGuid();
+        db.Users.AddRange(new UserRow{Id=admin,OidcSubject=admin.ToString("D"),CreatedAtUtc=now},new UserRow{Id=manager,OidcSubject=subject.ToString("D"),CreatedAtUtc=now});await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({own},'Own broker',true),({other},'Other broker',true);
+            INSERT INTO brokerage_staff ("BrokerageId","UserId","Role","IsActive","UpdatedAtUtc") VALUES ({own},{manager},'manager',true,{now});
+            """);
+        var provisioning=new EfCentralAccountProvisioning(db);var managerRequest=Guid.NewGuid();
+        string Hash()=>Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        Assert.Equal("admitted",(await provisioning.AdmitAsync(managerRequest,"brokerage-manager",own,admin,Hash(),"fixture-manager","09120000000",now,default)).Outcome);
+        await provisioning.CompleteAsync(managerRequest,admin,"created",subject,now,default);
+        Assert.True(await provisioning.AdmitActivationAsync(managerRequest,subject,admin,now,default));
+        await provisioning.CompleteActivationAsync(managerRequest,admin,true,now,default);
+        var actor=new StaffDelegationActor(manager,subject.ToString("D"),"09120000000");
+        Task<(string Outcome,CentralAccountProvisioningEntry? Entry)> Admit(Guid id,Guid partner,string phone)=>provisioning.AdmitAsync(id,"brokerage-staff",partner,manager,Hash(),$"fixture-{id:N}","09120000001",now,default,"مریم احمدی",actor,phone);
+        Assert.Equal("missing",(await Admit(Guid.NewGuid(),other,"09120000000")).Outcome);
+        Assert.Equal("missing",(await Admit(Guid.NewGuid(),own,"09120000009")).Outcome);
+        var request=Guid.NewGuid();var result=await Admit(request,own,"09120000000");
+        Assert.Equal("admitted",result.Outcome);Assert.Equal(own,result.Entry!.BrokerageId);Assert.Equal("brokerage-staff",result.Entry.Category);Assert.Equal("مریم احمدی",result.Entry.StaffDisplayName);
+        var employeeSubject=Guid.NewGuid();await provisioning.CompleteAsync(request,manager,"created",employeeSubject,now,default);
+        Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(employeeSubject,"brokerage-manager",default));
+        Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
+        await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={own} AND "UserId"={manager}""");
+        Assert.Equal("missing",(await Admit(Guid.NewGuid(),own,"09120000000")).Outcome);
+    }
+
 }

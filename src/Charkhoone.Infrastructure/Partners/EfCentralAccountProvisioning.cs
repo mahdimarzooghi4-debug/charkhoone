@@ -52,7 +52,7 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
             LEFT JOIN central_bank_directory b ON b."Id" = p."BankId"
             LEFT JOIN central_organization_directory o ON o."Id" = p."OrganizationId"
             LEFT JOIN brokerage_partners r ON r."Id" = p."BrokerageId"
-            WHERE p."ActorId" = {actor} OR ({includePartnerStaff} AND p."Category" IN ('bank-staff','organization-staff'))
+            WHERE p."ActorId" = {actor} OR ({includePartnerStaff} AND p."Category" IN ('bank-staff','organization-staff','brokerage-staff'))
             ORDER BY p."RequestedAtUtc" DESC, p."Id" DESC
             LIMIT {size + 1} OFFSET {(page - 1) * size}
             """).ToListAsync(ct);
@@ -75,14 +75,14 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
             !await AllowsStaffProvisioningAsync(category, partner.Value, delegated, managerMobile, ct)))) return ("missing", null);
         Guid? bank = category is "bank-manager" or "bank-staff" ? partner : null;
         Guid? organization = category is "organization-manager" or "organization-staff" ? partner : null;
-        Guid? brokerage = category == "brokerage-manager" ? partner : null;
+        Guid? brokerage = category is "brokerage-manager" or "brokerage-staff" ? partner : null;
         // Exact registered entity, never a name match. FK constraints preserve scope.
         var exists = category switch
         {
             "internal-staff" => partner is null,
             "bank-manager" or "bank-staff" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_bank_directory WHERE "Id" = {bank}) AS "Value" """).SingleAsync(ct),
             "organization-manager" or "organization-staff" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_organization_directory WHERE "Id" = {organization}) AS "Value" """).SingleAsync(ct),
-            "brokerage-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM brokerage_partners WHERE "Id" = {brokerage}) AS "Value" """).SingleAsync(ct),
+            "brokerage-manager" or "brokerage-staff" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM brokerage_partners WHERE "Id" = {brokerage}) AS "Value" """).SingleAsync(ct),
             _ => false
         };
         if (!exists) return ("missing", null);
@@ -106,7 +106,7 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
         return (inserted == 1 ? "admitted" : "existing", row);
     }
 
-    public static bool IsScopedStaff(string category) => category is "bank-staff" or "organization-staff";
+    public static bool IsScopedStaff(string category) => category is "bank-staff" or "organization-staff" or "brokerage-staff";
 
     // Must run under the partner lock, in the same transaction as admission.
     internal async Task<bool> AllowsStaffProvisioningAsync(string category, Guid partner, StaffDelegationActor actor,
@@ -115,6 +115,22 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
         if (!IsScopedStaff(category) || string.IsNullOrEmpty(mobile) || mobile.Length != 11 || !mobile.StartsWith("09", StringComparison.Ordinal) ||
             !mobile.All(char.IsAsciiDigit) || !Guid.TryParseExact(actor.Subject, "D", out var subject) ||
             subject == Guid.Empty || actor.Subject != subject.ToString("D")) return false;
+        if (category == "brokerage-staff")
+        {
+            if (await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM brokerage_partners WHERE "Id"={partner} AND "IsActive" FOR UPDATE""").SingleOrDefaultAsync(ct)==Guid.Empty)
+                return false;
+            return await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM brokerage_staff s JOIN users u ON u."Id"=s."UserId"
+                    JOIN central_account_provisioning p ON p."Subject"::text=u."OidcSubject"
+                    WHERE s."BrokerageId"={partner} AND s."UserId"={actor.UserId} AND s."IsActive" AND s."Role"='manager'
+                    AND u."OidcSubject"={actor.Subject} AND p."Category"='brokerage-manager' AND p."BrokerageId"={partner}
+                    AND p."BankId" IS NULL AND p."OrganizationId" IS NULL AND p."ExpectedMobile"={mobile}
+                    AND p."State"='created' AND p."ActivationState"='activated'
+                    AND NOT EXISTS(SELECT 1 FROM central_account_provisioning q WHERE q."Subject"=p."Subject" AND
+                       (q."Category"<>'brokerage-manager' OR q."BrokerageId" IS DISTINCT FROM {partner} OR q."State"<>'created' OR q."ActivationState"<>'activated'))
+                ) AS "Value"
+                """).SingleAsync(ct);
+        }
         var kind = category == "bank-staff" ? CentralPartnerKind.Bank : CentralPartnerKind.Organization;
         FormattableString lockQuery = kind == CentralPartnerKind.Bank
             ? (FormattableString)$"""SELECT "Id" AS "Value" FROM central_bank_directory WHERE "Id"={partner} FOR UPDATE"""
@@ -166,7 +182,7 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
             $"""
             UPDATE central_account_provisioning p
             SET "ActivationState" = 'pending', "ActivationActorId" = {actor}, "ActivationRequestedAtUtc" = {now}
-            WHERE p."Id" = {id} AND (p."ActorId" = {actor} OR ({adminScopedStaff} AND p."Category" IN ('bank-staff','organization-staff'))) AND p."Subject" = {subject}
+            WHERE p."Id" = {id} AND (p."ActorId" = {actor} OR ({adminScopedStaff} AND p."Category" IN ('bank-staff','organization-staff','brokerage-staff'))) AND p."Subject" = {subject}
               AND p."State" = 'created' AND p."ActivationState" = 'not_started'
               AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
                 WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')

@@ -43,13 +43,13 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       </form>:null}
       {isUuid(record?.internalUserId) ? <p>اتصال حساب تأیید شد.</p>:null}
       <div className="admin-flow-actions"><Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
-      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":"تعیین مدیر مجموعه"}</Link>:null}
+      {record?.category!=="brokerage-staff" && record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":"تعیین مدیر مجموعه"}</Link>:null}
       {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/users/internal-staff?provisioningId=${requested}`}>تعیین سمت و دسترسی کارمند</Link>:null}
       <Link className="admin-flow-button admin-flow-button--secondary" href="/admin/users?view=requests">بازگشت به درخواست‌ها ‹</Link></div>
     </section>;
   }
   const raw = first(query.category);
-  const category = isProvisioningCategory(raw) && (scopedStaffProvisioningEnabled() || (raw!=="bank-staff"&&raw!=="organization-staff")) ? raw : "internal-staff";
+  const category = isProvisioningCategory(raw) && raw!=="brokerage-staff" && (scopedStaffProvisioningEnabled() || (raw!=="bank-staff"&&raw!=="organization-staff")) ? raw : "internal-staff";
   const kind = provisioningPartnerKind(category);
   const parsed = Number(first(query.partnerPage)??"1");
   const page = Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
@@ -59,7 +59,7 @@ export default async function AccountProvisioning({query}:{query:Query}) {
   return <section className="admin-users__create admin-users__provisioning admin-user-create-workspace">
     <h2>۱. نوع حساب</h2><p className="admin-user-history-subtitle">مالک و مستأجر خودشان ثبت‌نام می‌کنند.</p>
     <nav className="admin-user-category-cards" aria-label="نوع حساب">
-      {provisioningCategories.filter(key=>scopedStaffProvisioningEnabled()||(key!=="bank-staff"&&key!=="organization-staff")).map(key=><Link key={key} href={"/admin/users?category="+key} aria-current={key===category?"page":undefined}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{key==="internal-staff"?<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>:key==="bank-manager"?<><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></>:key==="organization-manager"?<><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/></>:<path d="M4 3v18h17M8 17v-6m5 6V7m5 10V4"/>}</svg><strong>{provisioningLabels[key]}</strong>{key===category?<span aria-hidden="true">✓</span>:null}</Link>)}
+      {provisioningCategories.filter(key=>key!=="brokerage-staff"&&(scopedStaffProvisioningEnabled()||(key!=="bank-staff"&&key!=="organization-staff"))).map(key=><Link key={key} href={"/admin/users?category="+key} aria-current={key===category?"page":undefined}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{key==="internal-staff"?<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>:key==="bank-manager"?<><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></>:key==="organization-manager"?<><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/></>:<path d="M4 3v18h17M8 17v-6m5 6V7m5 10V4"/>}</svg><strong>{provisioningLabels[key]}</strong>{key===category?<span aria-hidden="true">✓</span>:null}</Link>)}
     </nav>
     <h2 className="admin-user-form-title">۲. مشخصات حساب</h2>
     {kind && !partners ? <p role="alert">فهرست مجموعه‌ها در دسترس نیست؛ دوباره تلاش کنید. <Link href={url}>تلاش مجدد</Link></p> : kind && partners?.items.length===0 ? <p>هنوز مجموعه‌ای از این نوع ثبت نشده است. <Link href={"/admin/partners?kind="+kind}>ثبت مجموعه</Link></p> :

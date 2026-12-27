@@ -27,6 +27,7 @@ public static partial class CentralAccountProvisioningEndpoints
             CreateScopedAsync(CentralPartnerKind.Bank,partnerId,id,http,principal,users,registry,provider,config,time,ct));
         delegated.MapPut("/organizations/{partnerId:guid}/staff-provisioning/{id:guid}", (Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct) =>
             CreateScopedAsync(CentralPartnerKind.Organization,partnerId,id,http,principal,users,registry,provider,config,time,ct));
+        delegated.MapPut("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}", CreateBrokerageStaffAsync);
         return api;
     }
 
@@ -41,6 +42,11 @@ public static partial class CentralAccountProvisioningEndpoints
         config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled")&&config.GetValue<bool>("InternalStaffRegistry:IdentityBindingEnabled")&&
         (config["IdentityOtp:StaffInitialPasswordClients"]??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
             .Contains(kind==CentralPartnerKind.Bank?"charkhoone-bank-web":"charkhoone-organization-web",StringComparer.Ordinal);
+    private static bool BrokerageStaffPreparationEnabled(IConfiguration config) =>
+        PartnerStaffEnabled(config)&&config.GetValue<bool>("CentralAccountProvisioning:BrokerageStaffPreparationEnabled")&&
+        config.GetValue<bool>("CentralAccountProvisioning:ActivationEnabled")&&config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled")&&
+        config.GetValue<bool>("InternalStaffRegistry:IdentityBindingEnabled")&&config.GetValue<bool>("CentralBrokerageRegistry:Enabled")&&config.GetValue<bool>("BrokerageStaff:Enabled")&&
+        (config["IdentityOtp:StaffInitialPasswordClients"]??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Contains("charkhoone-brokerage-web",StringComparer.Ordinal);
     private static bool CanAdminRead(CentralAccountProvisioningEntry row,Guid actor,IConfiguration config)=>
         row.ActorId==actor||(PartnerStaffEnabled(config)&&EfCentralAccountProvisioning.IsScopedStaff(row.Category));
 
@@ -125,6 +131,7 @@ public static partial class CentralAccountProvisioningEndpoints
         var row = await registry.ReadAsync(id, ct);
         if (row is null || !CanAdminRead(row, actor, config)) return Results.NotFound();
         if (EfCentralAccountProvisioning.IsScopedStaff(row.Category) && !PartnerStaffEnabled(config)) return Results.NotFound();
+        if (row.Category=="brokerage-staff" && !BrokerageStaffPreparationEnabled(config)) return Results.NotFound();
         if (row.State != "created" || row.Subject is not { } subject ||
             string.Equals(principal.FindFirstValue("sub"), subject.ToString("D"), StringComparison.OrdinalIgnoreCase))
             return Results.Conflict();
@@ -180,7 +187,7 @@ public static partial class CentralAccountProvisioningEndpoints
         try { input = await http.ReadFromJsonAsync<Request>(ct); }
         catch (JsonException) { return Results.BadRequest(); }
         catch (BadHttpRequestException e) when (e.StatusCode == 400) { return Results.BadRequest(); }
-        if (input is null || input.Category is not ("internal-staff" or "bank-manager" or "organization-manager" or "brokerage-manager" or "bank-staff" or "organization-staff"))
+        if (input is null || input.Category is not ("internal-staff" or "bank-manager" or "organization-manager" or "brokerage-manager" or "bank-staff" or "organization-staff" or "brokerage-staff"))
             return Results.BadRequest();
         return await PrepareAsync(input,id,actor,registry,provider,config,time,ct);
     }
@@ -204,6 +211,24 @@ public static partial class CentralAccountProvisioningEndpoints
         return await PrepareAsync(input,id,actor,registry,provider,config,time,ct,new(actor,subject),mobile);
     }
 
+    private static async Task<IResult> CreateBrokerageStaffAsync(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)
+    {
+        if(!BrokerageStaffPreparationEnabled(config))return Results.NotFound();
+        if(!principal.HasClaim("charkhoone_roles","brokerage-staff-manager")||!string.Equals(principal.FindFirstValue("phone_number_verified"),"true",StringComparison.OrdinalIgnoreCase)||
+            principal.FindAll("phone_number").Count()!=1||principal.FindAll("sub").Count()!=1||principal.FindAll("phone_number_verified").Count()!=1||
+            principal.FindFirstValue("phone_number") is not {} mobile||!mobile.All(char.IsAsciiDigit)||
+            principal.FindFirstValue("sub") is not {} subject||await Actor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(id==Guid.Empty||partnerId==Guid.Empty||!http.Request.HasJsonContentType())return Results.BadRequest();
+        Request? input;
+        try{input=await http.Request.ReadFromJsonAsync<Request>(ct);}
+        catch(JsonException){return Results.BadRequest();}
+        catch(BadHttpRequestException e) when(e.StatusCode==400){return Results.BadRequest();}
+        if(input is null||input.Category!="brokerage-staff"||input.PartnerId!=partnerId)return Results.BadRequest();
+        http.Response.Headers["Cache-Control"]="no-store";
+        return await PrepareAsync(input,id,actor,registry,provider,config,time,ct,new(actor,subject),mobile);
+    }
+
     private static async Task<IResult> PrepareAsync(Request input,Guid id,Guid actor,EfCentralAccountProvisioning registry,
         KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct,StaffDelegationActor? delegated=null,string? managerMobile=null)
     {
@@ -211,12 +236,12 @@ public static partial class CentralAccountProvisioningEndpoints
         if (category == "internal-staff" ? input.PartnerId is not null : input.PartnerId is null || input.PartnerId == Guid.Empty)
             return Results.BadRequest();
         bool scopedStaff=EfCentralAccountProvisioning.IsScopedStaff(category);
-        if(scopedStaff&&!PartnerStaffReady(category=="bank-staff"?CentralPartnerKind.Bank:CentralPartnerKind.Organization,config))return Results.NotFound();
+        if(scopedStaff&&(category=="brokerage-staff"?!BrokerageStaffPreparationEnabled(config):!PartnerStaffReady(category=="bank-staff"?CentralPartnerKind.Bank:CentralPartnerKind.Organization,config)))return Results.NotFound();
         var requiredFlag = category switch
         {
             "bank-manager" or "bank-staff" => "CentralPartnerDirectory:BanksEnabled",
             "organization-manager" or "organization-staff" => "CentralPartnerDirectory:OrganizationsEnabled",
-            "brokerage-manager" => "CentralBrokerageRegistry:Enabled",
+            "brokerage-manager" or "brokerage-staff" => "CentralBrokerageRegistry:Enabled",
             _ => "InternalStaffRegistry:NominationsEnabled"
         };
         if (!config.GetValue<bool>(requiredFlag)) return Results.NotFound();
@@ -258,7 +283,7 @@ public static partial class CentralAccountProvisioningEndpoints
         return state=="created"?Results.Json(result,statusCode:201):state=="conflict"?Results.Conflict(result):Results.Json(result,statusCode:503);
     }
 
-    private static object ScopedReceipt(CentralAccountProvisioningEntry row)=>new{row.Id,partnerId=row.BankId??row.OrganizationId,row.State};
+    private static object ScopedReceipt(CentralAccountProvisioningEntry row)=>new{row.Id,partnerId=row.BankId??row.OrganizationId??row.BrokerageId,row.State};
     private static string? CanonicalMobile(string? value)
     {
         if (value is null || value.Length > 64) return null;
