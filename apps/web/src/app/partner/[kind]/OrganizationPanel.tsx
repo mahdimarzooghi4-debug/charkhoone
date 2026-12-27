@@ -1,6 +1,8 @@
 import Link from "next/link";
 import {randomUUID} from "node:crypto";
 import PersianDateField from "@/components/admin/PersianDateField";
+import {readConfirmedPayments} from "@/lib/confirmedPaymentTransport";
+import {ConfirmedPaymentHistory} from "@/components/partners/ConfirmedPaymentHistory";
 import {readOrganizationPaymentEvidence} from "@/lib/organizationPaymentEvidence";
 import { notFound, redirect } from "next/navigation";
 import { BrandLogo } from "@/components/marketing/BrandLogo";
@@ -64,7 +66,7 @@ export async function OrganizationSelector(){
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
  </OrganizationPortalFrame>;
 }
-export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,paymentResult,recordedId,requestId,memberId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string;memberId?:string}){
+export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,confirmedPage=1,paymentResult,recordedId,requestId,memberId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;confirmedPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string;memberId?:string}){
  if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section)||memberId!==undefined&&(section!=="cases"||!isStaffNominationId(memberId)))notFound();
  const context=await organizationContext();
  const r=await requestOrganizationOverview(context,id,section==="bank-plans"?page:1);if(!r)notFound();
@@ -81,11 +83,12 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  const casesUrl=(p:number)=>base+"/cases?"+new URLSearchParams({page:String(p),...(memberId?{memberId}:{})}).toString();
  const casesExport=base+"/cases/export"+(memberId?"?"+new URLSearchParams({memberId}).toString():"");
  const evidence=section==="payments"||section==="settings"?await readOrganizationPaymentEvidence(context,id,section==="payments"?page:1,section==="payments"?paymentBankPage:1):null;
+ const confirmed=section==="payments"||section==="settings"?await readConfirmedPayments(context,"organization",id,section==="settings"?1:confirmedPage):null;
  const paymentOrigin=process.env.CHARKHOONE_ORGANIZATION_PAYMENT_EVIDENCE_ORIGIN;
  let allowPaymentSubmit=false;
  try{const u=new URL(paymentOrigin??"");allowPaymentSubmit=!!evidence&&u.protocol==="https:"&&u.origin===paymentOrigin;}catch{/* Unavailable */}
  const evidenceDate=(value:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
- const paymentPageUrl=(p:number,bp:number)=>base+"/payments?"+new URLSearchParams({page:String(p),bankPage:String(bp),...(requestId?{requestId}:{})}).toString();
+ const paymentPageUrl=(p:number,bp:number,cp=confirmedPage)=>base+"/payments?"+new URLSearchParams({page:String(p),bankPage:String(bp),confirmedPage:String(cp),...(requestId?{requestId}:{})}).toString();
  const shortcuts=[
    ['bank-plans','طرح‌های بانکی','شرایط طرح‌های مجاز سازمان','plans'],
    ['personnel','پرسنل سازمان','معرفی و وضعیت پرسنل','personnel'],
@@ -164,11 +167,12 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
   </Surface>
  </>:
  section==="payments"?<>
-   <Header title="دریافت و پرداخت" subtitle="ثبت رسید و پیگیری بررسی مالی" name={name} managerName={managerName}/>
+   <Header title="دریافت و پرداخت" subtitle="سوابق تأییدشده و مستندات در انتظار بررسی مالی" name={name} managerName={managerName}/>
    {paymentResult==="recorded"&&evidence?.items.some(row=>row.id===recordedId)&&<p role="status" className={styles.rosterSuccess}>مستند پرداخت ثبت شد؛ در انتظار بررسی مالی.</p>}
    {paymentResult==="error"&&<p role="alert" className={styles.rosterError}>ثبت مستند تأیید نشد. اطلاعات رسید را بررسی و دوباره تلاش کنید.</p>}
+   <ConfirmedPaymentHistory data={confirmed} scope="organization" href={p=>paymentPageUrl(page,paymentBankPage,p)} exportHref={base+"/reports/organization-confirmed-payments"}/>
    <Surface title="ثبت مستند پرداخت سازمان">
-      <p className={styles.note}>پرداخت آنلاین و سوابق تأییدشده پرداخت هنوز در دسترس نیستند. می‌توانید رسید پرداخت انجام‌شده را برای بررسی مالی ثبت کنید؛ این رسید به معنی تأیید پرداخت یا تسویه پرونده نیست.</p>
+      <p className={styles.note}>می‌توانید رسید پرداخت انجام‌شده را برای بررسی مالی ثبت کنید؛ این رسید به معنی تأیید پرداخت یا تسویه پرونده نیست.</p>
       {!evidence||!allowPaymentSubmit?<EmptyState title="دسترسی ثبت پرداخت در حال حاضر فعال نیست." icon="payments"/>:
        <>
         <form action={base+"/payments/actions"} method="post" encType="multipart/form-data" className={styles.evidenceForm}>
@@ -187,7 +191,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
        </>}
    </Surface>
    <Surface title="مستندات پرداخت سازمان" action={evidence?<a className={styles.rosterSecondary} href={base+"/reports/organization-evidence"}>دریافت خروجی اکسل</a>:null}>
-    {!evidence?<EmptyState title="سوابق پرداخت‌ها هنوز در دسترس نیست." icon="payments"/>:!evidence.items.length?<EmptyState title="هنوز مستندی در این صفحه ثبت نشده است." icon="payments"/>:<div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>مبلغ (ریال)</th><th>بانک صادرکننده</th><th>شماره مرجع بانکی</th><th>تاریخ پرداخت</th><th>وضعیت</th></tr></thead><tbody>{evidence.items.map(row=><tr key={row.id}><td>{BigInt(row.amountRial).toLocaleString("fa-IR")}</td><td>{faDisplay(row.issuerName)}</td><td><bdi>{faDisplay(row.bankReference)}</bdi></td><td>{evidenceDate(row.paidAtUtc)}</td><td>در انتظار بررسی مالی</td></tr>)}</tbody></table></div>}
+    {!evidence?<EmptyState title="سوابق مستندات در انتظار بررسی در دسترس نیست." icon="payments"/>:!evidence.items.length?<EmptyState title="هنوز مستندی در این صفحه ثبت نشده است." icon="payments"/>:<div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>مبلغ (ریال)</th><th>بانک صادرکننده</th><th>شماره مرجع بانکی</th><th>تاریخ پرداخت</th><th>وضعیت</th></tr></thead><tbody>{evidence.items.map(row=><tr key={row.id}><td>{BigInt(row.amountRial).toLocaleString("fa-IR")}</td><td>{faDisplay(row.issuerName)}</td><td><bdi>{faDisplay(row.bankReference)}</bdi></td><td>{evidenceDate(row.paidAtUtc)}</td><td>در انتظار بررسی مالی</td></tr>)}</tbody></table></div>}
     {evidence&&<nav className={styles.pagination} aria-label="صفحات مستندات">{page>1&&<Link href={paymentPageUrl(page-1,paymentBankPage)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{evidence.hasMore&&<Link href={paymentPageUrl(page+1,paymentBankPage)}>صفحه بعد <LeftArrow/></Link>}</nav>}
    </Surface>
  </>:
@@ -195,7 +199,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    <Header title="تنظیمات" subtitle="مشخصات و دسترسی‌های سازمان" name={name} managerName={managerName}/>
    <div className={styles.settingsGrid}>
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={organizationIdentityName(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
-     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>مدیریت افراد مشمول</span><span className={roster?styles.statusPositive:styles.statusNeutral}>{roster?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>پرونده‌ها</span><span className={cases?styles.statusPositive:styles.statusNeutral}>{cases?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>ثبت مستند پرداخت</span><span className={evidence?styles.statusPositive:styles.statusNeutral}>{evidence?"مجاز":"در دسترس نیست"}</span></div></Surface>
+     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>مدیریت افراد مشمول</span><span className={roster?styles.statusPositive:styles.statusNeutral}>{roster?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>پرونده‌ها</span><span className={cases?styles.statusPositive:styles.statusNeutral}>{cases?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>ثبت مستند پرداخت</span><span className={evidence?styles.statusPositive:styles.statusNeutral}>{evidence?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>سوابق پرداخت تأییدشده</span><span className={confirmed?styles.statusPositive:styles.statusNeutral}>{confirmed?"مجاز":"در دسترس نیست"}</span></div></Surface>
    </div>
    <Surface title="مدیریت کارکنان">{staffAccess?<><p className={styles.note}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<p className={styles.note} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</Surface>
  </>:

@@ -37,6 +37,7 @@ required_table(table_name, privilege_name) AS (
       ('scoped_partner_employee_plan_grants','SELECT'),
       ('scoped_partner_employee_plan_grants','INSERT'),
       ('brokerage_confirmed_resource_movements','SELECT'),('brokerage_confirmed_profit_receipts','SELECT'),
+      ('shared_confirmed_admin_payments','SELECT'),('shared_confirmed_bank_payments','SELECT'),('shared_confirmed_organization_payments','SELECT'),
       ('brokerage_monthly_profit_reports','SELECT'),('brokerage_monthly_profit_reports','INSERT'),
       ('brokerage_monthly_profit_payment_requests','SELECT'),('brokerage_monthly_profit_payment_requests','INSERT')
     UNION ALL SELECT table_name,'SELECT' FROM case_consent
@@ -89,7 +90,8 @@ protected(table_name) AS (
       ('brokerage_employee_role_issuances'),
       ('scoped_partner_employee_role_issuances'),('scoped_partner_employee_plan_grants'),
       ('brokerage_monthly_profit_reports'),('brokerage_monthly_profit_payment_requests'),
-      ('brokerage_confirmed_resource_movements'),('brokerage_confirmed_profit_receipts')
+      ('brokerage_confirmed_resource_movements'),('brokerage_confirmed_profit_receipts'),
+      ('shared_confirmed_admin_payments'),('shared_confirmed_bank_payments'),('shared_confirmed_organization_payments')
     UNION ALL SELECT table_name FROM case_consent
 ),
 disabled_payment(table_name) AS (
@@ -101,7 +103,7 @@ disabled_payment(table_name) AS (
       ('provider_payment_accounts'),
       ('provider_payment_account_bindings'),
       ('monthly_payment_leg_plans'),
-      ('monthly_payment_legs'),('brokerage_confirmed_approved_payment_evidence'),('brokerage_current_profit_resource_snapshots')
+      ('monthly_payment_legs'),('brokerage_confirmed_approved_payment_evidence'),('brokerage_current_profit_resource_snapshots'),('shared_confirmed_payment_case_context'),('shared_confirmed_payment_organization_context')
 ),
 objects AS (
     SELECT name AS table_name,to_regclass(format('public.%I',name)) AS oid
@@ -125,6 +127,9 @@ forbidden_table AS (
     SELECT 'brokerage_initial_activations','INSERT'
     UNION ALL SELECT 'brokerage_confirmed_resource_movements','INSERT'
     UNION ALL SELECT 'brokerage_confirmed_profit_receipts','INSERT'
+    UNION ALL SELECT 'shared_confirmed_admin_payments','INSERT'
+    UNION ALL SELECT 'shared_confirmed_bank_payments','INSERT'
+    UNION ALL SELECT 'shared_confirmed_organization_payments','INSERT'
 ),
 forbidden_column AS (
     -- No protected table gets any UPDATE column outside its exact reviewed set.

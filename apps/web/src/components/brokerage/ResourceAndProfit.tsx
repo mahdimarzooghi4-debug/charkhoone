@@ -4,8 +4,10 @@ import { brokerageId } from "@/lib/brokeragePortalData";
 import { documentaryDate } from "@/lib/brokerageDocumentaryData";
 import type { MonthlyProfit,MonthlyProfitPage,ResourcesPage } from "@/lib/brokerageProfitData";
 import styles from "./resourceProfit.module.css";
+import {displayMoneyRial} from "@/lib/partnerMoneyDisplay";
 
-const number=(n:string)=>BigInt(n).toLocaleString("fa-IR");
+const shortReference=(value:string)=>"…"+value.slice(-8).toUpperCase();
+const number=displayMoneyRial;
 const date=(n:string)=>documentaryDate(n);
 const months=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
 const percent=(n:string)=>n.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]).replace(".","٫")+"٪";
@@ -13,7 +15,7 @@ const period=(y:number,m:number)=>months[m-1]+" "+y.toLocaleString("fa-IR",{useG
 type Query={result?:string|string[];requestId?:string|string[];reportId?:string|string[]};
 
 function Metric({label,amount}:{label:string;amount:string}){
-  return <article className={styles.metric}><span>{label}</span><strong><bdi>{number(amount)}</bdi> <small>ریال</small></strong></article>;
+  return <article className={styles.metric}><span>{label}</span><strong><bdi>{number(amount)}</bdi></strong></article>;
 }
 function Pager({page,hasMore,href,label}:{page:number;hasMore:boolean;href:(n:number)=>string;label:string}){
   return <nav aria-label={label} className={styles.pager}>
@@ -34,10 +36,10 @@ export function ResourceOverview({data,href,exportHref}:{data:ResourcesPage|null
         <Metric label="خالص ورود و خروج ثبت‌شده" amount={data.netRecordedRial}/>
       </div>
       <p className={styles.note}>خالص گردش ثبت‌شده، مانده واقعی حساب بانکی یا مبلغ قابل برداشت نیست. واریز سود ماهانه جداگانه نمایش داده می‌شود.</p>
-      <div className={styles.tableWrap}><table className={styles.table} aria-label="ریز گردش تأییدشده منابع"><thead><tr><th>نوع گردش</th><th>شناسه پرونده</th><th>شناسه قرارداد</th><th>مبلغ (ریال)</th><th>زمان تأیید</th></tr></thead>
+      <div className={styles.tableWrap}><table className={styles.table} aria-label="ریز گردش تأییدشده منابع"><thead><tr><th>نوع گردش</th><th>شناسه پرونده</th><th>شناسه قرارداد</th><th>مبلغ</th><th>زمان تأیید</th></tr></thead>
       <tbody>{data.items.map(item=><tr key={item.instructionId}>
         <td>{item.purpose==="BankFunding"?"دریافت از بانک":item.purpose==="BrokeragePlacement"?"دریافت از چارخونه":"بازگشت به چارخونه"}</td>
-        <td><bdi className={styles.identifier}>{item.caseId}</bdi></td><td><bdi className={styles.identifier}>{item.contractId}</bdi></td>
+        <td><bdi className={styles.identifier}>{shortReference(item.caseId)}</bdi></td><td><bdi className={styles.identifier}>{shortReference(item.contractId)}</bdi></td>
         <td><bdi>{number(item.amountRial)}</bdi></td><td>{date(item.confirmedAtUtc)}</td></tr>)}
         {!data.items.length&&<tr><td colSpan={5}>گردشی در این صفحه نیست.</td></tr>}</tbody></table></div>
       <Pager page={data.page} hasMore={data.hasMore} href={href} label="صفحات گردش منابع"/>
@@ -79,7 +81,7 @@ export function MonthlyProfitOverview({id,data,canSubmitReport=false,canRequestP
       </form>}
       {canSubmitReport&&!canReport&&<p role="status" className={styles.note}>برای ثبت عملکرد، ابتدا باید منابع ورودی تأییدشده برای کارگزاری ثبت شده باشد.</p>}
       <div className={styles.tableWrap}><table className={styles.table} aria-label="سوابق سود و پرداخت ماهانه">
-        <thead><tr><th>دوره</th><th>ورود منابع ثبت‌شده تا پایان ماه (ریال)</th><th>بازگشت ثبت‌شده تا پایان ماه (ریال)</th><th>خالص گردش ثبت‌شده (ریال)</th><th>سود / زیان گزارش‌شده (ریال)</th><th>بازده اعلام‌شده</th><th>تاریخ ثبت</th><th>سود پرداخت‌شده و تأییدشده (ریال)</th><th>وضعیت</th>{canRequestPayment&&<th>عملیات</th>}</tr></thead>
+        <thead><tr><th>دوره</th><th>ورود منابع ثبت‌شده تا پایان ماه</th><th>بازگشت ثبت‌شده تا پایان ماه</th><th>خالص گردش ثبت‌شده</th><th>سود / زیان گزارش‌شده</th><th>بازده اعلام‌شده</th><th>تاریخ ثبت</th><th>سود پرداخت‌شده و تأییدشده</th><th>وضعیت</th>{canRequestPayment&&<th>عملیات</th>}</tr></thead>
         <tbody>{data.items.map(item=><tr key={item.id}>
           <th scope="row">{period(item.persianYear,item.persianMonth)}</th>
           <td><bdi>{number(item.principalInRial)}</bdi></td><td><bdi>{number(item.principalReturnRial)}</bdi></td><td><bdi>{number(item.netRecordedRial)}</bdi></td>

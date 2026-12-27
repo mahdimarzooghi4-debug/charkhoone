@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { selfIdentityActivationEnabled } from "@/lib/adminSelfIdentity";
 import { isPartnerGrantRoute } from "@/lib/partnerGrantRoutePolicy";
 import { adminBrokerageProfitReadAllowed } from "@/lib/brokerageProfitData";
+import { adminConfirmedReadAllowed } from "@/lib/confirmedPaymentData";
 
 export const PILOT_RECONCILE_OPERATIONS = [
   "Identity",
@@ -358,7 +359,7 @@ export async function pilotApiRequest<T>(
     target.pathname === "/api/v1/internal-staff/operations/users/create";
   const allowedSelfActivation = selfIdentityActivationEnabled(process.env) && (init.method ?? "GET").toUpperCase() === "POST" && target.pathname === "/api/v1/mobile/account/activate" && !target.search && !target.hash && init.body == null;
   const allowedPilotPath = target.pathname.startsWith("/api/v1/pilot/");
-  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !adminBrokerageProfitReadAllowed(target, init) && !isPartnerGrantRoute(target, init) && !allowedStaffRead && !allowedStaffCreate && !allowedSelfActivation)) {
+  if (target.origin !== baseUrl.origin || (!allowedPilotPath && !allowedAdminPath && !adminBrokerageProfitReadAllowed(target, init) && !adminConfirmedReadAllowed(target, init) && !isPartnerGrantRoute(target, init) && !allowedStaffRead && !allowedStaffCreate && !allowedSelfActivation)) {
     throw new PilotApiError(
       500,
       "pilot_api_path_invalid",

@@ -16,6 +16,7 @@ services:
       KeycloakAdmin__ClientId: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_ID:-}
       KeycloakAdmin__ClientSecret: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_SECRET:-}
       ManualPaymentEvidence__Enabled: ${CHARKHOONE_MANUAL_PAYMENT_EVIDENCE_ENABLED:-false}
+      SharedConfirmedPayments__ReadEnabled: ${CHARKHOONE_SHARED_CONFIRMED_PAYMENTS_READ_ENABLED:-false}
       PlatformSettings__Enabled: ${CHARKHOONE_PLATFORM_SETTINGS_ENABLED:-false}
       AdminCatalog__Enabled: ${CHARKHOONE_ADMIN_CATALOG_ENABLED:-false}
       MembershipUsage__Enabled: ${CHARKHOONE_MEMBERSHIP_USAGE_ENABLED:-false}

@@ -233,11 +233,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build Web image
         run: |
-          docker build \
-            --build-arg VCS_REF="${GITHUB_SHA}" \
-            --file apps/web/Dockerfile \
-            --tag "charkhoone-web:${GITHUB_SHA}" \
-            apps/web
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if docker build \
+              --build-arg VCS_REF="${GITHUB_SHA}" \
+              --file apps/web/Dockerfile \
+              --tag "charkhoone-web:${GITHUB_SHA}" \
+              apps/web 2>&1 | tee "$log"; then
+              break
+            fi
+            # Retry only temporary rate limiting of the exact pinned official
+            # image registry. Never retry a compile/test failure or change the digest.
+            if [[ "$attempt" -ge 3 ]] || ! grep -Eq 'public\.ecr\.aws/.*429 Too Many Requests' "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
       - name: Verify Web image contract and HTTP startup
         run: |
           set -euo pipefail

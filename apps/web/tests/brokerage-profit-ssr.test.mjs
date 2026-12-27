@@ -73,7 +73,7 @@ test("built brokerage dashboard and same-origin mutation use exact scoped report
    const page="/partner/brokerage/"+id+"/agreements",submit="/partner/brokerage/"+id+"/profit-submit",headers={"x-forwarded-access-token":"broker.token"};
    let r=await fetch(base+page,{headers});assert.equal(r.status,200);let html=await r.text();
    for(const label of ["گردش منابع","عملکرد واقعی ماهانه","دریافت از بانک","دریافت از چارخونه","ثبت عملکرد ماهانه"])assert(html.includes(label),label);
-   assert(html.includes(foreign));assert(!html.includes("broker.token"));
+   assert(html.includes("…"+foreign.slice(-8).toUpperCase()));assert(!html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").includes(foreign));assert(!html.includes("broker.token"));
    assert.equal((await fetch(base+"/partner/brokerage/"+foreign+"/agreements",{headers})).status,404);
    assert.equal((await fetch(base+page,{headers:{authorization:"Bearer broker.token"}})).status,404);
    const before=reads.length;
@@ -88,7 +88,7 @@ test("built brokerage dashboard and same-origin mutation use exact scoped report
      assert.equal(html.includes(">ثبت عملکرد ماهانه<"),role==="reporter");
      assert.equal(html.includes(">درخواست پرداخت سود<"),role==="requester");
      assert(!html.includes("/reports/brokerage-resources"));assert(!html.includes("/reports/brokerage-monthly-profits"));
-     if(role==="reporter")assert(!html.includes(foreign)); // no individual resource rows
+     if(role==="reporter")assert(!html.includes("…"+foreign.slice(-8).toUpperCase())); // no individual resource rows
    }
    for(const role of ["resource","reporter","requester"]){
      const home=await fetch(base+"/partner/brokerage/"+id,{headers:{"x-forwarded-access-token":role+".token"}});

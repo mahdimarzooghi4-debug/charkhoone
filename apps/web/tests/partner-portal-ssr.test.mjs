@@ -278,3 +278,6 @@ test("built admin users page presents Persian digits and private credential poli
 
 // Exercise the aggregate profit page and its scoped, same-origin form mutation in the built Next app.
 import "./brokerage-profit-ssr.test.mjs";
+
+// Shared confirmed payment read and export entry points across bank, organization and admin.
+import "./confirmed-payments-ssr.test.mjs";
