@@ -4,6 +4,15 @@ import {randomUUID} from "node:crypto";
 import { isPartnerStaffKind, isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
 import { delegatedStaffRequest } from "./staffApi";
 import styles from "./staff.module.css";
+import { OrganizationPortalFrame } from "../../OrganizationPanel";
+import { organizationContext } from "../../organizationContext";
+import { requestOrganizationOverview } from "@/lib/organizationOverview";
+import { organizationManagerDisplayName } from "@/lib/organizationPresentation";
+import { BankPortalFrame } from "../../BankPortalFrame";
+import { bankReadContext } from "../../bankReadContext";
+import { requestBankReadPage, bankManagerDisplayName } from "@/lib/bankReadSummary";
+import { bankHumanName } from "@/lib/bankDisplay";
+import { readFundingEvidence } from "@/lib/bankFundingEvidence";
 
 type Query = Record<string,string|string[]|undefined>;
 export const dynamic = "force-dynamic";
@@ -54,7 +63,7 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   const result=await delegatedStaffRequest(kind,id,{type:"nominateCandidate",nominationId:requestId,provisioningId:candidate});
   redirect(path+(result?.type==="nominateCandidate"?"?nominated=1":"?error=1"));
  }
- return <main dir="rtl" className={styles.page}>
+ const content=<div dir="rtl" className={styles.page}>
   <header className={styles.header}><div><p>تنظیمات / کارکنان</p><h1>مدیریت کارکنان {kind==="bank"?"بانک":"سازمان"}</h1><p>مرور و مدیریت کارکنان</p></div><Link href={back} className={styles.back}>بازگشت به تنظیمات ←</Link></header>
   {query.prepared==="1"&&<p role="status">حساب غیرفعال ایجاد شد؛ صاحب حساب باید موبایل خود را تأیید و رمز را انتخاب کند. مدیر سامانه پس از بررسی، حساب را فعال و متصل می‌کند.</p>}
   {query.nominated==="1"&&<p role="status">معرفی کارمند ثبت شد. دسترسی عملیاتی جداگانه است.</p>}
@@ -84,5 +93,14 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
     </div>}
     {workspace.canList&&<nav className={styles.pagination} aria-label="صفحه‌بندی کارکنان">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{workspace.hasMore&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد ←</Link>}</nav>}
   </section>
- </main>
+ </div>;
+ if(kind==="organization"){
+  const context=await organizationContext(),overview=await requestOrganizationOverview(context,id,1);
+  if(!overview)notFound();
+  return <OrganizationPortalFrame id={id} name={overview.organization.name} managerName={organizationManagerDisplayName(context.authorization)} section="settings">{content}</OrganizationPortalFrame>;
+ }
+ const context=await bankReadContext(),summary=await requestBankReadPage(context,id,1);
+ if(!summary)notFound();
+ const funding=await readFundingEvidence(id,1,1);
+ return <BankPortalFrame id={id} bankName={summary.bankName} managerName={bankHumanName(bankManagerDisplayName(context.authorization))} section="settings" allowLogout={context.allowInternalApiHttp} funding={!!funding}>{content}</BankPortalFrame>;
 }

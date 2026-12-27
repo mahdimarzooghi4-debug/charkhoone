@@ -21,7 +21,7 @@ const n=(value:number)=>value.toLocaleString("fa-IR");
 function LeftArrow(){
   return <svg className={styles.arrow} viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
-function Frame({children,id,name,managerName,section}:{children:React.ReactNode;id?:string;name:string;managerName?:string|null;section:string}){
+export function OrganizationPortalFrame({children,id,name,managerName,section}:{children:React.ReactNode;id?:string;name:string;managerName?:string|null;section:string}){
  const base=id?`/partner/organization/${id}`:null;
  return <div dir="rtl" className={styles.frame} data-organization-product="true">
    <main className={styles.main}>{children}</main>
@@ -53,9 +53,9 @@ export async function OrganizationSelector(){
  const context=await organizationContext();
  const rows=await requestAccessibleOrganizations(context);if(!rows)notFound();
  if(rows.length===1)redirect("/partner/organization/"+encodeURIComponent(rows[0].id)+"/overview");
- return <Frame name="سازمان چارخونه" section="own"><Header title="سازمان من" subtitle="سازمان دارای دسترسی فعال برای شما" name="چارخونه"/>
+ return <OrganizationPortalFrame name="سازمان چارخونه" section="own"><Header title="سازمان من" subtitle="سازمان دارای دسترسی فعال برای شما" name="چارخونه"/>
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
- </Frame>;
+ </OrganizationPortalFrame>;
 }
 export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,paymentResult,recordedId,requestId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string}){
  if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section))notFound();
@@ -92,7 +92,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
     cases:{title:"پرونده‌ها",subtitle:"پیگیری وضعیت درخواست‌ها و پرونده‌های سازمان",heading:"سوابق پرونده‌ها",icon:"cases",empty:"سوابق پرونده‌ها هنوز در دسترس نیست."},
     payments:{title:"دریافت و پرداخت",subtitle:"مرور وضعیت سوابق مالی سازمان",heading:"سوابق دریافت و پرداخت",icon:"payments",empty:"سوابق پرداخت‌ها هنوز در دسترس نیست."},
  } as const;
- return <Frame id={id} name={name} managerName={managerName} section={section}>
+ return <OrganizationPortalFrame id={id} name={name} managerName={managerName} section={section}>
  {section==="overview"?<>
    <Header title="خانه" subtitle="خلاصه وضعیت و پیگیری عملیات سازمان" name={name} managerName={managerName}/>
    <section className={styles.hero} aria-label="خلاصه طرح‌های سازمان">
@@ -178,5 +178,5 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    <Surface title="مدیریت کارکنان">{staffAccess?<><p className={styles.note}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<p className={styles.note} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</Surface>
  </>:
  (()=>{const current=emptyPages[section as keyof typeof emptyPages];return <><Header title={current.title} subtitle={current.subtitle} name={name} managerName={managerName}/><Surface title={current.heading}>{section==="personnel"&&staffAccess?<><p className={styles.note}>فهرست کارکنان معرفی‌شده و دسترسی‌های مجاز را در این بخش بررسی کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<EmptyState title={current.empty} icon={current.icon}/>}</Surface></>;})()}
- </Frame>;
+ </OrganizationPortalFrame>;
 }

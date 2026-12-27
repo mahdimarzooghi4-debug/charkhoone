@@ -1,5 +1,6 @@
 import {bankManualReviewAccess} from "@/lib/bankManualReview";
 import { OrganizationPanel } from "../../OrganizationPanel";
+import { BankPortalFrame, bankSections as sections } from "../../BankPortalFrame";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
@@ -13,13 +14,6 @@ import shell from "@/app/bank/panel.module.css";
 import styles from "./bank-read.module.css";
 
 export const dynamic = "force-dynamic";
-const sections=[
-  ["summary","خانه","home"],
-  ["requests","درخواست‌ها","requests"],
-  ["plans","طرح‌ها","plans"],
-  ["receive-pay","دریافت و پرداخت","payments"],
-  ["settings","تنظیمات","settings"],
-] as const;
 const n=(value:number|bigint)=>value.toLocaleString("fa-IR");
 const Arrow=()=> <svg className={styles.leftArrow} viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 const Icon=({name}:{name:string})=><img src={"/brand/bank-preview-"+name+".svg"} width={20} height={20} alt=""/>;
@@ -95,8 +89,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   </nav>;
   const info=(label:string,value:string)=><div className={styles.infoRow}><span>{label}</span><strong>{value}</strong></div>;
   const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><Icon name={a.icon}/><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
-  return <main className={shell.page+" "+styles.productPanel} dir="rtl">
-    <section className={shell.mainContent+" "+styles.productMain}>
+  return <BankPortalFrame id={id} bankName={data.bankName} managerName={managerName} section={section} allowLogout={context.allowInternalApiHttp} funding={!!funding}>
       <header className={shell.header+" "+styles.productHeader}>
 
         <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / {nav[1]}</p><h1>{nav[1]}</h1><p>{section==="summary"?"خلاصه وضعیت و پیگیری عملیات بانک":"اطلاعات و خدمات بانک"}</p></div>
@@ -166,13 +159,5 @@ export default async function BankReadSummaryPage({params,searchParams}:{
         </div>
         <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">مدیریت کارکنان در حال حاضر در دسترس نیست.</p>}</section>
       </>}
-    </section>
-    <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
-      <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
-      <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
-        {authorized.filter(a=>a.route!=="plan-authoring"&&a.route!=="review").map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
-        {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
-      </nav>
-    </aside>
-  </main>;
+  </BankPortalFrame>;
 }
