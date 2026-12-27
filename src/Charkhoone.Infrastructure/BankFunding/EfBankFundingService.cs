@@ -339,7 +339,7 @@ public sealed class EfBankFundingService(
         var contract=await dbContext.LeaseContracts.SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId&&
             x.TenantUserId==applicantUserId&&x.BankLoanPlanId==application.BankLoanPlanId&&x.BankLoanPlanVersion==application.BankLoanPlanVersion,cancellationToken);
         var eligibility=await dbContext.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId,cancellationToken);
-        if(approval is null||plan is null||plan.Scope!=BankLoanPlanScope.Public||
+        if(approval is null||plan is null||(plan.StructuredDetailsJson is null&&plan.Scope!=BankLoanPlanScope.Public)||
            plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths||contract is null||eligibility is null||!IsUsableEligibility(eligibility)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial||
            await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,planVersionId,cancellationToken) is null||
@@ -753,7 +753,7 @@ public sealed class EfBankFundingService(
         if(plan is null)return false;
         if(plan.StructuredDetailsJson is not null)
         {
-            if(!StructuredPublicPlanPolicy.Enabled(configuration))return false;
+            if(!StructuredPublicPlanPolicy.UnderwritingEnabled(configuration,plan))return false;
             var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(dbContext,plan,contract,cancellationToken);
             return trusted is not null&&StructuredPublicPlanPolicy.MatchesEligibility(trusted,eligibility);
         }

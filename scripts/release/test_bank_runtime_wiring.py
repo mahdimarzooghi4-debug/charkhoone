@@ -89,6 +89,11 @@ class TestBankWiring(unittest.TestCase):
             data["services"][service]["environment"][key]="true"
             self.assertIn("structured_public_selection_not_operational_release_ready",verify(data))
 
+    def test_structured_organizational_underwriting_stays_off(self):
+        data=fixture()
+        data["services"]["api"]["environment"]["BankPlanAuthoring__StructuredOrganizationalUnderwritingEnabled"]="true"
+        self.assertIn("structured_organizational_underwriting_not_operational_release_ready",verify(data))
+
     def test_missing_authority_or_api_switch_denies_feature(self):
         data = fixture(True)
         data["services"]["api"]["environment"]["BankManualFundingEvidence__RuntimeEnabled"] = "false"

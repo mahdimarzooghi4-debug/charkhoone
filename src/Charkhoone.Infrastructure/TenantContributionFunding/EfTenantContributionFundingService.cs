@@ -62,6 +62,17 @@ public sealed class EfTenantContributionFundingService(
                     null);
             }
 
+            // The bound initial contribution workflow records its own exact
+            // canonical request. Never fall back to the legacy provider/check or
+            // produce another contribution ledger for the same allocation.
+            if(await dbContext.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM public.bound_initial_contribution_requests q WHERE q."FundingAllocationId"={allocation.Id}) AS "Value"
+                """).SingleAsync(cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ReconcileTenantContributionResult(ReconcileTenantContributionOutcome.InvalidState,null);
+            }
+
             contract = await dbContext.LeaseContracts
                 .SingleOrDefaultAsync(x => x.Id == allocation.ContractId, cancellationToken)
                 ?? null!;

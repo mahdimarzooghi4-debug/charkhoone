@@ -207,6 +207,8 @@ api.MapInternalStaffPermissionEndpoints();
 api.MapInternalStaffOperationEndpoints();
 api.MapPaymentEndpoints();
 api.MapStructuredMonthlyCollectionEndpoints();
+api.MapStructuredMonthlyPayoutEndpoints();
+api.MapBoundInitialContributionEndpoints();
 api.MapSharedConfirmedPaymentEndpoints();
 api.MapMobileBootstrapEndpoints();
 api.MapCustomerFinancialActivityEndpoints();

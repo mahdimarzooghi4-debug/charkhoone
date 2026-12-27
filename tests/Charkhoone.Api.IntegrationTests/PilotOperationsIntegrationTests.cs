@@ -518,88 +518,60 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
             await db.SaveChangesAsync();
         }
 
-        try
+        // IsolatedQueueDatabase disposes the complete fixture database, including immutable route fences.
+        using var pilotFactory = isolatedFactory.WithWebHostBuilder(builder =>
         {
-            using var pilotFactory = isolatedFactory.WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("PilotOperations:Enabled", "true");
-                builder.UseSetting("PilotOperations:AllowedSubjects:0", operatorSubject);
-            });
+            builder.UseSetting("PilotOperations:Enabled", "true");
+            builder.UseSetting("PilotOperations:AllowedSubjects:0", operatorSubject);
+        });
 
-            using var client = pilotFactory.CreateClient();
-            client.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject);
+        using var client = pilotFactory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject);
 
-            var response = await client.GetAsync(
-                "/api/v1/pilot/payments?status=ReconciliationRequired&page=1&pageSize=25");
-            Assert.True(response.StatusCode == HttpStatusCode.OK,
-                $"Expected payment queue HTTP 200, got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        var response = await client.GetAsync(
+            "/api/v1/pilot/payments?status=ReconciliationRequired&page=1&pageSize=25");
+        Assert.True(response.StatusCode == HttpStatusCode.OK,
+            $"Expected payment queue HTTP 200, got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
 
-            using var document = JsonDocument.Parse(
-                await response.Content.ReadAsStringAsync());
-            var items = document.RootElement.GetProperty("items");
-            var item = Assert.Single(
-                items.EnumerateArray(),
-                x => x.GetProperty("paymentInstructionId").GetGuid() == paymentInstructionId);
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+        var items = document.RootElement.GetProperty("items");
+        var item = Assert.Single(
+            items.EnumerateArray(),
+            x => x.GetProperty("paymentInstructionId").GetGuid() == paymentInstructionId);
 
-            Assert.Equal(obligationId, item.GetProperty("monthlyObligationId").GetGuid());
-            Assert.Equal(contractId, item.GetProperty("contractId").GetGuid());
-            Assert.Equal(applicationId, item.GetProperty("creditApplicationId").GetGuid());
-            Assert.Equal(4, item.GetProperty("contractMonthNumber").GetInt32());
-            Assert.Equal("OwnerPayment", item.GetProperty("kind").GetString());
-            Assert.Equal("ReconciliationRequired", item.GetProperty("paymentStatus").GetString());
+        Assert.Equal(obligationId, item.GetProperty("monthlyObligationId").GetGuid());
+        Assert.Equal(contractId, item.GetProperty("contractId").GetGuid());
+        Assert.Equal(applicationId, item.GetProperty("creditApplicationId").GetGuid());
+        Assert.Equal(4, item.GetProperty("contractMonthNumber").GetInt32());
+        Assert.Equal("OwnerPayment", item.GetProperty("kind").GetString());
+        Assert.Equal("ReconciliationRequired", item.GetProperty("paymentStatus").GetString());
 
-            var amount = item.GetProperty("amountRial");
-            Assert.Equal(JsonValueKind.String, amount.ValueKind);
-            Assert.Equal("1234567890123456.78", amount.GetString());
+        var amount = item.GetProperty("amountRial");
+        Assert.Equal(JsonValueKind.String, amount.ValueKind);
+        Assert.Equal("1234567890123456.78", amount.GetString());
 
-            Assert.Equal(externalTransactionId, item.GetProperty("externalTransactionId").GetGuid());
-            Assert.Equal("Unknown", item.GetProperty("externalTransactionStatus").GetString());
-            Assert.Equal("pilot-payment-provider", item.GetProperty("provider").GetString());
-            Assert.Equal("pilot-payment-reference", item.GetProperty("externalReference").GetString());
-            Assert.Equal("provider_timeout", item.GetProperty("reasonCode").GetString());
+        Assert.Equal(externalTransactionId, item.GetProperty("externalTransactionId").GetGuid());
+        Assert.Equal("Unknown", item.GetProperty("externalTransactionStatus").GetString());
+        Assert.Equal("pilot-payment-provider", item.GetProperty("provider").GetString());
+        Assert.Equal("pilot-payment-reference", item.GetProperty("externalReference").GetString());
+        Assert.Equal("provider_timeout", item.GetProperty("reasonCode").GetString());
 
-            using var exactPage = JsonDocument.Parse(await client.GetStringAsync("/api/v1/pilot/payments?pageSize=1"));
-            Assert.Single(exactPage.RootElement.GetProperty("items").EnumerateArray());
-            Assert.False(exactPage.RootElement.GetProperty("hasMore").GetBoolean());
-            using var detail = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}"));
-            Assert.Equal(paymentInstructionId, detail.RootElement.GetProperty("paymentInstructionId").GetGuid());
-            Assert.Equal("1234567890123456.78", detail.RootElement.GetProperty("amountRial").GetString());
-            Assert.Equal("Unknown", detail.RootElement.GetProperty("externalTransactionStatus").GetString());
-            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/pilot/payments/{Guid.NewGuid():D}")).StatusCode);
-            using var outsider = pilotFactory.CreateClient();
-            outsider.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject + "-outsider");
-            Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}")).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/pilot/payments?page=2147483647")).StatusCode);
-            var invalidStatus = await client.GetAsync(
-                "/api/v1/pilot/payments?status=DefinitelyNotAStatus");
-            Assert.Equal(HttpStatusCode.BadRequest, invalidStatus.StatusCode);
-        }
-        finally
-        {
-            await using var cleanupScope = isolatedFactory.Services.CreateAsyncScope();
-            var db = cleanupScope.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
-            await db.ExternalTransactions
-                .Where(x => x.Id == externalTransactionId)
-                .ExecuteDeleteAsync();
-            await db.MonthlyObligationComponents
-                .Where(x => x.PaymentInstructionId == paymentInstructionId)
-                .ExecuteDeleteAsync();
-            await db.PaymentInstructions
-                .Where(x => x.Id == paymentInstructionId)
-                .ExecuteDeleteAsync();
-            await db.MonthlyObligations
-                .Where(x => x.Id == obligationId)
-                .ExecuteDeleteAsync();
-            await db.LeaseContracts
-                .Where(x => x.Id == contractId)
-                .ExecuteDeleteAsync();
-            await db.CreditApplications
-                .Where(x => x.Id == applicationId)
-                .ExecuteDeleteAsync();
-            await db.Users
-                .Where(x => x.Id == tenantUserId || x.Id == ownerUserId)
-                .ExecuteDeleteAsync();
-        }
+        using var exactPage = JsonDocument.Parse(await client.GetStringAsync("/api/v1/pilot/payments?pageSize=1"));
+        Assert.Single(exactPage.RootElement.GetProperty("items").EnumerateArray());
+        Assert.False(exactPage.RootElement.GetProperty("hasMore").GetBoolean());
+        using var detail = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}"));
+        Assert.Equal(paymentInstructionId, detail.RootElement.GetProperty("paymentInstructionId").GetGuid());
+        Assert.Equal("1234567890123456.78", detail.RootElement.GetProperty("amountRial").GetString());
+        Assert.Equal("Unknown", detail.RootElement.GetProperty("externalTransactionStatus").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/pilot/payments/{Guid.NewGuid():D}")).StatusCode);
+        using var outsider = pilotFactory.CreateClient();
+        outsider.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject + "-outsider");
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync($"/api/v1/pilot/payments/{paymentInstructionId:D}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/pilot/payments?page=2147483647")).StatusCode);
+        var invalidStatus = await client.GetAsync(
+            "/api/v1/pilot/payments?status=DefinitelyNotAStatus");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidStatus.StatusCode);
     }
 
     [Fact]

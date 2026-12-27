@@ -284,3 +284,5 @@ import "./confirmed-payments-ssr.test.mjs";
 
 // Exact tenant and organization structured collection request entry points.
 import "./structured-collection-ssr.test.mjs";
+import "./structured-payout-ssr.test.mjs";
+import "./bound-contribution-ssr.test.mjs";

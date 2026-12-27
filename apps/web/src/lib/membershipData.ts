@@ -49,6 +49,11 @@ export function canUseMembership(item: MembershipPurchase, enabled: boolean, app
   return enabled && item.status === "Active" && item.remainingUses > 0 && applicationStatus === "ApprovedFunded" &&
     loan !== null && loan > BigInt(0) && cap !== null && loan <= cap;
 }
+// Only call with a verified current-case readiness response from the server.
+export function canUseBoundMembership(item:MembershipPurchase,enabled:boolean,approvedLoanRial:unknown){
+ const loan=membershipRial(approvedLoanRial),cap=membershipRial(item.capRial);
+ return enabled&&item.status==="Active"&&!!item.paidAtUtc&&item.remainingUses>0&&loan!==null&&loan>0n&&cap!==null&&loan<=cap;
+}
 export function parseMembershipUsage(v: unknown) {
   if (!record(v) || (v.outcome !== "Used" && v.outcome !== "Existing") || !membershipId(v.usageId) ||
       !int(v.remainingUses) || v.remainingUses > 100) return null;

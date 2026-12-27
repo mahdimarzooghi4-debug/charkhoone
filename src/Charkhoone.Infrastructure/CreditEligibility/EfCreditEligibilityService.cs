@@ -201,7 +201,7 @@ public sealed class EfCreditEligibilityService(
         }
 
         var selectedPlan=await dbContext.BankLoanPlanVersions.AsNoTracking().SingleAsync(p=>p.PlanId==lockedApplication.BankLoanPlanId&&p.Version==lockedApplication.BankLoanPlanVersion,cancellationToken);
-        var structured=StructuredPublicPlanPolicy.Terms(selectedPlan);
+        var structured=StructuredPublicPlanPolicy.UnderwritingTerms(selectedPlan);
         if(structured is not null&&(response.Provider!=adapter.Provider||!StructuredPublicPlanPolicy.TrustedProvider(response.Provider)||
             string.IsNullOrWhiteSpace(response.ExternalReference)))
         {
@@ -274,13 +274,13 @@ public sealed class EfCreditEligibilityService(
             ? CreditAllocationCalculator.CalculateMaximumLoan(lockedAssessment.FullDepositEquivalentRial,lockedAssessment.ExternalSubGrade)
             : StructuredPublicPlanPolicy.CappedEligibilityRial(structured,lockedAssessment.FullDepositEquivalentRial,lockedAssessment.ExternalSubGrade);
         var ineligible=structured is not null&&maximumEligibleLoanRial is null;
-        if(ineligible)lockedAssessment.ReasonCode="structured_public_plan_ineligible";
+        if(ineligible)lockedAssessment.ReasonCode=structured!.Scope=="Public"?"structured_public_plan_ineligible":"structured_organizational_plan_ineligible";
 
         lockedAssessment.LoanRatio = loanRatio;
         lockedAssessment.MaximumEligibleLoanRial = maximumEligibleLoanRial;
 
         var actorId = $"credit-grade:{lockedAssessment.Provider}";
-        var reason = ineligible ? "Verified grade or authoritative maximum loan does not meet the exact selected public plan limits."
+        var reason = ineligible ? "Verified grade or authoritative maximum loan does not meet the exact selected plan limits."
             : "External credit grade was evaluated against the authoritative loan-ratio policy using the immutable trusted contract full-deposit equivalent.";
         var workflow = CreditApplicationWorkflow.Restore(lockedApplication.Status);
         var transition = workflow.MoveTo(
@@ -385,7 +385,7 @@ public sealed class EfCreditEligibilityService(
 
         if(exactPlan.StructuredDetailsJson is not null)
         {
-            if(!StructuredPublicPlanPolicy.Enabled(configuration)||!StructuredPublicPlanPolicy.TrustedProvider(adapter.Provider))return null;
+            if(!StructuredPublicPlanPolicy.UnderwritingEnabled(configuration,exactPlan)||!StructuredPublicPlanPolicy.TrustedProvider(adapter.Provider))return null;
             var exact=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(dbContext,exactPlan,contract,cancellationToken);
             if(exact is null)return null;
         }
@@ -507,7 +507,7 @@ public sealed class EfCreditEligibilityService(
 
     private static bool IsPlanIneligible(CreditApplicationRow application,CreditEligibilityAssessmentRow assessment)=>
         application.Status==CreditApplicationStatus.Rejected&&assessment.Status==nameof(ExternalCreditResultStatus.Valid)&&
-        assessment.ReasonCode=="structured_public_plan_ineligible"&&assessment.LoanRatio is not null&&assessment.MaximumEligibleLoanRial is null;
+        assessment.ReasonCode is ("structured_public_plan_ineligible" or "structured_organizational_plan_ineligible")&&assessment.LoanRatio is not null&&assessment.MaximumEligibleLoanRial is null;
 
     private static bool IsCompleted(CreditEligibilityAssessmentRow assessment) =>
         assessment.Status == nameof(ExternalCreditResultStatus.Valid)

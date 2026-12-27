@@ -81,7 +81,7 @@ public sealed class AddBankFundingPaymentRequests : Migration
             WHERE a."Id"=q."CreditApplicationId" AND c."Id"=q."ContractId"
               AND a."Status"='FundingPending' AND c."Status" IN ('Draft','AwaitingFunding')
               AND approval."Id"=q."BankApprovalId" AND approval."Provider"='manual-bank-review' AND approval."Status"='Approved'
-              AND f."Id"=q."FundingAllocationId" AND v."Id"=q."PlanVersionId" AND v."Scope"='Public'
+              AND f."Id"=q."FundingAllocationId" AND v."Id"=q."PlanVersionId" AND v."Scope" IN ('Public','Organizational')
               AND bank."Id"=q."BankPartnerId" AND brokerage."Id"=q."BrokerageId" AND relation."Id"=q."RelationshipId"
               AND n."Id"=q."NominationId" AND n."UserId"=q."RequestedBy" AND provision."Id"=q."ManagerProvisioningId"
               AND NOT EXISTS(SELECT 1 FROM public.central_account_provisioning x WHERE x."Subject"=provision."Subject" AND x."Id"<>provision."Id")
@@ -100,6 +100,30 @@ public sealed class AddBankFundingPaymentRequests : Migration
               AND eligibility."FullDepositEquivalentRial"=f."FullDepositEquivalentRial" AND terms."FullDepositEquivalentRial"=f."FullDepositEquivalentRial"
               AND terms."Calendar"='Persian' AND terms."TermMonths"=v."TermMonths" AND btrim(terms."SourceReference")<>''
               AND f."TenantContributionRial"+q."AmountRial"=f."FullDepositEquivalentRial" AND q."AmountRial"<=f."MaximumEligibleLoanRial"
+              AND ((v."StructuredDetailsJson" IS NULL AND v."Scope"='Public') OR
+                (v."StructuredDetailsJson" IS NOT NULL AND v."TermMonths"=12 AND EXISTS(
+                  SELECT 1 FROM public.structured_contract_payer_terms h WHERE h."ContractId"=c."Id" AND h."ApplicationId"=a."Id"
+                    AND h."ApplicantUserId"=a."ApplicantUserId" AND h."PlanVersionId"=v."Id" AND h."PlanId"=v."PlanId" AND h."PlanVersion"=v."Version"
+                    AND h."BankPartnerId"=bank."Id" AND h."BankId"=v."BankId" AND h."BrokerageId"=b."BrokerageId" AND h."RelationshipId"=b."RelationshipId"
+                    AND h."Scope"=v."Scope" AND h."SourceReference"=terms."SourceReference" AND h."CapturedAtUtc"=terms."CapturedAtUtc"
+                    AND h."AnnualRatePercent"=v."StructuredDetailsJson"::jsonb->>'annualRatePercent'
+                    AND q."AmountRial">=(v."StructuredDetailsJson"::jsonb->>'minFinanceToman')::numeric*10
+                    AND f."MaximumEligibleLoanRial"<=(v."StructuredDetailsJson"::jsonb->>'maxFinanceToman')::numeric*10
+                    AND (v."StructuredDetailsJson"::jsonb->'grades') ? eligibility."ExternalSubGrade"
+                    AND (SELECT count(*) FROM public.structured_contract_payer_months mm WHERE mm."ContractId"=h."ContractId")=12
+                    AND (SELECT count(*) FROM public.lease_contract_schedule_months sm WHERE sm."ContractId"=h."ContractId"
+                          AND sm."BankInterestRial"=floor(q."AmountRial"*h."AnnualRatePercent"::numeric/100/12))=12
+                    AND ((h."Scope"='Public' AND h."ConsentId" IS NULL AND h."OrganizationId" IS NULL AND h."AcceptanceId" IS NULL
+                           AND h."OrganizationShareBps"=0 AND h."TenantShareBps"=10000)
+                      OR (h."Scope"='Organizational' AND EXISTS(
+                          SELECT 1 FROM public.organization_case_plan_consents s JOIN public.organization_plan_acceptances ac
+                            ON ac."Id"=s."AcceptanceId" AND ac."OrganizationId"=s."OrganizationId" AND ac."PlanVersionId"=s."PlanVersionId"
+                          JOIN public.bank_loan_plan_organizations o ON o."PlanVersionId"=s."PlanVersionId" AND o."OrganizationId"=s."OrganizationId"
+                          WHERE s."Id"=h."ConsentId" AND s."OrganizationId"=h."OrganizationId" AND s."AcceptanceId"=h."AcceptanceId"
+                            AND s."ApplicationId"=a."Id" AND s."ApplicantUserId"=a."ApplicantUserId" AND s."PlanVersionId"=v."Id"
+                            AND s."BoundAtUtc"=b."AcceptedAtUtc" AND s."WithdrawnAtUtc" IS NULL
+                            AND s."OrganizationShareBps"=h."OrganizationShareBps" AND s."TenantShareBps"=h."TenantShareBps"
+                            AND ac."OrganizationShareBps"=h."OrganizationShareBps"))))))
               AND NOT EXISTS(SELECT 1 FROM public.bank_funding_legacy_overlap_evidence legacy WHERE legacy."FundingAllocationId"=f."Id")
               AND NOT EXISTS(SELECT 1 FROM public.bank_funding_payment_claim_keys claims WHERE claims."ContractId"=c."Id" AND claims."InstructionId"<>q."Id")
           );

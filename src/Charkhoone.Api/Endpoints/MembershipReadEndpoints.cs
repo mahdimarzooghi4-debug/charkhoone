@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Payments;
+using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -23,6 +24,7 @@ internal static class MembershipReadEndpoints
         group.MapPost("/purchases/{id:guid}/use",UseAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
     }
 
+    private static bool CustomerOnly(ClaimsPrincipal p)=>p.FindAll("sub").Count()==1&&p.HasClaim("charkhoone_roles","customer")&&p.FindAll("charkhoone_roles").All(x=>x.Value=="customer");
     private static Task<Guid?> ResolveAsync(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)=>
         principal.FindFirstValue("sub") is {Length:>0} subject?users.FindInternalUserIdAsync(subject,ct):Task.FromResult<Guid?>(null);
 
@@ -51,14 +53,20 @@ internal static class MembershipReadEndpoints
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record PrepareWrite(Guid ApplicationId,Guid PlanId,int Revision,bool Confirm);
     private static async Task<IResult> PrepareAsync(PrepareWrite input,ClaimsPrincipal principal,IUserIdentityLookup users,
-        IConfiguration config,CharkhooneDbContext db,EfCustomerRevenuePostingService service,TimeProvider clock,HttpContext http,CancellationToken ct)
+        IConfiguration config,CharkhooneDbContext db,EfCustomerRevenuePostingService service,EfBankManualReview review,TimeProvider clock,HttpContext http,CancellationToken ct)
     {
         http.Response.Headers["Cache-Control"]="private, no-store";
         if(!config.GetValue<bool>("AdminCatalog:Enabled"))return Results.NotFound();
         if(await ResolveAsync(principal,users,ct) is not {} tenant)return Results.Forbid();
         if(!input.Confirm||input.ApplicationId==Guid.Empty||input.PlanId==Guid.Empty||input.Revision<1)return Results.BadRequest();
         var application=await db.CreditApplications.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==input.ApplicationId&&x.ApplicantUserId==tenant,ct);
-        if(application?.Status!=CreditApplicationStatus.ApprovedFunded)return Results.Conflict(new {code="bank_approval_required"});
+        if(application is null)return Results.Conflict(new {code="bank_approval_required"});
+        // An exact signed bound approval may prepare a purchase before funding.
+        // This does not mark membership paid and cannot activate any financial state.
+        await using var exactTx=application.Status==CreditApplicationStatus.FundingPending?await db.Database.BeginTransactionAsync(ct):null;
+        if(application.Status!=CreditApplicationStatus.ApprovedFunded&&
+            (exactTx is null||!CustomerOnly(principal)||await BoundInitialContributionPolicy.ReadApprovedCaseAsync(db,config,review,application.Id,tenant,ct) is null))
+            return Results.Conflict(new {code="bank_approval_required"});
         var allocation=await db.FundingAllocations.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==application.Id,ct);
         var approval=await db.BankApprovals.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==application.Id,ct);
         if(allocation is null||approval?.Status!="Approved"||approval.ApprovedLoanRial!=allocation.BankApprovedLoanRial||allocation.BankApprovedLoanRial<=0)return Results.Conflict(new {code="bank_approval_required"});
@@ -68,6 +76,7 @@ internal static class MembershipReadEndpoints
         var id=new Guid(digest.AsSpan(0,16));
         var purchase=await service.CapturePurchaseAsync(id,tenant,input.PlanId,input.Revision,clock.GetUtcNow(),ct);
         if(purchase is null||purchase.CapRial<allocation.BankApprovedLoanRial)return Results.Conflict();
+        if(exactTx is not null)await exactTx.CommitAsync(ct);
         // No payment intent, receipt or membership entitlement is fabricated.
         return Results.Ok(new {purchaseId=purchase.Id,planId=purchase.PlanId,revision=purchase.PlanRevision,feeRial=purchase.FeeRial.ToString("0",CultureInfo.InvariantCulture),paymentAvailable=false});
     }
@@ -80,7 +89,7 @@ internal static class MembershipReadEndpoints
         if(!config.GetValue<bool>("AdminCatalog:Enabled")||!config.GetValue<bool>("MembershipUsage:Enabled"))return Results.NotFound();
         if(await ResolveAsync(principal,users,ct) is not {} tenant)return Results.Forbid();
         if(id==Guid.Empty||input.ApplicationId==Guid.Empty)return Results.BadRequest();
-        var result=await service.UseAsync(tenant,id,input.ApplicationId,clock.GetUtcNow(),ct);
+        var result=await service.UseAsync(tenant,id,input.ApplicationId,clock.GetUtcNow(),ct,CustomerOnly(principal));
         return result.Outcome switch
         {
             MembershipUsageOutcome.Used or MembershipUsageOutcome.Existing=>Results.Ok(new {outcome=result.Outcome.ToString(),result.UsageId,result.RemainingUses}),

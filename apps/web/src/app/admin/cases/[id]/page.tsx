@@ -1,3 +1,8 @@
+import {adminBoundContributionEnabled,boundContributionOrigin,readAdminBoundContribution} from "@/lib/boundContributionApi";
+import {BoundContributionCard} from "@/components/partners/BoundContributionCard";
+import {structuredCollectionId} from "@/lib/structuredCollectionData";
+import {structuredPayoutWebEnabled,readStructuredPayouts,structuredPayoutOrigin} from "@/lib/structuredPayoutApi";
+import {StructuredPayoutScheduleCard} from "@/components/partners/StructuredPayoutSchedule";
 import Link from "next/link";
 import { formatCaseStatus as formatStatus, formatCaseOperation as formatOperation, caseStatusTone as tone } from "@/lib/adminCaseLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
@@ -230,6 +235,10 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
 
   const previewMode = isAdminPreviewMode();
   const reconcileResult = firstValue(query.reconcile);
+  const payoutScope=!staffRead&&!previewMode&&structuredPayoutWebEnabled()&&structuredCollectionId(id)&&structuredCollectionId(item.creditApplicationId)&&item.creditApplicationId.toLowerCase()===id.toLowerCase()&&structuredCollectionId(item.contractId);
+  const payoutSchedule=payoutScope?await readStructuredPayouts(item.contractId!):null;
+  const placementScope=!staffRead&&!previewMode&&adminBoundContributionEnabled()&&structuredCollectionId(id)&&structuredCollectionId(item.creditApplicationId)&&item.creditApplicationId.toLowerCase()===id.toLowerCase()&&structuredCollectionId(item.contractId)&&structuredCollectionId(item.fundingAllocation?.id)&&item.fundingAllocation?.contractId.toLowerCase()===item.contractId.toLowerCase();
+  const placement=placementScope?await readAdminBoundContribution(item.contractId!,item.fundingAllocation!.id):null;
 
   return (
     <section className="admin-case-detail" data-name="Admin / Pilot Case Detail">
@@ -317,6 +326,10 @@ export default async function AdminCaseDetailPage({ params, searchParams }: Page
           </dl>
         </section>
       </div>
+
+      {placement?<BoundContributionCard entry={placement} placement requestPath={"/admin/cases/"+id.toLowerCase()+"/bound-placement-request"} canSubmit={!!boundContributionOrigin()} result={query.boundPlacementResult}/>:null}
+
+      {payoutSchedule?<StructuredPayoutScheduleCard schedule={payoutSchedule} requestPath={"/admin/cases/"+id.toLowerCase()+"/structured-payout-request"} canSubmit={!!structuredPayoutOrigin()} query={query}/>:payoutScope?<section className="admin-case-detail__panel"><h2>برنامه واریز به مالک و بانک</h2><p>برنامه پرداخت تأییدشده در دسترس نیست.</p></section>:null}
 
       {item.fundingAllocation ? (
         <section className="admin-case-detail__panel">

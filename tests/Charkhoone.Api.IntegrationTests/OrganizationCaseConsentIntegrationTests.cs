@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Charkhoone.Api.IntegrationTests;
@@ -212,6 +213,33 @@ public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory
             await StructuredPropertyContractRegistrationIntegrationTests.AssertForBoundCaseAsync(host.ConnectionString,appId,tenant,admin,2500,DateTimeOffset.UtcNow);
             var registered=(await m.GetFromJsonAsync<JsonElement>(cases)).GetProperty("items").EnumerateArray();
             Assert.Equal("ContractLinked",Assert.Single(registered.Where(z=>z.GetProperty("id").GetGuid()==freshId)).GetProperty("caseState").GetString());
+            // The public selection flag alone must not enable an organizational
+            // case. Its own exact bound consent/terms and underwriting flag are required.
+            var gradeSettings=new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+                ["BankPlanAuthoring:StructuredPublicationEnabled"]="true",["BankPlanAuthoring:BrokerageBindingEnabled"]="true",
+                ["BankPlanAuthoring:StructuredPublicSelectionEnabled"]="true",["StructuredPropertyContract:PublicRegistrationEnabled"]="true",
+                ["OrganizationPlanAcceptance:CanonicalSelectionEnabled"]="true",["StructuredPropertyContract:OrganizationRegistrationEnabled"]="true"}).Build();
+            var grade=new VerifiedGradeFixture();
+            await using(var underwritingDb=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+            {
+                var denied=await new Charkhoone.Infrastructure.CreditEligibility.EfCreditEligibilityService(underwritingDb,grade,gradeSettings).EvaluateAsync(appId,tenant,DateTimeOffset.UtcNow);
+                Assert.Equal(Charkhoone.Application.CreditEligibility.EvaluateCreditEligibilityOutcome.InvalidState,denied.Outcome);Assert.Equal(0,grade.CallCount);
+            }
+            gradeSettings["BankPlanAuthoring:StructuredOrganizationalUnderwritingEnabled"]="true";
+            await using(var underwritingDb=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+            {
+                var exactPlan=await underwritingDb.BankLoanPlanVersions.SingleAsync(p=>p.Id==plan.Id);
+                var contract=await underwritingDb.LeaseContracts.SingleAsync(c=>c.CreditApplicationId==appId);
+                var trusted=await Charkhoone.Infrastructure.Partners.StructuredPublicPlanPolicy.ReadTrustedTermsAsync(underwritingDb,exactPlan,contract,default);
+                Assert.NotNull(trusted);Assert.Equal(freshId,trusted!.PayerTerms.Selection.ConsentId);Assert.Equal(newAcceptance,trusted.PayerTerms.Selection.AcceptanceId);
+                Assert.Equal(2500,trusted.PayerTerms.Selection.OrganizationShareBps);Assert.Equal(brokerage,trusted.PayerTerms.Selection.BrokerageId);
+                var allowed=await new Charkhoone.Infrastructure.CreditEligibility.EfCreditEligibilityService(underwritingDb,grade,gradeSettings).EvaluateAsync(appId,tenant,DateTimeOffset.UtcNow);
+                Assert.Equal(Charkhoone.Application.CreditEligibility.EvaluateCreditEligibilityOutcome.Applied,allowed.Outcome);
+                Assert.Equal(CreditApplicationStatus.DecisionReady,allowed.Eligibility!.ApplicationStatus);
+                Assert.Equal(CreditAllocationCalculator.CalculateMaximumLoan(trusted.ContractTerms.FullDepositEquivalentRial,"A1"),allowed.Eligibility.MaximumEligibleLoanRial);
+                Assert.False(await underwritingDb.FundingAllocations.AnyAsync(f=>f.CreditApplicationId==appId));
+            }
+            Assert.Equal(1,grade.CallCount);
             return;
         }
         // A later manager revision, account consent revoke or roster revoke does
@@ -230,6 +258,15 @@ public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grantBase+"/organization-plan-acceptance-grant/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(cases)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(summaryPath)).StatusCode);
+    }
+    private sealed class VerifiedGradeFixture:Charkhoone.Application.CreditEligibility.IExternalCreditGradeAdapter
+    {
+        public string Provider=>"fixture-verified-organizational-grade";
+        public int CallCount{get;private set;}
+        public Task<Charkhoone.Application.CreditEligibility.ExternalCreditGradeResponse> CheckAsync(
+            Charkhoone.Application.CreditEligibility.ExternalCreditGradeRequest request,CancellationToken cancellationToken=default)
+        {CallCount++;return Task.FromResult(new Charkhoone.Application.CreditEligibility.ExternalCreditGradeResponse(
+            ExternalCreditResultStatus.Valid,Provider,"A1",$"fixture-grade:{request.AssessmentId:D}"));}
     }
     private sealed class FixtureClaims(Guid admin,Guid manager,Guid tenant,Guid outsider,string managerPhone,string tenantPhone):IClaimsTransformation
     {

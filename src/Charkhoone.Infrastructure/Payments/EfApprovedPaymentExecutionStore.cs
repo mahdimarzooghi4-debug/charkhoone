@@ -79,7 +79,9 @@ public sealed class EfApprovedPaymentExecutionStore(
             return Missing();
         if (!await MatchesCanonicalProfitRequestAsync(db, approved, ct) ||
             !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, approved, ct) ||
-            !await BankFundingRequestExecutionBinding.MatchesAsync(db, approved, ct)) return Missing();
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await BoundInitialContributionExecutionBinding.MatchesAsync(db, approved, ct)) return Missing();
 
         var existing = await ReadSnapshotAsync(db, instructionId, ct);
         if (existing is not null)
@@ -105,7 +107,9 @@ public sealed class EfApprovedPaymentExecutionStore(
         if (approved.Purpose == ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn &&
             !await HasCurrentProfitResourceSnapshotAsync(db, approved, ct)) return Missing();
         if (!await StructuredMonthlyCollectionExecutionBinding.IsCurrentAsync(db, approved, clock.GetUtcNow(), ct) ||
-            !await BankFundingRequestExecutionBinding.IsCurrentAsync(db, approved, ct)) return Missing();
+            !await BankFundingRequestExecutionBinding.IsCurrentAsync(db, approved, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.IsCurrentAsync(db, approved, clock.GetUtcNow(), ct) ||
+            !await BoundInitialContributionExecutionBinding.IsCurrentAsync(db, approved, ct)) return Missing();
 
         // Defensive same-id block; the authority also excludes any differently
         // keyed/aggregated older transaction for this exact financial leg.
@@ -156,7 +160,9 @@ public sealed class EfApprovedPaymentExecutionStore(
         if (approved != expected || db.ChangeTracker.HasChanges() ||
             !await MatchesCanonicalProfitRequestAsync(db, expected, ct) ||
             !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, expected, ct) ||
-            !await BankFundingRequestExecutionBinding.MatchesAsync(db, expected, ct)) return false;
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await BoundInitialContributionExecutionBinding.MatchesAsync(db, expected, ct)) return false;
         var snapshot = await ReadSnapshotAsync(db, expected.InstructionId, ct);
         if (snapshot is null) return false;
         var external = await ReadExternalAsync(db, snapshot.ExternalTransactionId, ct);

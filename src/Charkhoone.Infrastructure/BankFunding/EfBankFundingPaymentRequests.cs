@@ -183,10 +183,10 @@ public sealed class EfBankFundingPaymentRequests(CharkhooneDbContext db, EfBankM
     {
         // Preserve the established 12-month legacy terms eligibility calculation.
         // A structured offer requires independently verified immutable
-        // accepted public payer/schedule evidence, never the legacy calculation.
+        // accepted public or organizational payer/schedule evidence, never the legacy calculation.
         if (plan.StructuredDetailsJson is not null)
         {
-            if (!StructuredPublicPlanPolicy.Enabled(config)) return false;
+            if (!StructuredPublicPlanPolicy.UnderwritingEnabled(config,plan)) return false;
             var structured = await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(db, plan, contract, ct);
             if (structured is null || !StructuredPublicPlanPolicy.MatchesEligibility(structured, eligibility)) return false;
             try

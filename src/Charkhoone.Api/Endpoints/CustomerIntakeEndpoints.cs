@@ -129,12 +129,12 @@ public static class CustomerIntakeEndpoints
         var assessment=await db.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==id,ct);
         var contract=await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==id&&x.TenantUserId==user&&x.BankLoanPlanId==app.BankLoanPlanId&&x.BankLoanPlanVersion==app.BankLoanPlanVersion,ct);
         var plan=await db.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(x=>x.PlanId==app.BankLoanPlanId&&x.Version==app.BankLoanPlanVersion,ct);
-        if(assessment is null||assessment.Status!="Valid"||assessment.MaximumEligibleLoanRial is null||assessment.MaximumEligibleLoanRial<=0||assessment.ExternalSubGrade is null||contract is null||plan is null||plan.TermMonths!=12||plan.Scope!=Charkhoone.Domain.Finance.BankLoanPlanScope.Public)return null;
+        if(assessment is null||assessment.Status!="Valid"||assessment.MaximumEligibleLoanRial is null||assessment.MaximumEligibleLoanRial<=0||assessment.ExternalSubGrade is null||contract is null||plan is null||plan.TermMonths!=12||(plan.StructuredDetailsJson is null&&plan.Scope!=Charkhoone.Domain.Finance.BankLoanPlanScope.Public))return null;
         var terms=await db.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,ct);
         if(terms is null||terms.FullDepositEquivalentRial!=assessment.FullDepositEquivalentRial||assessment.MaximumEligibleLoanRial>terms.FullDepositEquivalentRial)return null;
         if(plan.StructuredDetailsJson is not null)
         {
-            if(!StructuredPublicPlanPolicy.Enabled(config))return null;
+            if(!StructuredPublicPlanPolicy.UnderwritingEnabled(config,plan))return null;
             var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(db,plan,contract,ct);
             if(trusted is null||!StructuredPublicPlanPolicy.MatchesEligibility(trusted,assessment))return null;
         }

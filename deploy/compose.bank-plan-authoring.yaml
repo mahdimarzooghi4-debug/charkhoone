@@ -8,6 +8,7 @@ services:
       BankPlanAuthoring__BrokerageRelationshipAdministrationEnabled: "${CHARKHOONE_BANK_PLAN_BROKERAGE_RELATIONSHIP_ADMIN_ENABLED:-false}"
       BankPlanAuthoring__StructuredPublicationEnabled: "${CHARKHOONE_BANK_STRUCTURED_PUBLICATION_ENABLED:-false}"
       BankPlanAuthoring__StructuredPublicSelectionEnabled: "${CHARKHOONE_STRUCTURED_PUBLIC_SELECTION_API_ENABLED:-false}"
+      BankPlanAuthoring__StructuredOrganizationalUnderwritingEnabled: "${CHARKHOONE_STRUCTURED_ORGANIZATIONAL_UNDERWRITING_ENABLED:-false}"
   # Only configure an already approved worker deployment; this is not a request
   # to start a new worker. The API and worker must agree on destination binding.
   worker:

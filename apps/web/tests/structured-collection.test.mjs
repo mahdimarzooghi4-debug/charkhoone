@@ -56,3 +56,6 @@ test("structured collection BFF defaults off, exact origin, rereads scope before
  }
  const proxy=read("../src/proxy.ts");assert.match(proxy,/path === "\/user\/receive-pay\/structured-collection-request"/);assert.match(proxy,/request.method !== "POST"/);
 });
+
+import "./structured-payout.test.mjs";
+import "./bound-contribution.test.mjs";

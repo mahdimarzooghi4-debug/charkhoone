@@ -35,7 +35,9 @@ public sealed class EfCustomerRevenuePostingService(CharkhooneDbContext db)
         DateTimeOffset now,CancellationToken ct=default)
     {
         if(purchaseId==Guid.Empty||tenantId==Guid.Empty||planId==Guid.Empty||revision<1)return null;
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        // The exact bound membership preparation path holds the signed case
+        // and bank locks for the complete semantic purchase snapshot.
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO membership_purchase_snapshots ("Id","TenantUserId","PlanId","PlanRevision","Name","Uses","CapRial","FeeRial","CapturedAtUtc")
             SELECT {purchaseId},{tenantId},"Id","Revision","Name","Uses","CapRial","FeeRial",{now}
@@ -45,7 +47,7 @@ public sealed class EfCustomerRevenuePostingService(CharkhooneDbContext db)
             """,ct);
         var purchase=await ReadPurchaseAsync(purchaseId,ct);
         if(purchase is null||purchase.TenantUserId!=tenantId||purchase.PlanId!=planId||purchase.PlanRevision!=revision)return null;
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return purchase;
     }
 

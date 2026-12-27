@@ -3,13 +3,15 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Infrastructure.Payments;
 
 public enum MembershipUsageOutcome { Used, Existing, NotFound, NotReady, NotActive, OverCap, Exhausted, Conflict }
 public sealed record MembershipUsageResult(MembershipUsageOutcome Outcome,Guid? UsageId=null,int? RemainingUses=null);
 
-public sealed class EfMembershipUsageService(CharkhooneDbContext db)
+public sealed class EfMembershipUsageService(CharkhooneDbContext db,IConfiguration? config=null,EfBankManualReview? review=null)
 {
     public sealed class Usage
     {
@@ -60,17 +62,21 @@ public sealed class EfMembershipUsageService(CharkhooneDbContext db)
             FROM membership_usages WHERE "ApplicationId"={applicationId}
             """).SingleOrDefaultAsync(ct);
 
-    public async Task<MembershipUsageResult> UseAsync(Guid tenantId,Guid purchaseId,Guid applicationId,DateTimeOffset now,CancellationToken ct=default)
+    public async Task<MembershipUsageResult> UseAsync(Guid tenantId,Guid purchaseId,Guid applicationId,DateTimeOffset now,CancellationToken ct=default,bool allowBoundCase=false)
     {
         if(tenantId==Guid.Empty||purchaseId==Guid.Empty||applicationId==Guid.Empty)return new(MembershipUsageOutcome.NotFound);
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         var app=await db.CreditApplications.FromSqlInterpolated($"SELECT * FROM credit_applications WHERE \"Id\"={applicationId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(ct);
         if(app is null||app.ApplicantUserId!=tenantId)return new(MembershipUsageOutcome.NotFound);
+        var bound=app.Status==CreditApplicationStatus.FundingPending&&allowBoundCase
+            ?await BoundInitialContributionPolicy.ReadApprovedCaseAsync(db,config,review,app.Id,tenantId,ct):null;
+        if(app.Status==CreditApplicationStatus.FundingPending&&bound is null)return new(MembershipUsageOutcome.NotReady);
         await LockPurchaseAsync(db,purchaseId,ct);
         var belongs=await db.Database.SqlQuery<int>($"""SELECT 1 AS "Value" FROM membership_purchase_snapshots WHERE "Id"={purchaseId} AND "TenantUserId"={tenantId}""").SingleOrDefaultAsync(ct);
         if(belongs!=1)return new(MembershipUsageOutcome.NotFound);
         var purchase=await ActivePurchaseAsync(db,purchaseId,tenantId,ct);
-        if(purchase is null)return new(MembershipUsageOutcome.NotActive);
+        if(purchase is null||bound is not null&&!await BoundInitialContributionPolicy.HasConfirmedMembershipReceiptAsync(db,purchaseId,tenantId,ct))
+            return new(MembershipUsageOutcome.NotActive);
         var existing=await FindUsageAsync(db,applicationId,ct);
         var used=await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM membership_usages WHERE "PurchaseId"={purchaseId}""").SingleAsync(ct);
         if(existing is not null)
@@ -78,7 +84,7 @@ public sealed class EfMembershipUsageService(CharkhooneDbContext db)
                 ?new(MembershipUsageOutcome.Existing,existing.Id,Math.Max(0,purchase.Uses-used)):new(MembershipUsageOutcome.Conflict);
 
         var allocation=await db.FundingAllocations.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId,ct);
-        if(app.Status!=CreditApplicationStatus.ApprovedFunded||allocation is null||allocation.BankApprovedLoanRial<=0||
+        if((app.Status!=CreditApplicationStatus.ApprovedFunded&&bound is null)||allocation is null||allocation.BankApprovedLoanRial<=0||
             decimal.Truncate(allocation.BankApprovedLoanRial)!=allocation.BankApprovedLoanRial)return new(MembershipUsageOutcome.NotReady);
         var contract=await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==allocation.ContractId,ct);
         if(contract is null||contract.TenantUserId!=tenantId||contract.CreditApplicationId!=applicationId||
@@ -87,12 +93,13 @@ public sealed class EfMembershipUsageService(CharkhooneDbContext db)
         var principal=await db.FrozenPrincipals.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,ct);
         var freeze=await db.FundPrincipalFreezes.AsNoTracking().SingleOrDefaultAsync(x=>x.FundingAllocationId==allocation.Id,ct);
         var approval=await db.BankApprovals.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId,ct);
-        if(principal is null||freeze is null||approval is null||approval.Status!="Approved"||
+        if(bound is null&&(principal is null||freeze is null||approval is null||approval.Status!="Approved"||
             approval.ApprovedLoanRial!=allocation.BankApprovedLoanRial||string.IsNullOrWhiteSpace(approval.ExternalReference)||
             principal.AmountRial!=allocation.BankApprovedLoanRial||principal.BankId!=allocation.BankId||
             string.IsNullOrWhiteSpace(principal.FundReference)||freeze.Status!="Confirmed"||
-            freeze.FundReference!=principal.FundReference||string.IsNullOrWhiteSpace(freeze.ExternalReference))
+            freeze.FundReference!=principal.FundReference||string.IsNullOrWhiteSpace(freeze.ExternalReference)))
             return new(MembershipUsageOutcome.NotReady);
+        if(bound is not null&&(bound.Allocation.Id!=allocation.Id||bound.Contract.Id!=contract.Id))return new(MembershipUsageOutcome.NotReady);
         if(allocation.BankApprovedLoanRial>purchase.CapRial)return new(MembershipUsageOutcome.OverCap);
         if(used>=purchase.Uses)return new(MembershipUsageOutcome.Exhausted);
         var usageId=Guid.NewGuid();

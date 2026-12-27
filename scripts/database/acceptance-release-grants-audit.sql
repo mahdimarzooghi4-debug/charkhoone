@@ -40,6 +40,9 @@ required_table(table_name, privilege_name) AS (
       ('shared_confirmed_admin_payments','SELECT'),('shared_confirmed_bank_payments','SELECT'),('shared_confirmed_organization_payments','SELECT'),
       ('structured_collection_fenced_contracts','SELECT'),('structured_monthly_collection_read','SELECT'),
       ('structured_monthly_collection_requests','SELECT'),('structured_monthly_collection_requests','INSERT'),
+      ('structured_monthly_payout_read','SELECT'),('structured_monthly_payout_requests','SELECT'),('structured_monthly_payout_requests','INSERT'),
+      ('bound_initial_contribution_cases','SELECT'),('bound_membership_confirmed_receipts','SELECT'),('bound_initial_contribution_membership','SELECT'),('bound_initial_contribution_receipts','SELECT'),('bound_initial_contribution_fence','SELECT'),('bound_initial_contribution_claim_keys','SELECT'),
+      ('bound_initial_contribution_requests','SELECT'),('bound_initial_contribution_requests','INSERT'),
       ('bank_funding_payment_requests','SELECT'),('bank_funding_payment_requests','INSERT'),
       ('bank_funding_legacy_overlap_evidence','SELECT'),('bank_funding_payment_claim_keys','SELECT'),('bank_funding_any_approved_instruction_keys','SELECT'),
       ('brokerage_monthly_profit_reports','SELECT'),('brokerage_monthly_profit_reports','INSERT'),
@@ -96,8 +99,9 @@ protected(table_name) AS (
       ('brokerage_monthly_profit_reports'),('brokerage_monthly_profit_payment_requests'),
       ('brokerage_confirmed_resource_movements'),('brokerage_confirmed_profit_receipts'),
       ('shared_confirmed_admin_payments'),('shared_confirmed_bank_payments'),('shared_confirmed_organization_payments'),
-      ('structured_collection_fenced_contracts'),('structured_monthly_collection_read'),('structured_monthly_collection_requests'),
-      ('bank_funding_payment_requests'),('bank_funding_legacy_overlap_evidence'),('bank_funding_payment_claim_keys'),('bank_funding_any_approved_instruction_keys')
+      ('structured_collection_fenced_contracts'),('structured_monthly_collection_read'),('structured_monthly_collection_requests'),('structured_monthly_payout_read'),('structured_monthly_payout_requests'),
+      ('bank_funding_payment_requests'),('bank_funding_legacy_overlap_evidence'),('bank_funding_payment_claim_keys'),('bank_funding_any_approved_instruction_keys'),
+      ('bound_initial_contribution_requests'),('bound_initial_contribution_cases'),('bound_membership_confirmed_receipts'),('bound_initial_contribution_membership'),('bound_initial_contribution_receipts'),('bound_initial_contribution_fence'),('bound_initial_contribution_claim_keys')
     UNION ALL SELECT table_name FROM case_consent
 ),
 disabled_payment(table_name) AS (
@@ -139,6 +143,13 @@ forbidden_table AS (
     UNION ALL SELECT 'shared_confirmed_organization_payments','INSERT'
     UNION ALL SELECT 'structured_collection_fenced_contracts','INSERT'
     UNION ALL SELECT 'structured_monthly_collection_read','INSERT'
+    UNION ALL SELECT 'structured_monthly_payout_read','INSERT'
+    UNION ALL SELECT 'bound_initial_contribution_cases','INSERT'
+    UNION ALL SELECT 'bound_membership_confirmed_receipts','INSERT'
+    UNION ALL SELECT 'bound_initial_contribution_membership','INSERT'
+    UNION ALL SELECT 'bound_initial_contribution_receipts','INSERT'
+    UNION ALL SELECT 'bound_initial_contribution_fence','INSERT'
+    UNION ALL SELECT 'bound_initial_contribution_claim_keys','INSERT'
     UNION ALL SELECT 'bank_funding_legacy_overlap_evidence','INSERT'
     UNION ALL SELECT 'bank_funding_payment_claim_keys','INSERT'
     UNION ALL SELECT 'bank_funding_any_approved_instruction_keys','INSERT'

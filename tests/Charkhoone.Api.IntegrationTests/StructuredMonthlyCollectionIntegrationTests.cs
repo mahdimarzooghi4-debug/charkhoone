@@ -103,8 +103,9 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
         }
         WebApplicationFactory<Program> Setup(bool enabled)=>host.WithWebHostBuilder(b=>{
             b.UseSetting("StructuredMonthlyCollections:ReadEnabled",enabled?"true":"false");
+            b.UseSetting("StructuredMonthlyPayouts:ReadEnabled",enabled?"true":"false");
             foreach(var key in new[]{"CentralPartnerDirectory:OrganizationsEnabled","OrganizationPanel:ReadEnabled","OrganizationPlanAcceptance:Enabled"})b.UseSetting(key,"true");
-            b.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new Roles(tenant,outsider,manager,phone)));
+            b.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new Roles(tenant,outsider,manager,owner,phone)));
         });
         static HttpClient Client(WebApplicationFactory<Program> h,Guid subject){var c=h.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject.ToString("D"));return c;}
         using var on=Setup(true);using var off=Setup(false);using var t=Client(on,tenant);using var x=Client(on,outsider);using var o=Client(on,manager);using var disabled=Client(off,tenant);using var anon=on.CreateClient();
@@ -137,6 +138,56 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
         {
             Assert.Equal(organizational?2:1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM public.structured_monthly_collection_requests WHERE "ContractId"={contract}""").SingleAsync());
             Assert.False(await db.ExternalTransactions.AnyAsync());Assert.False(await db.JournalEntries.AnyAsync());Assert.False(await db.MonthlyObligations.AnyAsync(x=>x.ContractId==contract));
+        }
+        // The exact owner/bank schedule remains independent of tenant/org collections.
+        // Capture no real funds or execution approval; only trusted due request metadata.
+        using var admin=Client(on,owner);using var adminOff=Client(off,owner);
+        var payoutRoute=$"/api/v1/admin/contracts/{contract:D}/structured-payouts";
+        Assert.Equal(HttpStatusCode.Forbidden,(await t.GetAsync(payoutRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await o.PostAsync(payoutRoute+"/1/OwnerPayout/request",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await adminOff.GetAsync(payoutRoute)).StatusCode);
+        async Task<JsonElement> PayoutRows()
+        {
+            using var response=await admin.GetAsync(payoutRoute);Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            var data=await response.Content.ReadFromJsonAsync<JsonElement>();var items=data.GetProperty("items");
+            Assert.Equal(24,items.GetArrayLength());return items;
+        }
+        var payouts=await PayoutRows();Assert.Equal("BankRemittance",payouts[0].GetProperty("purpose").GetString());
+        Assert.Equal("OwnerPayout",payouts[1].GetProperty("purpose").GetString());
+        decimal ownerDue,bankDue;
+        await using(var db=await dbFactory.CreateDbContextAsync())
+        {
+            var schedule=await db.LeaseContractScheduleMonths.SingleAsync(x=>x.ContractId==contract&&x.ContractMonthNumber==1);
+            ownerDue=schedule.OwnerPaymentRial;bankDue=schedule.BankInterestRial;
+            // Direct mutation of the trusted agreed schedule is prohibited.
+            schedule.OwnerPaymentRial+=1;
+            var err=await Assert.ThrowsAsync<DbUpdateException>(()=>db.SaveChangesAsync());Assert.Equal("23514",Assert.IsType<PostgresException>(err.InnerException).SqlState);
+        }
+        Assert.Equal(bankDue.ToString("0",CultureInfo.InvariantCulture),payouts[0].GetProperty("amountRial").GetString());
+        Assert.Equal(ownerDue.ToString("0",CultureInfo.InvariantCulture),payouts[1].GetProperty("amountRial").GetString());
+        Assert.True(payouts[0].GetProperty("canRequest").GetBoolean());Assert.True(payouts[1].GetProperty("canRequest").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest,(await admin.PostAsJsonAsync(payoutRoute+"/1/OwnerPayout/request",new{amountRial="1"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsync(payoutRoute+"/12/OwnerPayout/request",null)).StatusCode);
+        async Task<Guid> RequestPayout(string purpose)
+        {
+            using var response=await admin.PostAsync(payoutRoute+"/1/"+purpose+"/request",null);
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+        var ownerRequest=await RequestPayout("OwnerPayout");var bankRequest=await RequestPayout("BankRemittance");
+        Assert.NotEqual(ownerRequest,bankRequest);Assert.Equal(ownerRequest,await RequestPayout("OwnerPayout"));
+        payouts=await PayoutRows();Assert.Equal("0",payouts[0].GetProperty("paidRial").GetString());Assert.Equal("0",payouts[1].GetProperty("paidRial").GetString());
+        var payoutIntent=new ApprovedPaymentIntent(ownerRequest,Guid.NewGuid(),contract,ApprovedPaymentPurpose.OwnerPayout,
+            new(PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),Guid.NewGuid()),new(PaymentPartyKind.Owner,owner,Guid.NewGuid()),ownerDue,"IRR","fixture-provider",ProviderPaymentMode.AuthorizedTransfer);
+        await using(var db=await dbFactory.CreateDbContextAsync())
+        {
+            Assert.True(await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db,payoutIntent,default));
+            Assert.True(await StructuredMonthlyPayoutExecutionBinding.IsCurrentAsync(db,payoutIntent,now,default)||
+                await StructuredMonthlyPayoutExecutionBinding.IsCurrentAsync(db,payoutIntent,DateTimeOffset.UtcNow,default));
+            foreach(var bad in new[]{payoutIntent with{InstructionId=Guid.NewGuid()},payoutIntent with{ApprovalId=ownerRequest},
+                payoutIntent with{AmountRial=ownerDue+1},payoutIntent with{Destination=payoutIntent.Destination with{PartyId=tenant}}})
+                Assert.False(await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db,bad,default));
+            Assert.False(await db.ExternalTransactions.AnyAsync());Assert.False(await db.JournalEntries.AnyAsync());
         }
         var intent=new ApprovedPaymentIntent(requestId,Guid.NewGuid(),contract,ApprovedPaymentPurpose.TenantMonthly,
             new(PaymentPartyKind.Tenant,tenant,Guid.NewGuid()),new(PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),Guid.NewGuid()),tenantAmount,"IRR","fixture-provider",ProviderPaymentMode.GatewayCollection);
@@ -172,12 +223,13 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
             return Task.FromResult(new ApprovedPaymentFinalization(true,journal));
         }
     }
-    private sealed class Roles(Guid tenant,Guid outsider,Guid manager,string phone):IClaimsTransformation
+    private sealed class Roles(Guid tenant,Guid outsider,Guid manager,Guid admin,string phone):IClaimsTransformation
     {
         public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p)
         {
             if(p.Identity is ClaimsIdentity i&&Guid.TryParse(p.FindFirstValue("sub"),out var subject)&&!p.HasClaim(c=>c.Type=="charkhoone_roles"))
             {
+                if(subject==admin)i.AddClaim(new Claim("realm_access","""{"roles":["platform-admin"]}"""));
                 if(subject==tenant||subject==outsider)i.AddClaim(new Claim("charkhoone_roles","customer"));
                 if(subject==manager){i.AddClaim(new Claim("charkhoone_roles","organization-staff"));if(!p.HasClaim(c=>c.Type=="phone_number"))i.AddClaim(new Claim("phone_number",phone));if(!p.HasClaim(c=>c.Type=="phone_number_verified"))i.AddClaim(new Claim("phone_number_verified","true"));}
             }

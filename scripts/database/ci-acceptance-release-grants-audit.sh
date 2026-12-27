@@ -32,6 +32,8 @@ for path in \
     deploy/brokerage-profit-employee-capabilities-grants.sql \
     deploy/shared-confirmed-payment-read-grants.sql \
     deploy/structured-monthly-collection-grants.sql \
+    deploy/structured-monthly-payout-grants.sql \
+    deploy/bound-initial-contribution-grants.sql \
     deploy/bank-funding-payment-request-grants.sql \
     deploy/brokerage-employee-capabilities-grants.sql \
     deploy/scoped-partner-employee-role-issuance-grants.sql \

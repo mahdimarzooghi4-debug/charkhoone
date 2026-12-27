@@ -22,12 +22,26 @@ public static class StructuredPublicPlanPolicy
         c.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")&&
         c.GetValue<bool>("BankPlanAuthoring:StructuredPublicSelectionEnabled")&&
         c.GetValue<bool>("StructuredPropertyContract:PublicRegistrationEnabled");
+    // Public catalog selection remains public-only. Organizational underwriting
+    // starts from the independent explicit organization canonical consent path.
     public static BankPlanDraftDetails? Terms(BankLoanPlanVersionRow? plan)
+        => plan?.Scope==BankLoanPlanScope.Public ? UnderwritingTerms(plan) : null;
+
+    public static bool UnderwritingEnabled(IConfiguration? c,BankLoanPlanVersionRow plan)=>
+        plan.Scope==BankLoanPlanScope.Public ? Enabled(c) :
+        plan.Scope==BankLoanPlanScope.Organizational&&c is not null&&
+        c.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled")&&
+        c.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")&&
+        c.GetValue<bool>("BankPlanAuthoring:StructuredOrganizationalUnderwritingEnabled")&&
+        c.GetValue<bool>("OrganizationPlanAcceptance:CanonicalSelectionEnabled")&&
+        c.GetValue<bool>("StructuredPropertyContract:OrganizationRegistrationEnabled");
+
+    public static BankPlanDraftDetails? UnderwritingTerms(BankLoanPlanVersionRow? plan)
     {
-        if(plan is null||plan.Scope!=BankLoanPlanScope.Public||plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths)return null;
+        if(plan is null||plan.Scope is not (BankLoanPlanScope.Public or BankLoanPlanScope.Organizational)||plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths)return null;
         var terms=BankPlanDraftDetails.Parse(plan.StructuredDetailsJson);
-        return terms is not null&&terms.Scope=="Public"&&terms.TermMonths==plan.TermMonths&&
-            terms.OrganizationIds.Length==0&&terms.CanonicalJson()==plan.StructuredDetailsJson?terms:null;
+        return terms is not null&&terms.Scope==plan.Scope.ToString()&&terms.TermMonths==plan.TermMonths&&
+            terms.CanonicalJson()==plan.StructuredDetailsJson?terms:null;
     }
     private static bool ActiveDate(BankPlanDraftDetails terms,DateTimeOffset now)
     {
@@ -99,7 +113,7 @@ public static class StructuredPublicPlanPolicy
     public static async Task<TrustedPublicTerms?> ReadTrustedTermsAsync(CharkhooneDbContext db,BankLoanPlanVersionRow plan,
         LeaseContractRow contract,CancellationToken ct)
     {
-        var details=Terms(plan);if(details is null)return null;
+        var details=UnderwritingTerms(plan);if(details is null)return null;
         var row=await db.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(t=>t.ContractId==contract.Id,ct);
         if(row is null||row.Calendar!="Persian"||row.TermMonths!=12||
             row.FullDepositEquivalentRial<=0||row.FullDepositEquivalentRial!=decimal.Truncate(row.FullDepositEquivalentRial)||
@@ -111,8 +125,17 @@ public static class StructuredPublicPlanPolicy
         if(schedule.Count!=12||schedule.Any(m=>m.OwnerPaymentRial<0||m.BankInterestRial<0||
             m.OwnerPaymentRial!=decimal.Truncate(m.OwnerPaymentRial)||m.BankInterestRial!=decimal.Truncate(m.BankInterestRial)))return null;
         var payer=await StructuredContractPayerStore.ReadAsync(db,contract,row.SourceReference,row.CapturedAtUtc,schedule,ct);
-        if(payer is null||!TrustedProvider(payer.EvidenceProvider)||payer.Selection.Scope!="Public"||payer.Selection.PlanVersionId!=plan.Id||
-            payer.Selection.AnnualRatePercent!=details.AnnualRatePercent||payer.Selection.OrganizationShareBps!=0||payer.Selection.TenantShareBps!=10000)return null;
+        if(payer is null||!TrustedProvider(payer.EvidenceProvider)||payer.Selection.Scope!=details.Scope||payer.Selection.PlanVersionId!=plan.Id||
+            payer.Selection.AnnualRatePercent!=details.AnnualRatePercent)return null;
+        var selected=payer.Selection;
+        if(selected.Scope=="Public")
+        {
+            if(selected.ConsentId is not null||selected.OrganizationId is not null||selected.AcceptanceId is not null||
+                selected.OrganizationShareBps!=0||selected.TenantShareBps!=10000)return null;
+        }
+        else if(selected.ConsentId is null||selected.AcceptanceId is null||selected.OrganizationId is not {} org||
+            !details.OrganizationIds.Contains(org)||selected.OrganizationShareBps<0||selected.TenantShareBps<0||
+            selected.OrganizationShareBps+selected.TenantShareBps!=10000)return null;
         return new(details,contract,row,schedule,payer);
     }
     public static bool MatchesEligibility(TrustedPublicTerms terms,CreditEligibilityAssessmentRow eligibility)

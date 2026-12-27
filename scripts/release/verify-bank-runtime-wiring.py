@@ -82,6 +82,9 @@ def verify(config):
             and not flag(web, "CHARKHOONE_STRUCTURED_PUBLIC_SELECTION_WEB_ENABLED"),
             "structured_public_selection_not_operational_release_ready")
 
+    require(not flag(api, "BankPlanAuthoring__StructuredOrganizationalUnderwritingEnabled"),
+            "structured_organizational_underwriting_not_operational_release_ready")
+
     manual = flag(api, "BankManualReview__Enabled")
     correlation = flag(api, "BankManualReview__CorrelationEnabled")
     bound = flag(api, "BankManualReview__BoundPlanReviewEnabled")

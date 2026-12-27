@@ -123,6 +123,9 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
             b.UseSetting("BankPlanAuthoring:BrokerageBindingEnabled",boundPlan?"true":"false");
             b.UseSetting("BankManualReview:BoundPlanReviewEnabled",boundPlan?"true":"false");
             b.UseSetting("BankFundingRequests:Enabled","true");
+            // This boundary test exercises many independent denied and replay requests in one minute.
+            // Production limits remain unchanged and have their own integration coverage.
+            b.UseSetting("Security:RateLimits:SensitiveMutation:PermitLimit","100");
             b.UseSetting("ExternalAdapters:BankApproval:Mode","Unavailable");
             b.UseSetting("ExternalAdapters:Fund:Mode","Unavailable");
             b.ConfigureServices(s=>{
@@ -312,6 +315,7 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         Guid? canonicalRequest=null;
         if(boundPlan&&!decline)
         {
+            await BoundInitialContributionIntegrationProof.AssertAsync(host.ConnectionString,configuration,reviewClock,app,applicant,admin,brokerage);
             Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(fundingRequest)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound,(await wrong.GetAsync(fundingRequest)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync($"/api/v1/partners/banks/{foreign:D}/manual-review/{approval:D}/funding-payment-request")).StatusCode);

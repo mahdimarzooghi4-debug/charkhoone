@@ -24,8 +24,12 @@ approval must satisfy the exact grade cap, every contractual monthly interest
 amount, and the aggregate committed allocation capacity across all historical
 versions of that plan. No capacity release is presumed. Approval and allocation
 are not payment execution; the separate destination-aware funding workflow
-remains gated. Organizational operational eligibility/funding is not enabled
-by this public candidate. Operational production preflight still refuses the
+remains gated. Organizational 12-month underwriting is a separate default-off candidate. It
+requires the distinct enabled canonical organization selection and authoritative
+structured property registration, exact immutable consent/acceptance/version/
+brokerage and payer-share evidence, and the same verified grade/capacity/interest
+checks. Existing public catalog selection cannot expose these organizational
+offers. No new organization funding or financial authority is inferred. Operational production preflight still refuses the
 structured selection and publication gates until actual provider and release
 acceptance. The quote policy uses annual rate / 12 for monthly
 interest, selected duration for cumulative interest, the grade ceiling and

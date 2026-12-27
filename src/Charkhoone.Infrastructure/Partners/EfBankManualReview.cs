@@ -357,7 +357,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         var eligibility=await db.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id,ct);
         var contract=await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id&&x.TenantUserId==app.ApplicantUserId&&x.BankLoanPlanId==app.BankLoanPlanId&&x.BankLoanPlanVersion==app.BankLoanPlanVersion,ct);
         var intake=await CustomerIntakeSummary.ReadAsync(db,app.Id,ct);
-        if(plan is null||plan.Scope!=BankLoanPlanScope.Public||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
+        if(plan is null||(plan.StructuredDetailsJson is null&&plan.Scope!=BankLoanPlanScope.Public)||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
            eligibility is null||eligibility.Status!="Valid"||string.IsNullOrWhiteSpace(eligibility.ExternalSubGrade)||
            eligibility.MaximumEligibleLoanRial is not >0m||eligibility.MaximumEligibleLoanRial.Value!=decimal.Truncate(eligibility.MaximumEligibleLoanRial.Value)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial.Value)return null;
@@ -367,7 +367,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
           terms.FullDepositEquivalentRial!=eligibility.FullDepositEquivalentRial||eligibility.MaximumEligibleLoanRial>terms.FullDepositEquivalentRial)return null;
         if(plan.StructuredDetailsJson is not null)
         {
-            if(!StructuredPublicPlanPolicy.Enabled(config))return null;
+            if(!StructuredPublicPlanPolicy.UnderwritingEnabled(config,plan))return null;
             var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(db,plan,contract,ct);
             if(trusted is null||!StructuredPublicPlanPolicy.MatchesEligibility(trusted,eligibility))return null;
         }
