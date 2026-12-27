@@ -1,6 +1,11 @@
 using Charkhoone.Infrastructure.Partners;
 using System.Net;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using Charkhoone.Api.Identity;
+using Charkhoone.Application.IdentityMessaging;
+using Charkhoone.Infrastructure.IdentityMessaging;
+using Npgsql;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -143,14 +148,53 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.NotFound,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default,actor)).Outcome);
         Assert.Equal("09120000001",await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
+        // Real isolated OTP store and a disposable fake provider Admin API. No
+        // live issuer or secrets; exact unknown-write reconciliation is exercised.
+        await using var otpSource=NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using(var otpSetup=await otpSource.OpenConnectionAsync()){
+            var sql=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"otp-challenge-store-candidate.sql"));
+            await using(var command=new NpgsqlCommand(sql,otpSetup))await command.ExecuteNonQueryAsync();
+            await using(var command=new NpgsqlCommand("INSERT INTO identity_otp.admission_policy VALUES (true, 100)",otpSetup))await command.ExecuteNonQueryAsync();
+        }
+        using var kernel=new OtpChallengeKernel("fixture-role",RandomNumberGenerator.GetBytes(32));
+        var otpStore=new PostgresOtpChallengeStore(otpSource,kernel);var otpRegistry=new PostgresVerifiedMobileRegistry(otpSource);
+        var binding=new OtpBinding("fixture","charkhoone-brokerage-web","fixture-employee-role",OtpPurpose.InitialPassword,employeeSubject.ToString("D"),"09120000001");
+        var proof=(await otpStore.IssueAsync(binding,new OtpChallengePolicy(6,TimeSpan.FromMinutes(2),5)))!;
+        Assert.Equal(OtpStoreResult.SendRecorded,await otpStore.RecordSendAsync(proof.Challenge.Id,binding,0,new(OtpSmsStatus.Accepted,1)));
+        Assert.Equal(OtpStoreResult.ConsumptionCommitted,await otpStore.VerifyAsync(proof.Challenge.Id,binding,1,proof.Code));
+        Assert.True(await otpRegistry.ReserveStaffInitialPasswordAsync(proof.Challenge.Id,binding));
+        Assert.True(await otpRegistry.ClaimStaffPasswordWriteAsync(proof.Challenge.Id,binding));
+        Assert.True(await otpRegistry.ConfirmStaffPasswordAsync(proof.Challenge.Id,binding));
+        var issuer=new OtpIssuerBridgeOptions("https://identity.invalid/realms/fixture","fixture-bridge-audience","charkhoone-api","fixture-service",Guid.NewGuid().ToString("D"),"fixture",["charkhoone-brokerage-web"]);
+        var providerFixture=new BrokerageEmployeeRoleFixture(employeeSubject,$"fixture-{request:N}"){ConfirmAssignment=false};
         using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("BrokeragePortal:Enabled","true");
             builder.UseSetting("BrokerageStaff:Enabled","true");
             builder.UseSetting("BrokerageStaff:EmployeePortalEnabled","true");
             builder.UseSetting("BrokerageStaff:EmployeeAgreementReadEnabled","true");
             builder.UseSetting("BrokeragePortal:AgreementReadEnabled","true");
+
             builder.UseSetting("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled","true");
-            builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001",subject,"09120000000")));
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordEnabled","true");
+            builder.UseSetting("IdentityOtp:Enabled","false");
+            builder.UseSetting("CentralAccountProvisioning:Enabled","true");
+            builder.UseSetting("CentralAccountProvisioning:PartnerStaffEnabled","true");
+            builder.UseSetting("CentralAccountProvisioning:BrokerageStaffPreparationEnabled","true");
+            builder.UseSetting("CentralAccountProvisioning:ActivationEnabled","true");
+            builder.UseSetting("Authentication:Authority","https://identity.invalid/realms/fixture");
+            builder.UseSetting("KeycloakAdmin:BaseUrl","https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm","fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
+            builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:BrokerageEmployeeRoleIssuanceEnabled","true");
+            builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleClientUuid",providerFixture.ClientId.ToString("D"));
+            builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleUuid",providerFixture.RoleId.ToString("D"));
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordAllowedRoleIds",providerFixture.BaselineId.ToString("D"));
+            builder.ConfigureServices(services=>{
+                services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001",subject,"09120000000"));
+                services.AddSingleton(issuer);services.AddSingleton(otpRegistry);
+                services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName).ConfigurePrimaryHttpMessageHandler(()=>providerFixture);
+            });
         });
         using var client=enabled.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Subject",employeeSubject.ToString("D"));
@@ -164,6 +208,18 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/overview")).StatusCode);
         using var managerClient=enabled.CreateClient();
         managerClient.DefaultRequestHeaders.Add("X-Test-Subject",subject.ToString("D"));
+        string RoleIssue(Guid b)=>$"/api/v1/brokerages/{b:D}/staff/{employee.UserId:D}/issuer-role";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(RoleIssue(own),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.PostAsync(RoleIssue(other),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await managerClient.PostAsync(RoleIssue(own),null)).StatusCode);
+        Assert.Equal(1,providerFixture.Writes);
+        Assert.Equal("unknown",await db.Database.SqlQuery<string>($"""SELECT "State" AS "Value" FROM brokerage_employee_role_issuances WHERE "ProvisioningId"={request}""").SingleAsync());
+        Assert.Equal(HttpStatusCode.Conflict,(await managerClient.PostAsync(RoleIssue(own),null)).StatusCode);
+        Assert.Equal(1,providerFixture.Writes);
+        providerFixture.Assigned=true; // fixture-only independent confirmation of the original unknown write
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PostAsync(RoleIssue(own),null)).StatusCode);
+        Assert.Equal(1,providerFixture.Writes);
+        Assert.Equal("assigned",await db.Database.SqlQuery<string>($"""SELECT "State" AS "Value" FROM brokerage_employee_role_issuances WHERE "ProvisioningId"={request}""").SingleAsync());
         string Agreement(Guid b)=>$"/api/v1/brokerages/{b:D}/employee-agreements";
         string Grant(Guid b,Guid u)=>$"/api/v1/brokerages/{b:D}/staff/{u:D}/agreement-access";
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Agreement(own))).StatusCode);

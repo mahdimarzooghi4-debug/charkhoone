@@ -28,7 +28,7 @@ internal static class BrokerageEmployeeAgreementEndpoints
     private static bool Enabled(IConfiguration config)=>BrokerageEmployeePortalEndpoints.Enabled(config)&&
         config.GetValue<bool>("BrokeragePortal:AgreementReadEnabled")&&config.GetValue<bool>("BrokerageStaff:EmployeeAgreementReadEnabled");
     private static void Private(HttpContext http)=>http.Response.Headers.CacheControl="private, no-store";
-    private static async Task<StaffDelegationActor?> Manager(ClaimsPrincipal p,IUserIdentityLookup users,CancellationToken ct)
+    internal static async Task<StaffDelegationActor?> Manager(ClaimsPrincipal p,IUserIdentityLookup users,CancellationToken ct)
     {
         if(p.FindAll("charkhoone_roles").Count()!=1||!p.HasClaim("charkhoone_roles","brokerage-staff-manager")||
             p.FindAll("sub").Count()!=1||p.FindAll("phone_number").Count()!=1||p.FindAll("phone_number_verified").Count()!=1||
