@@ -174,6 +174,7 @@ export default async function AdminCasesPage({ searchParams }: { searchParams: S
             );
           })}
         </nav>
+        {!previewMode&&!staffRead&&<a className="admin-cases__manage" href={"/admin/reports/admin-cases"+(status?"?"+new URLSearchParams({status}).toString():"")}>خروجی اکسل</a>}
         <p className="admin-cases__source-note">
           {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `وضعیت انتخاب‌شده: ${formatStatus(status)}` : "بدون فیلتر وضعیت")}
         </p>

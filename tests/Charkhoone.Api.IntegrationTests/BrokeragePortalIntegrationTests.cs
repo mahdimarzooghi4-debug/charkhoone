@@ -166,6 +166,14 @@ public sealed class BrokeragePortalIntegrationTests(CharkhooneApiFactory factory
         var last = await client.GetFromJsonAsync<JsonElement>(Agreements(own) + "?page=2");
         Assert.False(last.GetProperty("hasMore").GetBoolean());
         Assert.Equal("Own 00", Assert.Single(last.GetProperty("items").EnumerateArray()).GetProperty("contractReference").GetString());
+        using(var export=await client.GetAsync(Agreements(own)+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var report=await export.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(own,report.GetProperty("scopeId").GetGuid());Assert.Equal(26,report.GetProperty("rows").GetArrayLength());
+            Assert.All(report.GetProperty("rows").EnumerateArray(),r=>Assert.StartsWith("••••",r[0].GetString()!));
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Agreements(foreign)+"/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await configOnly.GetAsync(Agreements(own)+"/export")).StatusCode);
 
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);

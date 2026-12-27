@@ -198,7 +198,21 @@ public sealed class BankReadSummaryIntegrationTests(CharkhooneApiFactory factory
                 .Select(r => r.GetProperty("applicationId").GetGuid()).ToHashSet();
             Assert.True(ids.SetEquals(new[] { approval.Id, funding.Id, funded.Id }));
         }
+        using(var export=await manager.GetAsync(read+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain("FOREIGN_PRIVATE_TITLE",body);Assert.DoesNotContain(applicantId.ToString("D"),body);
+            using var doc=JsonDocument.Parse(body);Assert.Equal(partner,doc.RootElement.GetProperty("scopeId").GetGuid());
+            Assert.Equal("bank-plans",doc.RootElement.GetProperty("report").GetString());Assert.Single(doc.RootElement.GetProperty("rows").EnumerateArray());
+        }
+        using(var export=await manager.GetAsync(requests+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);var rawExport=await export.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(applicantId.ToString("D"),rawExport);Assert.DoesNotContain(approval.Id.ToString("D"),rawExport);
+            using var doc=JsonDocument.Parse(rawExport);Assert.Equal(3,doc.RootElement.GetProperty("rows").GetArrayLength());
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(Summary(foreignBank)+"/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(read+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(referencesGrant + "/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(requests+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync(requests)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(read)).StatusCode);
         // A grant is not stale authority when activation evidence becomes unknown.

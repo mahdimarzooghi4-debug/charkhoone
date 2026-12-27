@@ -90,6 +90,13 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
             Assert.Equal("PendingReconciliation",x.GetProperty("status").GetString());
             Assert.False(x.TryGetProperty("receipt",out _));Assert.False(x.TryGetProperty("actorSubject",out _));Assert.False(x.TryGetProperty("caseId",out _));
         });
+        using(var export=await person.GetAsync(own+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain(id.ToString("D"),body);Assert.DoesNotContain(paymentId.ToString("D"),body);
+            using var doc=JsonDocument.Parse(body);Assert.Equal(2,doc.RootElement.GetProperty("rows").GetArrayLength());
+            Assert.All(doc.RootElement.GetProperty("rows").EnumerateArray(),r=>Assert.Equal("PendingReconciliation",r[6].GetString()));
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await person.GetAsync(foreignPath+"/export")).StatusCode);
         var review=await a.GetFromJsonAsync<JsonElement>(central);
         Assert.Equal(2,review.GetProperty("items").GetArrayLength());
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""

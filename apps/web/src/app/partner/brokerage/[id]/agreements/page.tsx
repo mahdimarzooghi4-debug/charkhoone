@@ -16,7 +16,7 @@ export default async function BrokerageAgreementsPage({params,searchParams}:{par
   return <BrokeragePortalFrame partner={data} agreements active="agreements">
     <PortalHeading title="منابع و سود" description="توافق‌های ثبت‌شده برای همین کارگزاری" identity={overview.name}/>
     <p className="brokerage-live-note" role="note">درصدها نشان‌دهنده سهم توافق‌شده‌اند، نه سود قطعی یا مبالغ پرداخت‌شده.</p>
-    <section className="brokerage-live-surface brokerage-section"><h2>توافق‌های ثبت‌شده</h2>
+    <section className="brokerage-live-surface brokerage-section"><h2>توافق‌های ثبت‌شده</h2><a href={`/partner/brokerage/${data.brokerageId}/reports/brokerage-agreements`} className="brokerage-live-action">خروجی اکسل</a>
       {data.items.length===0?<PortalEmpty title="در این صفحه توافقی ثبت نشده است." icon="plans"/>:
         <div className="brokerage-table-wrap"><table className="brokerage-live-table" aria-label="توافق‌های ثبت‌شده سهم درآمد چارخونه"><thead><tr><th scope="col">مرجع توافق</th><th scope="col">درصد سهم</th><th scope="col">تاریخ شروع</th><th scope="col">تاریخ پایان</th></tr></thead>
           <tbody>{data.items.map(item=><tr key={item.agreementId}><th scope="row"><bdi>{brokerageDisplayText(item.contractReference,"مرجع ثبت‌شده")}</bdi></th><td>{rate(item.ratePercent)}</td><td>{date(item.startsOn)}</td><td>{item.endsOn?date(item.endsOn):"بدون تاریخ پایان"}</td></tr>)}</tbody></table></div>}

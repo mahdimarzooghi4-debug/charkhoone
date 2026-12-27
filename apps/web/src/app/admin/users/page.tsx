@@ -111,7 +111,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
       {historyOpen?<ProvisioningHistory query={query}/>:null}
       {directoryOpen?<>
 
-      <section className="admin-product__directory"><div className="admin-product__directory-heading"><h2 className="admin-users__section-title">فهرست کاربران</h2>{response?<p>{adminUserDigits(response.items.length.toLocaleString("fa-IR"))} حساب در این صفحه</p>:<p>حساب‌های ثبت‌شده و وضعیت دسترسی</p>}</div>
+      <section className="admin-product__directory"><div className="admin-product__directory-heading"><h2 className="admin-users__section-title">فهرست کاربران</h2>{response&&!staffRead&&<a className="admin-user-secondary" href={"/admin/reports/admin-users"+(search?"?"+new URLSearchParams({search}).toString():"")}>خروجی اکسل</a>}{response?<p>{adminUserDigits(response.items.length.toLocaleString("fa-IR"))} حساب در این صفحه</p>:<p>حساب‌های ثبت‌شده و وضعیت دسترسی</p>}</div>
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">
         <label className="admin-user-visually-hidden" htmlFor="user-search">جست‌وجو در کاربران</label>
         <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="جست‌وجو با نام، نام کاربری یا ایمیل" />
