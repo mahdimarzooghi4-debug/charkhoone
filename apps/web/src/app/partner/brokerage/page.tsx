@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { brokeragePageNumber } from "@/lib/brokeragePortalData";
-import { listOwnBrokerages, readOwnPendingActivation, confirmBrokerageActivation } from "./portalApi";
+import { listOwnBrokerages, readOwnPendingActivation, confirmBrokerageActivation,listOwnBrokerageEmployeeWorkspaces } from "./portalApi";
 import { CompleteAuthorizedEntry } from "./CompleteAuthorizedEntry";
 import { BrokeragePortalFrame,PortalHeading,PortalPager,PortalEmpty,LeftArrow } from "./BrokeragePortalFrame";
 
@@ -13,7 +13,13 @@ export default async function MyBrokeragesPage({searchParams}:{searchParams:Prom
   const page=brokeragePageNumber((await searchParams).page);
   if(page===null)notFound();
   const result=await listOwnBrokerages(page);
-  if(!result)notFound();
+  if(!result){
+    const employee=await listOwnBrokerageEmployeeWorkspaces(page);if(!employee)notFound();
+    if(page===1&&!employee.hasMore&&employee.items.length===1)redirect("/partner/brokerage/"+encodeURIComponent(employee.items[0].brokerageId));
+    return <BrokeragePortalFrame><PortalHeading title="کارگزاری‌های من" description="کارگزاری دارای عضویت فعال"/><section className="brokerage-section">
+      {employee.items.length===0?<PortalEmpty title="عضویت فعالی برای شما وجود ندارد." icon="home"/>:<div className="brokerage-live-grid">{employee.items.map(partner=><article key={partner.brokerageId} className="brokerage-live-card"><strong>{brokerageIdentityText(partner.name,"کارگزاری")}</strong><span>کارمند کارگزاری</span><Link className="brokerage-live-action" href={"/partner/brokerage/"+partner.brokerageId}>ورود به پنل <LeftArrow/></Link></article>)}</div>}
+      <PortalPager base="/partner/brokerage" page={page} hasMore={employee.hasMore}/></section></BrokeragePortalFrame>;
+  }
   if(page===1&&!result.hasMore&&result.items.length===1)redirect("/partner/brokerage/"+encodeURIComponent(result.items[0].brokerageId));
   if(page===1&&!result.hasMore&&result.items.length===0){
     const pending=await readOwnPendingActivation();

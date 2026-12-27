@@ -1,4 +1,9 @@
 using Charkhoone.Infrastructure.Partners;
+using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -119,7 +124,27 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal("مریم احمدی",employee.Name);Assert.Null(employee.Role);Assert.False(employee.IsActive);
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Invalid,(await directory.UpdateAsync(own,manager,employee.UserId,"manager",true,now,default)).Outcome);
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
+        Assert.Equal("09120000001",await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("BrokeragePortal:Enabled","true");
+            builder.UseSetting("BrokerageStaff:Enabled","true");
+            builder.UseSetting("BrokerageStaff:EmployeePortalEnabled","true");
+            builder.UseSetting("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled","true");
+            builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001")));
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",employeeSubject.ToString("D"));
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/brokerages/employee-own")).StatusCode);
+        var overview=await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview");
+        Assert.Equal(HttpStatusCode.OK,overview.StatusCode);Assert.True(overview.Headers.CacheControl!.NoStore);
+        var payload=await overview.Content.ReadAsStringAsync();
+        Assert.Contains("viewer",payload);Assert.DoesNotContain("09120000001",payload);Assert.DoesNotContain("Other broker",payload);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{other:D}/employee-overview")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/staff")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/overview")).StatusCode);
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default)).Outcome);
+        Assert.Null(await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview")).StatusCode);
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={own} AND "UserId"={manager}""");
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),own,"09120000000")).Outcome);
@@ -127,4 +152,14 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.False(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
     }
 
+    private sealed class EmployeeClaims(Guid subject,string mobile):IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
+            if(p.Identity is ClaimsIdentity identity&&p.FindFirstValue("sub")==subject.ToString("D")&&!p.HasClaim("charkhoone_roles","brokerage-staff")){
+                identity.AddClaim(new Claim("charkhoone_roles","brokerage-staff"));
+                identity.AddClaim(new Claim("phone_number",mobile));identity.AddClaim(new Claim("phone_number_verified","true"));
+            }
+            return Task.FromResult(p);
+        }
+    }
 }

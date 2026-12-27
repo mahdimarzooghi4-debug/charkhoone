@@ -11,11 +11,11 @@ const iconPaths:Record<SidebarIconName,string>={home:"M3 11l9-8 9 8M5 10v10h14V1
 export function SidebarIcon({name}:{name:SidebarIconName}){if(name==="settings")return <AdminStyleIcon name="settings"/>;return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]}/></svg>}
 type Section="own"|"home"|"cases"|"agreements"|"receive-transfer"|"settings";
 export function LeftArrow(){return <svg aria-hidden="true" className="brokerage-left-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7"/></svg>;}
-export async function BrokeragePortalFrame({children,partner,active="own"}:{children:React.ReactNode;partner?:OwnBrokerage;agreements?:boolean;active?:Section}) {
+export async function BrokeragePortalFrame({children,partner,active="own",employeeRole}:{children:React.ReactNode;partner?:OwnBrokerage;agreements?:boolean;active?:Section;employeeRole?:"viewer"|"operations"}) {
   const base=partner?`/partner/brokerage/${partner.brokerageId}`:null;
   // A partner is supplied only after the scoped API has authorized the exact manager.
   const managerName=partner?await brokerageOperatorName():null;
-  const items:{label:string;href:string;icon:SidebarIconName;section:Section}[]=base?[
+  const items:{label:string;href:string;icon:SidebarIconName;section:Section}[]=base&&employeeRole?[{label:"خانه",href:base,icon:"home",section:"home"}]:base?[
     {label:"خانه",href:base,icon:"home",section:"home"},
     {label:"پرونده‌ها",href:base+"/cases",icon:"cases",section:"cases"},
     {label:"منابع و سود",href:base+"/agreements",icon:"revenue",section:"agreements"},
@@ -26,7 +26,7 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
     <main className="brokerage-shell__main"><section className="brokerage-dashboard">{children}</section></main>
     <aside className="brokerage-sidebar" aria-label="ناوبری پنل کارگزاری">
       <div className="brokerage-sidebar__brand"><BrandLogo source="hub" className="brokerage-sidebar__logo"/>
-        <div className="brokerage-sidebar__identity"><strong>{partner?brokerageIdentityText(partner.name,"کارگزاری"):"کارگزاری چارخونه"}</strong>{managerName&&<span className="brokerage-manager-name">{managerName}</span>}<span>{partner?"مدیر کارگزاری":"پنل کارگزاری"}</span></div>
+        <div className="brokerage-sidebar__identity"><strong>{partner?brokerageIdentityText(partner.name,"کارگزاری"):"کارگزاری چارخونه"}</strong>{managerName&&<span className="brokerage-manager-name">{managerName}</span>}<span>{partner?(employeeRole?"کارمند کارگزاری":"مدیر کارگزاری"):"پنل کارگزاری"}</span></div>
       </div>
       <nav className="brokerage-sidebar__nav">{items.map(item=><Link key={item.label} href={item.href} className={`brokerage-sidebar__link${item.section===active?" brokerage-sidebar__link--active":""}`} aria-current={item.section===active?"page":undefined}><span>{item.label}</span><SidebarIcon name={item.icon}/></Link>)}</nav>
       {process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED==="true"&&<a href="/brokerage-auth/sign_out?rd=/" className="brokerage-sidebar__link brokerage-sidebar__logout"><span>خروج از حساب</span><SidebarIcon name="logout"/></a>}

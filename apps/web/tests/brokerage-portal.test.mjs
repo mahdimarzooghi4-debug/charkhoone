@@ -151,3 +151,14 @@ test("scoped preparation transport rejects unverified responses and foreign scop
  }),{type:"activate"});
  assert.deepEqual(await requestBrokerageStaffPreparation(context,own,{type:"prepare-membership",requestId:agreementId},async()=>new Response(null,{status:204})),{type:"prepare-membership"});
 });
+
+import {parseBrokerageEmployeePage,parseBrokerageEmployeeOverview} from "../src/lib/brokeragePortalData.ts";
+test("employee workspace carries only exact own scope and local employee role, never manager data",()=>{
+ const employee={brokerageId:own,name:"کارگزاری",role:"viewer"};
+ assert.deepEqual(parseBrokerageEmployeePage({page:1,hasMore:false,items:[employee]},1),{page:1,hasMore:false,items:[employee]});
+ assert.deepEqual(parseBrokerageEmployeeOverview(employee,own),employee);
+ assert.equal(parseBrokerageEmployeeOverview(employee,foreign),null);
+ assert.equal(parseBrokerageEmployeeOverview({...employee,role:"manager"},own),null);
+ assert.equal(parseBrokerageEmployeeOverview({...employee,staffCount:7},own),null);
+ assert.match(read("../src/app/partner/brokerage/[id]/page.tsx"),/employeeRole=\{employee.role\}/);
+});

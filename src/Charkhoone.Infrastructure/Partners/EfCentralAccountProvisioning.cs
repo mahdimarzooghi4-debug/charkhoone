@@ -331,6 +331,20 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                     WHERE x."Subject" = p."Subject" AND x."State" = 'unknown')
                 """).SingleOrDefaultAsync(ct);
 
+    // Employee phone evidence is distinct from manager evidence; only a current
+    // activated scoped local membership can receive the dedicated employee claim.
+    public Task<string?> FindActivatedBrokerageEmployeeMobileAsync(Guid subject,CancellationToken ct)=>
+        db.Database.SqlQuery<string>($"""
+            SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p
+            JOIN users u ON u."OidcSubject"=p."Subject"::text
+            JOIN brokerage_staff s ON s."UserId"=u."Id" AND s."BrokerageId"=p."BrokerageId"
+            JOIN brokerage_partners b ON b."Id"=s."BrokerageId"
+            WHERE p."Subject"={subject} AND p."Category"='brokerage-staff' AND p."State"='created' AND p."ActivationState"='activated'
+                AND p."BankId" IS NULL AND p."OrganizationId" IS NULL AND b."IsActive" AND s."IsActive" AND s."Role" IN ('viewer','operations')
+                AND NOT EXISTS(SELECT 1 FROM central_account_provisioning x WHERE x."Subject"=p."Subject" AND x."Id"<>p."Id")
+                AND NOT EXISTS(SELECT 1 FROM brokerage_staff x WHERE x."UserId"=u."Id" AND x."IsActive" AND x."BrokerageId"<>b."Id")
+            """).SingleOrDefaultAsync(ct);
+
     public Task<Guid?> FindActivatedInternalStaffSubjectAsync(string mobile, CancellationToken ct) =>
         db.Database.SqlQuery<Guid?>($"""
             SELECT p."Subject" AS "Value" FROM central_account_provisioning p

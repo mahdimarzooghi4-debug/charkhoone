@@ -273,7 +273,11 @@ public static partial class CentralAccountProvisioningEndpoints
             !await registry.IsActivatedSubjectAsync(subject,ct))return Results.Conflict();
         var mobile=http.RequestServices.GetService<PostgresVerifiedMobileRegistry>();
         var issuer=http.RequestServices.GetService<OtpIssuerBridgeOptions>();
-        if(mobile is null||issuer is null)return Results.StatusCode(503);
+        if(mobile is null||issuer is null||!Uri.TryCreate(config["KeycloakAdmin:BaseUrl"],UriKind.Absolute,out var adminBase)||
+            !Uri.TryCreate(issuer.Authority,UriKind.Absolute,out var authority)||
+            (adminBase.Scheme==Uri.UriSchemeHttps&&adminBase.GetLeftPart(UriPartial.Authority)!=authority.GetLeftPart(UriPartial.Authority))||
+            !string.Equals(config["KeycloakAdmin:Realm"]?.Trim(),issuer.Realm,StringComparison.Ordinal)||
+            !string.Equals(config["Authentication:Authority"]?.Trim().TrimEnd('/'),issuer.Authority,StringComparison.Ordinal))return Results.StatusCode(503);
         if(!await mobile.HasConfirmedStaffPasswordAsync(issuer.Realm,row.ExpectedMobile,subject.ToString("D"),ct)||
             await provider.ReadAccountStateAsync(subject.ToString("D"),ct)!=KeycloakAccountState.Enabled)return Results.Conflict();
         return await registry.PrepareBrokerageStaffMembershipAsync(partnerId,id,subject,actor,actor.VerifiedMobile!,time.GetUtcNow(),ct)?Results.NoContent():Results.NotFound();
