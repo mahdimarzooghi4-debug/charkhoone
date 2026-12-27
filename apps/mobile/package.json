@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "postinstall": "node ./scripts/prepare-contract-pdf-runtime.cjs",
+    "postinstall": "node ./scripts/prepare-security-compatibility.cjs && node ./scripts/prepare-contract-pdf-runtime.cjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
@@ -50,6 +50,15 @@
     "source-map-js": "1.2.2",
     "ws@7": "7.5.14",
     "ws@8": "8.23.0",
-    "node-forge": "1.4.1"
+    "node-forge": "1.4.1",
+    "css-select@5.2.2": {
+      "domutils": "4.1.0"
+    },
+    "query-string@7.1.3": {
+      "decode-uri-component": "0.5.1"
+    },
+    "@expo/cli@57.0.27": {
+      "zod": "4.6.6"
+    }
   }
 }
