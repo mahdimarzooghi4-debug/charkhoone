@@ -6,11 +6,13 @@ export type StaffNomination = {
 };
 export type StaffNominationPage = { items: StaffNomination[]; page: number; pageSize: number; hasMore: boolean };
 export type ScopedStaffRow = { id:string; displayName:string|null; nominatedAtUtc:string };
-export type ScopedStaffWorkspace = { partnerId:string; canList:boolean; canNominate:boolean; canCancel:boolean; items:ScopedStaffRow[]; page:number; pageSize:25; hasMore:boolean; nominationCandidatesAvailable:false };
+export type ScopedStaffWorkspace = { partnerId:string; canList:boolean; canNominate:boolean; canCancel:boolean; items:ScopedStaffRow[]; page:number; pageSize:25; hasMore:boolean; nominationCandidatesAvailable:boolean; canPrepareAccounts?:boolean; candidates?:{id:string;displayName:string;mobileSuffix:string}[] };
 export type StaffNominationOperation =
   { type: "list"; page: number } |
   { type: "workspace"; page: number } |
   { type: "nominate"; nominationId: string; userId: string } |
+  {type:"nominateCandidate";nominationId:string;provisioningId:string}|
+  {type:"prepare";nominationId:string;username:string;mobile:string;firstName:string;lastName:string}|
   { type: "cancel"; nominationId: string };
 export type StaffNominationContext = {
   enabled: boolean; authorization: string | null; apiBaseUrl: string;
@@ -18,7 +20,7 @@ export type StaffNominationContext = {
   allowPrivateBankApi?: boolean;
   allowPrivateOrganizationApi?: boolean;
 };
-export type StaffNominationResult = { type: "workspace"; workspace:ScopedStaffWorkspace } | { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination };
+export type StaffNominationResult = { type: "workspace"; workspace:ScopedStaffWorkspace } | { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination } | {type:"nominateCandidate";id:string}|{type:"prepare";id:string};
 
 const record = (v: unknown): v is Record<string,unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export function isPartnerStaffKind(value: unknown): value is PartnerStaffKind {
@@ -70,7 +72,7 @@ function parseWorkspace(value:unknown,partnerId:string,requestedPage:number):Sco
   if(!record(value)||!isStaffNominationId(value.partnerId)||value.partnerId.toLowerCase()!==partnerId.toLowerCase()||
     typeof value.canList!=="boolean"||typeof value.canNominate!=="boolean"||typeof value.canCancel!=="boolean"||
     (!value.canList&&!value.canNominate&&!value.canCancel)||value.page!==requestedPage||value.pageSize!==25||
-    typeof value.hasMore!=="boolean"||value.nominationCandidatesAvailable!==false||!Array.isArray(value.items)||
+    typeof value.hasMore!=="boolean"||typeof value.nominationCandidatesAvailable!=="boolean"||!Array.isArray(value.items)||
     value.items.length>25||(!value.canList&&(value.items.length!==0||value.hasMore)))return null;
   const items:ScopedStaffRow[]=[],seen=new Set<string>();
   for(const item of value.items){
@@ -78,7 +80,21 @@ function parseWorkspace(value:unknown,partnerId:string,requestedPage:number):Sco
       (item.displayName!==null&&(typeof item.displayName!=="string"||item.displayName!==item.displayName.trim()||/\b(?:[a-f0-9]{32}|[a-f0-9]{64})\b/i.test(item.displayName)||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(item.displayName))))return null;
     seen.add(item.id.toLowerCase());items.push({id:item.id,displayName:item.displayName,nominatedAtUtc:item.nominatedAtUtc});
   }
-  return {partnerId:value.partnerId,canList:value.canList,canNominate:value.canNominate,canCancel:value.canCancel,items,page:requestedPage,pageSize:25,hasMore:value.hasMore,nominationCandidatesAvailable:false};
+  let extras:Pick<ScopedStaffWorkspace,"canPrepareAccounts"|"candidates">={};
+  if(value.canPrepareAccounts!==undefined||value.candidates!==undefined||value.nominationCandidatesAvailable){
+    if(typeof value.canPrepareAccounts!=="boolean"||!Array.isArray(value.candidates)||value.candidates.length>25||
+      (!value.canPrepareAccounts&&(value.candidates.length>0||value.nominationCandidatesAvailable))||
+      (value.canPrepareAccounts&&!value.canNominate)||value.nominationCandidatesAvailable!==(value.candidates.length>0))return null;
+    const ids=new Set<string>(),labels=new Set<string>(),candidates:NonNullable<ScopedStaffWorkspace["candidates"]>=[];
+    for(const c of value.candidates){
+      if(!record(c)||!isStaffNominationId(c.id)||ids.has(c.id)||typeof c.displayName!=="string"||
+        !/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(c.displayName)||typeof c.mobileSuffix!=="string"||!/^\d{4}$/.test(c.mobileSuffix)||
+        labels.has(c.displayName+c.mobileSuffix))return null;
+      ids.add(c.id);labels.add(c.displayName+c.mobileSuffix);candidates.push({id:c.id,displayName:c.displayName,mobileSuffix:c.mobileSuffix});
+    }
+    extras={canPrepareAccounts:value.canPrepareAccounts,candidates};
+  }
+  return {partnerId:value.partnerId,canList:value.canList,canNominate:value.canNominate,canCancel:value.canCancel,items,page:requestedPage,pageSize:25,hasMore:value.hasMore,nominationCandidatesAvailable:value.nominationCandidatesAvailable,...extras};
 }
 
 export async function requestPartnerStaffNominations(context:StaffNominationContext,
@@ -105,6 +121,16 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
       if (!isStaffNominationId(operation.userId)) return null;
       method = "PUT"; target = new URL(path + "/" + operation.nominationId, base);
       body = JSON.stringify({ userId:operation.userId });
+    } else if(operation.type==="nominateCandidate"){
+      if(!isStaffNominationId(operation.provisioningId)) return null;
+      method="PUT";target=new URL(path+"/"+operation.nominationId,base);
+      body=JSON.stringify({provisioningId:operation.provisioningId});
+    } else if(operation.type==="prepare"){
+      const {username,mobile,firstName,lastName}=operation;
+      if(!/^[A-Za-z0-9._@+\-]{3,120}$/.test(username)||!/^09[0-9]{9}$/.test(mobile)||
+        !firstName||!lastName||firstName.length>100||lastName.length>100||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(firstName+" "+lastName))return null;
+      method="PUT";target=new URL(path.replace("/staff-nominations","/staff-provisioning")+"/"+operation.nominationId,base);
+      body=JSON.stringify({category:kind==="bank"?"bank-staff":"organization-staff",partnerId,username,mobile,firstName,lastName});
     } else if (operation.type === "cancel") {
       method = "POST"; target = new URL(path + "/" + operation.nominationId + "/cancel", base);
     } else return null;
@@ -123,10 +149,12 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
       const page = parsePage(value, partnerId, operation.page);
       return page ? { type:"list", page } : null;
     }
+    if(operation.type==="prepare")return record(value)&&value.id===operation.nominationId&&value.partnerId===partnerId&&value.state==="created"?{type:"prepare",id:value.id}:null;
     const row = entry(value, partnerId);
     if (!row || row.id.toLowerCase() !== operation.nominationId.toLowerCase()) return null;
     if (operation.type === "nominate" && (row.userId.toLowerCase() !== operation.userId.toLowerCase() || row.cancelledAtUtc !== null))
       return null;
+    if(operation.type==="nominateCandidate")return row.cancelledAtUtc===null?{type:"nominateCandidate",id:row.id}:null;
     if (operation.type === "cancel" && row.cancelledAtUtc === null) return null;
     return { type:operation.type, entry:row };
   } catch {

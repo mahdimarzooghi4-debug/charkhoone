@@ -28,3 +28,9 @@
 .pill,.activePill{padding:3px 10px;border-radius:20px;background:#edf2ee;color:#52675e;font-size:12px;white-space:nowrap}.activePill{background:#e8f4eb;color:#206345}.count,.muted{color:#71857f;font-size:12px}
 .notice{font-size:12px;background:#f6faf8}.table{font-size:13px;min-width:680px}.table th{font-weight:750;color:#103e37}.cancelForm button{min-height:34px;padding:4px 10px;border-color:#e1c4c0;color:#9f2525}.cancelForm label{font-size:12px}
 @media(max-width:600px){.header{align-items:flex-start;flex-direction:column}.header h1{font-size:23px}.card{padding:16px}}
+
+.provisioningForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;align-items:end}
+.provisioningForm label{display:grid;gap:6px;color:#334155;font-size:.95rem}
+.provisioningForm input:not([type=checkbox]){min-width:0;width:100%;border:1px solid #d5dee4;border-radius:8px;padding:10px;font:inherit}
+.provisioningForm input[type=checkbox]{width:17px;height:17px}
+.provisioningForm button{border:0;border-radius:8px;background:#075e66;color:white;padding:11px 20px;font:inherit;cursor:pointer}

@@ -85,3 +85,20 @@ test("scoped staff workspace exposes names only under list authority and keeps n
  const nominateOnly={...workspace,canList:false,canNominate:true,canCancel:false,items:[]};assert.deepEqual(await requestPartnerStaffNominations(context,"organization",P,operation,fixture(()=>response(nominateOnly)).fetch),{type:"workspace",workspace:nominateOnly});
  assert.equal(await requestPartnerStaffNominations({...context,enabled:false},"organization",P,operation,fixture(()=>assert.fail("must not fetch")).fetch),null);
 });
+
+test("staff candidates are exact admitted records and preparation never sends a role or arbitrary scope",async()=>{
+ const candidate={id:USER,displayName:"مریم احمدی",mobileSuffix:"1234"};
+ const scoped={...workspace,canNominate:true,canPrepareAccounts:true,nominationCandidatesAvailable:true,candidates:[candidate]};
+ assert.deepEqual(await requestPartnerStaffNominations(context,"bank",P,{type:"workspace",page:1},fixture(()=>response(scoped)).fetch),{type:"workspace",workspace:scoped});
+ for(const bad of [{...scoped,canNominate:false},{...scoped,canPrepareAccounts:false},{...scoped,candidates:[{...candidate,mobileSuffix:"09120001234"}]}]){
+   assert.equal(await requestPartnerStaffNominations(context,"bank",P,{type:"workspace",page:1},fixture(()=>response(bad)).fetch),null);
+ }
+ const prepare={type:"prepare",nominationId:ID,username:"staff",mobile:"09120000001",firstName:"مریم",lastName:"احمدی"};
+ const f=fixture(()=>response({id:ID,partnerId:P,state:"created"}));
+ assert.deepEqual(await requestPartnerStaffNominations(context,"organization",P,prepare,f.fetch),{type:"prepare",id:ID});
+ assert.deepEqual(JSON.parse(f.calls[0].init.body),{category:"organization-staff",partnerId:P,username:"staff",mobile:"09120000001",firstName:"مریم",lastName:"احمدی"});
+ assert.equal(f.calls[0].target,"https://api.example.test/api/v1/partners/organizations/"+P+"/staff-provisioning/"+ID);
+ const n=fixture(()=>response(row));
+ assert.deepEqual(await requestPartnerStaffNominations(context,"bank",P,{type:"nominateCandidate",nominationId:ID,provisioningId:USER},n.fetch),{type:"nominateCandidate",id:ID});
+ assert.deepEqual(JSON.parse(n.calls[0].init.body),{provisioningId:USER});
+});

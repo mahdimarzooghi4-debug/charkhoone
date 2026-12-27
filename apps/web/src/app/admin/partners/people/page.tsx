@@ -80,7 +80,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
       {hidden(action, newId(action))}
       {account.userId ? <input type="hidden" name="userId" value={account.userId} /> : null}
-      <button type="submit" disabled={!account.userId}>{label}</button>
+      <button type="submit" disabled={!account.userId||(action==="manager-nominate"&&account.scopedStaff)}>{label}</button>
     </form>;
   const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
     <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
@@ -158,7 +158,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     </section>:null}
     <section className="admin-users__create"><h2>کارکنان</h2>
       {staff ? <>
-        {account.scopedId === undefined ? nomineeForm("staff-nominate","معرفی کارمند") : null}
+        {(account.scopedId === undefined || account.scopedStaff) ? nomineeForm("staff-nominate","معرفی کارمند") : null}
         <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند</th><th>عملیات</th></tr></thead>
           <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
             {staff.items.length === 0 ? <tr><td colSpan={2}>هنوز موردی ثبت نشده است.</td></tr> : null}</tbody>

@@ -43,7 +43,7 @@ public static class PartnerStaffNominationEndpoints
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record NominationRequest(Guid? UserId);
+    public sealed record NominationRequest(Guid? UserId,Guid? ProvisioningId=null);
 
     private static bool Enabled(CentralPartnerKind kind, IConfiguration config) =>
         config.GetValue<bool>("CentralPartnerDirectory:StaffNominationsEnabled") &&
@@ -69,7 +69,7 @@ public static class PartnerStaffNominationEndpoints
             principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor)
             return null;
-        return new(actor, subject);
+        return new(actor,subject,principal.FindAll("phone_number").Count()==1&&principal.FindAll("phone_number_verified").Count()==1&&principal.FindAll("sub").Count()==1?principal.FindFirstValue("phone_number"):null);
     }
 
     private static IResult Invalid() => Results.BadRequest(new { code = "staff_nomination_invalid" });
@@ -90,7 +90,7 @@ public static class PartnerStaffNominationEndpoints
         if (context is null) return Results.Forbid();
         var number = page ?? 1;
         if (partner == Guid.Empty || number is < 1 or > 10000) return Invalid();
-        var workspace = await service.WorkspaceAsync(kind, partner, number, 25, context, ct);
+        var workspace = await service.WorkspaceAsync(kind,partner,number,25,context,ct,CentralAccountProvisioningEndpoints.PartnerStaffReady(kind,config));
         http.Response.Headers["Cache-Control"] = "no-store";
         return workspace is null ? Results.NotFound() : Results.Ok(workspace);
     }
@@ -122,9 +122,9 @@ public static class PartnerStaffNominationEndpoints
         try { input = await request.ReadFromJsonAsync<NominationRequest>(ct); }
         catch (JsonException) { return Invalid(); }
         catch (BadHttpRequestException error) when (error.StatusCode == StatusCodes.Status400BadRequest) { return Invalid(); }
-        if (partner == Guid.Empty || nomination == Guid.Empty || input?.UserId is not { } target ||
-            target == Guid.Empty || target == actor) return Invalid();
-        return Result(await service.NominateAsync(kind, partner, nomination, target, actor, time.GetUtcNow(), ct, context));
+        if(partner==Guid.Empty||nomination==Guid.Empty||input is null||(input.UserId.HasValue==input.ProvisioningId.HasValue)||
+            input.UserId==Guid.Empty||input.UserId==actor||input.ProvisioningId==Guid.Empty||(!delegated&&input.ProvisioningId.HasValue))return Invalid();
+        return Result(await service.NominateAsync(kind,partner,nomination,input.UserId??Guid.Empty,actor,time.GetUtcNow(),ct,context,input.ProvisioningId,CentralAccountProvisioningEndpoints.PartnerStaffReady(kind,config)));
     }
 
     private static async Task<IResult> CancelAsync(CentralPartnerKind kind, Guid partner, Guid nomination,

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Charkhoone.Application.BankFunding;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
@@ -20,24 +22,34 @@ public sealed class BankManualReviewGrant
     public DateTimeOffset? RevokedAtUtc { get; set; }
 }
 
-public sealed record BankManualReviewItem(Guid ApprovalId, Guid ApplicationId, string PlanTitle, string Grade,
-    string MaximumEligibleLoanRial, string Revision, bool DecisionRecorded, DateTimeOffset CreatedAtUtc);
+public sealed record BankManualReviewItem(Guid ApprovalId, string PlanTitle, string Grade,
+    string MaximumEligibleLoanRial, string Revision, string BankReference, DateTimeOffset ExpiresAtUtc, bool DecisionRecorded, DateTimeOffset CreatedAtUtc);
+public sealed record BankManualReviewReceipt(string BankReference,string Decision,string? ApprovedLoanRial,DateTimeOffset DecidedAtUtc);
 public sealed record BankManualReviewPage(int Page, int PageSize, bool HasMore, IReadOnlyList<BankManualReviewItem> Items);
 public enum ManualBankDecisionOutcome { Recorded, Existing, NotFound, Invalid, Conflict }
 
 // This is an independently authorized, immutable bank decision ingress. It is
 // not an external payment confirmation, fund freeze, contract activation or ledger posting.
-public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration config)
+public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration config, TimeProvider clock)
 {
     public const string ProviderName = "manual-bank-review";
     public const string PendingReason = "manual_bank_review_pending";
 
-    // Deliberately not a configuration flag. A bank manager cannot safely
-    // correlate consented queue rows to external bank decisions until a
-    // reviewed, signed/consented genuine bank-facing reference contract is
-    // implemented. Domain candidates remain testable; operational admission,
-    // queue presentation and decision submission remain blocked.
-    public static bool OperationalDecisionsReady() => false;
+    // Stable secret, separate opt-in, exact bank mapping and current grant.
+    private byte[]? CorrelationKey()
+    {
+        if(!config.GetValue<bool>("BankManualReview:CorrelationEnabled"))return null;
+        var raw=config["BankManualReview:CorrelationKey"];if(raw is null)return null;
+        try { var key=Convert.FromBase64String(raw);
+            if(key.Length==32 && Convert.ToBase64String(key)==raw)return key;
+            CryptographicOperations.ZeroMemory(key);return null;
+        }catch(FormatException){return null;}
+    }
+    public bool OperationalDecisionsReady()
+    {
+        var key=CorrelationKey();if(key is null)return false;
+        CryptographicOperations.ZeroMemory(key);return true;
+    }
     public static bool Enabled(IConfiguration configuration) =>
         configuration.GetValue<bool>("CentralPartnerDirectory:BanksEnabled") &&
         configuration.GetValue<bool>("CentralPartnerDirectory:ManagerNominationsEnabled") &&
@@ -71,8 +83,120 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         public decimal? ApprovedLoanRial { get; set; }
         public string DecisionReference { get; set; } = "";
         public Guid DecidedBy { get; set; }
+        public string? CorrelationReference { get; set; }
+        public string? DecisionSignature { get; set; }
+        public DateTimeOffset DecidedAtUtc { get; set; }
     }
 
+    private sealed class Reference
+    {
+        public string Code { get; set; } = "";
+        public Guid ApprovalId { get; set; }
+        public Guid ApplicationId { get; set; }
+        public Guid ApplicantId { get; set; }
+        public Guid NominationId { get; set; }
+        public Guid ManagerId { get; set; }
+        public string BankId { get; set; } = "";
+        public Guid PlanRowId { get; set; }
+        public Guid PlanId { get; set; }
+        public string PlanVersion { get; set; } = "";
+        public string ConsentRevision { get; set; } = "";
+        public decimal MaximumEligibleLoanRial { get; set; }
+        public string Grade { get; set; } = "";
+        public int Generation { get; set; }
+        public DateTimeOffset IssuedAtUtc { get; set; }
+        public DateTimeOffset ExpiresAtUtc { get; set; }
+        public string ScopeDigest { get; set; } = "";
+        public string Signature { get; set; } = "";
+    }
+    private static string Mac(byte[] key,params object?[] fields)=>
+        Convert.ToHexStringLower(HMACSHA256.HashData(key,JsonSerializer.SerializeToUtf8Bytes(fields)));
+    private static bool FixedHex(string left,string right)=>left.Length==right.Length&&
+        CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(left),System.Text.Encoding.ASCII.GetBytes(right));
+    private static string ScopeMac(byte[] key,Scope scope)=>Mac(key,"bank-review-scope-v1",scope.NominationId,scope.UserId,
+        scope.BankId,scope.Subject,scope.ExpectedMobile);
+    private static string Sign(byte[] key,Reference r)=>Mac(key,"bank-review-reference-v1",r.Code,r.ApprovalId,
+        r.ApplicationId,r.ApplicantId,r.NominationId,r.ManagerId,r.BankId,r.PlanRowId,r.PlanId,r.PlanVersion,r.ConsentRevision,
+        r.MaximumEligibleLoanRial.ToString("0",CultureInfo.InvariantCulture),r.Grade,r.Generation,r.IssuedAtUtc.ToUnixTimeSeconds(),
+        r.ExpiresAtUtc.ToUnixTimeSeconds(),r.ScopeDigest);
+    private bool Authentic(Reference r)
+    {
+        var key=CorrelationKey();if(key is null)return false;
+        try{return FixedHex(r.Signature,Sign(key,r));}
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+    private bool ReferenceScope(Reference r,Scope scope)
+    {
+        var key=CorrelationKey();if(key is null)return false;
+        try{return r.NominationId==scope.NominationId&&r.ManagerId==scope.UserId&&r.BankId==scope.BankId&&
+            FixedHex(r.ScopeDigest,ScopeMac(key,scope));}
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+    private bool Bound(Reference r,Snapshot s,Scope scope)=>Authentic(r)&&ReferenceScope(r,scope)&&r.ApprovalId==s.Approval.Id&&
+        r.ApplicationId==s.App.Id&&r.ApplicantId==s.App.ApplicantUserId&&r.PlanRowId==s.Plan.Id&&r.PlanId==s.Plan.PlanId&&
+        r.PlanVersion==s.Plan.Version&&r.BankId==s.Plan.BankId&&r.ConsentRevision==s.ConsentRevision&&
+        r.MaximumEligibleLoanRial==s.Approval.MaximumEligibleLoanRial&&r.Grade==s.Eligibility.ExternalSubGrade;
+    private static bool Live(Reference r,DateTimeOffset now)=>r.IssuedAtUtc<=now&&now<r.ExpiresAtUtc;
+    private Task<Reference?> LatestReference(Guid approval,CancellationToken ct)=>db.Database.SqlQuery<Reference>($"""
+        SELECT "Reference" AS "Code","ApprovalId","ApplicationId","ApplicantId","NominationId","ManagerId","BankId","PlanRowId",
+               "PlanId","PlanVersion","ConsentRevision","MaximumEligibleLoanRial","Grade","Generation","IssuedAtUtc","ExpiresAtUtc",
+               "ScopeDigest","Signature"
+        FROM bank_manual_review_references WHERE "ApprovalId"={approval} ORDER BY "Generation" DESC LIMIT 1
+        """).FirstOrDefaultAsync(ct);
+    private async Task<bool> KeyMatchesAsync(CancellationToken ct,bool establish=false)
+    {
+        var key=CorrelationKey();if(key is null)return false;
+        try
+        {
+            var fingerprint=Mac(key,"bank-review-key-guard-v1");
+            if(establish)await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO bank_manual_review_key_guard ("Singleton","Fingerprint") VALUES(true,{fingerprint})
+                ON CONFLICT DO NOTHING
+                """,ct);
+            var prior=await db.Database.SqlQuery<string>($"""
+                SELECT "Fingerprint" AS "Value" FROM bank_manual_review_key_guard WHERE "Singleton"
+                """).SingleOrDefaultAsync(ct);
+            return prior is null?!establish:FixedHex(prior,fingerprint);
+        }
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+    // Caller holds the exact application lock then bank lock, with the
+    // persisted approval and submitted consent already verified.
+    private async Task IssueReferenceAsync(Snapshot s,Scope scope,CancellationToken ct)
+    {
+        var key=CorrelationKey();if(key is null)return;
+        try
+        {
+            if(await ReadDecision(s.Approval.Id,ct) is not null||!await KeyMatchesAsync(ct,true))return;
+            var old=await LatestReference(s.Approval.Id,ct);
+            var now=DateTimeOffset.FromUnixTimeSeconds(clock.GetUtcNow().ToUnixTimeSeconds());
+            if(old is not null)
+            {
+                if(!Authentic(old)||old.Generation==int.MaxValue)return;
+                if(Bound(old,s,scope)&&Live(old,now))return;
+            }
+            var reference=new Reference {
+                Code="CKMR-"+Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),ApprovalId=s.Approval.Id,
+                ApplicationId=s.App.Id,ApplicantId=s.App.ApplicantUserId,NominationId=scope.NominationId,ManagerId=scope.UserId,
+                BankId=scope.BankId,PlanRowId=s.Plan.Id,PlanId=s.Plan.PlanId,PlanVersion=s.Plan.Version,
+                ConsentRevision=s.ConsentRevision,MaximumEligibleLoanRial=s.Approval.MaximumEligibleLoanRial,
+                Grade=s.Eligibility.ExternalSubGrade!,Generation=(old?.Generation??0)+1,IssuedAtUtc=now,
+                ExpiresAtUtc=now.AddDays(7),ScopeDigest=ScopeMac(key,scope)
+            };
+            reference.Signature=Sign(key,reference);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO bank_manual_review_references
+                ("Reference","ApprovalId","ApplicationId","ApplicantId","NominationId","ManagerId","BankId","PlanRowId",
+                 "PlanId","PlanVersion","ConsentRevision","MaximumEligibleLoanRial","Grade","Generation","IssuedAtUtc","ExpiresAtUtc",
+                 "ScopeDigest","Signature")
+                VALUES({reference.Code},{reference.ApprovalId},{reference.ApplicationId},{reference.ApplicantId},{reference.NominationId},
+                       {reference.ManagerId},{reference.BankId},{reference.PlanRowId},{reference.PlanId},{reference.PlanVersion},
+                       {reference.ConsentRevision},{reference.MaximumEligibleLoanRial},{reference.Grade},{reference.Generation},
+                       {reference.IssuedAtUtc},{reference.ExpiresAtUtc},{reference.ScopeDigest},{reference.Signature})
+                """,ct);
+        }
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
     private sealed record Snapshot(BankApprovalRow Approval, CreditApplicationRow App, BankLoanPlanVersionRow Plan,
         CreditEligibilityAssessmentRow Eligibility, string ConsentRevision);
     private static bool RealBankKey(string bankId) => !string.IsNullOrWhiteSpace(bankId) &&
@@ -112,9 +236,9 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     // after the exact credit application (same order as decision submission).
     public async Task<bool> CanReceiveAsync(string bankId, CancellationToken ct)
     {
-        if (!Enabled(config) || !IsMappedBank(config,bankId) || db.Database.CurrentTransaction is null) return false;
+        if (!Enabled(config) || !OperationalDecisionsReady() || !IsMappedBank(config,bankId) || db.Database.CurrentTransaction is null) return false;
         var partner=await LockBankKey(bankId,ct);
-        return partner!=Guid.Empty && await CurrentScope(partner,ct) is not null;
+        return partner!=Guid.Empty && await CurrentScope(partner,ct) is not null && await KeyMatchesAsync(ct);
     }
 
     public Task<BankManualReviewGrant?> ReadGrantAsync(Guid partner, Guid nomination, CancellationToken ct)=>
@@ -185,7 +309,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         var eligibility=await db.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id,ct);
         var contract=await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id&&x.TenantUserId==app.ApplicantUserId&&x.BankLoanPlanId==app.BankLoanPlanId&&x.BankLoanPlanVersion==app.BankLoanPlanVersion,ct);
         var intake=await CustomerIntakeSummary.ReadAsync(db,app.Id,ct);
-        if(plan is null||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
+        if(plan is null||plan.StructuredDetailsJson is not null||plan.Scope!=BankLoanPlanScope.Public||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
            eligibility is null||eligibility.Status!="Valid"||string.IsNullOrWhiteSpace(eligibility.ExternalSubGrade)||
            eligibility.MaximumEligibleLoanRial is not >0m||eligibility.MaximumEligibleLoanRial.Value!=decimal.Truncate(eligibility.MaximumEligibleLoanRial.Value)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial.Value)return null;
@@ -198,7 +322,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
 
     private Task<Decision?> ReadDecision(Guid approvalId,CancellationToken ct)=>db.Database.SqlQuery<Decision>($"""
       SELECT "ApprovalId","ApplicationId","NominationId","BankId","PlanId","PlanVersion","ConsentRevision",
-        "MaximumEligibleLoanRial","Decision" AS "Outcome","ApprovedLoanRial","DecisionReference","DecidedBy"
+        "MaximumEligibleLoanRial","Decision" AS "Outcome","ApprovedLoanRial","DecisionReference","DecidedBy","DecidedAtUtc","CorrelationReference","DecisionSignature"
       FROM bank_manual_review_decisions WHERE "ApprovalId"={approvalId}
       """).SingleOrDefaultAsync(ct);
 
@@ -208,7 +332,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
 
     public async Task<BankManualReviewPage?> ReadQueueAsync(Guid partner,Guid user,string subject,string phone,int page,int size,CancellationToken ct)
     {
-        if(!Enabled(config))return null;
+        if(!Enabled(config)||!OperationalDecisionsReady())return null;
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
         if(await LockBank(partner,ct)==Guid.Empty)return null;
         var scope=await CurrentScope(partner,ct);if(!Owns(scope,user,subject,phone))return null;
@@ -225,10 +349,12 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         foreach(var id in candidates.Take(size))
         {
             var s=await ReadSnapshot(id,scope!.BankId,ct);if(s is null)continue;
+            var reference=await LatestReference(id,ct);if(reference is null||!Bound(reference,s,scope))continue;
             var decision=await ReadDecision(id,ct);
-            if(decision is not null&&!Matches(decision,s,scope))continue; // requires separate operator review after grant replacement
-            items.Add(new(s.Approval.Id,s.App.Id,s.Plan.Title,s.Eligibility.ExternalSubGrade!,
-              s.Approval.MaximumEligibleLoanRial.ToString("0",CultureInfo.InvariantCulture),s.ConsentRevision,decision is not null,s.App.CreatedAtUtc));
+            if(decision is not null&&(!Matches(decision,s,scope)||!DecisionBound(decision,reference)))continue;
+            if(decision is null&&!Live(reference,clock.GetUtcNow()))continue;
+            items.Add(new(s.Approval.Id,s.Plan.Title,s.Eligibility.ExternalSubGrade!,
+              s.Approval.MaximumEligibleLoanRial.ToString("0",CultureInfo.InvariantCulture),s.ConsentRevision,reference.Code,reference.ExpiresAtUtc,decision is not null,s.App.CreatedAtUtc));
         }
         await tx.CommitAsync(ct);return new(page,size,candidates.Count>size,items);
     }
@@ -236,9 +362,9 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     public async Task<ManualBankDecisionOutcome> DecideAsync(Guid partner,Guid user,string subject,string phone,Guid approvalId,
         string revision,string decision,string? amountRial,string reference,DateTimeOffset now,CancellationToken ct)
     {
-        if(!Enabled(config))return ManualBankDecisionOutcome.NotFound;
+        if(!Enabled(config)||!OperationalDecisionsReady())return ManualBankDecisionOutcome.NotFound;
         if(revision.Length!=64||!revision.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f')||
-          decision is not ("Approved" or "Declined")||reference.Length is <1 or >200||reference!=reference.Trim()||reference.Any(char.IsControl))
+          decision is not ("Approved" or "Declined")||!ValidReferenceCode(reference))
             return ManualBankDecisionOutcome.Invalid;
         decimal? amount=null;
         if(decision=="Approved")
@@ -256,8 +382,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         if(!Owns(preScope,user,subject,phone))return ManualBankDecisionOutcome.NotFound;
         var applicationId=await (from a in db.CreditApplications.AsNoTracking()
           join b in db.BankApprovals.AsNoTracking() on a.Id equals b.CreditApplicationId
-          where b.Id==approvalId && b.Provider==ProviderName && b.Status=="Indeterminate" &&
-            (a.Status==CreditApplicationStatus.BankApprovalPending||a.Status==CreditApplicationStatus.ExternalCheckIndeterminate) &&
+          where b.Id==approvalId && b.Provider==ProviderName &&
             db.BankLoanPlanVersions.Any(p=>p.PlanId==a.BankLoanPlanId&&p.Version==a.BankLoanPlanVersion&&p.BankId==preScope!.BankId)
           select a.Id).SingleOrDefaultAsync(ct);
         if(applicationId==Guid.Empty)return ManualBankDecisionOutcome.NotFound;
@@ -265,18 +390,25 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         var locked=await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={applicationId} FOR UPDATE""").SingleOrDefaultAsync(ct);
         if(locked==Guid.Empty||await LockBank(partner,ct)==Guid.Empty)return ManualBankDecisionOutcome.NotFound;
         var scope=await CurrentScope(partner,ct);if(!Owns(scope,user,subject,phone))return ManualBankDecisionOutcome.NotFound;
-        var s=await ReadSnapshot(approvalId,scope!.BankId,ct);if(s is null)return ManualBankDecisionOutcome.NotFound;
-        if(revision!=s.ConsentRevision||amount>s.Approval.MaximumEligibleLoanRial)return ManualBankDecisionOutcome.Conflict;
+        var issued=await LatestReference(approvalId,ct);
+        if(issued is null||!Authentic(issued)||!ReferenceScope(issued,scope!)||issued.ApplicationId!=applicationId||
+            issued.Code!=reference||issued.ConsentRevision!=revision||amount>issued.MaximumEligibleLoanRial)return ManualBankDecisionOutcome.Conflict;
         var existing=await ReadDecision(approvalId,ct);
         if(existing is not null)
-            return Matches(existing,s,scope)&&existing.Outcome==decision&&existing.ApprovedLoanRial==amount&&existing.DecisionReference==reference
+            return DecisionBound(existing,issued)&&existing.Outcome==decision&&existing.ApprovedLoanRial==amount
               ?ManualBankDecisionOutcome.Existing:ManualBankDecisionOutcome.Conflict;
+        var s=await ReadSnapshot(approvalId,scope!.BankId,ct);
+        if(s is null)return ManualBankDecisionOutcome.NotFound;
+        now=DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds());
+        if(!Bound(issued,s,scope)||!Live(issued,now))return ManualBankDecisionOutcome.Conflict;
+        var signature=SignDecision(issued,decision,amount,now);
+        if(signature is null)return ManualBankDecisionOutcome.Conflict;
         var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
           INSERT INTO bank_manual_review_decisions
           ("ApprovalId","ApplicationId","NominationId","BankId","PlanId","PlanVersion","ConsentRevision","MaximumEligibleLoanRial",
-           "Decision","ApprovedLoanRial","DecisionReference","DecidedBy","DecidedAtUtc")
+           "Decision","ApprovedLoanRial","DecisionReference","DecidedBy","DecidedAtUtc","CorrelationReference","DecisionSignature")
           VALUES ({approvalId},{s.App.Id},{scope.NominationId},{scope.BankId},{s.Plan.PlanId},{s.Plan.Version},{revision},
-            {s.Approval.MaximumEligibleLoanRial},{decision},{amount},{reference},{user},{now}) ON CONFLICT DO NOTHING
+            {s.Approval.MaximumEligibleLoanRial},{decision},{amount},{reference},{user},{now},{reference},{signature}) ON CONFLICT DO NOTHING
           """,ct);
         if(inserted!=1)return ManualBankDecisionOutcome.Conflict;
         Audit("BankManualReviewDecision",approvalId,user,"bank_manual_decision_recorded",now);
@@ -287,10 +419,10 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     // Existing BankFundingService consumes only the exact immutable decision, after
     // rechecking the current consent, application state, bank and manager scope.
     // Requires an already held application lock and transaction.
-    public async Task<BankApprovalResponse> CurrentResponseAsync(BankApprovalRequest request,CancellationToken ct)
+    public async Task<BankApprovalResponse> CurrentResponseAsync(BankApprovalRequest request,CancellationToken ct,bool issueReference=false)
     {
         var pending=new BankApprovalResponse(BankApprovalDecisionStatus.Indeterminate,ProviderName,ReasonCode:PendingReason);
-        if(!Enabled(config)||!IsMappedBank(config,request.BankId)||db.Database.CurrentTransaction is null)return pending;
+        if(!Enabled(config)||!OperationalDecisionsReady()||!IsMappedBank(config,request.BankId)||db.Database.CurrentTransaction is null)return pending;
         var partner=await LockBankKey(request.BankId,ct);if(partner==Guid.Empty)return pending;
         var scope=await CurrentScope(partner,ct);if(scope is null)return pending;
         var s=await ReadSnapshot(request.ApprovalId,scope.BankId,ct);
@@ -298,11 +430,46 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
            s.Plan.PlanId!=request.BankLoanPlanId||s.Plan.Version!=request.BankLoanPlanVersion||
            s.Approval.MaximumEligibleLoanRial!=request.MaximumEligibleLoanRial)return pending;
         var d=await ReadDecision(request.ApprovalId,ct);
-        if(d is null||!Matches(d,s,scope))return pending;
+        if(d is null)
+        {
+            if(issueReference)await IssueReferenceAsync(s,scope,ct);
+            return pending;
+        }
+        var issued=await LatestReference(request.ApprovalId,ct);
+        if(issued is null||!Matches(d,s,scope)||!Bound(issued,s,scope)||!DecisionBound(d,issued))return pending;
         var status=d.Outcome=="Approved"?BankApprovalDecisionStatus.Approved:BankApprovalDecisionStatus.Declined;
         return new(status,ProviderName,d.ApprovedLoanRial,d.DecisionReference);
     }
 
+    public static bool ValidReferenceCode(string code)=>code.Length==37&&code.StartsWith("CKMR-",StringComparison.Ordinal)&&
+        code.Skip(5).All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    private string? SignDecision(Reference r,string outcome,decimal? amount,DateTimeOffset at)
+    {
+        var key=CorrelationKey();if(key is null)return null;
+        try{return Mac(key,"bank-review-decision-v1",r.Signature,r.Code,outcome,
+            amount?.ToString("0",CultureInfo.InvariantCulture),at.ToUnixTimeSeconds());}
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+    private bool DecisionBound(Decision d,Reference r)=>d.CorrelationReference==r.Code&&d.DecisionReference==r.Code&&
+        d.ApprovalId==r.ApprovalId&&d.ApplicationId==r.ApplicationId&&d.NominationId==r.NominationId&&d.DecidedBy==r.ManagerId&&
+        d.BankId==r.BankId&&d.PlanId==r.PlanId&&d.PlanVersion==r.PlanVersion&&d.ConsentRevision==r.ConsentRevision&&
+        d.MaximumEligibleLoanRial==r.MaximumEligibleLoanRial&&Live(r,d.DecidedAtUtc)&&
+        d.DecisionSignature is not null&&SignDecision(r,d.Outcome,d.ApprovedLoanRial,d.DecidedAtUtc) is {} expected&&
+        FixedHex(d.DecisionSignature,expected);
+    // Historical receipt, not a financial approval or payment status.
+    public async Task<BankManualReviewReceipt?> ReadReceiptAsync(Guid partner,Guid user,string subject,string phone,Guid approvalId,CancellationToken ct)
+    {
+        if(!Enabled(config)||!OperationalDecisionsReady())return null;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await LockBank(partner,ct)==Guid.Empty)return null;
+        var scope=await CurrentScope(partner,ct);if(!Owns(scope,user,subject,phone))return null;
+        var issued=await LatestReference(approvalId,ct);
+        if(issued is null||!Authentic(issued)||!ReferenceScope(issued,scope!))return null;
+        var d=await ReadDecision(approvalId,ct);
+        if(d is null||!DecisionBound(d,issued))return null;
+        await tx.CommitAsync(ct);
+        return new(d.DecisionReference,d.Outcome,d.ApprovedLoanRial?.ToString("0",CultureInfo.InvariantCulture),d.DecidedAtUtc);
+    }
     private void Audit(string aggregate,Guid id,Guid actor,string action,DateTimeOffset now)=>
       db.AuditEvents.Add(new AuditEventRow {Id=Guid.NewGuid(),AggregateType=aggregate,AggregateId=id,
         ActorId=$"user:{actor:D}",Action=action,Reason="Scoped manual bank review evidence",OccurredAtUtc=now});
@@ -316,12 +483,12 @@ public sealed class ManualBankApprovalAdapter(CharkhooneDbContext db, EfBankManu
     public string Provider=>EfBankManualReview.ProviderName;
     public async Task<BankApprovalResponse> CheckAsync(BankApprovalRequest request,CancellationToken cancellationToken=default)
     {
-        if(!EfBankManualReview.OperationalDecisionsReady())
+        if(!review.OperationalDecisionsReady())
             return new(BankApprovalDecisionStatus.Indeterminate,Provider,ReasonCode:EfBankManualReview.PendingReason);
         await using var tx=await db.Database.BeginTransactionAsync(cancellationToken);
         var locked=await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM credit_applications WHERE "Id"={request.CreditApplicationId} FOR UPDATE""").SingleOrDefaultAsync(cancellationToken);
         if(locked==Guid.Empty)return new(BankApprovalDecisionStatus.Indeterminate,Provider,ReasonCode:EfBankManualReview.PendingReason);
-        var response=await review.CurrentResponseAsync(request,cancellationToken);
+        var response=await review.CurrentResponseAsync(request,cancellationToken,issueReference:true);
         await tx.CommitAsync(cancellationToken);return response;
     }
 }

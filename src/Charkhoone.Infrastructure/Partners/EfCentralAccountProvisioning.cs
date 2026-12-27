@@ -17,6 +17,7 @@ public sealed class CentralAccountProvisioningEntry
     public string PayloadHash { get; set; } = "";
     public string UsernameHash { get; set; } = "";
     public string ExpectedMobile { get; set; } = "";
+    public string? StaffDisplayName { get; set; }
     public string State { get; set; } = "";
     public Guid? Subject { get; set; }
     public string ActivationState { get; set; } = "not_started";
@@ -27,6 +28,7 @@ public sealed class CentralProvisioningSummary
     public Guid Id { get; set; }
     public string Category { get; set; } = "";
     public string? PartnerName { get; set; }
+    public string? StaffDisplayName { get; set; }
     public string State { get; set; } = "";
     public Guid? Subject { get; set; }
     public string ActivationState { get; set; } = "";
@@ -37,20 +39,20 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 {
     public Task<CentralAccountProvisioningEntry?> ReadAsync(Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>(
-            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState" FROM central_account_provisioning WHERE "Id" = {id}""")
+            $"""SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState","StaffDisplayName" FROM central_account_provisioning WHERE "Id" = {id}""")
             .SingleOrDefaultAsync(ct);
 
     // Only the requesting operator's records; no credential, mobile, or hash projection.
-    public Task<List<CentralProvisioningSummary>> ListForActorAsync(Guid actor, int page, int size, CancellationToken ct) =>
+    public Task<List<CentralProvisioningSummary>> ListForActorAsync(Guid actor, int page, int size, CancellationToken ct, bool includePartnerStaff = false) =>
         db.Database.SqlQuery<CentralProvisioningSummary>($"""
             SELECT p."Id", p."Category", COALESCE(b."Name", o."Name", r."Name") AS "PartnerName",
-                p."State", CASE WHEN p."State" = 'created' THEN p."Subject" ELSE NULL END AS "Subject",
+                p."StaffDisplayName", p."State", CASE WHEN p."State" = 'created' THEN p."Subject" ELSE NULL END AS "Subject",
                 p."ActivationState", p."RequestedAtUtc"
             FROM central_account_provisioning p
             LEFT JOIN central_bank_directory b ON b."Id" = p."BankId"
             LEFT JOIN central_organization_directory o ON o."Id" = p."OrganizationId"
             LEFT JOIN brokerage_partners r ON r."Id" = p."BrokerageId"
-            WHERE p."ActorId" = {actor}
+            WHERE p."ActorId" = {actor} OR ({includePartnerStaff} AND p."Category" IN ('bank-staff','organization-staff'))
             ORDER BY p."RequestedAtUtc" DESC, p."Id" DESC
             LIMIT {size + 1} OFFSET {(page - 1) * size}
             """).ToListAsync(ct);
@@ -58,24 +60,28 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
     // Used for display only. Reservation without an exact subject never establishes a category.
     public Task<CentralAccountProvisioningEntry?> FindForSubjectAsync(Guid subject, CancellationToken ct) =>
         db.Database.SqlQuery<CentralAccountProvisioningEntry>($"""
-            SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState"
+            SELECT "Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","Subject","ActivationState","StaffDisplayName"
             FROM central_account_provisioning WHERE "Subject" = {subject}
             ORDER BY CASE WHEN "State" = 'unknown' THEN 0 ELSE 1 END, "RequestedAtUtc" DESC LIMIT 1
             """).FirstOrDefaultAsync(ct);
 
     public async Task<(string Outcome, CentralAccountProvisioningEntry? Entry)> AdmitAsync(
-        Guid id, string category, Guid? partner, Guid actor, string hash, string username, string expectedMobile, DateTimeOffset now, CancellationToken ct)
+        Guid id, string category, Guid? partner, Guid actor, string hash, string username, string expectedMobile, DateTimeOffset now, CancellationToken ct, string? staffDisplayName = null, StaffDelegationActor? delegated = null, string? managerMobile = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        Guid? bank = category == "bank-manager" ? partner : null;
-        Guid? organization = category == "organization-manager" ? partner : null;
+        bool staff = IsScopedStaff(category);
+        if (staffDisplayName is not null && (staffDisplayName.Length > 120 || !System.Text.RegularExpressions.Regex.IsMatch(staffDisplayName, @"^\p{L}[\p{L}\p{M} .‌'-]{1,119}$"))) return ("conflict",null);
+        if (staff != (staffDisplayName is not null) || (delegated is not null && (!staff || delegated.UserId != actor || partner is null ||
+            !await AllowsStaffProvisioningAsync(category, partner.Value, delegated, managerMobile, ct)))) return ("missing", null);
+        Guid? bank = category is "bank-manager" or "bank-staff" ? partner : null;
+        Guid? organization = category is "organization-manager" or "organization-staff" ? partner : null;
         Guid? brokerage = category == "brokerage-manager" ? partner : null;
         // Exact registered entity, never a name match. FK constraints preserve scope.
         var exists = category switch
         {
             "internal-staff" => partner is null,
-            "bank-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_bank_directory WHERE "Id" = {bank}) AS "Value" """).SingleAsync(ct),
-            "organization-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_organization_directory WHERE "Id" = {organization}) AS "Value" """).SingleAsync(ct),
+            "bank-manager" or "bank-staff" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_bank_directory WHERE "Id" = {bank}) AS "Value" """).SingleAsync(ct),
+            "organization-manager" or "organization-staff" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM central_organization_directory WHERE "Id" = {organization}) AS "Value" """).SingleAsync(ct),
             "brokerage-manager" => await db.Database.SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM brokerage_partners WHERE "Id" = {brokerage}) AS "Value" """).SingleAsync(ct),
             _ => false
         };
@@ -83,13 +89,13 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
         var usernameHash = HashUsername(username);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","State","RequestedAtUtc")
-            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},{expectedMobile},'pending',{now})
+            INSERT INTO central_account_provisioning ("Id","Category","BankId","OrganizationId","BrokerageId","ActorId","PayloadHash","UsernameHash","ExpectedMobile","StaffDisplayName","State","RequestedAtUtc")
+            VALUES ({id},{category},{bank},{organization},{brokerage},{actor},{hash},{usernameHash},{expectedMobile},{staffDisplayName},'pending',{now})
             ON CONFLICT DO NOTHING
             """, ct);
         var row = await ReadAsync(id, ct);
         if (row is null || row.ActorId != actor || row.Category != category || row.BankId != bank ||
-            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash || row.ExpectedMobile != expectedMobile)
+            row.OrganizationId != organization || row.BrokerageId != brokerage || row.PayloadHash != hash || row.UsernameHash != usernameHash || row.ExpectedMobile != expectedMobile || row.StaffDisplayName != staffDisplayName)
             return ("conflict", null);
         if (inserted == 1)
         {
@@ -98,6 +104,28 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
         }
         await tx.CommitAsync(ct);
         return (inserted == 1 ? "admitted" : "existing", row);
+    }
+
+    public static bool IsScopedStaff(string category) => category is "bank-staff" or "organization-staff";
+
+    // Must run under the partner lock, in the same transaction as admission.
+    internal async Task<bool> AllowsStaffProvisioningAsync(string category, Guid partner, StaffDelegationActor actor,
+        string? mobile, CancellationToken ct)
+    {
+        if (!IsScopedStaff(category) || string.IsNullOrEmpty(mobile) || mobile.Length != 11 || !mobile.StartsWith("09", StringComparison.Ordinal) ||
+            !mobile.All(char.IsAsciiDigit) || !Guid.TryParseExact(actor.Subject, "D", out var subject) ||
+            subject == Guid.Empty || actor.Subject != subject.ToString("D")) return false;
+        var kind = category == "bank-staff" ? CentralPartnerKind.Bank : CentralPartnerKind.Organization;
+        FormattableString lockQuery = kind == CentralPartnerKind.Bank
+            ? (FormattableString)$"""SELECT "Id" AS "Value" FROM central_bank_directory WHERE "Id"={partner} FOR UPDATE"""
+            : (FormattableString)$"""SELECT "Id" AS "Value" FROM central_organization_directory WHERE "Id"={partner} FOR UPDATE""";
+        if (await db.Database.SqlQuery<Guid>(lockQuery).SingleOrDefaultAsync(ct)==Guid.Empty ||
+            !await EfPartnerStaffDelegations.AllowsAsync(db,kind,partner,actor,StaffCapability.Nominate,ct)) return false;
+        var row=await FindForSubjectAsync(subject,ct);
+        return row is not null && row.Category==(kind==CentralPartnerKind.Bank?"bank-manager":"organization-manager")
+            && row.State=="created" && row.ActivationState=="activated" && row.ExpectedMobile==mobile
+            && (kind==CentralPartnerKind.Bank?row.BankId==partner&&row.OrganizationId is null:row.OrganizationId==partner&&row.BankId is null)
+            && row.BrokerageId is null;
     }
 
     public async Task CompleteAsync(Guid id, Guid actor, string state, Guid? subject, DateTimeOffset now, CancellationToken ct)
@@ -131,14 +159,14 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                     WHERE uncertain."Subject" = p."Subject" AND uncertain."State" = 'unknown')
                 """).SingleOrDefaultAsync(ct);
 
-    public async Task<bool> AdmitActivationAsync(Guid id, Guid subject, Guid actor, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> AdmitActivationAsync(Guid id, Guid subject, Guid actor, DateTimeOffset now, CancellationToken ct, bool adminScopedStaff = false)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var changed = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             UPDATE central_account_provisioning p
             SET "ActivationState" = 'pending', "ActivationActorId" = {actor}, "ActivationRequestedAtUtc" = {now}
-            WHERE p."Id" = {id} AND p."ActorId" = {actor} AND p."Subject" = {subject}
+            WHERE p."Id" = {id} AND (p."ActorId" = {actor} OR ({adminScopedStaff} AND p."Category" IN ('bank-staff','organization-staff'))) AND p."Subject" = {subject}
               AND p."State" = 'created' AND p."ActivationState" = 'not_started'
               AND NOT EXISTS (SELECT 1 FROM central_account_provisioning u
                 WHERE u."Subject" = p."Subject" AND u."State" = 'unknown')
