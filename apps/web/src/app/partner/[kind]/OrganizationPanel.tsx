@@ -14,9 +14,9 @@ import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
 import {readBeneficiaryRoster,accountLinkStatusLabel} from "@/lib/organizationBeneficiaryRoster";
 import {BulkBeneficiaryForm} from "./BulkBeneficiaryForm";
-import {requestOrganizationAcceptanceAccess} from "@/lib/organizationPlanAcceptance";
+import {requestOrganizationAcceptanceSummary} from "@/lib/organizationPlanAcceptance";
 import {requestOrganizationCases} from "@/lib/organizationCases";
-import {organizationCaseStateLabel,shareLabel} from "@/lib/organizationCaseConsentData";
+import {organizationCaseStateLabel,organizationContractStatusLabel,shareLabel} from "@/lib/organizationCaseConsentData";
 
 const nav=[['overview','خانه','home'],['personnel','پرسنل','personnel'],['bank-plans','طرح‌های بانکی','plans'],['cases','پرونده‌ها','cases'],['payments','دریافت و پرداخت','payments'],['settings','تنظیمات','settings']] as const;
 const n=(value:number)=>value.toLocaleString("fa-IR");
@@ -64,8 +64,8 @@ export async function OrganizationSelector(){
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
  </OrganizationPortalFrame>;
 }
-export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,paymentResult,recordedId,requestId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string}){
- if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section))notFound();
+export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,paymentResult,recordedId,requestId,memberId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string;memberId?:string}){
+ if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section)||memberId!==undefined&&(section!=="cases"||!isStaffNominationId(memberId)))notFound();
  const context=await organizationContext();
  const r=await requestOrganizationOverview(context,id,section==="bank-plans"?page:1);if(!r)notFound();
  // Read display-only claims after this exact manager-authorized API request
@@ -74,9 +74,12 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  const base=`/partner/organization/${id}`,name=r.organization.name,plans=r.plans.items;
  const staffResult=section==="settings"||section==="personnel"?await delegatedStaffRequest("organization",id,{type:"workspace",page:1}):null;
  const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
- const acceptanceAccess=section==="bank-plans"?await requestOrganizationAcceptanceAccess(context,id):false;
+ const acceptanceSummary=section==="bank-plans"?await requestOrganizationAcceptanceSummary(context,id,page,plans.map(p=>p.id)):null;
+ const acceptanceAccess=acceptanceSummary!==null;
  const roster=section==="personnel"||section==="overview"||section==="settings"?await readBeneficiaryRoster(context,id,section==="personnel"?page:1):null;
- const cases=section==="cases"||section==="overview"||section==="settings"?await requestOrganizationCases(context,id,section==="cases"?page:1):null;
+ const cases=section==="cases"||section==="overview"||section==="settings"||section==="personnel"?await requestOrganizationCases(context,id,section==="cases"?page:1,false,undefined,memberId):null;
+ const casesUrl=(p:number)=>base+"/cases?"+new URLSearchParams({page:String(p),...(memberId?{memberId}:{})}).toString();
+ const casesExport=base+"/cases/export"+(memberId?"?"+new URLSearchParams({memberId}).toString():"");
  const evidence=section==="payments"||section==="settings"?await readOrganizationPaymentEvidence(context,id,section==="payments"?page:1,section==="payments"?paymentBankPage:1):null;
  const paymentOrigin=process.env.CHARKHOONE_ORGANIZATION_PAYMENT_EVIDENCE_ORIGIN;
  let allowPaymentSubmit=false;
@@ -92,8 +95,8 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  const table=plans.length===0?<EmptyState title="در این صفحه طرح مجاز ثبت نشده است." icon="plans"/>:
  <div className={styles.tableWrap}><table className={styles.table} aria-label="طرح‌های بانکی منتشرشده سازمان">
    <colgroup><col className={styles.bankCol}/><col className={styles.titleCol}/><col className={styles.versionCol}/><col className={styles.termCol}/><col className={styles.termsCol}/>{acceptanceAccess&&<col/>}</colgroup>
-   <thead><tr><th scope="col">بانک</th><th scope="col">نام طرح</th><th scope="col">نسخه</th><th scope="col">مدت</th><th scope="col">شرایط سود</th>{acceptanceAccess&&<th scope="col">پذیرش طرح</th>}</tr></thead>
-   <tbody>{plans.map((p,index)=><tr key={p.id} id={"organization-plan-"+(index+1)}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td>{acceptanceAccess&&<td><Link className={styles.textLink} href={base+"/plan-acceptance/"+p.id}>بررسی و پذیرش <LeftArrow/></Link></td>}</tr>)}</tbody>
+   <thead><tr><th scope="col">بانک</th><th scope="col">نام طرح</th><th scope="col">نسخه</th><th scope="col">مدت</th><th scope="col">شرایط سود</th>{acceptanceAccess&&<th scope="col">وضعیت پذیرش</th>}</tr></thead>
+   <tbody>{plans.map((p,index)=><tr key={p.id} id={"organization-plan-"+(index+1)}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td>{acceptanceSummary&&<td>{acceptanceSummary.get(p.id)===null?<p>پذیرش ثبت نشده</p>:<p><span className={styles.statusPositive}>پذیرفته‌شده</span> · سهم سازمان {shareLabel(acceptanceSummary.get(p.id)!)}</p>}<Link className={styles.textLink} href={base+"/plan-acceptance/"+p.id}>{acceptanceSummary.get(p.id)===null?"بررسی و پذیرش":"مشاهده پذیرش"} <LeftArrow/></Link></td>}</tr>)}</tbody>
  </table></div>;
  const emptyPages={
     personnel:{title:"پرسنل",subtitle:"معرفی و بررسی وضعیت پرسنل سازمان",heading:"فهرست پرسنل",icon:"personnel",empty:"اطلاعات پرسنل هنوز در دسترس نیست."},
@@ -136,6 +139,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
      {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
        <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>موبایل</th><th>تاریخ ثبت</th><th>وضعیت معرفی</th><th>ارتباط حساب</th><th>عملیات</th></tr></thead><tbody>
        {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td dir="ltr">{item.maskedMobile?faDisplay(item.maskedMobile):"ثبت نشده"}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>{item.maskedMobile?"معرفی‌شده":"اطلاعات نیازمند تکمیل"}</span></td><td>{accountLinkStatusLabel(item.accountLinkStatus)}</td><td>
+        {cases&&<Link className={styles.textLink} href={base+"/cases?"+new URLSearchParams({memberId:item.id}).toString()}>مشاهده پرونده‌های فرد <LeftArrow/></Link>}
         {roster.canAdd&&!item.maskedMobile&&<details className={styles.terms}><summary>تکمیل اطلاعات</summary><form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}><input type="hidden" name="action" value="complete"/><input type="hidden" name="memberId" value={item.id}/><label>نام <input name="firstName" required maxLength={80} defaultValue={item.firstName??""}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80} defaultValue={item.lastName??""}/></label><label>کد ملی <input name="nationalId" required inputMode="numeric" maxLength={10} dir="ltr" autoComplete="off"/></label><label>موبایل <input name="mobile" required inputMode="tel" maxLength={14} dir="ltr" autoComplete="off"/></label><label className={styles.rosterCheck}><input name="confirm" type="checkbox" value="true" required/>تکمیل اطلاعات همین فرد را تأیید می‌کنم.</label><button className={styles.rosterPrimary} type="submit">ذخیره اطلاعات</button></form></details>}
         <form action={base+"/personnel/actions"} method="post" className={styles.rosterRevoke}><input type="hidden" name="action" value="revoke"/><input type="hidden" name="memberId" value={item.id}/><label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> تأیید لغو</label><button className={styles.rosterSecondary} type="submit">لغو معرفی</button></form>
        </td></tr>)}</tbody></table></div>}
@@ -152,18 +156,19 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  </>:
  section==="cases"&&cases?<>
   <Header title="پرونده‌ها" subtitle="درخواست‌های سازمانی دارای رضایت ثبت‌شده" name={name} managerName={managerName}/>
-  <Surface title="درخواست‌های سازمان" action={<a className={styles.rosterSecondary} href={base+"/cases/export"} download>دریافت خروجی اکسل</a>}>
+  <Surface title={memberId?"درخواست‌های فرد انتخاب‌شده":"درخواست‌های سازمان"} action={<a className={styles.rosterSecondary} href={casesExport} download>دریافت خروجی اکسل</a>}>
+   {memberId&&<Link className={styles.textLink} href={base+"/cases"}>نمایش همه درخواست‌های سازمان <LeftArrow/></Link>}
    <p className={styles.note}>سهم‌های نمایش‌داده‌شده از رضایت و پذیرش دقیق طرح گرفته شده‌اند؛ مبلغ قطعی، تأیید وام یا مجوز پرداخت نیستند.</p>
-   {cases.items.length===0?<EmptyState title="هنوز درخواست سازمانی دارای رضایت ثبت نشده است." icon="cases"/>:<div className={styles.tableWrap}><table className={styles.table} aria-label="پرونده‌های دارای رضایت سازمان"><thead><tr><th>نام و نام خانوادگی</th><th>طرح بانکی</th><th>بانک</th><th>سهم سازمان</th><th>سهم مستأجر</th><th>تاریخ ثبت</th><th>وضعیت</th></tr></thead><tbody>{cases.items.map(x=><tr key={x.id}><td>{x.firstName&&x.lastName?x.firstName+" "+x.lastName:"نام ثبت نشده"}</td><td>{x.title}</td><td>{x.bankName}</td><td>{shareLabel(x.organizationShareBps)}</td><td>{shareLabel(x.tenantShareBps)}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(x.consentedAtUtc))}</td><td>{organizationCaseStateLabel(x.caseState)}</td></tr>)}</tbody></table></div>}
-   <nav className={styles.pagination} aria-label="صفحه‌بندی پرونده‌های سازمان">{page>1&&<Link href={base+"/cases?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{cases.hasMore&&page<10000&&<Link href={base+"/cases?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
+   {cases.items.length===0?<EmptyState title="هنوز درخواست سازمانی دارای رضایت ثبت نشده است." icon="cases"/>:<div className={styles.tableWrap}><table className={styles.table} aria-label="پرونده‌های دارای رضایت سازمان"><thead><tr><th>نام و نام خانوادگی</th><th>طرح بانکی</th><th>بانک</th><th>سهم سازمان</th><th>سهم مستأجر</th><th>تاریخ ثبت</th><th>وضعیت</th><th>وضعیت قرارداد مرتبط</th></tr></thead><tbody>{cases.items.map(x=><tr key={x.id}><td>{x.firstName&&x.lastName?x.firstName+" "+x.lastName:"نام ثبت نشده"}</td><td>{x.title}</td><td>{x.bankName}</td><td>{shareLabel(x.organizationShareBps)}</td><td>{shareLabel(x.tenantShareBps)}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(x.consentedAtUtc))}</td><td>{organizationCaseStateLabel(x.caseState)}</td><td>{organizationContractStatusLabel(x.contractStatus)}</td></tr>)}</tbody></table></div>}
+   <nav className={styles.pagination} aria-label="صفحه‌بندی پرونده‌های سازمان">{page>1&&<Link href={casesUrl(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{cases.hasMore&&page<10000&&<Link href={casesUrl(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
   </Surface>
  </>:
  section==="payments"?<>
-   <Header title="دریافت و پرداخت" subtitle="ثبت و پیگیری مستند پرداخت‌های سازمان" name={name} managerName={managerName}/>
+   <Header title="دریافت و پرداخت" subtitle="ثبت رسید و پیگیری بررسی مالی" name={name} managerName={managerName}/>
    {paymentResult==="recorded"&&evidence?.items.some(row=>row.id===recordedId)&&<p role="status" className={styles.rosterSuccess}>مستند پرداخت ثبت شد؛ در انتظار بررسی مالی.</p>}
    {paymentResult==="error"&&<p role="alert" className={styles.rosterError}>ثبت مستند تأیید نشد. اطلاعات رسید را بررسی و دوباره تلاش کنید.</p>}
    <Surface title="ثبت مستند پرداخت سازمان">
-      <p className={styles.note}>رسید پرداختی که سازمان انجام داده است را برای بررسی مالی ثبت کنید. این ثبت به معنای تأیید پرداخت یا انتساب آن به قسط و پرونده نیست.</p>
+      <p className={styles.note}>پرداخت آنلاین و سوابق تأییدشده پرداخت هنوز در دسترس نیستند. می‌توانید رسید پرداخت انجام‌شده را برای بررسی مالی ثبت کنید؛ این رسید به معنی تأیید پرداخت یا تسویه پرونده نیست.</p>
       {!evidence||!allowPaymentSubmit?<EmptyState title="دسترسی ثبت پرداخت در حال حاضر فعال نیست." icon="payments"/>:
        <>
         <form action={base+"/payments/actions"} method="post" encType="multipart/form-data" className={styles.evidenceForm}>

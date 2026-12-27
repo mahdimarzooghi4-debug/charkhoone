@@ -29,12 +29,16 @@ required_table(table_name, privilege_name) AS (
       ('credit_application_brokerage_bindings','INSERT'),
       ('brokerage_employee_agreement_grants','SELECT'),
       ('brokerage_employee_agreement_grants','INSERT'),
+      ('brokerage_employee_profit_grants','SELECT'),('brokerage_employee_profit_grants','INSERT'),
       ('brokerage_employee_role_issuances','SELECT'),
       ('brokerage_employee_role_issuances','INSERT'),
       ('scoped_partner_employee_role_issuances','SELECT'),
       ('scoped_partner_employee_role_issuances','INSERT'),
       ('scoped_partner_employee_plan_grants','SELECT'),
-      ('scoped_partner_employee_plan_grants','INSERT')
+      ('scoped_partner_employee_plan_grants','INSERT'),
+      ('brokerage_confirmed_resource_movements','SELECT'),('brokerage_confirmed_profit_receipts','SELECT'),
+      ('brokerage_monthly_profit_reports','SELECT'),('brokerage_monthly_profit_reports','INSERT'),
+      ('brokerage_monthly_profit_payment_requests','SELECT'),('brokerage_monthly_profit_payment_requests','INSERT')
     UNION ALL SELECT table_name,'SELECT' FROM case_consent
     UNION ALL SELECT table_name,'INSERT' FROM case_consent
 ),
@@ -62,6 +66,7 @@ required_column(table_name, column_name, privilege_name) AS (
       ('central_bank_plan_drafts','BrokerageRelationshipId','UPDATE'),
       ('brokerage_employee_agreement_grants','RevokedBy','UPDATE'),
       ('brokerage_employee_agreement_grants','RevokedAtUtc','UPDATE'),
+      ('brokerage_employee_profit_grants','RevokedBy','UPDATE'),('brokerage_employee_profit_grants','RevokedAtUtc','UPDATE'),
       ('brokerage_employee_role_issuances','State','UPDATE'),
       ('brokerage_employee_role_issuances','UpdatedAtUtc','UPDATE'),
       ('scoped_partner_employee_role_issuances','State','UPDATE'),
@@ -80,9 +85,11 @@ protected(table_name) AS (
       ('central_bank_brokerage_relationships'),
       ('bank_loan_plan_brokerage_bindings'),
       ('credit_application_brokerage_bindings'),
-      ('brokerage_employee_agreement_grants'),
+      ('brokerage_employee_agreement_grants'),('brokerage_employee_profit_grants'),
       ('brokerage_employee_role_issuances'),
-      ('scoped_partner_employee_role_issuances'),('scoped_partner_employee_plan_grants')
+      ('scoped_partner_employee_role_issuances'),('scoped_partner_employee_plan_grants'),
+      ('brokerage_monthly_profit_reports'),('brokerage_monthly_profit_payment_requests'),
+      ('brokerage_confirmed_resource_movements'),('brokerage_confirmed_profit_receipts')
     UNION ALL SELECT table_name FROM case_consent
 ),
 disabled_payment(table_name) AS (
@@ -94,7 +101,7 @@ disabled_payment(table_name) AS (
       ('provider_payment_accounts'),
       ('provider_payment_account_bindings'),
       ('monthly_payment_leg_plans'),
-      ('monthly_payment_legs')
+      ('monthly_payment_legs'),('brokerage_confirmed_approved_payment_evidence'),('brokerage_current_profit_resource_snapshots')
 ),
 objects AS (
     SELECT name AS table_name,to_regclass(format('public.%I',name)) AS oid
@@ -116,6 +123,8 @@ forbidden_table AS (
        (VALUES ('UPDATE'),('DELETE'),('TRUNCATE'),('TRIGGER'),('REFERENCES')) v(privilege_name)
     UNION ALL
     SELECT 'brokerage_initial_activations','INSERT'
+    UNION ALL SELECT 'brokerage_confirmed_resource_movements','INSERT'
+    UNION ALL SELECT 'brokerage_confirmed_profit_receipts','INSERT'
 ),
 forbidden_column AS (
     -- No protected table gets any UPDATE column outside its exact reviewed set.

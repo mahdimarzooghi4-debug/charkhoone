@@ -4,6 +4,8 @@ import { brokerageAuthorization,brokerageApiOrigin } from "@/lib/brokerageWebTra
 import { requestBrokerageStaffPreparation,type BrokerageStaffPreparationOperation } from "@/lib/brokerageStaffProvisioning";
 import {requestEmployeeAgreementGrant,type EmployeeAgreementOperation,requestEmployeeIssuerRole,type EmployeeIssuerRoleOperation} from "@/lib/brokerageEmployeePermissions";
 
+import {requestEmployeeProfitGrant,type EmployeeProfitOperation} from "@/lib/brokerageEmployeeProfitPermissions";
+
 export const isId = (value: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(value);
 export type ScopedStaff = { userId: string; name: string | null; role: "manager" | "viewer" | "operations" | null; isActive: boolean };
 type StaffUpdate = { userId: string; active: boolean; role?: "viewer" | "operations" };
@@ -62,6 +64,17 @@ export async function employeeIssuerRoleRequest(id:string,operation:EmployeeIssu
  const h=await headers(),ingress=process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED==="true",development=process.env.NODE_ENV==="development";
  return requestEmployeeIssuerRole({
    enabled:process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_ROLE_WEB_ENABLED==="true",
+   authorization:brokerageAuthorization(ingress,development,h.get("authorization"),h.get("x-forwarded-access-token")),
+   apiOrigin:brokerageApiOrigin(process.env.CHARKHOONE_API_BASE_URL,ingress,development),
+   browserOrigin:h.get("origin"),configuredBrowserOrigin:process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ORIGIN,
+ },id,operation);
+}
+
+
+export async function employeeProfitGrantRequest(id:string,operation:EmployeeProfitOperation){
+ const h=await headers(),ingress=process.env.CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED==="true",development=process.env.NODE_ENV==="development";
+ return requestEmployeeProfitGrant({
+   enabled:process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED==="true"&&process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_WEB_ENABLED==="true"&&process.env.CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED==="true",
    authorization:brokerageAuthorization(ingress,development,h.get("authorization"),h.get("x-forwarded-access-token")),
    apiOrigin:brokerageApiOrigin(process.env.CHARKHOONE_API_BASE_URL,ingress,development),
    browserOrigin:h.get("origin"),configuredBrowserOrigin:process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ORIGIN,

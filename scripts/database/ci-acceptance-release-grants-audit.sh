@@ -28,6 +28,8 @@ trap cleanup EXIT
 for path in \
     deploy/bank-plan-authoring-grants.sql \
     deploy/brokerage-initial-activation-grants.sql \
+    deploy/brokerage-monthly-profit-reporting-grants.sql \
+    deploy/brokerage-profit-employee-capabilities-grants.sql \
     deploy/brokerage-employee-capabilities-grants.sql \
     deploy/scoped-partner-employee-role-issuance-grants.sql \
     deploy/scoped-partner-employee-plan-grants.sql \

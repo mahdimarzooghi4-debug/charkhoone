@@ -60,3 +60,18 @@
 .evidenceForm .rosterPrimary{justify-self:start}
 .evidenceForm .rosterPrimary:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:760px){.evidenceForm{grid-template-columns:1fr}}
+
+/* Protected organization sidebar follows the central admin's compact rhythm. */
+.sidebar{background:#103e37;padding:24px 16px}
+.brand{gap:14px;padding:8px 0 20px;border-bottom:1px solid rgb(255 255 255 / 11%)}
+.logo{width:160px!important;height:54px!important;object-fit:contain}
+.identity{width:100%;gap:3px}
+.identity strong{font-size:14px;font-weight:800}
+.identity span{color:#b8d0ca;font-size:11px}
+.identity .managerName{color:#fff;font-size:12px}
+.nav{gap:5px;padding-top:20px}
+.navLink{min-height:44px;padding:11px 12px;font-size:13px;border-radius:9px;gap:11px;color:#d5e5e0}
+.navLink svg{width:18px;height:18px;flex-basis:18px;stroke-width:1.75}
+.navActive{color:white;background:#27564e;border-inline-start:3px solid #ff9000;box-shadow:none}
+@media(min-width:1181px){.frame{grid-template-columns:minmax(0,1fr) 224px}}
+@media(max-width:760px){.sidebar{padding:16px}.brand{padding:0 0 12px;border:0}.logo{width:110px!important;height:44px!important}.nav{padding-top:4px}}

@@ -5,6 +5,7 @@ using Charkhoone.Api.Identity;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.IdentityVerification;
 using Charkhoone.Domain.CreditApplications;
+using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
@@ -24,12 +25,14 @@ internal static class OrganizationCaseConsentEndpoints
         config.GetValue<bool>("OrganizationPlanAcceptance:Enabled");
     private static bool CaptureEnabled(IConfiguration config)=>ReadEnabled(config)&&
         config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled")&&OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config);
+    private static bool CanonicalSelectionEnabled(IConfiguration config)=>config.GetValue<bool>("OrganizationPlanAcceptance:CanonicalSelectionEnabled")&&CaptureEnabled(config);
     internal static void Map(RouteGroupBuilder api)
     {
         var customer=api.MapGroup("/credit-applications/{applicationId:guid}/organization-plan-consent").RequireAuthorization();
         customer.MapGet("",ReadCustomer);
         customer.MapPost("",Capture).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         customer.MapPost("/{selectionId:guid}/withdraw",Withdraw).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        customer.MapPost("/{selectionId:guid}/bind",BindCanonicalSelection).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         var cases=api.MapGroup("/partners/organizations/{partnerId:guid}/cases").RequireAuthorization();
         cases.MapGet("",ReadCases);
         cases.MapGet("/export",ExportCases).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
@@ -119,12 +122,12 @@ internal static class OrganizationCaseConsentEndpoints
             SELECT s."Id",s."AcceptanceId",s."OrganizationId",s."PlanVersionId",o."Name" AS "OrganizationName",p."Title",p."Version",b."Name" AS "BankName",
                 s."OrganizationShareBps",s."TenantShareBps",s."ConsentedAtUtc",s."WithdrawnAtUtc",r."FirstName",r."LastName",
                 CASE WHEN s."WithdrawnAtUtc" IS NOT NULL THEN 'Withdrawn'
-                    WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
-                    WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
+                    WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
+                    WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
                     WHEN a."BankLoanPlanId" IS NULL AND a."BankLoanPlanVersion" IS NULL AND a."Status"='PlanSelectionPending' THEN 'AwaitingStructuredProcessing'
                     ELSE 'ClosedUnbound' END AS "CaseState",
-                CASE WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN c.status ELSE NULL END AS "ContractStatus",
-                (a."BankLoanPlanId" IS NULL AND a."BankLoanPlanVersion" IS NULL
+                CASE WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN c.status ELSE NULL END AS "ContractStatus",
+                (s."BoundAtUtc" IS NULL AND a."BankLoanPlanId" IS NULL AND a."BankLoanPlanVersion" IS NULL
                     AND NOT EXISTS(SELECT 1 FROM public.lease_contracts lc WHERE lc."CreditApplicationId"=a."Id")) AS "CanWithdraw"
             FROM public.organization_case_plan_consents s
             JOIN public.credit_applications a ON a."Id"=s."ApplicationId" AND a."ApplicantUserId"=s."ApplicantUserId"
@@ -138,8 +141,8 @@ internal static class OrganizationCaseConsentEndpoints
             WHERE s."ApplicationId"={application} AND s."WithdrawnAtUtc" IS NULL
             """).SingleOrDefaultAsync(ct);
 
-    private static object CustomerCase(CaseRow s)=>new{s.Id,s.AcceptanceId,s.OrganizationId,s.PlanVersionId,s.OrganizationName,s.Title,s.Version,s.BankName,
-        s.OrganizationShareBps,s.TenantShareBps,s.ConsentedAtUtc,s.CaseState,s.ContractStatus,s.CanWithdraw};
+    private static object CustomerCase(CaseRow s,bool canBind=false)=>new{s.Id,s.AcceptanceId,s.OrganizationId,s.PlanVersionId,s.OrganizationName,s.Title,s.Version,s.BankName,
+        s.OrganizationShareBps,s.TenantShareBps,s.ConsentedAtUtc,s.CaseState,s.ContractStatus,s.CanWithdraw,canBind};
 
     private static async Task<IResult> ReadCustomer(Guid applicationId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
         CharkhooneDbContext db,IPhoneNationalMatchService matches,TimeProvider clock,CancellationToken ct)
@@ -149,7 +152,10 @@ internal static class OrganizationCaseConsentEndpoints
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         var application=await LockOwnedApplication(db,applicationId,subject,ct);if(application is null)return Results.NotFound();
         var prior=await Current(db,applicationId,ct);
-        if(prior is not null){await tx.CommitAsync(ct);return Results.Ok(new{applicationId,current=CustomerCase(prior),choices=Array.Empty<object>()});}
+        if(prior is not null){
+            var canBind=CanonicalSelectionEnabled(config)&&Pending(application)&&prior.CaseState=="AwaitingStructuredProcessing"&&prior.CanWithdraw;
+            await tx.CommitAsync(ct);return Results.Ok(new{applicationId,current=CustomerCase(prior,canBind),choices=Array.Empty<object>()});
+        }
         if(!CaptureEnabled(config))return Results.NotFound();
         if(!Pending(application)){await tx.CommitAsync(ct);return Results.Ok(new{applicationId,current=(object?)null,choices=Array.Empty<object>()});}
         var now=clock.GetUtcNow();var links=await Links(db,config,matches,principal,application.ApplicantUserId,now,ct);
@@ -226,6 +232,131 @@ internal static class OrganizationCaseConsentEndpoints
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Results.NoContent();
     }
 
+    public sealed class BindingConsentRow
+    {
+        public Guid Id { get; set; }
+        public Guid OrganizationId { get; set; }
+        public Guid PlanVersionId { get; set; }
+        public Guid AcceptanceId { get; set; }
+        public Guid AccountConsentId { get; set; }
+        public Guid RosterId { get; set; }
+        public int OrganizationShareBps { get; set; }
+        public DateTimeOffset ConsentedAtUtc { get; set; }
+        public DateTimeOffset? BoundAtUtc { get; set; }
+    }
+
+    // Non-monetary, exact canonical choice only. It is separately disabled
+    // until the structured contract and underwriting pipeline can consume it.
+    // No quoted amount, credit eligibility, allocation, contract or payment
+    // is inferred from consent. Existing consent POST never switches semantics.
+    private static async Task<IResult> BindCanonicalSelection(Guid applicationId,Guid selectionId,HttpRequest request,
+        ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,
+        IPhoneNationalMatchService matches,TimeProvider clock,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Customer(principal,out var subject))return Results.Forbid();
+        if(applicationId==Guid.Empty||selectionId==Guid.Empty)return Results.BadRequest();
+        if(!CanonicalSelectionEnabled(config))return Results.NotFound();
+        using var doc=await Body(request,ct);
+        if(doc is null||!ExactFields(doc.RootElement,"confirm")||doc.RootElement.GetProperty("confirm").ValueKind!=JsonValueKind.True)
+            return Results.BadRequest();
+
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var app=await LockOwnedApplication(db,applicationId,subject,ct);
+        if(app is null)return Results.NotFound();
+        var consent=await db.Database.SqlQuery<BindingConsentRow>($"""
+            SELECT "Id","OrganizationId","PlanVersionId","AcceptanceId","AccountConsentId","RosterId",
+                "OrganizationShareBps","ConsentedAtUtc","BoundAtUtc"
+            FROM public.organization_case_plan_consents
+            WHERE "Id"={selectionId} AND "ApplicationId"={applicationId} AND "ApplicantUserId"={app.ApplicantUserId}
+                AND "WithdrawnAtUtc" IS NULL FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        if(consent is null)return Results.NotFound();
+
+        // Pre-existing exact, immutable publication binding is mandatory for a
+        // structured choice. Historical replay makes no fresh grant or write.
+        var existingPlan=await db.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==consent.PlanVersionId,ct);
+        if(existingPlan is null||existingPlan.Scope!=BankLoanPlanScope.Organizational||existingPlan.StructuredDetailsJson is null)
+            return Results.Conflict();
+        if(consent.BoundAtUtc is not null)
+        {
+            var exact=app.BankLoanPlanId==existingPlan.PlanId&&app.BankLoanPlanVersion==existingPlan.Version&&
+                app.Status!=CreditApplicationStatus.PlanSelectionPending&&
+                await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM public.credit_application_brokerage_bindings
+                      WHERE "ApplicationId"={applicationId} AND "PlanVersionId"={consent.PlanVersionId}) AS "Value"
+                    """).SingleAsync(ct);
+            return exact?Results.NoContent():Results.Conflict();
+        }
+
+        if(!Pending(app)||await db.LeaseContracts.AnyAsync(c=>c.CreditApplicationId==applicationId,ct))return Results.Conflict();
+        var now=clock.GetUtcNow();
+        if(now<consent.ConsentedAtUtc)return Results.Conflict();
+        var links=await Links(db,config,matches,principal,app.ApplicantUserId,now,ct);
+        if(links.Count(x=>x.OrganizationId==consent.OrganizationId)!=1||
+            !links.Any(x=>x.OrganizationId==consent.OrganizationId&&x.Id==consent.AccountConsentId&&x.RosterId==consent.RosterId))
+            return Results.Conflict();
+
+        // Bank authoring locks the bank before changing a plan version. Keep
+        // that order, then lock the exact acceptance/version and re-read terms.
+        var bank=await db.Database.SqlQuery<Guid>($"""
+            SELECT d."Id" AS "Value" FROM public.bank_loan_plan_brokerage_bindings b
+            JOIN public.central_bank_directory d ON d."Id"=b."BankPartnerId"
+            JOIN public.bank_loan_plan_versions p ON p."Id"=b."PlanVersionId" AND p."BankId"=d."BankId"
+            WHERE p."Id"={consent.PlanVersionId} FOR UPDATE OF d
+            """).SingleOrDefaultAsync(ct);
+        if(bank==Guid.Empty)return Results.Conflict();
+        var brokerage=await db.Database.SqlQuery<Guid>($"""
+            SELECT p."Id" AS "Value" FROM public.bank_loan_plan_brokerage_bindings b
+            JOIN public.central_bank_brokerage_relationships r ON r."Id"=b."RelationshipId"
+                AND r."BankPartnerId"=b."BankPartnerId" AND r."BrokerageId"=b."BrokerageId" AND r."RevokedAtUtc" IS NULL
+            JOIN public.brokerage_partners p ON p."Id"=b."BrokerageId" AND p."IsActive"
+            WHERE b."PlanVersionId"={consent.PlanVersionId} AND b."BankPartnerId"={bank} FOR SHARE OF p
+            """).SingleOrDefaultAsync(ct);
+        if(brokerage==Guid.Empty)return Results.Conflict();
+        var active=await OrganizationPlanAcceptance.ReadActiveAsync(db,consent.PlanVersionId,[consent.OrganizationId],ct,lockForConsent:true);
+        if(active.Count!=1||active[0].Id!=consent.AcceptanceId||active[0].OrganizationShareBps!=consent.OrganizationShareBps)
+            return Results.Conflict();
+
+        // Locks may have waited across an identity/plan expiry. Revalidate at
+        // the actual binding time after taking the bank/brokerage/plan locks.
+        var finalNow=clock.GetUtcNow();
+        if(finalNow<now)return Results.Conflict();
+        now=finalNow;
+        var finalLinks=await Links(db,config,matches,principal,app.ApplicantUserId,now,ct);
+        if(finalLinks.Count(x=>x.OrganizationId==consent.OrganizationId)!=1||
+            !finalLinks.Any(x=>x.OrganizationId==consent.OrganizationId&&x.Id==consent.AccountConsentId&&x.RosterId==consent.RosterId))
+            return Results.Conflict();
+
+        var plan=await db.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==consent.PlanVersionId,ct);
+        if(plan is null||plan.Scope!=BankLoanPlanScope.Organizational||plan.Status!=BankLoanPlanStatus.Published||
+            Terms(new ChoiceRow{OrganizationId=consent.OrganizationId,PlanVersionId=plan.Id,Title=plan.Title,Version=plan.Version,
+                InterestTerms=plan.InterestTerms,TermMonths=plan.TermMonths,StructuredDetailsJson=plan.StructuredDetailsJson},now) is null)
+            return Results.Conflict();
+
+        var actor=app.ApplicantUserId.ToString("D");
+        const string reason="Applicant explicitly bound the current organization consent to its exact published plan; no credit or monetary approval.";
+        var transition=CreditApplicationWorkflow.Restore(app.Status).MoveTo(CreditApplicationStatus.PropertyContractPending,actor,reason,now);
+        app.BankLoanPlanId=plan.PlanId;app.BankLoanPlanVersion=plan.Version;app.Status=transition.To;app.UpdatedAtUtc=now;
+        db.WorkflowTransitions.Add(new WorkflowTransitionRow{Id=Guid.NewGuid(),AggregateType="CreditApplication",AggregateId=applicationId,
+            FromStatus=transition.From.ToString(),ToStatus=transition.To.ToString(),ActorId=actor,Reason=reason,OccurredAtUtc=now});
+        db.AuditEvents.Add(new AuditEventRow{Id=Guid.NewGuid(),AggregateType="CreditApplication",AggregateId=applicationId,
+            ActorId=$"user:{app.ApplicantUserId:D}",Action="organization_plan_canonical_selection_bound",Reason=$"consent:{consent.Id:D}:plan-version:{plan.Id:D}",OccurredAtUtc=now});
+        await db.SaveChangesAsync(ct);
+        // Existing helper rechecks active bank/brokerage relationship and saves
+        // the immutable scope-exact accepted relationship inside this same tx.
+        if(!await BankPlanBrokerageBinding.CaptureSelectionAsync(db,applicationId,plan.Id,now,ct))return Results.Conflict();
+        if(await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE public.organization_case_plan_consents SET "BoundAtUtc"={now}
+            WHERE "Id"={consent.Id} AND "ApplicationId"={applicationId} AND "BoundAtUtc" IS NULL AND "WithdrawnAtUtc" IS NULL
+            """,ct)!=1)return Results.Conflict();
+        // Non-financial notification only; never use the legacy public-plan
+        // event to trigger an incompatible structured provider pipeline.
+        db.OutboxMessages.Add(new OutboxMessageRow{Id=Guid.NewGuid(),OccurredAtUtc=now,Type="credit-application.organization-plan-bound.v1",
+            PayloadJson=JsonSerializer.Serialize(new{applicationId,consentId=consent.Id,planVersionId=plan.Id,fromStatus=transition.From.ToString(),toStatus=transition.To.ToString(),occurredAtUtc=now})});
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Results.NoContent();
+    }
+
     private static async Task<IResult> Withdraw(Guid applicationId,Guid selectionId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
         CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {
@@ -246,27 +377,33 @@ internal static class OrganizationCaseConsentEndpoints
         var now=clock.GetUtcNow();
         if(await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE public.organization_case_plan_consents SET "WithdrawnAtUtc"={now}
-            WHERE "Id"={selectionId} AND "ApplicationId"={applicationId} AND "ApplicantUserId"={a.ApplicantUserId} AND "WithdrawnAtUtc" IS NULL
+            WHERE "Id"={selectionId} AND "ApplicationId"={applicationId} AND "ApplicantUserId"={a.ApplicantUserId} AND "WithdrawnAtUtc" IS NULL AND "BoundAtUtc" IS NULL
             """,ct)!=1)return Results.Conflict();
         db.AuditEvents.Add(new AuditEventRow{Id=Guid.NewGuid(),AggregateType="CreditApplication",AggregateId=applicationId,
             ActorId=$"user:{a.ApplicantUserId:D}",Action="organization_plan_request_withdrawn",Reason="customer_withdrew_pending_organization_request",OccurredAtUtc=now});
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Results.NoContent();
     }
 
-    private static Task<IResult> ReadCases(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
-        CharkhooneDbContext db,CancellationToken ct)=>ReadCasesCore(partnerId,page,principal,http,config,db,ct,false);
-    private static Task<IResult> ExportCases(Guid partnerId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
-        CharkhooneDbContext db,CancellationToken ct)=>ReadCasesCore(partnerId,1,principal,http,config,db,ct,true);
-    private static async Task<IResult> ReadCasesCore(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
+    private static Task<IResult> ReadCases(Guid partnerId,int? page,Guid? memberId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
+        CharkhooneDbContext db,CancellationToken ct)=>ReadCasesCore(partnerId,page,memberId,principal,http,config,db,ct,false);
+    private static Task<IResult> ExportCases(Guid partnerId,Guid? memberId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
+        CharkhooneDbContext db,CancellationToken ct)=>ReadCasesCore(partnerId,1,memberId,principal,http,config,db,ct,true);
+    private static async Task<IResult> ReadCasesCore(Guid partnerId,int? page,Guid? memberId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
         CharkhooneDbContext db,CancellationToken ct,bool export)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!ReadEnabled(config))return Results.NotFound();
         if(principal.HasClaim("charkhoone_roles","customer")||OrganizationPlanAcceptanceEndpoints.VerifiedMobile(principal) is not {} mobile)return Results.Forbid();
-        var n=page??1;var size=export?10000:25;if(partnerId==Guid.Empty||n is <1 or >10000)return Results.BadRequest();
+        var n=page??1;var size=export?10000:25;if(partnerId==Guid.Empty||memberId==Guid.Empty||n is <1 or >10000)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(await OrganizationPlanAcceptanceEndpoints.LockOrg(db,partnerId,ct)==Guid.Empty||
             await OrganizationPlanAcceptanceEndpoints.Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null)return Results.NotFound();
+        // A member reference is only an exact roster row in this organization,
+        // never a customer, national ID, phone or person-name search.
+        if(memberId is { } member && !await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster
+                WHERE "Id"={member} AND "OrganizationId"={partnerId}) AS "Value"
+            """).SingleAsync(ct))return Results.NotFound();
         // Case consent is a distinct disclosure; no joining unrelated customer
         // cases by account, phone, national ID or merely published allowances.
         // Withdrawn requests never expose later unrelated public-case progress.
@@ -274,11 +411,11 @@ internal static class OrganizationCaseConsentEndpoints
             SELECT s."Id",s."AcceptanceId",s."OrganizationId",s."PlanVersionId",o."Name" AS "OrganizationName",p."Title",p."Version",b."Name" AS "BankName",
                 s."OrganizationShareBps",s."TenantShareBps",s."ConsentedAtUtc",s."WithdrawnAtUtc",r."FirstName",r."LastName",
                 CASE WHEN s."WithdrawnAtUtc" IS NOT NULL THEN 'Withdrawn'
-                    WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
-                    WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
+                    WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
+                    WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
                     WHEN a."BankLoanPlanId" IS NULL AND a."BankLoanPlanVersion" IS NULL AND a."Status"='PlanSelectionPending' THEN 'AwaitingStructuredProcessing'
                     ELSE 'ClosedUnbound' END AS "CaseState",
-                CASE WHEN s."WithdrawnAtUtc" IS NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN c.status ELSE NULL END AS "ContractStatus",
+                CASE WHEN s."WithdrawnAtUtc" IS NULL AND s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN c.status ELSE NULL END AS "ContractStatus",
                 false AS "CanWithdraw"
             FROM public.organization_case_plan_consents s
             JOIN public.credit_applications a ON a."Id"=s."ApplicationId" AND a."ApplicantUserId"=s."ApplicantUserId"
@@ -289,11 +426,13 @@ internal static class OrganizationCaseConsentEndpoints
             LEFT JOIN LATERAL (SELECT count(*)::int AS n,min(lc."Status") AS status FROM public.lease_contracts lc
                 WHERE lc."CreditApplicationId"=a."Id" AND lc."TenantUserId"=a."ApplicantUserId"
                 AND lc."BankLoanPlanId"=p."PlanId" AND lc."BankLoanPlanVersion"=p."Version") c ON true
-            WHERE s."OrganizationId"={partnerId} ORDER BY s."ConsentedAtUtc" DESC,s."Id" OFFSET {(n-1)*size} LIMIT {size+1}
+            WHERE s."OrganizationId"={partnerId}
+                AND (NOT {memberId.HasValue} OR s."RosterId"={memberId.GetValueOrDefault()})
+            ORDER BY s."ConsentedAtUtc" DESC,s."Id" OFFSET {(n-1)*size} LIMIT {size+1}
             """).ToListAsync(ct);
         if(export&&rows.Count>size)return Results.Conflict();
         await tx.CommitAsync(ct);
-        return Results.Ok(new{organizationId=partnerId,page=n,pageSize=size,hasMore=rows.Count>size,
+        return Results.Ok(new{organizationId=partnerId,memberId,page=n,pageSize=size,hasMore=rows.Count>size,
             items=rows.Take(size).Select(x=>new{x.Id,x.FirstName,x.LastName,x.Title,x.Version,x.BankName,x.OrganizationShareBps,x.TenantShareBps,
                 x.ConsentedAtUtc,x.CaseState,x.ContractStatus})});
     }

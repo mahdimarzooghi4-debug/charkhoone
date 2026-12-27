@@ -222,8 +222,8 @@ internal static partial class ScopedPartnerEmployeeEndpoints
         // Only active affirmative organization consent, never general customer cases or identities.
         var rows=await db.Database.SqlQuery<EmployeeStatusRow>($"""
             SELECT s."Id",p."Title",p."Version",s."ConsentedAtUtc" AS "CreatedAtUtc",
-                CASE WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
-                     WHEN a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
+                CASE WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" AND c.n=1 THEN 'ContractLinked'
+                     WHEN s."BoundAtUtc" IS NOT NULL AND a."BankLoanPlanId"=p."PlanId" AND a."BankLoanPlanVersion"=p."Version" THEN 'PlanBound'
                      WHEN a."BankLoanPlanId" IS NULL AND a."BankLoanPlanVersion" IS NULL AND a."Status"='PlanSelectionPending' THEN 'AwaitingStructuredProcessing'
                      ELSE 'ClosedUnbound' END AS "Status"
             FROM organization_case_plan_consents s

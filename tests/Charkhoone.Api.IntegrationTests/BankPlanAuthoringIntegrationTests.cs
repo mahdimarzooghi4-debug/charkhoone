@@ -223,6 +223,13 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             var ids=listed.RootElement.GetProperty("brokerages").EnumerateArray().Select(x=>x.GetProperty("relationshipId").GetGuid()).ToArray();
             Assert.Contains(relation,ids);Assert.Contains(secondRelation,ids);Assert.DoesNotContain(foreignRelation,ids);
         }
+        // A missing relationship may still be saved as an unfinished draft,
+        // but must not publish in the explicitly enabled one-brokerage mode.
+        var missingDestination=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=missingDestination,title="Incomplete",interestTerms="Terms"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft/"+missingDestination+"/publish",new{expectedTitle="Incomplete",expectedTerms="Terms",confirm=true})).StatusCode);
+        Assert.False(await db.BankLoanPlanVersions.AnyAsync(p=>p.Id==missingDestination));
+
         var plan=Guid.NewGuid();var path=read+"/draft/"+plan;
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=foreignRelation})).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=relation})).StatusCode);

@@ -16,7 +16,7 @@ export async function LiveLoanPlans({ registration, selectedPlan }: {
   return <>
     <div className={ui.actions}><a className={ui.secondary} href="/user/contracts/register">بازگشت به ثبت قرارداد</a>
     <a className={ui.secondary} href="/user/contracts/register/plans/membership">مشاهده طرح‌های عضویت</a></div>
-    {organizationConsent&&<OrganizationCaseConsentForm data={organizationConsent}/>}
+    {organizationConsent&&<OrganizationCaseConsentForm data={organizationConsent} allowCanonicalSelection={process.env.CHARKHOONE_ORGANIZATION_CANONICAL_SELECTION_WEB_ENABLED==="true"}/> }
     {organizationConsent?.current?null:selectedPlan ? <section className={styles.contractCard}>
       <h2>طرح ثبت‌شده در درخواست شما</h2>
       <LoanPlanDetails plan={selectedPlan} />

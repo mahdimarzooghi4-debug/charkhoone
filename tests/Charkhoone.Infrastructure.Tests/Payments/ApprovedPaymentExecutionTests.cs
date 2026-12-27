@@ -28,6 +28,23 @@ public sealed class ApprovedPaymentExecutionTests
     }
 
     [Fact]
+    public void Aggregate_profit_has_its_own_route_and_no_lease_contract(){
+        var perContract=Intent(ApprovedPaymentPurpose.BrokerageReturn,PaymentPartyKind.Brokerage,PaymentPartyKind.CharKhooneSettlement,ProviderPaymentMode.AuthorizedTransfer);
+        var aggregate=perContract with{Purpose=ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn,ContractId=null};
+        Assert.True(ApprovedPaymentRouting.IsValid(perContract));
+        Assert.False(ApprovedPaymentRouting.IsValid(perContract with{ContractId=null}));
+        Assert.True(ApprovedPaymentRouting.IsValid(aggregate));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{ContractId=perContract.ContractId}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{ContractId=Guid.Empty}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{ApprovalId=aggregate.InstructionId}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{Source=aggregate.Source with{Kind=PaymentPartyKind.Bank}}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{Destination=aggregate.Destination with{Kind=PaymentPartyKind.CharKhooneRevenue}}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{Mode=ProviderPaymentMode.GatewayCollection}));
+        Assert.False(ApprovedPaymentRouting.IsValid(aggregate with{AmountRial=0}));
+        Assert.Equal((ProviderPaymentAccountUse.TransferDebit,ProviderPaymentAccountUse.TransferCredit),ProviderAccountBindingPolicy.UsesFor(aggregate));
+    }
+
+    [Fact]
     public async Task First_submission_uncertain_then_query_never_resends_and_only_exact_confirmation_posts(){
         var i=Intent(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,PaymentPartyKind.Brokerage,ProviderPaymentMode.AuthorizedTransfer);
         var store=new FixtureStore(i);var provider=new FixtureProvider{WrongDestination=true};

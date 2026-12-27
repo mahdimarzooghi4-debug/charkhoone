@@ -22,16 +22,19 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factory):IClassFixture<CharkhooneApiFactory>
 {
     [Theory]
-    [InlineData(false,false)]
-    [InlineData(true,false)]
-    [InlineData(true,true)]
-    public async Task OperationalManualDecisionsRequireCorrelationAndExactScope(bool correlation,bool decline)
+    [InlineData(false,false,false)]
+    [InlineData(true,false,false)]
+    [InlineData(true,true,false)]
+    [InlineData(true,false,true)]
+    [InlineData(true,true,true)]
+    public async Task OperationalManualDecisionsRequireCorrelationAndExactScope(bool correlation,bool decline,bool boundPlan)
     {
         await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);
         var host=isolated.Factory;await host.MigrateAsync();
         var admin=Guid.NewGuid();var manager=Guid.NewGuid();var applicant=Guid.NewGuid();var owner=Guid.NewGuid();
         var bank=Guid.NewGuid();var foreign=Guid.NewGuid();var nomination=Guid.NewGuid();var app=Guid.NewGuid();var contract=Guid.NewGuid();
-        var plan=Guid.NewGuid();var bankKey=$"fixture-bank-{bank:D}";var foreignKey=$"fixture-bank-{foreign:D}";
+        var plan=Guid.NewGuid();var planVersion=Guid.NewGuid();var brokerage=Guid.NewGuid();var relationship=Guid.NewGuid();
+        var bankKey=$"fixture-bank-{bank:D}";var foreignKey=$"fixture-bank-{foreign:D}";
         var adminSubject=$"review-admin-{admin:D}";var managerSubject=manager.ToString("D");var applicantSubject=$"private-customer-{applicant:D}";
         var now=DateTimeOffset.UtcNow;
         await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
@@ -51,15 +54,31 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
                 VALUES ({Guid.NewGuid()},'bank-manager',{bank},{admin},{hash},{hash},'09123334456','created',{manager},
                   {now},{now},'activated',{admin},{now},{now})
                 """);
-            db.BankLoanPlanVersions.Add(new BankLoanPlanVersionRow {Id=Guid.NewGuid(),PlanId=plan,Version="public-v1",BankId=bankKey,
+            db.BankLoanPlanVersions.Add(new BankLoanPlanVersionRow {Id=planVersion,PlanId=plan,Version="public-v1",BankId=bankKey,
                 Title="Exact fixture plan",InterestTerms="Trusted persisted terms",Scope=BankLoanPlanScope.Public,Status=BankLoanPlanStatus.Published,
                 TermMonths=12,CreatedAtUtc=now.AddDays(-4)});
-            db.CreditApplications.Add(new CreditApplicationRow{Id=app,ApplicantUserId=applicant,Status=CreditApplicationStatus.DecisionReady,
+            db.CreditApplications.Add(new CreditApplicationRow{Id=app,ApplicantUserId=applicant,Status=boundPlan?CreditApplicationStatus.PropertyContractPending:CreditApplicationStatus.DecisionReady,
                 BankLoanPlanId=plan,BankLoanPlanVersion="public-v1",CreatedAtUtc=now.AddHours(-4),UpdatedAtUtc=now.AddHours(-1)});
             db.LeaseContracts.Add(new LeaseContractRow {Id=contract,TenantUserId=applicant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),
                 CreditApplicationId=app,Status=LeaseContractStatus.Draft,BankLoanPlanId=plan,BankLoanPlanVersion="public-v1",
                 CreatedAtUtc=now.AddHours(-3),UpdatedAtUtc=now.AddHours(-2)});
             await db.SaveChangesAsync();
+            if(boundPlan)
+            {
+                // Real immutable binding constraints: the fixture enters the same
+                // accepted selection state enforced by the INSERT trigger.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO brokerage_partners ("Id","Name","IsActive") VALUES ({brokerage},'Exact brokerage fixture',true);
+                    INSERT INTO central_bank_brokerage_relationships ("Id","BankPartnerId","BrokerageId","AuthorizedBy","AuthorizedAtUtc")
+                      VALUES ({relationship},{bank},{brokerage},{admin},{now.AddDays(-4)});
+                    INSERT INTO bank_loan_plan_brokerage_bindings ("PlanVersionId","RelationshipId","BankPartnerId","BrokerageId","BoundAtUtc")
+                      VALUES ({planVersion},{relationship},{bank},{brokerage},{now.AddDays(-4)});
+                    INSERT INTO credit_application_brokerage_bindings ("ApplicationId","PlanVersionId","RelationshipId","BankPartnerId","BrokerageId","AcceptedAtUtc")
+                      VALUES ({app},{planVersion},{relationship},{bank},{brokerage},{now.AddHours(-4)});
+                    """);
+                (await db.CreditApplications.SingleAsync(x=>x.Id==app)).Status=CreditApplicationStatus.DecisionReady;
+                await db.SaveChangesAsync();
+            }
         }
         await using(var services=host.Services.CreateAsyncScope())
         {
@@ -89,7 +108,7 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         }
 
         var signingKey=Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-        var reviewClock=new ReviewClock(now);
+        var reviewClock=new ReviewClock(now);var forbiddenFund=new ForbiddenFundAdapter();
         using var enabled=host.WithWebHostBuilder(b=>{
             b.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
             b.UseSetting("CentralPartnerDirectory:ManagerNominationsEnabled","true");
@@ -98,9 +117,15 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
             b.UseSetting("BankManualReview:CorrelationEnabled",correlation?"true":"false");
             b.UseSetting("BankManualReview:CorrelationKey",signingKey);
             b.UseSetting("BankManualReview:BankIds:0",bankKey);
+            b.UseSetting("BankPlanAuthoring:BrokerageBindingEnabled",boundPlan?"true":"false");
+            b.UseSetting("BankManualReview:BoundPlanReviewEnabled",boundPlan?"true":"false");
             b.UseSetting("ExternalAdapters:BankApproval:Mode","Unavailable");
             b.UseSetting("ExternalAdapters:Fund:Mode","Unavailable");
-            b.ConfigureServices(s=>{s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject));s.AddSingleton<TimeProvider>(reviewClock);});
+            b.ConfigureServices(s=>{
+                s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject));
+                s.AddSingleton<TimeProvider>(reviewClock);
+                if(boundPlan)s.AddSingleton<IExternalFundAdapter>(forbiddenFund);
+            });
         });
         await using(var routes=enabled.Services.CreateAsyncScope())
         {
@@ -152,6 +177,14 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
             Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(queue)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound,(await m.PutAsJsonAsync(queue+$"/{Guid.NewGuid():D}/decision",new{revision,decision="Approved",approvedLoanRial="900000000",decisionReference="fixture",confirm=true})).StatusCode);
             return;
+        }
+        if(boundPlan)
+        {
+            var cfg=enabled.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+            cfg["BankManualReview:BoundPlanReviewEnabled"]="false";
+            Assert.False((await customer.GetFromJsonAsync<JsonElement>(summary)).GetProperty("canSend").GetBoolean());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable,(await customer.PostAsJsonAsync(confirm,new{revision,confirm=true})).StatusCode);
+            cfg["BankManualReview:BoundPlanReviewEnabled"]="true";
         }
         // Actual applicant consent and normal funding admission, no pre-seeded
         // operational approval or synthetic correlation.
@@ -212,6 +245,23 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         if(!decline)Assert.Equal(HttpStatusCode.Conflict,(await Decide(m,approval,revision,"1100000001",reference)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Decide(wrong,approval,revision,amount,reference)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Decide(customer,approval,revision,amount,reference)).StatusCode);
+        if(boundPlan)
+        {
+            // A failure in the immediate exact bound reflection must roll back
+            // the signed decision itself. Same input is then safely retryable.
+            var refusing=new RejectBoundReflectionService();
+            using var failing=enabled.WithWebHostBuilder(b=>b.ConfigureServices(s=>s.AddSingleton<IBankFundingService>(refusing)));
+            using var failingManager=failing.CreateClient();
+            failingManager.DefaultRequestHeaders.Add("X-Test-Subject",managerSubject);
+            Assert.Equal(HttpStatusCode.Conflict,(await Decide(failingManager,approval,revision,amount,reference)).StatusCode);
+            Assert.Equal(1,refusing.Calls);
+            await using var verifyDb=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options);
+            Assert.False(await verifyDb.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM bank_manual_review_decisions WHERE "ApprovalId"={approval}) AS "Value"
+                """).SingleAsync());
+            Assert.Equal("Indeterminate",(await verifyDb.BankApprovals.SingleAsync(x=>x.Id==approval)).Status);
+            Assert.False(await verifyDb.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==app));
+        }
         Assert.Equal(HttpStatusCode.OK,(await Decide(m,approval,revision,amount,reference)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Decide(m,approval,revision,amount,reference)).StatusCode);
         if(!decline)Assert.Equal(HttpStatusCode.Conflict,(await Decide(m,approval,revision,"800000000",reference)).StatusCode);
@@ -231,23 +281,61 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
         finally{configuration["BankManualReview:CorrelationKey"]=signingKey;}
         await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
         {
-            Assert.False(await db.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==app));
+            // The bound path applies the signed decision in the same API
+            // transaction without needing the worker. Legacy is unchanged.
+            Assert.Equal(boundPlan&&!decline,await db.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==app));
             Assert.False(await db.FrozenPrincipals.AnyAsync(x=>x.ContractId==contract));
-            Assert.Equal("Indeterminate",(await db.BankApprovals.SingleAsync(x=>x.Id==approval)).Status);
+            Assert.Equal(boundPlan?decision:"Indeterminate",(await db.BankApprovals.SingleAsync(x=>x.Id==approval)).Status);
+            Assert.Equal(boundPlan?(decline?CreditApplicationStatus.Rejected:CreditApplicationStatus.FundingPending):
+                CreditApplicationStatus.BankApprovalPending,(await db.CreditApplications.SingleAsync(x=>x.Id==app)).Status);
             Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==approval&&x.Action=="bank_manual_decision_recorded"));
         }
         await using(var services=enabled.Services.CreateAsyncScope())
         {
             var funding=services.ServiceProvider.GetRequiredService<IBankFundingService>();
             var result=await funding.ProcessAsync(app,applicant,reviewClock.UtcNow.AddMinutes(2));
-            if(decline)Assert.Equal(ProcessBankFundingOutcome.BankDeclined,result.Outcome);
+            if(decline)Assert.Equal(boundPlan?ProcessBankFundingOutcome.InvalidState:ProcessBankFundingOutcome.BankDeclined,result.Outcome);
+            else if(boundPlan)
+            {
+                Assert.Equal(ProcessBankFundingOutcome.AwaitingDestinationAwareFunding,result.Outcome);
+                Assert.Equal(CreditApplicationStatus.FundingPending,result.Funding!.ApplicationStatus);
+                Assert.Equal(900_000_000m,result.Funding.BankApprovedLoanRial);
+                Assert.Null(result.Funding.FundReference);
+            }
             else Assert.NotEqual(ProcessBankFundingOutcome.Funded,result.Outcome);
         }
         await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
         {
             Assert.False(await db.FrozenPrincipals.AnyAsync(x=>x.ContractId==contract));
             if(decline)Assert.False(await db.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==app));
+            else if(boundPlan)
+            {
+                var allocation=await db.FundingAllocations.SingleAsync(x=>x.CreditApplicationId==app);
+                Assert.Equal(900_000_000m,allocation.BankApprovedLoanRial);
+                Assert.Equal(1_100_000_000m,allocation.TenantContributionRial);
+                Assert.False(await db.FundPrincipalFreezes.AnyAsync(x=>x.FundingAllocationId==allocation.Id));
+                Assert.Equal(brokerage,(await BankPlanBrokerageBinding.ReadForFundingAsync(db,contract,allocation.Id,default))!.BrokerageId);
+            }
             Assert.Equal(decision,(await db.BankApprovals.SingleAsync(x=>x.Id==approval)).Status);
+        }
+        if(boundPlan&&!decline)
+        {
+            await using(var replay=enabled.Services.CreateAsyncScope())
+            {
+                var funding=replay.ServiceProvider.GetRequiredService<IBankFundingService>();
+                Assert.Equal(ProcessBankFundingOutcome.AwaitingDestinationAwareFunding,(await funding.ProcessAsync(app,applicant,reviewClock.UtcNow.AddMinutes(3))).Outcome);
+            }
+            // Revocation cannot fall through to the generic legacy fund adapter.
+            await using(var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options))
+            {
+                Assert.Equal(NominationOutcome.Existing,await BankPlanBrokerageBinding.RevokeAsync(db,bank,relationship,admin,reviewClock.UtcNow.AddMinutes(4),default));
+            }
+            await using(var revoked=enabled.Services.CreateAsyncScope())
+            {
+                var funding=revoked.ServiceProvider.GetRequiredService<IBankFundingService>();
+                Assert.Equal(ProcessBankFundingOutcome.InvalidState,(await funding.ProcessAsync(app,applicant,reviewClock.UtcNow.AddMinutes(5))).Outcome);
+            }
+            Assert.Equal(0,forbiddenFund.Calls);
         }
         Assert.Equal(HttpStatusCode.OK,(await m.GetAsync(queue+$"/{approval:D}/decision")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Decide(m,approval,revision,amount,reference)).StatusCode);
@@ -281,6 +369,24 @@ public sealed class BankManualReviewIntegrationTests(CharkhooneApiFactory factor
     }
     private sealed class ReviewClock(DateTimeOffset utcNow):TimeProvider
     {public DateTimeOffset UtcNow {get;set;}=utcNow;public override DateTimeOffset GetUtcNow()=>UtcNow;}
+    private sealed class RejectBoundReflectionService:IBankFundingService
+    {
+        public int Calls {get;private set;}
+        public Task<ProcessBankFundingResult> ProcessAsync(Guid applicationId,Guid applicantUserId,DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+            =>throw new InvalidOperationException("The manager endpoint must not call generic funding.");
+        public Task<bool> ApplyBoundManualDecisionAsync(Guid applicationId,Guid applicantUserId,Guid approvalId,Guid planVersionId,
+            DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+        {Calls++;return Task.FromResult(false);}
+    }
+    private sealed class ForbiddenFundAdapter:IExternalFundAdapter
+    {
+        public string Provider=>"fixture-forbidden-fund";
+        public int Calls {get;private set;}
+        public Task<FundPrincipalFreezeResponse> FreezePrincipalAsync(FundPrincipalFreezeRequest request,CancellationToken cancellationToken=default)
+        {Calls++;throw new InvalidOperationException("Bound manual review must not call a fund provider.");}
+        public Task<FundTenantContributionResponse> CheckTenantContributionAsync(FundTenantContributionRequest request,CancellationToken cancellationToken=default)
+        {Calls++;throw new InvalidOperationException("Bound manual review must not call a fund provider.");}
+    }
     private sealed class ExistingRecordingAdapter:IExternalBankApprovalAdapter
     {
         public string Provider=>"fixture-existing-provider";

@@ -29,4 +29,9 @@ test("scoped reports bind response to exact partner, reject malformed or partial
  const tooLarge=await fetchScopedReport(ctx,"bank-funding",scope,async()=>new Response(null,{status:409}));
  assert.equal(tooLarge.status,409);assert.doesNotMatch(tooLarge.headers.get("content-type"),/spreadsheetml/);
  const denied=await fetchScopedReport({...ctx,enabled:false},"bank-funding",scope,async()=>assert.fail("no request"));assert.equal(denied.status,404);
+ const directory={scopeId:"admin",report:"admin-users",rows:[["مدیر","","","••••1234","platform-admin","active",""],["","","","••••","unknown","inactive",""]]};
+ const exportedDirectory=parseScopedReport(directory,"admin-users","admin");
+ assert.equal(exportedDirectory.rows[0][2],"مدیر چارخونه");
+ assert.equal(exportedDirectory.rows[1][2],"نقش تأیید نشده");
+ assert.equal(parseScopedReport({...directory,rows:Array(101).fill(directory.rows[0])},"admin-users","admin"),null);
 });

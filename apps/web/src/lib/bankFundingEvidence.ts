@@ -31,12 +31,17 @@ export async function readFundingEvidence(partnerId:string,tp:number,hp:number):
   if(!object(p)||p.partnerId!==partnerId||!label(p.bankName,256)||p.targetPage!==tp||p.historyPage!==hp||p.pageSize!==20||
     typeof p.targetsHasMore!=="boolean"||typeof p.historyHasMore!=="boolean"||!Array.isArray(p.targets)||!Array.isArray(p.items)||p.targets.length>20||p.items.length>20)return null;
   const targets:Target[]=[],items:Evidence[]=[];
+  const allocationIds=new Set<string>(),freezeIds=new Set<string>(),receiptIds=new Set<string>(),bankReferences=new Set<string>();
   for(const t of p.targets){
    if(!object(t)||!validId(t.allocationId)||!validId(t.freezeId)||!label(t.planTitle,256)||!label(t.planVersion,64)||!label(t.approvalReference,256)||!money(t.amountRial)||!date(t.requestedAtUtc))return null;
+   if(allocationIds.has(t.allocationId)||freezeIds.has(t.freezeId))return null;
+   allocationIds.add(t.allocationId);freezeIds.add(t.freezeId);
    targets.push({allocationId:t.allocationId,freezeId:t.freezeId,planTitle:t.planTitle,planVersion:t.planVersion,approvalReference:t.approvalReference,amountRial:t.amountRial,requestedAtUtc:t.requestedAtUtc});
   }
   for(const i of p.items){
    if(!object(i)||!validId(i.id)||typeof i.bankReference!=="string"||!/^[A-Z0-9][A-Z0-9._/-]{0,119}$/.test(i.bankReference)||!money(i.amountRial)||!date(i.paidAtUtc)||!date(i.createdAtUtc)||i.status!=="PendingReconciliation")return null;
+   if(receiptIds.has(i.id)||bankReferences.has(i.bankReference))return null;
+   receiptIds.add(i.id);bankReferences.add(i.bankReference);
    items.push({id:i.id,bankReference:i.bankReference,amountRial:i.amountRial,paidAtUtc:i.paidAtUtc,createdAtUtc:i.createdAtUtc,status:i.status});
   }
   return {bankName:p.bankName,targets,items,targetsHasMore:p.targetsHasMore,historyHasMore:p.historyHasMore};

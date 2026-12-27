@@ -122,7 +122,9 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         var mixed = Guid.NewGuid();
         var realmAdmin = Guid.NewGuid();
         var malformed = Guid.NewGuid();
-        using var provider = new DirectoryRoleFixture(customer, unknown, mixed, realmAdmin, malformed);
+        var verifiedAdmin = Guid.NewGuid();
+        var moreCustomers = Enumerable.Range(0, 27).Select(_ => Guid.NewGuid()).ToArray();
+        using var provider = new DirectoryRoleFixture(customer, unknown, mixed, realmAdmin, malformed, verifiedAdmin, moreCustomers);
         using var host = isolated.Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Authentication:Authority", "https://identity.invalid/realms/fixture");
@@ -147,13 +149,25 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
         Assert.True(rows[customer.ToString("D")].GetProperty("isCustomer").GetBoolean());
         foreach (var id in new[] { unknown, mixed, realmAdmin, malformed })
             Assert.False(rows[id.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        Assert.True(rows[verifiedAdmin.ToString("D")].GetProperty("isPlatformAdmin").GetBoolean());
+        Assert.False(rows[verifiedAdmin.ToString("D")].GetProperty("isCustomer").GetBoolean());
+        Assert.False(rows[realmAdmin.ToString("D")].GetProperty("isPlatformAdmin").GetBoolean());
         Assert.All(rows.Values, row => Assert.False(row.TryGetProperty("roles", out _)));
+        // A bounded 33-account export must not drop verified customer labels at 26.
+        var export = await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/admin/users/directory/export");
+        var exportedRows = export.GetProperty("rows").EnumerateArray().ToArray();
+        Assert.Equal(33, exportedRows.Length);
+        Assert.Equal(28, exportedRows.Count(row => row[4].GetString() == "customer"));
+        Assert.Single(exportedRows.Where(row => row[4].GetString() == "platform-admin"));
+        Assert.All(exportedRows, row => Assert.StartsWith("••••", row[3].GetString()));
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await admin.GetAsync("/api/v1/admin/users/directory/export?search=too-many")).StatusCode);
         // Legacy/delegated user directories must not expose role evidence.
         var legacy = (await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/admin/users")).GetProperty("items");
-        Assert.All(legacy.EnumerateArray(), row => Assert.False(row.TryGetProperty("isCustomer", out _)));
+        Assert.All(legacy.EnumerateArray(), row => { Assert.False(row.TryGetProperty("isCustomer", out _)); Assert.False(row.TryGetProperty("isPlatformAdmin", out _)); });
     }
 
-    private sealed class DirectoryRoleFixture(Guid customer, Guid unknown, Guid mixed, Guid realmAdmin, Guid malformed) : HttpMessageHandler
+    private sealed class DirectoryRoleFixture(Guid customer, Guid unknown, Guid mixed, Guid realmAdmin, Guid malformed, Guid verifiedAdmin, Guid[] moreCustomers) : HttpMessageHandler
     {
         private readonly Guid client = Guid.NewGuid();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -166,8 +180,14 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             {
                 Assert.Equal(HttpMethod.Get, request.Method);
                 if (path == "/admin/realms/fixture/users")
-                    body = new[] { customer, unknown, mixed, realmAdmin, malformed }.Select((id, i) =>
-                        new { id = id.ToString("D"), username = $"0912000000{i}", enabled = true, emailVerified = false });
+                {
+                    var all = new[] { customer, unknown, mixed, realmAdmin, malformed, verifiedAdmin };
+                    if (request.RequestUri.Query.Contains("search=too-many", StringComparison.Ordinal))
+                        all = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToArray();
+                    else if (request.RequestUri.Query.Contains("max=101", StringComparison.Ordinal))
+                        all = all.Concat(moreCustomers).ToArray();
+                    body = all.Select((id, i) => new { id = id.ToString("D"), username = $"0912{i:0000000}", enabled = true, emailVerified = false });
+                }
                 else if (path == "/admin/realms/fixture/clients")
                     body = new[] { new { clientId = "charkhoone-api", id = client.ToString("D") } };
                 else
@@ -175,10 +195,10 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                     var prefix = "/admin/realms/fixture/users/";
                     Assert.StartsWith(prefix, path);
                     var id = Guid.Parse(path[prefix.Length..].Split('/')[0]);
-                    Assert.Contains(id, new[] { customer, unknown, mixed, realmAdmin, malformed });
+                    Assert.Contains(id, new[] { customer, unknown, mixed, realmAdmin, malformed, verifiedAdmin }.Concat(moreCustomers));
                     if (path.EndsWith($"/role-mappings/clients/{client:D}/composite", StringComparison.Ordinal))
                     {
-                        if (id == unknown) body = Array.Empty<object>();
+                        if (id == unknown || id == verifiedAdmin) body = Array.Empty<object>();
                         else if (id == malformed) body = new[] { new { name = "customer", clientRole = true, containerId = Guid.NewGuid().ToString("D") } };
                         else if (id == mixed) body = new[] { "customer", "bank-staff" }.Select(name => new { name, clientRole = true, containerId = client.ToString("D") });
                         else body = new[] { new { name = "customer", clientRole = true, containerId = client.ToString("D") } };
@@ -186,7 +206,7 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
                     else
                     {
                         Assert.EndsWith("/role-mappings/realm/composite", path);
-                        body = id == realmAdmin ? new[] { new { name = "platform-admin", clientRole = false, containerId = "fixture" } } : Array.Empty<object>();
+                        body = id == realmAdmin || id == verifiedAdmin ? new[] { new { name = "platform-admin", clientRole = false, containerId = "fixture" } } : Array.Empty<object>();
                     }
                 }
             }

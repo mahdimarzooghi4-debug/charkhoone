@@ -17,6 +17,7 @@ public static class OrganizationPlanAcceptanceEndpoints
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapGet("",Read);
         api.MapGet("/partners/organizations/{partnerId:guid}/plan-acceptance-access",Access).RequireAuthorization();
+        api.MapGet("/partners/organizations/{partnerId:guid}/plan-acceptance-summary",ReadSummary).RequireAuthorization();
 
         r.MapPost("",Accept);
         r.MapPost("/{acceptanceId:guid}/revoke",Revoke);
@@ -128,6 +129,37 @@ public static class OrganizationPlanAcceptanceEndpoints
         if(!Runtime(config))return Results.NotFound();if(VerifiedMobile(principal) is not {} mobile)return Results.Forbid();
         if(partnerId==Guid.Empty)return Results.BadRequest();
         return await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null?Results.NotFound():Results.NoContent();
+    }
+    // One scoped page of real accepted payer shares, not a financial approval.
+    // The existing independent manager grant is checked on every read.
+    public sealed class SummaryRow
+    {
+        public Guid PlanVersionId { get; set; }
+        public int? OrganizationShareBps { get; set; }
+    }
+    private static async Task<IResult> ReadSummary(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Runtime(config))return Results.NotFound();
+        if(principal.HasClaim("charkhoone_roles","customer")||VerifiedMobile(principal) is not {} mobile)return Results.Forbid();
+        var number=page??1;
+        if(partnerId==Guid.Empty||number is <1 or >10000)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await LockOrg(db,partnerId,ct)==Guid.Empty||
+            await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null)return Results.NotFound();
+        var rows=await db.Database.SqlQuery<SummaryRow>($"""
+            SELECT p."Id" AS "PlanVersionId", a."OrganizationShareBps"
+            FROM public.bank_loan_plan_versions p
+            JOIN public.bank_loan_plan_organizations o ON o."PlanVersionId"=p."Id" AND o."OrganizationId"={partnerId}
+            JOIN public.central_bank_directory b ON b."BankId"=p."BankId"
+            LEFT JOIN public.organization_plan_acceptances a ON a."OrganizationId"=o."OrganizationId"
+                AND a."PlanVersionId"=p."Id" AND a."RevokedAtUtc" IS NULL
+            WHERE p."Scope"='Organizational' AND p."Status"='Published'
+            ORDER BY p."Id" OFFSET {(number-1)*25} LIMIT 26
+            """).ToListAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{organizationId=partnerId,page=number,pageSize=25,hasMore=rows.Count>25,items=rows.Take(25)});
     }
     private static async Task<IResult> Read(Guid partnerId,Guid planVersionId,ClaimsPrincipal principal,HttpContext http,
         IConfiguration config,CharkhooneDbContext db,CancellationToken ct)

@@ -154,9 +154,9 @@ public static class PlatformUserEndpoints
             foreach (var user in result.Items)
                 if (Guid.TryParse(user.Id, out var key) && key != Guid.Empty && !records.ContainsKey(user.Id))
                     records[user.Id] = await provisioning.FindForSubjectAsync(key, cancellationToken);
-            var customers = classifyCustomers ? await users.ReadExclusiveCustomerSubjectsAsync(
-                records.Where(row => row.Value is null && row.Key != subject).Select(row => row.Key), cancellationToken)
-                : new HashSet<string>(StringComparer.Ordinal);
+            var verifiedKinds = classifyCustomers ? await users.ReadVerifiedDirectoryAccountKindsAsync(
+                records.Where(row => row.Value is null && row.Key != subject).Select(row => row.Key), cancellationToken, exportOnly)
+                : new Dictionary<string,string>(StringComparer.Ordinal);
             var items = new List<object>();
             var reportRows = new List<string[]>();
             foreach (var user in result.Items)
@@ -164,7 +164,7 @@ public static class PlatformUserEndpoints
                 var valid = Guid.TryParse(user.Id, out var id) && id != Guid.Empty;
                 var current = string.Equals(subject, user.Id, StringComparison.OrdinalIgnoreCase);
                 var record = valid && records.TryGetValue(user.Id, out var existing) ? existing : null;
-                if (valid && record is null && customers.Contains(user.Id))
+                if (valid && record is null && verifiedKinds.ContainsKey(user.Id))
                     record = await provisioning.FindForSubjectAsync(id, cancellationToken);
                 var restricted = !user.Enabled && (record is not null ||
                     await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
@@ -173,14 +173,15 @@ public static class PlatformUserEndpoints
                 if(exportOnly){
                     var accountMask=user.Username.Length>4?"••••"+user.Username[^4..]:"••••";
                     reportRows.Add(new[]{user.FirstName??"",user.LastName??"",profileName??"",accountMask,
-                        current?"current":record is {State:"created"}?(record.Category??""):record is null&&customers.Contains(user.Id)?"customer":"",
+                        current?"current":record is {State:"created"}?(record.Category??""):record is null&&verifiedKinds.TryGetValue(user.Id,out var role)?role:"",
                         user.Enabled?"active":"inactive",user.CreatedTimestamp?.ToString(System.Globalization.CultureInfo.InvariantCulture)??""});
                     continue;
                 }
                 items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName, profileName,
                     user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
                     provisioningCategory = record?.State == "created" ? record.Category : null,
-                    isCustomer = record is null && !current && customers.Contains(user.Id),
+                    isCustomer = record is null && !current && verifiedKinds.GetValueOrDefault(user.Id) == "customer",
+                    isPlatformAdmin = record is null && !current && verifiedKinds.GetValueOrDefault(user.Id) == "platform-admin",
                     provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,
                     enabledAction = !valid || current ? "none" : restricted ? "onboarding" : user.Enabled ? "disable" : "enable" });
             }

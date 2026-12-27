@@ -1,6 +1,6 @@
 "use client";
 import {useActionState} from "react";
-import {captureOrganizationCase,withdrawOrganizationCase} from "./organizationCaseConsentActions";
+import {captureOrganizationCase,withdrawOrganizationCase,bindCanonicalOrganizationCase} from "./organizationCaseConsentActions";
 import {organizationCaseStateLabel,shareLabel,type CustomerCaseView,type CaseChoice} from "@/lib/organizationCaseConsentData";
 import styles from "@/app/user/contracts/page.module.css";
 import ui from "./LivePanel.module.css";
@@ -23,16 +23,23 @@ function Choice({choice,applicationId}:{choice:CaseChoice;applicationId:string})
   </form>
  </article>;
 }
-export function OrganizationCaseConsentForm({data}:{data:CustomerCaseView}){
+export function OrganizationCaseConsentForm({data,allowCanonicalSelection=false}:{data:CustomerCaseView;allowCanonicalSelection?:boolean}){
  const [result,withdraw,pending]=useActionState(withdrawOrganizationCase,{ok:false,message:""});
+ const [bound,bind,binding]=useActionState(bindCanonicalOrganizationCase,{ok:false,message:""});
  const row=data.current;
  if(row)return <section className={styles.contractCard}>
   <h2>درخواست طرح سازمانی ثبت‌شده</h2><p>{row.organizationName} · {row.title} · {row.bankName}</p>
   <p>سهم سازمان: <strong>{shareLabel(row.organizationShareBps)}</strong> · سهم مستأجر: <strong>{shareLabel(row.tenantShareBps)}</strong></p>
   <p role="status">{organizationCaseStateLabel(row.caseState)}. این ثبت به معنای تأیید وام یا پرداخت نیست.</p>
+  {allowCanonicalSelection&&row.canBind===true&&row.canWithdraw&&row.caseState==="AwaitingStructuredProcessing"&&<form action={bind}>
+   <input type="hidden" name="applicationId" value={data.applicationId}/><input type="hidden" name="selectionId" value={row.id}/>
+   <label style={{display:"flex",alignItems:"center",gap:8}}><input type="checkbox" name="confirm" value="yes" required/> انتخاب نهایی همین طرح و سهم توافق‌شده را برای همین پرونده تأیید می‌کنم. این انتخاب تأیید وام یا پرداخت نیست.</label>
+   <button className={ui.primary} disabled={binding||pending}>{binding?"در حال ثبت…":"انتخاب نهایی طرح سازمانی"}</button>
+   {bound.message&&<p role={bound.ok?"status":"alert"}>{bound.message}</p>}
+  </form>}
   {row.canWithdraw&&<form action={withdraw}><input type="hidden" name="applicationId" value={data.applicationId}/><input type="hidden" name="selectionId" value={row.id}/>
    <label style={{display:"flex",alignItems:"center",gap:8}}><input type="checkbox" name="confirm" value="yes" required/> لغو این درخواست سازمانی را تأیید می‌کنم.</label>
-   <button className={ui.secondary} disabled={pending}>{pending?"در حال لغو…":"لغو درخواست سازمانی"}</button>
+   <button className={ui.secondary} disabled={pending||binding}>{pending?"در حال لغو…":"لغو درخواست سازمانی"}</button>
    {result.message&&<p role={result.ok?"status":"alert"}>{result.message}</p>}
   </form>}
  </section>;

@@ -1,6 +1,6 @@
 "use server";
-import {customerApi} from "@/lib/customerPanelApi";
-import {caseId} from "@/lib/organizationCaseConsentData";
+import {customerApi,readCustomerCaseConsent} from "@/lib/customerPanelApi";
+import {caseId,parseCanonicalOrganizationSelectionForm} from "@/lib/organizationCaseConsentData";
 import {revalidatePath} from "next/cache";
 type Result={ok:boolean;message:string};
 const refresh=()=>{revalidatePath("/user/contracts/register/plans");revalidatePath("/customer-panel/plans");revalidatePath("/user/contracts/register");};
@@ -15,4 +15,19 @@ export async function withdrawOrganizationCase(_previous:Result,form:FormData):P
  if(!caseId(app)||!caseId(selection)||form.get("confirm")!=="yes")return {ok:false,message:"لغو درخواست سازمانی را تأیید کنید."};
  const response=await customerApi(`/api/v1/credit-applications/${app}/organization-plan-consent/${selection}/withdraw`,"POST",{confirm:true});
  refresh();return response?.status===204?{ok:true,message:"درخواست سازمانی لغو شد."}:{ok:false,message:"لغو درخواست تأیید نشد."};
+}
+
+export async function bindCanonicalOrganizationCase(_previous:Result,form:FormData):Promise<Result>{
+ // Independent server-side flag; no client-supplied mode or public-plan fallback.
+ if(process.env.CHARKHOONE_ORGANIZATION_CANONICAL_SELECTION_WEB_ENABLED!=="true")return {ok:false,message:"انتخاب نهایی این طرح هنوز در دسترس نیست."};
+ const input=parseCanonicalOrganizationSelectionForm(form);
+ if(!input)return {ok:false,message:"انتخاب نهایی همین درخواست را تأیید کنید."};
+ const {applicationId,selectionId}=input;
+ const response=await customerApi(`/api/v1/credit-applications/${applicationId}/organization-plan-consent/${selectionId}/bind`,"POST",{confirm:true});
+ refresh();
+ if(response?.status!==204)return {ok:false,message:"انتخاب نهایی تأیید نشد. اعتبار طرح، معرفی و رضایت خود را دوباره بررسی کنید."};
+ const current=(await readCustomerCaseConsent(applicationId))?.current;
+ return current?.id===selectionId.toLowerCase()&&(current.caseState==="PlanBound"||current.caseState==="ContractLinked")
+   ?{ok:true,message:"انتخاب طرح برای همین پرونده ثبت شد؛ تأیید وام و پرداخت هنوز انجام نشده است."}
+   :{ok:false,message:"نتیجه انتخاب نهایی هنوز قابل تأیید نیست. وضعیت همین درخواست را دوباره بررسی کنید."};
 }

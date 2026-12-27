@@ -731,6 +731,7 @@ public static class CreditApplicationEndpoints
                 or ProcessBankFundingOutcome.BankApprovalIndeterminate
                 or ProcessBankFundingOutcome.BankDeclined
                 or ProcessBankFundingOutcome.FundingIndeterminate
+                or ProcessBankFundingOutcome.AwaitingDestinationAwareFunding
                 => Results.Ok(ToResponse(result)),
             ProcessBankFundingOutcome.NotFound
                 => Results.Problem(

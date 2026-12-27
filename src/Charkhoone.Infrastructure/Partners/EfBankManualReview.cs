@@ -241,6 +241,54 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         return partner!=Guid.Empty && await CurrentScope(partner,ct) is not null && await KeyMatchesAsync(ct);
     }
 
+    // Caller holds the exact bank directory lock. Published/accepted destination
+    // identity is immutable, hence the existing signed plan/version reference
+    // still pins the bank case; this does not authorize or initiate a transfer.
+    internal async Task<bool> ReviewDestinationEligibleAsync(BankLoanPlanVersionRow plan,Guid contractId,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)return false;
+        var published=await BankPlanBrokerageBinding.ReadPublishedAsync(db,plan.Id,ct);
+        if(published is null)return !config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled");
+        if(!config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")||
+           !config.GetValue<bool>("BankManualReview:BoundPlanReviewEnabled"))return false;
+        var accepted=await BankPlanBrokerageBinding.ReadForContractAsync(db,contractId,ct);
+        return accepted is not null&&accepted.PlanVersionId==published.PlanVersionId&&
+            accepted.BankPartnerId==published.BankPartnerId&&accepted.BrokerageId==published.BrokerageId&&
+            accepted.RelationshipId==published.RelationshipId&&
+            await BankPlanBrokerageBinding.IsEligibleAsync(db,published.BankPartnerId,published.RelationshipId,ct);
+    }
+
+    // Customer summary/consent use the same gate as the eventual admission, so
+    // a bound case cannot show "send to bank" when the only route is unavailable.
+    public async Task<bool> CanSubmitForPlanAsync(BankLoanPlanVersionRow plan,Guid contractId,string provider,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)return false;
+        if(provider==ProviderName)
+            return await CanReceiveAsync(plan.BankId,ct)&&await ReviewDestinationEligibleAsync(plan,contractId,ct);
+        return provider!="unconfigured"&&!config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")&&
+            await BankPlanBrokerageBinding.ReadPublishedAsync(db,plan.Id,ct) is null;
+    }
+
+    internal async Task<bool> MatchesAppliedBoundDecisionAsync(BankLoanPlanVersionRow plan,BankApprovalRow approval,
+        FundingAllocationRow allocation,CreditApplicationRow application,CreditEligibilityAssessmentRow eligibility,
+        string consentRevision,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)return false;
+        var destination=await BankPlanBrokerageBinding.ReadPublishedAsync(db,plan.Id,ct);
+        if(destination is null)return false;
+        var scope=await CurrentScope(destination.BankPartnerId,ct);
+        var issued=await LatestReference(approval.Id,ct);
+        var decision=await ReadDecision(approval.Id,ct);
+        return scope is not null&&issued is not null&&decision is not null&&
+            Authentic(issued)&&ReferenceScope(issued,scope)&&DecisionBound(decision,issued)&&
+            issued.ApplicantId==application.ApplicantUserId&&issued.ApplicationId==application.Id&&
+            issued.PlanRowId==plan.Id&&issued.PlanId==plan.PlanId&&issued.PlanVersion==plan.Version&&
+            issued.BankId==plan.BankId&&issued.ConsentRevision==consentRevision&&
+            issued.MaximumEligibleLoanRial==eligibility.MaximumEligibleLoanRial&&issued.Grade==eligibility.ExternalSubGrade&&
+            decision.Outcome=="Approved"&&decision.ApprovedLoanRial==allocation.BankApprovedLoanRial&&
+            approval.ExternalReference==issued.Code;
+    }
+
     public Task<BankManualReviewGrant?> ReadGrantAsync(Guid partner, Guid nomination, CancellationToken ct)=>
         db.Database.SqlQuery<BankManualReviewGrant>($"""
           SELECT g."NominationId",n."UserId",g."BankId",g."Subject",g."AuthorizedAtUtc",g."RevokedAtUtc"
@@ -313,6 +361,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
            eligibility is null||eligibility.Status!="Valid"||string.IsNullOrWhiteSpace(eligibility.ExternalSubGrade)||
            eligibility.MaximumEligibleLoanRial is not >0m||eligibility.MaximumEligibleLoanRial.Value!=decimal.Truncate(eligibility.MaximumEligibleLoanRial.Value)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial.Value)return null;
+        if(!await ReviewDestinationEligibleAsync(plan,contract.Id,ct))return null;
         var terms=await db.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,ct);
         if(terms is null||terms.Calendar!="Persian"||terms.TermMonths!=12||string.IsNullOrWhiteSpace(terms.SourceReference)||
           terms.FullDepositEquivalentRial!=eligibility.FullDepositEquivalentRial||eligibility.MaximumEligibleLoanRial>terms.FullDepositEquivalentRial)return null;
@@ -360,7 +409,8 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
     }
 
     public async Task<ManualBankDecisionOutcome> DecideAsync(Guid partner,Guid user,string subject,string phone,Guid approvalId,
-        string revision,string decision,string? amountRial,string reference,DateTimeOffset now,CancellationToken ct)
+        string revision,string decision,string? amountRial,string reference,DateTimeOffset now,CancellationToken ct,
+        IBankFundingService? funding=null)
     {
         if(!Enabled(config)||!OperationalDecisionsReady())return ManualBankDecisionOutcome.NotFound;
         if(revision.Length!=64||!revision.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f')||
@@ -412,7 +462,15 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
           """,ct);
         if(inserted!=1)return ManualBankDecisionOutcome.Conflict;
         Audit("BankManualReviewDecision",approvalId,user,"bank_manual_decision_recorded",now);
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        await db.SaveChangesAsync(ct);
+        // Only the exact immutable bound plan, already checked by ReadSnapshot,
+        // consumes its new signed decision immediately. This commits the decision,
+        // audit and non-financial application change together; any failure rolls
+        // back all of them. Legacy review retains its independent reconciliation.
+        if(await BankPlanBrokerageBinding.ReadPublishedAsync(db,s.Plan.Id,ct) is not null&&
+           (funding is null||!await funding.ApplyBoundManualDecisionAsync(s.App.Id,s.App.ApplicantUserId,approvalId,s.Plan.Id,now,ct)))
+            return ManualBankDecisionOutcome.Conflict;
+        await tx.CommitAsync(ct);
         return ManualBankDecisionOutcome.Recorded;
     }
 

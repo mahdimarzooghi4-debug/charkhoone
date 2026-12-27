@@ -23,3 +23,11 @@ Existing application interfaces:
 - `IExternalFundAdapter.CheckTenantContributionAsync` is separate from the bank's own contribution.
 - `IExternalPaymentReconciliationAdapter.QueryAsync` queries existing payment instructions and exact beneficiary/amount/reference, not an API that initiates bank-originated principal transfer. Existing owner and tenant payments have other responsibilities.
 No bank-specific settlement endpoint, signing protocol, actual endpoint URL, API credential, destination account, webhook, sandbox or callback result has been provided. A connection setup must preserve provider selection/counterparty mapping per bank, legal owner and fund/brokerage destination, currency/units, exact instruction/idempotency and correlation identifiers, verified transfer/reconciliation response, authenticated transport (bank-prescribed signing/mTLS, CA, service credentials), replay protection, immutable evidence/audit, failure and retry semantics, status-query or authenticated callback contract, bank sandbox verification, operational reconciliation and permissions. Credentials belong in server secrets, never browser inputs or tracked files. Do not invent URLs, fabricate transfer success or call an external bank API until exact official provider documentation, authorized service credentials, confirmed destination binding and acceptance testing exist. Receipt declaration alone never substitutes for this.
+
+The bank's scoped `receive-pay` page now shows the same authorized
+documentary receipt history returned by the existing funding-evidence API,
+including pagination and export, without duplicating or treating those rows as
+confirmed payments. The independently unavailable confirmed-payment history
+is shown as such. Duplicate or malformed response rows fail closed. No new
+financial mutation or broader ledger read grant is part of this presentation
+change.

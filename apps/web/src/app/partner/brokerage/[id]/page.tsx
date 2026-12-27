@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { brokerageId } from "@/lib/brokeragePortalData";
 import { getBrokerageOverview,getBrokerageEmployeeOverview } from "../portalApi";
 import { staffRequest } from "./staff/staffApi";
+import { readEmployeeProfitCapabilities } from "../profitApi";
+import { hasEmployeeProfitAccess } from "@/lib/brokerageProfitData";
 import { BrokeragePortalFrame,BrokerageOperationsTable,PortalHeading,PortalMetric,PortalQuickLink,LeftArrow,SidebarIcon } from "../BrokeragePortalFrame";
 export const dynamic="force-dynamic";
 export default async function BrokerageHomePage({params}:{params:Promise<{id:string}>}) {
@@ -11,9 +13,10 @@ export default async function BrokerageHomePage({params}:{params:Promise<{id:str
   if(!data){
     const employee=await getBrokerageEmployeeOverview(id);if(!employee)notFound();
     const agreementAccess=employee.agreementReadAvailable===true&&process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_AGREEMENTS_WEB_ENABLED==="true";
-    return <BrokeragePortalFrame partner={employee} employeeRole={employee.role} employeeAgreementReadAvailable={agreementAccess} active="home">
+    const profitAccess=hasEmployeeProfitAccess(await readEmployeeProfitCapabilities(id));
+    return <BrokeragePortalFrame partner={employee} employeeRole={employee.role} employeeAgreementReadAvailable={agreementAccess} employeeProfitAvailable={profitAccess} active="home">
       <PortalHeading title="خانه" description="میزکار کارکنان همین کارگزاری"/>
-      <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>عضویت فعال کارگزاری</h2><p>نقش ثبت‌شده: {employee.role==="viewer"?"فقط مشاهده":"عملیات"}</p><p>{agreementAccess?"اختیار مشاهده توافق‌های همین کارگزاری فعال است.":"اختیار مشاهده توافق‌ها هنوز برای این حساب تعریف نشده است."}</p><p>دسترسی مالی یا مدیریت کاربران مستقل است.</p>{agreementAccess&&<Link className="brokerage-live-action" href={"/partner/brokerage/"+employee.brokerageId+"/agreements"}>مشاهده توافق‌ها <LeftArrow/></Link>}</div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/>عضویت فعال</span></div></section>
+      <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>عضویت فعال کارگزاری</h2><p>نقش ثبت‌شده: {employee.role==="viewer"?"فقط مشاهده":"عملیات"}</p><p>{agreementAccess?"اختیار مشاهده توافق‌های همین کارگزاری فعال است.":"اختیار مشاهده توافق‌ها هنوز برای این حساب تعریف نشده است."}</p><p>دسترسی مالی یا مدیریت کاربران مستقل است.</p>{(agreementAccess||profitAccess)&&<Link className="brokerage-live-action" href={"/partner/brokerage/"+employee.brokerageId+"/agreements"}>{profitAccess?"منابع و سود":"مشاهده توافق‌ها"} <LeftArrow/></Link>}</div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/>عضویت فعال</span></div></section>
     </BrokeragePortalFrame>;
   }
   const base=`/partner/brokerage/${data.brokerageId}`;

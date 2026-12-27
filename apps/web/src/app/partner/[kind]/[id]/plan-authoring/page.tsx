@@ -1,9 +1,11 @@
+import {readFundingEvidence} from "@/lib/bankFundingEvidence";
+import {BankPortalFrame} from "../../BankPortalFrame";
 import {randomUUID} from "node:crypto";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {bankReadContext} from "../../bankReadContext";
 import {bankManagerDisplayName} from "@/lib/bankReadSummary";
-import {bankDisplay,bankHumanName,bankIdentityName} from "@/lib/bankDisplay";
+import {bankDisplay,bankHumanName} from "@/lib/bankDisplay";
 import {bankPlanAuthoringWebEnabled,isBankPlanId,readBankPlanAuthoring,parseBankPlanDetails,type BankPlanSource} from "@/lib/bankPlanAuthoring";
 import shell from "@/app/bank/panel.module.css";
 import styles from "./page.module.css";
@@ -22,7 +24,7 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
   if(!data)notFound();
   const managerName=bankHumanName(bankManagerDisplayName(context.authorization));
   const prefix="/partner/bank/"+id, path=prefix+"/plan-authoring";
-  const nav=[["summary","خانه","home"],["requests","درخواست‌ها","requests"],["plans","طرح‌ها","plans"],["receive-pay","دریافت و پرداخت","payments"],["settings","تنظیمات","settings"]] as const;
+
   const n=(value:number)=>value.toLocaleString("fa-IR");
   const fields=(title="",terms="",detailsJson:string|null=null)=><BankPlanStructuredFields details={parseBankPlanDetails(detailsJson)} organizations={data.organizations} title={title} terms={terms}/>;
   const brokerages=data.brokerages??[];
@@ -39,9 +41,9 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
     <input type="hidden" name="sourceVersionId" value={source?.id??""}/>
     {fields(source?.title??"",source?.interestTerms??"",source?.detailsJson??null)}{brokerageField(source?.brokerageRelationshipId)}<button className={styles.primary} type="submit">ذخیره پیش‌نویس</button>
   </form>;
-  return <main className={shell.page+" "+product.productPanel} dir="rtl">
-    <section className={shell.mainContent+" "+product.productMain}>
-      <header className={shell.header+" "+product.productHeader}>
+ const funding=await readFundingEvidence(id,1,1);
+  return <BankPortalFrame id={id} bankName={data.bankName} managerName={managerName} section="plans" allowLogout={context.allowInternalApiHttp} funding={!!funding}>
+    <header className={shell.header+" "+product.productHeader}>
         <div className={shell.headerCopy}><p className={product.breadcrumb}>پنل بانک / طرح‌ها</p><h1>مدیریت طرح‌های بانک</h1><p>تعریف طرح‌های عمومی و اختصاصی تأمین مالی</p></div></header>
       <Link href={prefix+"/plans"} className={styles.back}>بازگشت به طرح‌ها <span dir="ltr" aria-hidden="true">‹</span></Link>
       {q.result==="saved"&&<p className={styles.success} role="status">عملیات با موفقیت ثبت شد.</p>}
@@ -71,11 +73,5 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
         </details>)}
       </section>
       <nav className={styles.pagination} aria-label="صفحه‌ها">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{(data.hasMoreDrafts||data.hasMoreSources)&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد</Link>}</nav>
-    </section>
-    <aside className={shell.sidebar+" "+product.productSidebar}><div className={shell.brand+" "+product.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
-      <div className={shell.bankIdentity+" "+product.productIdentity}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span className={product.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
-      <nav className={shell.nav} aria-label="منوی بانک">{nav.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={key==="plans"?"page":undefined} className={shell.navItem+(key==="plans"?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt=""/></Link>)}
-        <a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span></a></nav>
-    </aside>
-  </main>;
+ </BankPortalFrame>;
 }

@@ -285,17 +285,18 @@ public sealed class KeycloakAdminUsersClient(
     }
 
     // Display-only evidence for a bounded page in the central administrator's directory.
-    // Unknown, ambiguous, missing or unavailable roles are not customers; never use
+    // Only exclusive customer or an unambiguous exact realm administrator role is labeled; never use
     // this evidence to grant access or decide whether an account may be changed.
-    public async Task<HashSet<string>> ReadExclusiveCustomerSubjectsAsync(
-        IEnumerable<string> pageSubjects, CancellationToken ct)
+    public async Task<Dictionary<string,string>> ReadVerifiedDirectoryAccountKindsAsync(
+        IEnumerable<string> pageSubjects, CancellationToken ct, bool exportSnapshot = false)
     {
+        var maximumSubjects = exportSnapshot ? 100 : 25;
         var subjects = pageSubjects.Where(s => Guid.TryParseExact(s, "D", out var id) &&
                 id != Guid.Empty && id.ToString("D") == s)
-            .Distinct(StringComparer.Ordinal).Take(26).ToArray();
-        var result = new HashSet<string>(StringComparer.Ordinal);
+            .Distinct(StringComparer.Ordinal).Take(maximumSubjects + 1).ToArray();
+        var result = new Dictionary<string,string>(StringComparer.Ordinal);
         var settings = ReadSettings();
-        if (settings is null || subjects.Length == 0 || subjects.Length > 25) return result;
+        if (settings is null || subjects.Length == 0 || subjects.Length > maximumSubjects) return result;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
         try
@@ -326,19 +327,29 @@ public sealed class KeycloakAdminUsersClient(
                 !Guid.TryParseExact(key.GetString(), "D", out var clientUuid) || clientUuid == Guid.Empty)
                 return result;
 
-            async Task<string?> CustomerAsync(string subject)
+            async Task<(string Subject,string Kind)?> AccountKindAsync(string subject)
             {
                 try
                 {
                     var path = $"users/{Uri.EscapeDataString(subject)}/role-mappings";
                     using var roles = await ReadAsync($"{path}/clients/{clientUuid:D}/composite");
-                    if (roles is null || !TryReadRoleNames(roles.RootElement, true, clientUuid.ToString("D"), out var clientNames) ||
-                        clientNames.Count != 1 || clientNames[0] != "customer") return null;
+                    if (roles is null || !TryReadRoleNames(roles.RootElement, true, clientUuid.ToString("D"), out var clientNames))
+                        return null;
+                    // Do not infer a partner manager/employee category from an issuer role alone.
+                    var customerCandidate = clientNames.Count == 1 && clientNames[0] == "customer";
+                    var adminCandidate = clientNames.Count == 0 || (clientNames.Count == 1 && clientNames[0] == "platform-admin");
+                    if (!customerCandidate && !adminCandidate) return null;
                     using var realm = await ReadAsync($"{path}/realm/composite");
                     if (realm is null || !TryReadRoleNames(realm.RootElement, false, null, out var realmNames) ||
-                        realmNames.Any(n => n is "platform-admin" or "bank-staff" or "organization-staff" or "brokerage-staff-manager"))
+                        realmNames.Any(n => n is "internal-staff" or "bank-staff" or "organization-staff" or
+                            "brokerage-staff-manager" or "brokerage-staff" or "bank-staff-employee" or "organization-staff-employee"))
                         return null;
-                    return subject;
+                    var realmAdmin = realmNames.Contains("platform-admin", StringComparer.Ordinal);
+                    if (customerCandidate && !realmAdmin) return (subject, "customer");
+                    // PlatformAdminRole.IsAssigned specifically checks the exact realm role.
+                    if (adminCandidate && realmAdmin && !realmNames.Contains("customer", StringComparer.Ordinal))
+                        return (subject, "platform-admin");
+                    return null;
                 }
                 catch (HttpRequestException) { return null; }
                 catch (JsonException) { return null; }
@@ -349,8 +360,8 @@ public sealed class KeycloakAdminUsersClient(
             foreach (var group in subjects.Chunk(4))
             {
                 if (budget.IsCancellationRequested) break;
-                var verified = await Task.WhenAll(group.Select(CustomerAsync));
-                foreach (var item in verified) if (item is not null) result.Add(item);
+                var verified = await Task.WhenAll(group.Select(AccountKindAsync));
+                foreach (var item in verified) if (item is { } account) result.Add(account.Subject, account.Kind);
             }
             return result;
         }

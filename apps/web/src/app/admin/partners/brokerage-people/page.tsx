@@ -44,6 +44,7 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
         {!data.partner.isActive&&!data.activationState&&managerRow?form("authorize","صدور مجوز اولیه",managerRow.userId,!activationReady||!checks.some(c=>c?.userId===managerRow.userId&&c.account==="enabled"&&c.role==="assigned")):null}
         {data.partner.isActive||data.activationState==="pending"?form("suspend","تعلیق کارگزاری"):null}
         <Link className="admin-flow-button admin-flow-button--secondary" href={href}>بررسی دوباره وضعیت</Link>
+        <Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/partners/brokerage-resources?partner="+partner}>مشاهده منابع و سود</Link>
       </div>
       {!data.partner.isActive&&!data.activationState&&managerRow&&!checks.some(c=>c?.userId===managerRow.userId&&c.account==="enabled"&&c.role==="assigned")?<p className="admin-flow-muted">برای صدور مجوز اولیه، ابتدا حساب مدیر و سمت او باید تأیید شده باشد.</p>:null}
       {data.activationState==="pending"?<p className="admin-flow-muted">مدیر مجموعه باید از حساب شخصی خود وارد شود و فعال‌سازی را تأیید کند.</p>:null}</section>

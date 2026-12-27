@@ -57,3 +57,5 @@ access read `requestOrganizationAcceptanceAccess` succeeds.
 
 No production flags, account changes, provider setup, real money flows, merge,
 or deployment are performed by this candidate.
+
+The manager's published-plan page also has a separately authorized paged acceptance summary. It returns only exact current organization/version decisions and the accepted organization share (including a genuine zero share); null is no current acceptance. The web view validates the returned plan IDs against the exact displayed page. This is a decision-status projection, not credit approval, contractual allocation or a payment authorization.

@@ -69,6 +69,8 @@ jobs:
           docker compose -f deploy/compose.release.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.bank-read-capabilities.yaml config --quiet
+          docker compose -f deploy/compose.release.yaml -f deploy/compose.central-partner-management.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.bank-read-capabilities.yaml -f deploy/compose.bank-plan-authoring.yaml -f deploy/compose.bank-operational-capabilities.yaml config --format json | python3 scripts/release/verify-bank-runtime-wiring.py
+          python3 scripts/release/test_bank_runtime_wiring.py
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.brokerage-web-ingress.yaml -f deploy/compose.brokerage-read-capabilities.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.brokerage-web-ingress.yaml -f deploy/compose.organization-web-ingress.yaml -f deploy/compose.organization-read-capabilities.yaml config --quiet
 

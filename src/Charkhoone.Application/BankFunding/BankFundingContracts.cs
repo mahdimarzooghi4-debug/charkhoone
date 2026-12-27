@@ -101,6 +101,7 @@ public enum ProcessBankFundingOutcome
     NotFound,
     Conflict,
     InvalidState,
+    AwaitingDestinationAwareFunding,
 }
 
 public sealed record BankFundingView(
@@ -126,4 +127,11 @@ public interface IBankFundingService
         Guid applicantUserId,
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default);
+
+    // In the same authenticated manager decision transaction; accepts only a
+    // newly stored, verified signed decision for an exact bound plan.
+    // Never invokes a provider or the legacy fund adapter.
+    Task<bool> ApplyBoundManualDecisionAsync(
+        Guid applicationId, Guid applicantUserId, Guid approvalId, Guid planVersionId,
+        DateTimeOffset occurredAtUtc, CancellationToken cancellationToken = default);
 }

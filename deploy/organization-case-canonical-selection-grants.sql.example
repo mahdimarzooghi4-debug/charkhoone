@@ -1,0 +1,4 @@
+-- FUTURE ACTIVATION ONLY: not part of the current production grant allowlist.
+-- Apply only after downstream structured contract/eligibility/payment readiness,
+-- a reviewed privilege audit, and explicit release approval. No finance writes.
+GRANT UPDATE ("BoundAtUtc") ON TABLE public.organization_case_plan_consents TO :"app_role";

@@ -36,6 +36,25 @@ export async function requestOrganizationAcceptanceAccess(context:Context,org:st
  const b=base(context);if(!b||!id(org))return false;
  try{return (await fetcher(new URL("/api/v1/partners/organizations/"+org+"/plan-acceptance-access",b),{headers:{authorization:context.authorization!},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)})).status===204;}catch{return false;}
 }
+export function parseOrganizationAcceptanceSummary(v:unknown,org:string,page:number,planIds:readonly string[]):Map<string,number|null>|null{
+ if(!obj(v)||v.organizationId!==org.toLowerCase()||v.page!==page||v.pageSize!==25||
+    typeof v.hasMore!=="boolean"||!Array.isArray(v.items)||v.items.length!==planIds.length||v.items.length>25||
+    v.hasMore&&v.items.length!==25||new Set(planIds).size!==planIds.length)return null;
+ const result=new Map<string,number|null>(),expected=new Set(planIds);
+ for(const row of v.items){
+  if(!obj(row)||!id(row.planVersionId)||!expected.has(row.planVersionId)||result.has(row.planVersionId)||
+    !(row.organizationShareBps===null||typeof row.organizationShareBps==="number"&&Number.isInteger(row.organizationShareBps)&&row.organizationShareBps>=0&&row.organizationShareBps<=10000))return null;
+  result.set(row.planVersionId,row.organizationShareBps);
+ }
+ return result;
+}
+export async function requestOrganizationAcceptanceSummary(context:Context,org:string,page:number,planIds:readonly string[],fetcher:typeof fetch=fetch){
+ const b=base(context);if(!b||!id(org)||!Number.isSafeInteger(page)||page<1||page>10000||planIds.length>25||planIds.some(x=>!id(x)))return null;
+ try{
+  const r=await fetcher(new URL("/api/v1/partners/organizations/"+org+"/plan-acceptance-summary?page="+page,b),{headers:{authorization:context.authorization!,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+  return r.ok?parseOrganizationAcceptanceSummary(await r.json(),org,page,planIds):null;
+ }catch{return null;}
+}
 export async function requestOrganizationPlanAcceptance(context:Context,org:string,version:string,fetcher:typeof fetch=fetch){
  const b=base(context);if(!b||!id(org)||!id(version))return null;
  try{const r=await fetcher(new URL(path(org,version),b),{headers:{authorization:context.authorization!,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});return r.ok?parseOrganizationPlanAcceptance(await r.json(),org,version):null;}catch{return null;}
