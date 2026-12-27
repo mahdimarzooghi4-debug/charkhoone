@@ -55,6 +55,10 @@ public static class BankPlanBrokerageBinding
             """).SingleOrDefaultAsync(ct);
         if(existing is not null)return existing.BankPartnerId==bank&&existing.BrokerageId==brokerage&&existing.RevokedAtUtc is null
             ?NominationOutcome.Existing:NominationOutcome.Conflict;
+        var activeCount=await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM central_bank_brokerage_relationships WHERE "BankPartnerId"={bank} AND "RevokedAtUtc" IS NULL
+            """).SingleAsync(ct);
+        if(activeCount>=500)return NominationOutcome.Conflict;
         var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO central_bank_brokerage_relationships ("Id","BankPartnerId","BrokerageId","AuthorizedBy","AuthorizedAtUtc")
             SELECT {relationship},{bank},p."Id",{actor},{now} FROM brokerage_partners p WHERE p."Id"={brokerage} AND p."IsActive"

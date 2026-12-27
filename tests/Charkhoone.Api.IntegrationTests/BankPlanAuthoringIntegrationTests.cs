@@ -249,6 +249,12 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=revision,sourceVersionId=plan,title="Revised",interestTerms="Terms",brokerageRelationshipId=secondRelation})).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft/"+revision+"/publish",new{expectedTitle="Revised",expectedTerms="Terms",confirm=true,expectedBrokerageRelationshipId=secondRelation})).StatusCode);
         Assert.Equal(brokerage,(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForContractAsync(db,contract,default))!.BrokerageId);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>{await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE bank_loan_plan_brokerage_bindings SET "BrokerageId"={secondBrokerage} WHERE "PlanVersionId"={plan}
+            """);});
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>{await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE credit_application_brokerage_bindings SET "PlanVersionId"={revision} WHERE "ApplicationId"={app}
+            """);});
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(relationships+"/"+relation+"/revoke",null)).StatusCode);
         Assert.Equal(brokerage,(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForContractAsync(db,contract,default))!.BrokerageId);
         Assert.Null(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForFundingAsync(db,contract,allocation,default));
