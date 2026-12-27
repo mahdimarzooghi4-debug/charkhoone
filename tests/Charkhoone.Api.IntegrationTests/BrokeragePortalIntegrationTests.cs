@@ -119,6 +119,7 @@ public sealed class BrokeragePortalIntegrationTests(CharkhooneApiFactory factory
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Overview(inactive))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Agreements(anotherOwn))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await configOnly.GetAsync(Agreements(own))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await configOnly.GetAsync(Agreements(own)+"/export")).StatusCode);
         var grant=$"/api/v1/admin/brokerages/{own:D}/managers/{actor:D}/agreement-read-grant";
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PutAsync(grant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await admin.PutAsync($"/api/v1/admin/brokerages/{foreign:D}/managers/{actor:D}/agreement-read-grant",null)).StatusCode);
@@ -173,7 +174,6 @@ public sealed class BrokeragePortalIntegrationTests(CharkhooneApiFactory factory
             Assert.All(report.GetProperty("rows").EnumerateArray(),r=>Assert.StartsWith("••••",r[0].GetString()!));
         }
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Agreements(foreign)+"/export")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden,(await configOnly.GetAsync(Agreements(own)+"/export")).StatusCode);
 
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
