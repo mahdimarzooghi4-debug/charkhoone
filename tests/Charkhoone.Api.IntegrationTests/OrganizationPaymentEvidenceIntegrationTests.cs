@@ -56,6 +56,7 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
         var adminPath=$"/api/v1/admin/organizations/{org:D}/manager-nominations/{nomination:D}";
         var grant=adminPath+"/organization-payment-evidence-grant";
         var id=Guid.NewGuid();
+        Task<HttpResponseMessage> Post(HttpClient client,string path,object payload)=>client.PostAsync(path,new StringContent(JsonSerializer.Serialize(payload),System.Text.Encoding.UTF8,"application/json"));
         var local=TimeZoneInfo.ConvertTime(now.AddMinutes(-2),TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran")).ToString("yyyy-MM-dd'T'HH:mm",System.Globalization.CultureInfo.InvariantCulture);
         var receipt=Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4 fixture"));
         object Input(Guid key,string reference="REF-01",string amount="1000000",bool confirm=true,Guid? issuerId=null,string? bytes=null)=>new{id=key,issuerBankId=issuerId??issuer,bankReference=reference,amountRial=amount,paidAtLocal=local,method="transfer",reason="Documented organization payment",receiptBase64=bytes??receipt,confirm};
@@ -67,11 +68,18 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
         Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(api)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsync(grant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await denied.GetAsync(api)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await valid.PostAsJsonAsync(foreignApi,Input(Guid.NewGuid()))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await valid.PostAsJsonAsync(api,Input(id,amount:"1.2"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await valid.PostAsJsonAsync(api,Input(id,confirm:false))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await valid.PostAsJsonAsync(api,Input(id,bytes:"AAAA"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await valid.PostAsJsonAsync(api,Input(id,issuerId:Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await admin.GetAsync(api)).StatusCode);
+        using(var wrongPhone=Client(subject)){
+           wrongPhone.DefaultRequestHeaders.Add("X-Test-Phone","09120001122");
+           wrongPhone.DefaultRequestHeaders.Add("X-Test-Phone-Verified","true");
+           Assert.Equal(HttpStatusCode.NotFound,(await wrongPhone.GetAsync(api)).StatusCode);
+           Assert.Equal(HttpStatusCode.NotFound,(await Post(wrongPhone,api,Input(Guid.NewGuid(),reference:"WRONG-PHONE"))).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(valid,foreignApi,Input(Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Post(valid,api,Input(id,amount:"1.2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Post(valid,api,Input(id,confirm:false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Post(valid,api,Input(id,bytes:"AAAA"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(valid,api,Input(id,issuerId:Guid.NewGuid()))).StatusCode);
         using(var response=await valid.GetAsync(api)){
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
             var str=await response.Content.ReadAsStringAsync();Assert.DoesNotContain(foreign.ToString("D"),str);Assert.DoesNotContain(subject.ToString("D"),str);
@@ -80,13 +88,13 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
         // Client cannot submit a case identifier or fabricate an allocation.
         using(var extra=JsonDocument.Parse(JsonSerializer.Serialize(Input(id)))){
            var payload=extra.RootElement.EnumerateObject().ToDictionary(x=>x.Name,x=>(object)x.Value.Clone());payload["caseId"]=Guid.NewGuid();
-           Assert.Equal(HttpStatusCode.BadRequest,(await valid.PostAsJsonAsync(api,payload)).StatusCode);
+           Assert.Equal(HttpStatusCode.BadRequest,(await Post(valid,api,payload)).StatusCode);
         }
-        Assert.Equal(HttpStatusCode.OK,(await valid.PostAsJsonAsync(api,Input(id,reference:"ref-۰۱"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await valid.PostAsJsonAsync(api,Input(id))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await valid.PostAsJsonAsync(api,Input(id,amount:"1000001"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await valid.PostAsJsonAsync(api,Input(Guid.NewGuid()))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await valid.PostAsJsonAsync(api,Input(Guid.NewGuid(),reference:"REF-02"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(valid,api,Input(id,reference:"ref-۰۱"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(valid,api,Input(id))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(valid,api,Input(id,amount:"1000001"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(valid,api,Input(Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(valid,api,Input(Guid.NewGuid(),reference:"REF-02"))).StatusCode);
         var manual=await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM manual_payment_evidence e JOIN organization_payment_evidence_submissions s ON e."Id"=s."EvidenceId"
             WHERE s."OrganizationId"={org} AND e."PartnerOrganizationId"={org} AND e."CaseId" IS NULL AND e."Status"='PendingReconciliation' AND e."PaymentType"='partner'
@@ -95,7 +103,7 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
         Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==id&&x.Action=="organization_payment_evidence_recorded"));
         Assert.Equal(journalCount,await db.JournalEntries.CountAsync());Assert.Equal(paymentCount,await db.PaymentInstructions.CountAsync());Assert.Equal(obligations,await db.MonthlyObligations.CountAsync());
         // Admin's central manual evidence uses the same global issuer/reference constraint.
-        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync("/api/v1/pilot/manual-payments",new{id=Guid.NewGuid(),paymentType="partner",targetKind="organizations",targetId=foreign,issuerBankId=issuer,bankReference="REF-01",amountRial="1000000",paidAtLocal=local,method="transfer",reason="Duplicate",receiptBase64=receipt})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(admin,"/api/v1/pilot/manual-payments",new{id=Guid.NewGuid(),paymentType="partner",targetKind="organizations",targetId=foreign,issuerBankId=issuer,bankReference="REF-01",amountRial="1000000",paidAtLocal=local,method="transfer",reason="Duplicate",receiptBase64=receipt})).StatusCode);
         using(var response=await valid.GetAsync(api)){
             using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             Assert.Equal(2,json.RootElement.GetProperty("items").GetArrayLength());
@@ -103,7 +111,7 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
         }
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(api)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await valid.PostAsJsonAsync(api,Input(Guid.NewGuid(),reference:"REF-03"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(valid,api,Input(Guid.NewGuid(),reference:"REF-03"))).StatusCode);
     }
     private sealed class FixtureClaims(Guid manager,Guid outsider,Guid admin,string mobile):IClaimsTransformation
     {
@@ -113,7 +121,7 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
             {
                 if(p.FindFirstValue("sub")==admin.ToString("D"))i.AddClaim(new Claim("realm_access","{\"roles\":[\"platform-admin\"]}"));
                 if(Guid.TryParse(p.FindFirstValue("sub"),out var id)&&(id==manager||id==outsider))
-                {i.AddClaim(new Claim("charkhoone_roles","organization-staff"));i.AddClaim(new Claim("phone_number_verified","true"));i.AddClaim(new Claim("phone_number",mobile));}
+                {i.AddClaim(new Claim("charkhoone_roles","organization-staff"));if(!p.HasClaim(c=>c.Type=="phone_number_verified"))i.AddClaim(new Claim("phone_number_verified","true"));if(!p.HasClaim(c=>c.Type=="phone_number"))i.AddClaim(new Claim("phone_number",mobile));}
             }
             return Task.FromResult(p);
         }
