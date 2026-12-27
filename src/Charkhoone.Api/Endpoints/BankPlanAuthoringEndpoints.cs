@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Partners;
+using Charkhoone.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Charkhoone.Api.Endpoints;
@@ -11,11 +12,13 @@ namespace Charkhoone.Api.Endpoints;
 public static class BankPlanAuthoringEndpoints
 {
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record DraftInput(Guid Id,Guid? SourceVersionId,string? Title,string? InterestTerms,string? DetailsJson=null);
+    public sealed record DraftInput(Guid Id,Guid? SourceVersionId,string? Title,string? InterestTerms,string? DetailsJson=null,Guid? BrokerageRelationshipId=null);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record EditInput(string? Title,string? InterestTerms,string? ExpectedTitle,string? ExpectedTerms,string? DetailsJson=null,string? ExpectedDetailsJson=null);
+    public sealed record EditInput(string? Title,string? InterestTerms,string? ExpectedTitle,string? ExpectedTerms,string? DetailsJson=null,string? ExpectedDetailsJson=null,Guid? BrokerageRelationshipId=null,Guid? ExpectedBrokerageRelationshipId=null);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record PublishInput(string? ExpectedTitle,string? ExpectedTerms,bool Confirm,string? ExpectedDetailsJson=null);
+    public sealed record PublishInput(string? ExpectedTitle,string? ExpectedTerms,bool Confirm,string? ExpectedDetailsJson=null,Guid? ExpectedBrokerageRelationshipId=null);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record BrokerageRelationshipInput(Guid BrokerageId);
 
     public static RouteGroupBuilder MapBankPlanAuthoringEndpoints(this RouteGroupBuilder api)
     {
@@ -29,6 +32,12 @@ public static class BankPlanAuthoringEndpoints
         admin.MapPost("/revoke",(Guid partnerId,Guid nominationId,HttpRequest request,ClaimsPrincipal principal,
             IUserIdentityLookup users,EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)=>
             Grant(partnerId,nominationId,request,principal,users,service,config,clock,true,ct));
+        var brokerages=api.MapGroup("/admin/banks/{partnerId:guid}/brokerage-relationships")
+            .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy)
+            .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        brokerages.MapGet("",ReadBrokerages);
+        brokerages.MapPut("/{relationshipId:guid}",AuthorizeBrokerage);
+        brokerages.MapPost("/{relationshipId:guid}/revoke",RevokeBrokerage);
         var bank=api.MapGroup("/partners/banks/{partnerId:guid}/plan-authoring").RequireAuthorization()
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         bank.MapGet("",Read);
@@ -103,6 +112,35 @@ public static class BankPlanAuthoringEndpoints
         return Outcome(revoke?await service.RevokeAsync(partnerId,nominationId,actor,clock.GetUtcNow(),ct)
             :await service.AuthorizeAsync(partnerId,nominationId,actor,clock.GetUtcNow(),ct));
     }
+    private static bool BrokerageAdministration(IConfiguration config)=>Enabled(config,"GrantAdministrationEnabled")&&
+        config.GetValue<bool>("BankPlanAuthoring:BrokerageRelationshipAdministrationEnabled");
+    private static async Task<IResult> ReadBrokerages(Guid partnerId,ClaimsPrincipal principal,IUserIdentityLookup users,
+        CharkhooneDbContext db,IConfiguration config,HttpResponse response,CancellationToken ct)
+    {
+        response.Headers.CacheControl="no-store";
+        if(!BrokerageAdministration(config))return Results.NotFound();
+        if(await Actor(principal,users,ct) is null)return Results.Forbid();
+        if(partnerId==Guid.Empty)return Results.BadRequest();
+        return Results.Ok(await BankPlanBrokerageBinding.AdminChoicesAsync(db,partnerId,ct));
+    }
+    private static async Task<IResult> AuthorizeBrokerage(Guid partnerId,Guid relationshipId,HttpRequest request,ClaimsPrincipal principal,
+        IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider clock,CancellationToken ct)
+    {
+        if(!BrokerageAdministration(config))return Results.NotFound();
+        if(await Actor(principal,users,ct) is not {} actor)return Results.Forbid();
+        var input=await Parse<BrokerageRelationshipInput>(request,["brokerageId"],ct);
+        if(input is null||partnerId==Guid.Empty||relationshipId==Guid.Empty||input.BrokerageId==Guid.Empty)return Results.BadRequest();
+        return Outcome(await BankPlanBrokerageBinding.AuthorizeAsync(db,partnerId,relationshipId,input.BrokerageId,actor,clock.GetUtcNow(),ct));
+    }
+    private static async Task<IResult> RevokeBrokerage(Guid partnerId,Guid relationshipId,HttpRequest request,ClaimsPrincipal principal,
+        IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider clock,CancellationToken ct)
+    {
+        if(!BrokerageAdministration(config))return Results.NotFound();
+        if(await Actor(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(partnerId==Guid.Empty||relationshipId==Guid.Empty||request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody!=false)
+            return Results.BadRequest();
+        return Outcome(await BankPlanBrokerageBinding.RevokeAsync(db,partnerId,relationshipId,actor,clock.GetUtcNow(),ct));
+    }
     private static async Task<IResult> Read(Guid partnerId,int? page,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,HttpResponse response,CancellationToken ct)
     {
@@ -111,7 +149,8 @@ public static class BankPlanAuthoringEndpoints
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
         var number=page??1;
         if(partnerId==Guid.Empty||number is <1 or >10000)return Results.BadRequest();
-        var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"));
+        var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"),
+            config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled"));
         return result is null?Results.NotFound():Results.Ok(result);
     }
     private static async Task<IResult> Create(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
@@ -119,32 +158,35 @@ public static class BankPlanAuthoringEndpoints
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<DraftInput>(request,["id","sourceVersionId","title","interestTerms","detailsJson"],ct);
+        var input=await Parse<DraftInput>(request,["id","sourceVersionId","title","interestTerms","detailsJson","brokerageRelationshipId"],ct);
         if(input is null||partnerId==Guid.Empty||input.Id==Guid.Empty||input.SourceVersionId==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500))
             return Results.BadRequest();
         return Outcome(await service.CreateDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,input.Id,input.SourceVersionId,
-            input.Title!,input.InterestTerms!,clock.GetUtcNow(),ct,input.DetailsJson));
+            input.Title!,input.InterestTerms!,clock.GetUtcNow(),ct,input.DetailsJson,input.BrokerageRelationshipId,
+            config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")));
     }
     private static async Task<IResult> Edit(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<EditInput>(request,["title","interestTerms","expectedTitle","expectedTerms","detailsJson","expectedDetailsJson"],ct);
+        var input=await Parse<EditInput>(request,["title","interestTerms","expectedTitle","expectedTerms","detailsJson","expectedDetailsJson","brokerageRelationshipId","expectedBrokerageRelationshipId"],ct);
         if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500)||
            !Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))return Results.BadRequest();
         return Outcome(await service.EditDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.Title!,
-            input.InterestTerms!,input.ExpectedTitle!,input.ExpectedTerms!,clock.GetUtcNow(),ct,input.DetailsJson,input.ExpectedDetailsJson));
+            input.InterestTerms!,input.ExpectedTitle!,input.ExpectedTerms!,clock.GetUtcNow(),ct,input.DetailsJson,input.ExpectedDetailsJson,
+            input.BrokerageRelationshipId,input.ExpectedBrokerageRelationshipId,config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")));
     }
     private static async Task<IResult> Publish(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<PublishInput>(request,["expectedTitle","expectedTerms","confirm","expectedDetailsJson"],ct);
+        var input=await Parse<PublishInput>(request,["expectedTitle","expectedTerms","confirm","expectedDetailsJson","expectedBrokerageRelationshipId"],ct);
         if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!input.Confirm||!Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))
             return Results.BadRequest();
         return Outcome(await service.PublishAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.ExpectedTitle!,
-            input.ExpectedTerms!,clock.GetUtcNow(),ct,input.ExpectedDetailsJson,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled")));
+            input.ExpectedTerms!,clock.GetUtcNow(),ct,input.ExpectedDetailsJson,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"),
+            input.ExpectedBrokerageRelationshipId,config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")));
     }
 }

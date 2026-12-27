@@ -7,6 +7,7 @@ using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Charkhoone.Infrastructure.BankFunding;
 
@@ -15,7 +16,8 @@ public sealed class EfBankFundingService(
     IExternalBankApprovalAdapter bankAdapter,
     IExternalFundAdapter fundAdapter,
     EfBankManualReview? manualReview = null,
-    BankApprovalAdapterSelection? bankSelection = null) : IBankFundingService
+    BankApprovalAdapterSelection? bankSelection = null,
+    IConfiguration? configuration = null) : IBankFundingService
 {
     private const string AggregateType = "CreditApplication";
 
@@ -123,6 +125,16 @@ public sealed class EfBankFundingService(
                 return new ProcessBankFundingResult(
                     ProcessBankFundingOutcome.InvalidState,
                     ToView(application, contract, allocation, null));
+            }
+
+            // The old fund query/freeze adapter has no verified brokerage destination.
+            // A newly bound plan must use the dedicated destination-aware execution
+            // authority rather than fall through to a generic legacy provider.
+            if (configuration?.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")==true ||
+                await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,plan.Id,cancellationToken) is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
             }
 
             selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
