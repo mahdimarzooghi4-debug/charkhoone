@@ -5,6 +5,7 @@ import { AppButton } from "@/components/AppButton";
 import { AuthScaffold } from "@/components/AuthScaffold";
 import { useMobileAuth } from "@/auth/MobileAuthProvider";
 import { asciiDigits, type NativeOtpPrompt } from "@/auth/nativeOtp";
+import { newSmsCaptureId, startSmsCapture, stopSmsCapture, subscribeSmsCode } from "@/auth/smsRetriever";
 import { toPersianContractText } from "@/pdf/contractPdfTypes";
 import { colors, fonts, radii } from "@/theme";
 
@@ -19,9 +20,36 @@ export function NativeOtpForm({onBack}: {onBack?: () => void}) {
   const pending = useRef(false);
   const mounted = useRef(true);
   const codeInput = useRef<TextInput>(null);
+  const smsCapture = useRef<{ id: string; code: string } | null>(null);
+  const codePromptReady = useRef(false);
+  const clearSms = () => {
+    const old = smsCapture.current;
+    smsCapture.current = null;
+    codePromptReady.current = false;
+    if (old) void stopSmsCapture(old.id);
+  };
+  const prepareSms = async () => {
+    clearSms();
+    const id = newSmsCaptureId();
+    smsCapture.current = { id, code: "" };
+    const ready = await startSmsCapture(id);
+    if (!ready || !mounted.current || smsCapture.current?.id !== id) {
+      if (smsCapture.current?.id === id) smsCapture.current = null;
+      void stopSmsCapture(id);
+    }
+  };
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; nativeCancel(); };
+    const subscription = subscribeSmsCode(event => {
+      const current = smsCapture.current;
+      if (!mounted.current || !current || current.id !== event.id || !/^[0-9]{6}$/.test(event.code)) return;
+      current.code = event.code;
+      if (codePromptReady.current && !pending.current) {
+        setCode(previous => previous || event.code);
+        clearSms();
+      }
+    });
+    return () => { mounted.current = false; subscription?.remove(); clearSms(); nativeCancel(); };
   }, [nativeCancel]);
   const locked = busy || signInPending || status !== "unauthenticated";
   const run = async (action: () => Promise<NativeOtpPrompt | null>) => {
@@ -30,9 +58,15 @@ export function NativeOtpForm({onBack}: {onBack?: () => void}) {
     setBusy(true); setError("");
     try {
       const result = await action();
-      if (mounted.current) { setPrompt(result); setCode(""); }
+      if (mounted.current) {
+        const ready = result?.step === "code" || result?.step === "registration-code";
+        codePromptReady.current = ready;
+        const captured = ready ? smsCapture.current?.code : undefined;
+        setPrompt(result); setCode(captured || "");
+        if (!ready || captured) clearSms();
+      }
     } catch {
-      nativeCancel();
+      clearSms(); nativeCancel();
       if (mounted.current) {
         setPrompt(null); setCode(""); setError("عملیات کامل نشد. لطفاً از ابتدا دوباره تلاش کنید.");
       }
@@ -46,18 +80,20 @@ export function NativeOtpForm({onBack}: {onBack?: () => void}) {
       if (registering && (await nativeAdvance("register"))?.step !== "registration-phone") throw new Error("native_otp_unexpected_step");
       const identified = await nativeAdvance("identify", mobile);
       if (identified?.step !== (registering ? "registration-start" : "start")) throw new Error("native_otp_unexpected_step");
+      await prepareSms();
       return nativeAdvance("send");
     });
   };
   const submitCode = () => {
     if (!/^[0-9]{6}$/.test(code)) { setError("کد تأیید ۶ رقمی را وارد کنید."); return; }
+    clearSms();
     void run(async () => {
       const next = await nativeAdvance("verify", code);
       return next?.step === "registration-created" ? nativeAdvance("finish") : next;
     });
   };
   const reset = () => {
-    nativeCancel(); setPrompt(null); setCode(""); setError("");
+    clearSms(); nativeCancel(); setPrompt(null); setCode(""); setError("");
   };
   const codeStep = prompt?.step === "code" || prompt?.step === "registration-code";
   const initialSend = prompt?.step === "start" || prompt?.step === "registration-start";
@@ -90,11 +126,13 @@ export function NativeOtpForm({onBack}: {onBack?: () => void}) {
     {error || prompt?.message ? <Text accessibilityRole="alert" style={styles.info}>{error || prompt?.message}</Text> : null}
     <AppButton style={[styles.primary, locked && styles.disabled]} labelStyle={styles.buttonLabel} disabled={locked}
       onPress={inputStep ? submitMobile : codeStep ? submitCode : () => {
-        if (initialSend || resendStep) void run(() => nativeAdvance(initialSend ? "send" : "resend"));
+        if (initialSend || resendStep) void run(async () => {
+          await prepareSms(); return nativeAdvance(initialSend ? "send" : "resend");
+        });
       }}>
       {status === "config-error" ? "ورود در دسترس نیست" : locked ? "در حال انجام…" : inputStep || initialSend || resendStep ? "دریافت کد تأیید" : "تأیید و ورود"}
     </AppButton>
-    {codeStep ? <AppButton disabled={locked} style={styles.secondary} onPress={() => void run(() => nativeAdvance("resend"))}>ارسال مجدد کد</AppButton> : null}
+    {codeStep ? <AppButton disabled={locked} style={styles.secondary} onPress={() => void run(async () => { await prepareSms(); return nativeAdvance("resend"); })}>ارسال مجدد کد</AppButton> : null}
     {inputStep ? <AppButton style={styles.secondary} disabled={locked} onPress={() => { setRegistering(v => !v); setError(""); }}>
       {registering ? "قبلاً ثبت‌نام کرده‌ام" : "ثبت‌نام مالک یا مستأجر"}
     </AppButton> : <Pressable accessibilityRole="button" disabled={locked} onPress={reset}><Text style={styles.link}>تغییر شماره موبایل</Text></Pressable>}
