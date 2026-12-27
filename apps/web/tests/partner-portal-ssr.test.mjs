@@ -54,6 +54,7 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   const single=await fetch(base+'/partner/bank',{headers:{'x-forwarded-access-token':bankToken},redirect:'manual'});assert.equal(single.status,307);assert.equal(single.headers.get('location'),'/partner/bank/'+id+'/summary');
   const authoring='/partner/bank/'+id+'/plan-authoring', bankHeaders={'x-forwarded-access-token':bankToken};
   const authored=await fetch(base+authoring,{headers:bankHeaders});assert.equal(authored.status,200);const authorHtml=await authored.text();
+  for(const section of ['summary','plans']){const navResponse=await fetch(base+'/partner/bank/'+id+'/'+section,{headers:bankHeaders});assert.equal(navResponse.status,200,section);const navHtml=await navResponse.text();assert(navHtml.includes('href="'+authoring+'"'),section+' contextual authoring action');assert(!navHtml.includes('data-bank-nav="plan-authoring"'),section+' duplicate sidebar action');assert(navHtml.includes('data-bank-nav="plans"'),section+' primary plans navigation');}
   for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','انتشار طرح','ایجاد طرح عمومی'])assert(authorHtml.includes(label),label);
   assert(!/<header[^>]*>[\s\S]*?مدیر آزمایشی[\s\S]*?<\/header>/.test(authorHtml.split('</header>')[0]+'</header>'));
   assert(!authorHtml.includes(bankToken));assert(!authorHtml.includes('/brand/bank-mark.svg'));
