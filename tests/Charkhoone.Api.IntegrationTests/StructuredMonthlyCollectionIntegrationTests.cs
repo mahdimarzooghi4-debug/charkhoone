@@ -160,9 +160,16 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
         {
             var schedule=await db.LeaseContractScheduleMonths.SingleAsync(x=>x.ContractId==contract&&x.ContractMonthNumber==1);
             ownerDue=schedule.OwnerPaymentRial;bankDue=schedule.BankInterestRial;
-            // Direct mutation of the trusted agreed schedule is prohibited.
+            // Both the EF immutable snapshot and the underlying PostgreSQL trigger must refuse mutation.
             schedule.OwnerPaymentRial+=1;
-            var err=await Assert.ThrowsAsync<DbUpdateException>(()=>db.SaveChangesAsync());Assert.Equal("23514",Assert.IsType<PostgresException>(err.InnerException).SqlState);
+            var tracked=await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
+            Assert.Contains("immutable",tracked.Message,StringComparison.OrdinalIgnoreCase);
+            db.ChangeTracker.Clear();
+            var raw=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE public.lease_contract_schedule_months SET "OwnerPaymentRial"="OwnerPaymentRial"+1
+                WHERE "ContractId"={contract} AND "ContractMonthNumber"=1
+                """));
+            Assert.Equal("23514",raw.SqlState);
         }
         Assert.Equal(bankDue.ToString("0",CultureInfo.InvariantCulture),payouts[0].GetProperty("amountRial").GetString());
         Assert.Equal(ownerDue.ToString("0",CultureInfo.InvariantCulture),payouts[1].GetProperty("amountRial").GetString());
