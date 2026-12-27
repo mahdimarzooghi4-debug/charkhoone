@@ -11,7 +11,7 @@ import { faDisplay, organizationIdentityName, organizationManagerDisplayName, pl
 import { organizationContext } from "./organizationContext";
 import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
-import {readBeneficiaryRoster} from "@/lib/organizationBeneficiaryRoster";
+import {readBeneficiaryRoster,accountLinkStatusLabel} from "@/lib/organizationBeneficiaryRoster";
 import {BulkBeneficiaryForm} from "./BulkBeneficiaryForm";
 import {requestOrganizationAcceptanceAccess} from "@/lib/organizationPlanAcceptance";
 
@@ -126,13 +126,13 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    {roster.canAdd&&<Surface title="ثبت گروهی افراد مشمول"><BulkBeneficiaryForm action={base+"/personnel/actions"}/></Surface>}
    <Surface title="فهرست افراد مشمول" action={<a className={styles.rosterSecondary} href={base+"/personnel/export"} download>دریافت خروجی اکسل</a>}>
      {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
-       <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>موبایل</th><th>تاریخ ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
-       {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td dir="ltr">{item.maskedMobile?faDisplay(item.maskedMobile):"ثبت نشده"}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>{item.maskedMobile?"معرفی‌شده":"اطلاعات نیازمند تکمیل"}</span></td><td>
+       <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>موبایل</th><th>تاریخ ثبت</th><th>وضعیت معرفی</th><th>ارتباط حساب</th><th>عملیات</th></tr></thead><tbody>
+       {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td dir="ltr">{item.maskedMobile?faDisplay(item.maskedMobile):"ثبت نشده"}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>{item.maskedMobile?"معرفی‌شده":"اطلاعات نیازمند تکمیل"}</span></td><td>{accountLinkStatusLabel(item.accountLinkStatus)}</td><td>
         {roster.canAdd&&!item.maskedMobile&&<details className={styles.terms}><summary>تکمیل اطلاعات</summary><form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}><input type="hidden" name="action" value="complete"/><input type="hidden" name="memberId" value={item.id}/><label>نام <input name="firstName" required maxLength={80} defaultValue={item.firstName??""}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80} defaultValue={item.lastName??""}/></label><label>کد ملی <input name="nationalId" required inputMode="numeric" maxLength={10} dir="ltr" autoComplete="off"/></label><label>موبایل <input name="mobile" required inputMode="tel" maxLength={14} dir="ltr" autoComplete="off"/></label><label className={styles.rosterCheck}><input name="confirm" type="checkbox" value="true" required/>تکمیل اطلاعات همین فرد را تأیید می‌کنم.</label><button className={styles.rosterPrimary} type="submit">ذخیره اطلاعات</button></form></details>}
         <form action={base+"/personnel/actions"} method="post" className={styles.rosterRevoke}><input type="hidden" name="action" value="revoke"/><input type="hidden" name="memberId" value={item.id}/><label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> تأیید لغو</label><button className={styles.rosterSecondary} type="submit">لغو معرفی</button></form>
        </td></tr>)}</tbody></table></div>}
      <nav className={styles.pagination} aria-label="صفحه‌بندی افراد مشمول">{page>1&&<Link href={base+"/personnel?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{roster.hasMore&&page<10000&&<Link href={base+"/personnel?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
-     <p className={styles.note}>کد ملی و موبایل به‌صورت پوشیده نمایش داده می‌شوند. لغو معرفی فقط بر انتخاب‌های آینده اثر دارد و قرارداد پذیرفته‌شده را تغییر نمی‌دهد.</p>
+     <p className={styles.note}>کد ملی و موبایل به‌صورت پوشیده نمایش داده می‌شوند. وضعیت ارتباط حساب فقط پس از تطبیق هویت و رضایت خود فرد قابل مشاهده است. نبود تأیید به معنی نبود حساب نیست. لغو معرفی فقط بر انتخاب‌های آینده اثر دارد و قرارداد پذیرفته‌شده را تغییر نمی‌دهد.</p>
    </Surface>
  </>:
  section==="bank-plans"?<>

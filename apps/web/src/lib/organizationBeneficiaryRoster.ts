@@ -1,8 +1,11 @@
 
 type Context={enabled:boolean;authorization:string|null;base:string;allowLocalHttp:boolean;allowPrivateApi?:boolean};
-export type RosterItem={id:string;maskedNationalId:string;firstName?:string|null;lastName?:string|null;maskedMobile?:string|null;addedAtUtc:string};
+export type AccountLinkStatus="NeedsCompletion"|"Unavailable"|"Linked"|"Pending";
+export type RosterItem={accountLinkStatus?:AccountLinkStatus;id:string;maskedNationalId:string;firstName?:string|null;lastName?:string|null;maskedMobile?:string|null;addedAtUtc:string};
 export type RosterPage={organizationId:string;page:number;pageSize:25;hasMore:boolean;canAdd:boolean;items:RosterItem[]};
 const isStaffNominationId=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v)&&v!=="00000000-0000-0000-0000-000000000000";
+const validLinkStatus=(v:unknown):v is AccountLinkStatus=>typeof v==="string"&&["NeedsCompletion","Unavailable","Linked","Pending"].includes(v);
+export const accountLinkStatusLabel=(status:AccountLinkStatus|undefined)=>status==="Linked"?"ارتباط تأییدشده":status==="Pending"?"در انتظار تأیید فرد":status==="NeedsCompletion"?"اطلاعات نیازمند تکمیل":"در دسترس نیست";
 const object=(v:unknown):v is Record<string,unknown>=>typeof v==="object"&&v!==null&&!Array.isArray(v);
 export const beneficiaryWebEnabled=()=>process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED==="true";
 function baseContext(context:Context,id:string):URL|null{
@@ -30,7 +33,7 @@ export async function readBeneficiaryRoster(context:Context,id:string,page:numbe
   if(!r.ok)return null;const v:unknown=await r.json();
   if(!object(v)||v.organizationId!==id.toLowerCase()||v.page!==page||v.pageSize!==25||typeof v.hasMore!=="boolean"||typeof v.canAdd!=="boolean"||!Array.isArray(v.items)||v.items.length>25||(v.hasMore&&v.items.length!==25))return null;
   const items:RosterItem[]=[];const ids=new Set<string>();
-  for(const x of v.items){if(!object(x)||!isStaffNominationId(x.id)||ids.has(x.id)||typeof x.maskedNationalId!=="string"||!/^••••••[0-9]{4}$/.test(x.maskedNationalId)||typeof x.addedAtUtc!=="string"||!Number.isFinite(Date.parse(x.addedAtUtc)))return null;ids.add(x.id);const firstName=normalizeBeneficiaryName(x.firstName),lastName=normalizeBeneficiaryName(x.lastName);if((x.firstName!=null&&!firstName)||(x.lastName!=null&&!lastName)||Boolean(firstName)!==Boolean(lastName))return null;if(x.maskedMobile!=null&&(typeof x.maskedMobile!=="string"||!/^•••••••[0-9]{4}$/.test(x.maskedMobile)))return null;items.push({id:x.id,maskedNationalId:x.maskedNationalId,maskedMobile:typeof x.maskedMobile==="string"?x.maskedMobile:null,addedAtUtc:x.addedAtUtc,...(firstName&&lastName?{firstName,lastName}:{})});}
+  for(const x of v.items){if(!object(x)||!isStaffNominationId(x.id)||ids.has(x.id)||typeof x.maskedNationalId!=="string"||!/^••••••[0-9]{4}$/.test(x.maskedNationalId)||typeof x.addedAtUtc!=="string"||!Number.isFinite(Date.parse(x.addedAtUtc)))return null;ids.add(x.id);const firstName=normalizeBeneficiaryName(x.firstName),lastName=normalizeBeneficiaryName(x.lastName);if((x.firstName!=null&&!firstName)||(x.lastName!=null&&!lastName)||Boolean(firstName)!==Boolean(lastName))return null;if(x.maskedMobile!=null&&(typeof x.maskedMobile!=="string"||!/^•••••••[0-9]{4}$/.test(x.maskedMobile)))return null;if(x.accountLinkStatus!==undefined&&(!validLinkStatus(x.accountLinkStatus)||x.accountLinkStatus==="Linked"&&!x.maskedMobile))return null;items.push({id:x.id,...(validLinkStatus(x.accountLinkStatus)?{accountLinkStatus:x.accountLinkStatus}:{}),maskedNationalId:x.maskedNationalId,maskedMobile:typeof x.maskedMobile==="string"?x.maskedMobile:null,addedAtUtc:x.addedAtUtc,...(firstName&&lastName?{firstName,lastName}:{})});}
   return {organizationId:id,page,pageSize:25,hasMore:v.hasMore,canAdd:v.canAdd,items};
  }catch{return null;}
 }
@@ -96,10 +99,10 @@ export async function readBeneficiaryExport(context:Context,id:string,fetcher:ty
   const v:unknown=await r.json();if(!object(v)||v.organizationId!==id.toLowerCase()||!Array.isArray(v.items)||v.items.length>10000)return null;
   const items:RosterExportItem[]=[];
   for(const x of v.items){
-   if(!object(x)||Object.keys(x).some(k=>!["maskedNationalId","firstName","lastName","maskedMobile","addedAtUtc"].includes(k))||typeof x.maskedNationalId!=="string"||!/^••••••[0-9]{4}$/.test(x.maskedNationalId)||typeof x.addedAtUtc!=="string"||!Number.isFinite(Date.parse(x.addedAtUtc)))return null;
+   if(!object(x)||Object.keys(x).some(k=>!["maskedNationalId","firstName","lastName","maskedMobile","addedAtUtc","accountLinkStatus"].includes(k))||typeof x.maskedNationalId!=="string"||!/^••••••[0-9]{4}$/.test(x.maskedNationalId)||typeof x.addedAtUtc!=="string"||!Number.isFinite(Date.parse(x.addedAtUtc)))return null;
    const firstName=normalizeBeneficiaryName(x.firstName),lastName=normalizeBeneficiaryName(x.lastName);
    if((x.firstName!=null&&!firstName)||(x.lastName!=null&&!lastName)||Boolean(firstName)!==Boolean(lastName)||x.maskedMobile!=null&&(typeof x.maskedMobile!=="string"||!/^•••••••[0-9]{4}$/.test(x.maskedMobile)))return null;
-   items.push({maskedNationalId:x.maskedNationalId,firstName,lastName,maskedMobile:typeof x.maskedMobile==="string"?x.maskedMobile:null,addedAtUtc:x.addedAtUtc});
+   if(x.accountLinkStatus!==undefined&&(!validLinkStatus(x.accountLinkStatus)||x.accountLinkStatus==="Linked"&&!x.maskedMobile))return null;items.push({...(validLinkStatus(x.accountLinkStatus)?{accountLinkStatus:x.accountLinkStatus}:{}),maskedNationalId:x.maskedNationalId,firstName,lastName,maskedMobile:typeof x.maskedMobile==="string"?x.maskedMobile:null,addedAtUtc:x.addedAtUtc});
   }
   return {items};
  }catch{return null;}

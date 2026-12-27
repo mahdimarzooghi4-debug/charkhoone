@@ -78,6 +78,17 @@ psql_admin -1 -f - -v "app_role=$role" < deploy/brokerage-initial-activation-gra
 grep -qx 't' "$output_dir/brokerage-activation-grants.tsv"
 psql_admin -1 -f - -v "app_role=$role" < deploy/organization-panel-read-grants.sql > "$output_dir/organization-plan-read-grants.tsv"
 grep -qx 't' "$output_dir/organization-plan-read-grants.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-beneficiary-roster-grants.sql > "$output_dir/beneficiary-consent-grants.tsv"
+psql_admin > "$output_dir/beneficiary-consent-privileges.tsv" <<SQL
+SELECT has_table_privilege('$role','public.organization_beneficiary_account_consents','SELECT'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','INSERT'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','RevokedAtUtc','UPDATE'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','UPDATE'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','UserId','UPDATE'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','RosterId','UPDATE'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','DELETE');
+SQL
+grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/beneficiary-consent-privileges.tsv"
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 

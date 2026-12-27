@@ -23,6 +23,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         r.MapPost("/{memberId:guid}/complete",CompleteAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/{memberId:guid}/revoke",RevokeAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         OrganizationBeneficiaryGrantEndpoints.Map(api);
+        OrganizationBeneficiaryAccountConsentEndpoints.Map(api);
     }
 
     public sealed class RosterRow
@@ -33,6 +34,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         public string? LastName {get;set;}
         public string? MobileLastFour {get;set;}
         public DateTimeOffset AddedAtUtc {get;set;}
+        public bool AccountLinked {get;set;}
     }
 
     private static string? DisplayName(string? value) => value is { Length: >0 and <=80 } && System.Text.RegularExpressions.Regex.IsMatch(value.Trim(),@"^\p{L}[\p{L}\p{M} .‌\u200d\x27’\-]*$") ? value.Trim().Normalize() : null;
@@ -77,7 +79,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
             ActorId=$"user:{actor:D}",Action=action,Reason=$"organization:{partner:D}",OccurredAtUtc=now});
 
     private static async Task<IResult> ReadAsync(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,
-        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
@@ -95,20 +97,27 @@ internal static class OrganizationBeneficiaryRosterEndpoints
                 await OrganizationBeneficiaryEligibility.KeyMatchesAsync(db,key,false,ct)||
                 !await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster_key) AS "Value" """).SingleAsync(ct));
         } finally {if(key is not null)CryptographicOperations.ZeroMemory(key);}
+        var consentEnabled=OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config);var now=clock.GetUtcNow();
         var rows=await db.Database.SqlQuery<RosterRow>($"""
-            SELECT "Id","LastFour","FirstName","LastName","MobileLastFour","AddedAtUtc" FROM public.organization_beneficiary_roster
-            WHERE "OrganizationId"={partnerId} AND "RevokedAtUtc" IS NULL
-            ORDER BY "AddedAtUtc" DESC,"Id" OFFSET {(number-1)*pageSize} LIMIT {pageSize+1}
+            SELECT r."Id",r."LastFour",r."FirstName",r."LastName",r."MobileLastFour",r."AddedAtUtc",
+                ({consentEnabled} AND EXISTS(SELECT 1 FROM public.organization_beneficiary_account_consents c
+                    JOIN public.customer_profile_national_id p ON p.user_id=c."UserId" AND p.updated_at=c."ProfileUpdatedAtUtc"
+                    WHERE c."RosterId"=r."Id" AND c."RevokedAtUtc" IS NULL AND c."VerifiedUntilUtc">{now})) AS "AccountLinked"
+            FROM public.organization_beneficiary_roster r
+            WHERE r."OrganizationId"={partnerId} AND r."RevokedAtUtc" IS NULL
+            ORDER BY r."AddedAtUtc" DESC,r."Id" OFFSET {(number-1)*pageSize} LIMIT {pageSize+1}
             """).ToListAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,page=number,pageSize,hasMore=rows.Count>pageSize,canAdd,
-            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc})});
+            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc,accountLinkStatus=LinkStatus(x,consentEnabled)})});
     }
+
+    private static string LinkStatus(RosterRow row,bool enabled)=>row.MobileLastFour is null?"NeedsCompletion":!enabled?"Unavailable":row.AccountLinked?"Linked":"Pending";
 
     // Export one complete, locked snapshot; never silently truncate or expose
     // raw national/mobile or roster digest, and never accept a caller-supplied list.
     private static async Task<IResult> ExportAsync(Guid partnerId,ClaimsPrincipal principal,HttpContext http,
-        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
@@ -118,16 +127,21 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         if(!await LockOrganizationAsync(db,partnerId,ct)||
             await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct)==Guid.Empty)return Results.NotFound();
         const int maxRows=10000;
+        var consentEnabled=OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config);var now=clock.GetUtcNow();
         var rows=await db.Database.SqlQuery<RosterRow>($"""
-            SELECT "Id","LastFour","FirstName","LastName","MobileLastFour","AddedAtUtc" FROM public.organization_beneficiary_roster
-            WHERE "OrganizationId"={partnerId} AND "RevokedAtUtc" IS NULL
-            ORDER BY "AddedAtUtc" DESC,"Id" LIMIT {maxRows+1}
+            SELECT r."Id",r."LastFour",r."FirstName",r."LastName",r."MobileLastFour",r."AddedAtUtc",
+                ({consentEnabled} AND EXISTS(SELECT 1 FROM public.organization_beneficiary_account_consents c
+                    JOIN public.customer_profile_national_id p ON p.user_id=c."UserId" AND p.updated_at=c."ProfileUpdatedAtUtc"
+                    WHERE c."RosterId"=r."Id" AND c."RevokedAtUtc" IS NULL AND c."VerifiedUntilUtc">{now})) AS "AccountLinked"
+            FROM public.organization_beneficiary_roster r
+            WHERE r."OrganizationId"={partnerId} AND r."RevokedAtUtc" IS NULL
+            ORDER BY r."AddedAtUtc" DESC,r."Id" LIMIT {maxRows+1}
             """).ToListAsync(ct);
         if(rows.Count>maxRows)return Results.Conflict();
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,items=rows.Select(x=>new{
             maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,
-            maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc})});
+            maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc,accountLinkStatus=LinkStatus(x,consentEnabled)})});
     }
 
     private static Task<IResult> AddAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
