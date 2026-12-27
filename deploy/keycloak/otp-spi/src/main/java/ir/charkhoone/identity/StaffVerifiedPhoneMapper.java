@@ -52,6 +52,8 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
                 case "organization-staff" -> "organization-manager";
                 case "brokerage-staff-manager" -> "brokerage-manager";
                 case "brokerage-staff" -> "true".equals(System.getenv("CHARKHOONE_OTP_BROKERAGE_EMPLOYEE_PHONE_CLAIMS_ENABLED")) ? "brokerage-staff" : null;
+                case "bank-staff-employee" -> "true".equals(System.getenv("CHARKHOONE_OTP_BANK_EMPLOYEE_PHONE_CLAIMS_ENABLED")) ? "bank-staff" : null;
+                case "organization-staff-employee" -> "true".equals(System.getenv("CHARKHOONE_OTP_ORGANIZATION_EMPLOYEE_PHONE_CLAIMS_ENABLED")) ? "organization-staff" : null;
                 default -> null;
             };
             if (category == null) return;
@@ -60,8 +62,12 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
         // evidence, even if a different application role exists at the issuer.
         var expectedCategory = BankUsernamePasswordForm.categoryForClient(client.getClientId());
         if (expectedCategory != null && !expectedCategory.equals(category) &&
-                !("brokerage-manager".equals(expectedCategory) && "brokerage-staff".equals(category))) return;
+                !("brokerage-manager".equals(expectedCategory) && "brokerage-staff".equals(category)) &&
+                !("bank-manager".equals(expectedCategory) && "bank-staff".equals(category)) &&
+                !("organization-manager".equals(expectedCategory) && "organization-staff".equals(category))) return;
         if ("brokerage-staff".equals(category) && !"charkhoone-brokerage-web".equals(client.getClientId())) return;
+        if ("bank-staff".equals(category) && !"charkhoone-bank-web".equals(client.getClientId())) return;
+        if ("organization-staff".equals(category) && !"charkhoone-organization-web".equals(client.getClientId())) return;
         try {
             var bridge = OtpBridgeClient.configured(realm.getName());
             var mobile = bridge == null ? null : category == null

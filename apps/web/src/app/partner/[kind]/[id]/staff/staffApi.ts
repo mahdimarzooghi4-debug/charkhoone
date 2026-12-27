@@ -9,9 +9,11 @@ export async function delegatedStaffRequest(kind: PartnerStaffKind, partnerId: s
   const bankIngress = kind === "bank" && process.env.CHARKHOONE_BANK_WEB_INGRESS_ENABLED === "true";
   const orgIngress=kind==="organization"&&process.env.CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED==="true";
   const lifecycle=operation.type==="preparations"||operation.type==="activate"||operation.type==="bind";
+  const issuerRole=operation.type==="issuerRoles"||operation.type==="issueRole";
   return requestPartnerStaffNominations({
     enabled:process.env.CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED === "true" && (bankIngress||orgIngress||process.env.NODE_ENV === "development")&&
-      (!lifecycle||process.env.CHARKHOONE_DELEGATED_STAFF_LIFECYCLE_WEB_ENABLED==="true"),
+      (!lifecycle||process.env.CHARKHOONE_DELEGATED_STAFF_LIFECYCLE_WEB_ENABLED==="true")&&
+      (!issuerRole||process.env.CHARKHOONE_DELEGATED_STAFF_ROLE_WEB_ENABLED==="true"),
     authorization:kind==="organization"?brokerageAuthorization(orgIngress,process.env.NODE_ENV==="development",incoming.get("authorization"),incoming.get("x-forwarded-access-token")):bankIngressAuthorization(kind,bankIngress,incoming.get("authorization"),incoming.get("x-forwarded-access-token")),
     allowPrivateBankApi:bankIngress,
     allowPrivateOrganizationApi:orgIngress,

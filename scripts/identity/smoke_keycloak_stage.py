@@ -516,7 +516,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
             role_root = f'{admin}/clients/{client_id}/roles'
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
-            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff', 'bank-staff-employee', 'organization-staff-employee'} <= roles.keys()
 
             def make_user(name, role_names):
                 password = secrets.token_urlsafe(25)
@@ -602,6 +602,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 # Real independently scoped partner password presentation, without
                 # assigning any role via the form or changing the default flow.
                 partner_clients = []
+                employee_clients = []
                 for partner_kind, label, role in [('bank','بانک','bank-staff'),
                         ('organization','سازمان','organization-staff'),
                         ('brokerage','کارگزاری','brokerage-staff-manager')]:
@@ -623,8 +624,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
                     cfg['authenticationFlowBindingOverrides'] = {'browser': partner_flow_id}
                     assert call(f"{admin}/clients/{cfg['id']}", method='PUT', token=token, body=cfg).status == 204
+                    employee_role = {'bank':'bank-staff-employee','organization':'organization-staff-employee','brokerage':'brokerage-staff'}[partner_kind]
                     assert call(f"{admin}/clients/{cfg['id']}/scope-mappings/clients/{client_id}",
-                        token=token, body=[roles[role]]).status == 204
+                        token=token, body=[roles[role], roles[employee_role]]).status == 204
                     pname = 'fixture-' + partner_kind + '-manager'
                     psid, ppwd, _ = make_user(pname, [role])
                     verifier = secrets.token_urlsafe(55)
@@ -638,6 +640,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert login(pname, ppwd, pcid, pcb, pcs) == (psid, {role})
                     assert login('ordinary', plain_password, pcid, pcb, pcs) == (plain_id, set())
                     partner_clients.append((pcid,pcb,label))
+                    ename = 'fixture-' + partner_kind + '-employee'
+                    esid, epwd, emap = make_user(ename,[employee_role])
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,{employee_role})
+                    employee_clients.append((pcid,pcb,pcs,ename,esid,epwd,emap,employee_role))
+                # Real issuer exact client isolation and removal (disposable users only).
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients:
+                    for other_cid,other_cb,other_secret,*_ in employee_clients:
+                        if other_cid != pcid:
+                            assert login(ename,epwd,other_cid,other_cb,other_secret) == (esid,set())
+                    assert call(emap,token=token,method='DELETE',body=[roles[employee_role]]).status == 204
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,set())
+                print('PASS: real issuer exact bank/organization/brokerage employee roles; cross-client role scope and revoked role denied')
+                # Restore isolated exact bank/organization roles for registry-backed mapper evidence below.
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients[:2]:
+                    assert call(emap,token=token,body=[roles[employee_role]]).status == 204
                 print('PASS: three exact partner password forms, scoped role isolation and ordinary account not granted partner role')
             if otp_session_rehearsal:
                 # The actual candidate form is the REQUIRED phone-only execution
@@ -732,6 +749,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_OTP_PARTNER_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_BANK_EMPLOYEE_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_ORGANIZATION_EMPLOYEE_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
@@ -779,6 +798,8 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
                     OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
+                    OTP_FIXTURE_EMPLOYEE_SUBJECTS=','.join(x[4] for x in employee_clients[:2]),
+                    OTP_FIXTURE_EMPLOYEE_REVOKE=str(work / 'fixture-employee-revoke'),
                     OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
                     OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'),
                     OTP_FIXTURE_PERMISSION_TOKEN=str(work / 'fixture-permission-token'),
@@ -1289,6 +1310,34 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert call(partner_mapping, method='DELETE', body=[roles['organization-staff']], token=fresh_admin_token).status == 204
                 assert call(partner_mapping, body=[roles['bank-staff']], token=fresh_admin_token).status == 204
                 print('PASS: existing partner role, exact verified phone category and cross-category denial')
+                # Real Keycloak signed phone proof from disposable activated employee nominations.
+                for i,(pcid,pcb,pcs,ename,esid,epwd,emap,employee_role) in enumerate(employee_clients[:2]):
+                    category=('bank-staff','organization-staff')[i]
+                    mobile='0912000000'+str(6+i)
+                    session={}
+                    assert login(ename,epwd,pcid,pcb,pcs,token_capture=session)==(esid,{employee_role})
+                    claims=jwt_payload(session['access_token'])
+                    assert claims['sub']==esid and claims['phone_number']==mobile and claims['phone_number_verified'] is True
+                    assert 'phone_number_verified' not in jwt_payload(session['id_token'])
+                    req=dict(realm=REALM,clientId=pcid,subject=esid,category=category)
+                    assert decode(call(partner_claim_url,body=req,token=lookup_token))==dict(subject=esid,mobile=mobile)
+                    try:
+                        call(partner_claim_url,body=dict(req,clientId=employee_clients[1-i][0]),token=lookup_token)
+                        raise AssertionError('Employee phone evidence crossed portal client')
+                    except HTTPError as err:
+                        assert err.code==403
+                revoke=work/'fixture-employee-revoke'
+                revoke.write_text('revoke')
+                deadline=time.monotonic()+15
+                while not Path(str(revoke)+'.done').exists() and time.monotonic()<deadline:
+                    assert bridge_proc.poll() is None
+                    time.sleep(.2)
+                assert Path(str(revoke)+'.done').exists()
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients[:2]:
+                    session={}
+                    assert login(ename,epwd,pcid,pcb,pcs,token_capture=session)==(esid,{employee_role})
+                    assert 'phone_number_verified' not in jwt_payload(session['access_token'])
+                print('PASS: real signed employee mobile proof, wrong client denial and cancellation strips evidence from new tokens')
                 previous_session = {}
                 assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
                              token_capture=previous_session) == (partner_subject, {'bank-staff'})

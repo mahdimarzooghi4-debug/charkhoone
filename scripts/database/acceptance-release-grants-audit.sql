@@ -30,7 +30,9 @@ required_table(table_name, privilege_name) AS (
       ('brokerage_employee_agreement_grants','SELECT'),
       ('brokerage_employee_agreement_grants','INSERT'),
       ('brokerage_employee_role_issuances','SELECT'),
-      ('brokerage_employee_role_issuances','INSERT')
+      ('brokerage_employee_role_issuances','INSERT'),
+      ('scoped_partner_employee_role_issuances','SELECT'),
+      ('scoped_partner_employee_role_issuances','INSERT')
     UNION ALL SELECT table_name,'SELECT' FROM case_consent
     UNION ALL SELECT table_name,'INSERT' FROM case_consent
 ),
@@ -59,7 +61,9 @@ required_column(table_name, column_name, privilege_name) AS (
       ('brokerage_employee_agreement_grants','RevokedBy','UPDATE'),
       ('brokerage_employee_agreement_grants','RevokedAtUtc','UPDATE'),
       ('brokerage_employee_role_issuances','State','UPDATE'),
-      ('brokerage_employee_role_issuances','UpdatedAtUtc','UPDATE')
+      ('brokerage_employee_role_issuances','UpdatedAtUtc','UPDATE'),
+      ('scoped_partner_employee_role_issuances','State','UPDATE'),
+      ('scoped_partner_employee_role_issuances','UpdatedAtUtc','UPDATE')
     UNION ALL SELECT table_name,'WithdrawnAtUtc','UPDATE' FROM case_consent
 ),
 protected(table_name) AS (
@@ -73,7 +77,8 @@ protected(table_name) AS (
       ('bank_loan_plan_brokerage_bindings'),
       ('credit_application_brokerage_bindings'),
       ('brokerage_employee_agreement_grants'),
-      ('brokerage_employee_role_issuances')
+      ('brokerage_employee_role_issuances'),
+      ('scoped_partner_employee_role_issuances')
     UNION ALL SELECT table_name FROM case_consent
 ),
 disabled_payment(table_name) AS (

@@ -28,6 +28,7 @@ public enum KeycloakAccountState { Enabled, Disabled, Missing, Unavailable }
 public enum KeycloakAccountProtectionEvidence { ProtectedRoleObserved, Unclassified, Missing, Unavailable }
 public enum KeycloakBrokerageManagerRoleState { Assigned, NotAssigned, Unavailable }
 public enum KeycloakBrokerageEmployeeRoleState { EligibleUnassigned, Assigned, Blocked, Unavailable }
+public enum KeycloakEmployeeRoleKind { Brokerage, Bank, Organization }
 
 public enum KeycloakUserMutationResult
 {
@@ -359,19 +360,20 @@ public sealed class KeycloakAdminUsersClient(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return result; }
     }
 
-    private sealed record EmployeeRoleBinding(Guid ClientId,Guid RoleId,HashSet<string> AllowedBaselineRoles);
-    private EmployeeRoleBinding? EmployeeRoleSettings()
+    private sealed record EmployeeRoleBinding(Guid ClientId,Guid RoleId,string RoleName,HashSet<string> AllowedBaselineRoles);
+    private EmployeeRoleBinding? EmployeeRoleSettings(KeycloakEmployeeRoleKind kind)
     {
-        if(!configuration.GetValue<bool>("KeycloakAdmin:BrokerageEmployeeRoleIssuanceEnabled")||
-            !Guid.TryParseExact(configuration["IdentityOtp:BrokerageEmployeeRoleClientUuid"],"D",out var client)||client==Guid.Empty||
-            !Guid.TryParseExact(configuration["IdentityOtp:BrokerageEmployeeRoleUuid"],"D",out var role)||role==Guid.Empty)return null;
+        var name=kind switch {KeycloakEmployeeRoleKind.Brokerage=>"brokerage-staff",KeycloakEmployeeRoleKind.Bank=>"bank-staff-employee",KeycloakEmployeeRoleKind.Organization=>"organization-staff-employee",_=>null};
+        if(name is null||!configuration.GetValue<bool>("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled")||
+            !Guid.TryParseExact(configuration["IdentityOtp:"+kind+"EmployeeRoleClientUuid"],"D",out var client)||client==Guid.Empty||
+            !Guid.TryParseExact(configuration["IdentityOtp:"+kind+"EmployeeRoleUuid"],"D",out var role)||role==Guid.Empty)return null;
         var allowed=(configuration["IdentityOtp:StaffInitialPasswordAllowedRoleIds"]??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         return allowed.Count==0||allowed.Contains(role.ToString("D"))||allowed.Any(x=>!Guid.TryParseExact(x,"D",out var id)||id==Guid.Empty||id.ToString("D")!=x)
-            ?null:new(client,role,allowed);
+            ?null:new(client,role,name,allowed);
     }
     private static bool ExactEmployeeRole(JsonElement role,EmployeeRoleBinding binding)=>
         role.ValueKind==JsonValueKind.Object&&role.TryGetProperty("id",out var id)&&id.ValueKind==JsonValueKind.String&&id.GetString()==binding.RoleId.ToString("D")&&
-        role.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString()=="brokerage-staff"&&
+        role.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString()==binding.RoleName&&
         role.TryGetProperty("clientRole",out var clientRole)&&clientRole.ValueKind==JsonValueKind.True&&
         role.TryGetProperty("containerId",out var container)&&container.ValueKind==JsonValueKind.String&&container.GetString()==binding.ClientId.ToString("D")&&
         role.TryGetProperty("composite",out var composite)&&composite.ValueKind==JsonValueKind.False;
@@ -386,7 +388,7 @@ public sealed class KeycloakAdminUsersClient(
         // An accidentally allowlisted application or administrative role is never
         // a harmless onboarding baseline. The dedicated employee role is handled separately.
         return name.GetString() is {Length:>0} n && n is not ("platform-admin" or "realm-admin" or "manage-users" or "manage-realm" or "manage-clients" or
-            "brokerage-staff-manager" or "brokerage-staff" or "bank-staff" or "organization-staff" or "customer");
+            "brokerage-staff-manager" or "brokerage-staff" or "bank-staff" or "organization-staff" or "bank-staff-employee" or "organization-staff-employee" or "customer");
     }
 
     private async Task<KeycloakBrokerageEmployeeRoleState> InspectEmployeeRoleAsync(HttpClient client,AdminClientSettings settings,string token,
@@ -419,7 +421,7 @@ public sealed class KeycloakAdminUsersClient(
         if(app.RootElement.ValueKind!=JsonValueKind.Object||!app.RootElement.TryGetProperty("id",out var appId)||appId.ValueKind!=JsonValueKind.String||
             appId.GetString()!=binding.ClientId.ToString("D")||!app.RootElement.TryGetProperty("clientId",out var appName)||appName.ValueKind!=JsonValueKind.String||
             appName.GetString()!="charkhoone-api")return KeycloakBrokerageEmployeeRoleState.Blocked;
-        using var role=await Read("clients/"+binding.ClientId.ToString("D")+"/roles/brokerage-staff");
+        using var role=await Read("clients/"+binding.ClientId.ToString("D")+"/roles/"+binding.RoleName);
         if(role is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
         if(!ExactEmployeeRole(role.RootElement,binding))return KeycloakBrokerageEmployeeRoleState.Blocked;
         var checkedRoles=new HashSet<string>(StringComparer.Ordinal);
@@ -463,15 +465,20 @@ public sealed class KeycloakAdminUsersClient(
     // Only the scope-pinned employee issuance workflow uses this default-off adapter.
     // It does not broaden the existing admin service account's permissions.
     public Task<KeycloakBrokerageEmployeeRoleState> ReadBrokerageEmployeeRoleAsync(string subject,string expectedUsernameHash,CancellationToken ct)=>
-        ResolveBrokerageEmployeeRoleAsync(subject,expectedUsernameHash,null,ct);
+        ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind.Brokerage,subject,expectedUsernameHash,null,ct);
     public Task<KeycloakBrokerageEmployeeRoleState> AssignBrokerageEmployeeRoleAsync(string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>> stillAuthorized,CancellationToken ct)=>
-        ResolveBrokerageEmployeeRoleAsync(subject,expectedUsernameHash,stillAuthorized,ct);
+        ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind.Brokerage,subject,expectedUsernameHash,stillAuthorized,ct);
 
-    private async Task<KeycloakBrokerageEmployeeRoleState> ResolveBrokerageEmployeeRoleAsync(string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>>? assign,CancellationToken ct)
+    public Task<KeycloakBrokerageEmployeeRoleState> ReadScopedPartnerEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(kind,subject,expectedUsernameHash,null,ct);
+    public Task<KeycloakBrokerageEmployeeRoleState> AssignScopedPartnerEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>> stillAuthorized,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(kind,subject,expectedUsernameHash,stillAuthorized,ct);
+
+    private async Task<KeycloakBrokerageEmployeeRoleState> ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>>? assign,CancellationToken ct)
     {
         if(!Guid.TryParseExact(subject,"D",out var id)||id==Guid.Empty||id.ToString("D")!=subject||
             expectedUsernameHash.Length!=64||expectedUsernameHash.Any(c=>!char.IsAsciiHexDigit(c)))return KeycloakBrokerageEmployeeRoleState.Blocked;
-        var binding=EmployeeRoleSettings();var settings=ReadSettings();
+        var binding=EmployeeRoleSettings(kind);var settings=ReadSettings();
         if(binding is null||settings is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
         try{
             var client=httpClientFactory.CreateClient(EmployeeRoleHttpClientName);
@@ -482,7 +489,7 @@ public sealed class KeycloakAdminUsersClient(
             if(!await assign(ct))return KeycloakBrokerageEmployeeRoleState.Blocked;
             var target=$"users/{subject}/role-mappings/clients/{binding.ClientId:D}";
             using var request=new HttpRequestMessage(HttpMethod.Post,BuildAdminUri(settings,target)){
-                Content=new StringContent(JsonSerializer.Serialize(new[]{new{id=binding.RoleId.ToString("D"),name="brokerage-staff",clientRole=true,composite=false,containerId=binding.ClientId.ToString("D")}},JsonOptions),Encoding.UTF8,"application/json")
+                Content=new StringContent(JsonSerializer.Serialize(new[]{new{id=binding.RoleId.ToString("D"),name=binding.RoleName,clientRole=true,composite=false,containerId=binding.ClientId.ToString("D")}},JsonOptions),Encoding.UTF8,"application/json")
             };
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);ApplyPublicHostHeaders(request,settings);
             using var result=await client.SendAsync(request,ct);

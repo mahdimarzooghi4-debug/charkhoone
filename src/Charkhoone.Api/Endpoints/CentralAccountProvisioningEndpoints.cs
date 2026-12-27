@@ -27,6 +27,8 @@ public static partial class CentralAccountProvisioningEndpoints
             CreateScopedAsync(CentralPartnerKind.Bank,partnerId,id,http,principal,users,registry,provider,config,time,ct));
         delegated.MapPut("/organizations/{partnerId:guid}/staff-provisioning/{id:guid}", (Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct) =>
             CreateScopedAsync(CentralPartnerKind.Organization,partnerId,id,http,principal,users,registry,provider,config,time,ct));
+        ScopedPartnerEmployeeEndpoints.Map(delegated.MapGroup("/banks"),CentralPartnerKind.Bank);
+        ScopedPartnerEmployeeEndpoints.Map(delegated.MapGroup("/organizations"),CentralPartnerKind.Organization);
         MapScopedStaffLifecycle(delegated.MapGroup("/banks/{partnerId:guid}/staff-provisioning"),CentralPartnerKind.Bank);
         MapScopedStaffLifecycle(delegated.MapGroup("/organizations/{partnerId:guid}/staff-provisioning"),CentralPartnerKind.Organization);
         delegated.MapPut("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}", CreateBrokerageStaffAsync);
@@ -239,7 +241,7 @@ public static partial class CentralAccountProvisioningEndpoints
         PartnerStaffReady(kind,config)&&config.GetValue<bool>("CentralAccountProvisioning:DelegatedStaffLifecycleEnabled")&&
         PartnerStaffDelegationEndpoints.Enabled(kind,config)&&config.GetValue<bool>("CentralPartnerDirectory:DelegatedStaffRuntimeEnabled");
 
-    private static async Task<StaffDelegationActor?> ScopedManagerActorAsync(CentralPartnerKind kind,ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)
+    internal static async Task<StaffDelegationActor?> ScopedManagerActorAsync(CentralPartnerKind kind,ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)
     {
         var role=kind==CentralPartnerKind.Bank?"bank-staff":"organization-staff";
         if(!principal.HasClaim("charkhoone_roles",role)||
