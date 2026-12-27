@@ -25,6 +25,9 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  const result=await delegatedStaffRequest(kind,id,{type:"workspace",page});
  if(!result||result.type!=="workspace")notFound();
  const {workspace}=result;
+ const lifecyclePage=staffNominationPage(query.lifecyclePage);
+ const lifecycle=workspace.canPrepareAccounts?await delegatedStaffRequest(kind,id,{type:"preparations",page:lifecyclePage}):null;
+ const preparations=lifecycle?.type==="preparations"?lifecycle.preparations:null;
  const identifiable=(rows:typeof workspace.items,row:typeof workspace.items[number])=>row.displayName!==null&&rows.filter(x=>x.displayName===row.displayName).length===1;
  const path="/partner/"+kind+"/"+id+"/staff";
  const back="/partner/"+kind+"/"+id+"/settings";
@@ -53,6 +56,16 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   const result=await delegatedStaffRequest(kind,id,{type:"prepare",nominationId:requestId,username:read("username"),mobile,firstName:read("firstName"),lastName:read("lastName")});
   redirect(path+(result?.type==="prepare"?"?prepared=1":"?error=1"));
  }
+ async function staffLifecycle(data:FormData){
+  "use server";
+  if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
+  const requestId=data.get("requestId"),action=data.get("action");
+  if(!isStaffNominationId(requestId)||(action!=="activate"&&action!=="bind"))redirect(path+"?error=1");
+  const current=await delegatedStaffRequest(kind,id,{type:"workspace",page});
+  if(current?.type!=="workspace"||!current.workspace.canPrepareAccounts)redirect(path+"?error=1");
+  const response=await delegatedStaffRequest(kind,id,{type:action,nominationId:requestId});
+  redirect(response?.type===action?path:path+"?error=1");
+ }
  async function nominateCandidate(data:FormData){
   "use server";
   if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
@@ -65,7 +78,7 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  }
  const content=<div dir="rtl" className={styles.page}>
   <header className={styles.header}><div><p>تنظیمات / کارکنان</p><h1>مدیریت کارکنان {kind==="bank"?"بانک":"سازمان"}</h1><p>مرور و مدیریت کارکنان</p></div><Link href={back} className={styles.back}>بازگشت به تنظیمات ←</Link></header>
-  {query.prepared==="1"&&<p role="status">حساب غیرفعال ایجاد شد؛ صاحب حساب باید موبایل خود را تأیید و رمز را انتخاب کند. مدیر سامانه پس از بررسی، حساب را فعال و متصل می‌کند.</p>}
+  {query.prepared==="1"&&<p role="status">حساب غیرفعال ایجاد شد؛ صاحب حساب باید موبایل خود را تأیید و رمز را انتخاب کند. {preparations?"مدیر همین مجموعه پس از تأیید موبایل و رمز، حساب را فعال و متصل می‌کند.":"مدیر سامانه پس از بررسی، حساب را فعال و متصل می‌کند."}</p>}
   {query.nominated==="1"&&<p role="status">معرفی کارمند ثبت شد. دسترسی عملیاتی جداگانه است.</p>}
   {query.error==="1"&&<p className={styles.error} role="alert">نتیجه تغییر مشخص نیست. وضعیت کارمند را بررسی کنید.</p>}
   <section className={styles.card}>
@@ -74,7 +87,7 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
     <p className={styles.notice}>معرفی کارمند، حساب جدید یا دسترسی مالی ایجاد نمی‌کند.</p>
   </section>
   {workspace.canPrepareAccounts&&<section className={styles.card}>
-    <h2>تعریف حساب کارمند جدید</h2><p>حساب فقط برای همین مجموعه و ابتدا غیرفعال ساخته می‌شود. صاحب حساب رمز و موبایل خود را تأیید می‌کند؛ مدیر سامانه فعال‌سازی و اتصال حساب را بررسی می‌کند. پس از آن حساب آماده معرفی خواهد بود.</p>
+    <h2>تعریف حساب کارمند جدید</h2><p>حساب فقط برای همین مجموعه و ابتدا غیرفعال ساخته می‌شود. صاحب حساب رمز و موبایل خود را تأیید می‌کند؛ {preparations?"مدیر همین مجموعه فعال‌سازی و اتصال حساب را انجام می‌دهد.":"مدیر سامانه فعال‌سازی و اتصال حساب را بررسی می‌کند."} پس از آن حساب آماده معرفی خواهد بود.</p>
     <form action={prepare} className={styles.provisioningForm}><input type="hidden" name="requestId" value={randomUUID()}/>
       <label>نام <input name="firstName" required maxLength={100}/></label>
       <label>نام خانوادگی <input name="lastName" required maxLength={100}/></label>
@@ -82,6 +95,16 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
       <label>موبایل صاحب حساب <input name="mobile" required maxLength={11} inputMode="numeric" dir="ltr" autoComplete="off"/></label>
       <label><input type="checkbox" name="confirm" value="yes" required/>تأیید درخواست ساخت حساب</label><button type="submit">ایجاد حساب غیرفعال</button>
     </form>
+  </section>}
+  {preparations&&<section className={styles.card}>
+    <h2>وضعیت درخواست‌های حساب همین مجموعه</h2>
+    <p>فعال‌سازی فقط پس از اثبات رمز و موبایل کارمند انجام می‌شود. اتصال حساب و معرفی کارمند به‌تنهایی دسترسی مالی ایجاد نمی‌کند.</p>
+    {preparations.items.length===0?<p role="status">هنوز درخواستی ثبت نشده است.</p>:<div className={styles.tableWrap}><table className={styles.table} aria-label="درخواست‌های حساب کارکنان">
+      <thead><tr><th>نام و نام خانوادگی</th><th>پایان موبایل</th><th>وضعیت حساب</th><th>اقدام</th></tr></thead>
+      <tbody>{preparations.items.map(row=><tr key={row.id}><td>{row.staffDisplayName}</td><td>{row.mobileSuffix.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</td><td>{row.accountBound?"حساب متصل؛ امکان معرفی":row.state==="created"&&row.activationState==="activated"?"حساب فعال؛ در انتظار اتصال":row.state==="created"&&row.activationState==="not_started"?"در انتظار تأیید موبایل و رمز":"در انتظار بررسی نتیجه حساب"}</td><td>
+      {row.state==="created"&&!row.accountBound&&(row.activationState==="not_started"||row.activationState==="activated")&&<form action={staffLifecycle} className={styles.cancelForm}><input type="hidden" name="requestId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید همین درخواست</label><button className={styles.primary} type="submit" name="action" value={row.activationState==="activated"?"bind":"activate"}>{row.activationState==="activated"?"اتصال حساب":"فعال‌سازی بعد از تأیید رمز"}</button></form>}
+      </td></tr>)}</tbody></table></div>}
+    <nav className={styles.pagination} aria-label="صفحه‌بندی درخواست‌ها">{preparations.page>1&&<Link href={path+"?page="+page+"&lifecyclePage="+(preparations.page-1)}>صفحه قبل</Link>}<span>صفحه {preparations.page.toLocaleString("fa-IR")}</span>{preparations.hasMore&&preparations.page<10000&&<Link href={path+"?page="+page+"&lifecyclePage="+(preparations.page+1)}>صفحه بعد ←</Link>}</nav>
   </section>}
   <section className={styles.card}>
     <div className={styles.sectionHeading}><h2>کارکنان</h2>{workspace.canList&&<span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span>}</div>

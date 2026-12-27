@@ -27,6 +27,8 @@ public static partial class CentralAccountProvisioningEndpoints
             CreateScopedAsync(CentralPartnerKind.Bank,partnerId,id,http,principal,users,registry,provider,config,time,ct));
         delegated.MapPut("/organizations/{partnerId:guid}/staff-provisioning/{id:guid}", (Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct) =>
             CreateScopedAsync(CentralPartnerKind.Organization,partnerId,id,http,principal,users,registry,provider,config,time,ct));
+        MapScopedStaffLifecycle(delegated.MapGroup("/banks/{partnerId:guid}/staff-provisioning"),CentralPartnerKind.Bank);
+        MapScopedStaffLifecycle(delegated.MapGroup("/organizations/{partnerId:guid}/staff-provisioning"),CentralPartnerKind.Organization);
         delegated.MapPut("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}", CreateBrokerageStaffAsync);
         delegated.MapGet("/brokerages/{partnerId:guid}/staff-provisioning", ListBrokerageStaffAsync);
         delegated.MapPost("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}/activate", ActivateBrokerageStaffAsync);
@@ -221,6 +223,80 @@ public static partial class CentralAccountProvisioningEndpoints
         if(input is null||input.Category!=role||input.PartnerId!=partner)return Results.BadRequest();
         http.Response.Headers["Cache-Control"]="no-store";
         return await PrepareAsync(input,id,actor,registry,provider,config,time,ct,new(actor,subject),mobile);
+    }
+
+    private static void MapScopedStaffLifecycle(RouteGroupBuilder route,CentralPartnerKind kind)
+    {
+        route.MapGet("",(Guid partnerId,int? page,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,IConfiguration config,CancellationToken ct)=>
+            ListScopedStaffAsync(kind,partnerId,page,http,principal,users,registry,config,ct));
+        route.MapPost("/{id:guid}/activate",(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)=>
+            ActivateScopedStaffAsync(kind,partnerId,id,http,principal,users,registry,provider,config,time,ct));
+        route.MapPost("/{id:guid}/bind",(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)=>
+            BindScopedStaffAsync(kind,partnerId,id,http,principal,users,registry,provider,config,time,ct));
+    }
+
+    private static bool ScopedStaffLifecycleEnabled(CentralPartnerKind kind,IConfiguration config)=>
+        PartnerStaffReady(kind,config)&&config.GetValue<bool>("CentralAccountProvisioning:DelegatedStaffLifecycleEnabled")&&
+        PartnerStaffDelegationEndpoints.Enabled(kind,config)&&config.GetValue<bool>("CentralPartnerDirectory:DelegatedStaffRuntimeEnabled");
+
+    private static async Task<StaffDelegationActor?> ScopedManagerActorAsync(CentralPartnerKind kind,ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)
+    {
+        var role=kind==CentralPartnerKind.Bank?"bank-staff":"organization-staff";
+        if(!principal.HasClaim("charkhoone_roles",role)||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"),"true",StringComparison.OrdinalIgnoreCase)||
+            principal.FindAll("phone_number").Count()!=1||principal.FindAll("sub").Count()!=1||principal.FindAll("phone_number_verified").Count()!=1||
+            principal.FindFirstValue("phone_number") is not {} mobile||!mobile.All(char.IsAsciiDigit)||
+            principal.FindFirstValue("sub") is not {} subject||await Actor(principal,users,ct) is not {} actor)return null;
+        return new(actor,subject,mobile);
+    }
+
+    private static async Task<IResult> ListScopedStaffAsync(CentralPartnerKind kind,Guid partnerId,int? page,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,IConfiguration config,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!ScopedStaffLifecycleEnabled(kind,config))return Results.NotFound();
+        if(await ScopedManagerActorAsync(kind,principal,users,ct) is not {} actor)return Results.Forbid();
+        var number=page??1;if(partnerId==Guid.Empty||number<1||number>10000)return Results.BadRequest();
+        const int size=25;var rows=await registry.ListScopedPartnerStaffAsync(kind,partnerId,actor,actor.VerifiedMobile!,number,size,ct);
+        return rows is null?Results.NotFound():Results.Ok(new{partnerId,page=number,hasMore=rows.Count>size,items=rows.Take(size)});
+    }
+
+    private static async Task<IResult> ActivateScopedStaffAsync(CentralPartnerKind kind,Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!ScopedStaffLifecycleEnabled(kind,config))return Results.NotFound();
+        if(await ScopedManagerActorAsync(kind,principal,users,ct) is not {} actor)return Results.Forbid();
+        if(id==Guid.Empty||partnerId==Guid.Empty||http.Request.ContentLength is >0||http.Request.Headers.ContainsKey("Transfer-Encoding"))return Results.BadRequest();
+        var row=await registry.ReadScopedPartnerStaffAsync(kind,partnerId,id,actor,actor.VerifiedMobile!,ct);
+        if(row is null)return Results.NotFound();
+        return await ActivatePreparedAsync(id,row,actor.UserId,actor.Subject,http,registry,provider,config,time,ct,
+            subject=>registry.AdmitScopedPartnerStaffActivationAsync(kind,partnerId,id,subject,actor,actor.VerifiedMobile!,time.GetUtcNow(),ct),
+            async()=>await registry.ReadScopedPartnerStaffAsync(kind,partnerId,id,actor,actor.VerifiedMobile!,ct) is not null,
+            (entry,confirmed)=>new{entry.Id,partnerId,entry.State,entry.ActivationState,mobileVerified=confirmed,passwordConfirmed=confirmed});
+    }
+
+    private static async Task<IResult> BindScopedStaffAsync(CentralPartnerKind kind,Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!ScopedStaffLifecycleEnabled(kind,config))return Results.NotFound();
+        if(await ScopedManagerActorAsync(kind,principal,users,ct) is not {} actor)return Results.Forbid();
+        if(id==Guid.Empty||partnerId==Guid.Empty||http.Request.ContentLength is >0||http.Request.Headers.ContainsKey("Transfer-Encoding"))return Results.BadRequest();
+        var row=await registry.ReadScopedPartnerStaffAsync(kind,partnerId,id,actor,actor.VerifiedMobile!,ct);
+        if(row is null)return Results.NotFound();
+        if(row.State!="created"||row.ActivationState!="activated"||row.Subject is not {} subject||
+            !await registry.IsActivatedSubjectAsync(subject,ct))return Results.Conflict();
+        var mobile=http.RequestServices.GetService<PostgresVerifiedMobileRegistry>();
+        var issuer=http.RequestServices.GetService<OtpIssuerBridgeOptions>();
+        if(mobile is null||issuer is null||!Uri.TryCreate(config["KeycloakAdmin:BaseUrl"],UriKind.Absolute,out var adminBase)||
+            !Uri.TryCreate(issuer.Authority,UriKind.Absolute,out var authority)||
+            (adminBase.Scheme==Uri.UriSchemeHttps&&adminBase.GetLeftPart(UriPartial.Authority)!=authority.GetLeftPart(UriPartial.Authority))||
+            !string.Equals(config["KeycloakAdmin:Realm"]?.Trim(),issuer.Realm,StringComparison.Ordinal)||
+            !string.Equals(config["Authentication:Authority"]?.Trim().TrimEnd('/'),issuer.Authority,StringComparison.Ordinal))return Results.StatusCode(503);
+        if(!await mobile.HasConfirmedStaffPasswordAsync(issuer.Realm,row.ExpectedMobile,subject.ToString("D"),ct)||
+            await provider.ReadAccountStateAsync(subject.ToString("D"),ct)!=KeycloakAccountState.Enabled)return Results.Conflict();
+        return await registry.BindScopedPartnerStaffIdentityAsync(kind,partnerId,id,subject,actor,actor.VerifiedMobile!,time.GetUtcNow(),ct)?Results.NoContent():Results.NotFound();
     }
 
     private static async Task<StaffDelegationActor?> BrokerageActorAsync(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)

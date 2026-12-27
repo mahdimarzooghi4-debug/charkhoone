@@ -102,3 +102,24 @@ test("staff candidates are exact admitted records and preparation never sends a 
  assert.deepEqual(await requestPartnerStaffNominations(context,"bank",P,{type:"nominateCandidate",nominationId:ID,provisioningId:USER},n.fetch),{type:"nominateCandidate",id:ID});
  assert.deepEqual(JSON.parse(n.calls[0].init.body),{provisioningId:USER});
 });
+
+import {parseScopedStaffPreparationPage} from "../src/lib/partnerStaffNominations.ts";
+test("bank and organization manager lifecycle lists only scoped masked preparations and uses same-origin exact requests",async()=>{
+ const item={id:ID,staffDisplayName:"کارمند نمونه",mobileSuffix:"4567",state:"created",activationState:"not_started",accountBound:false};
+ const data={partnerId:P,page:1,hasMore:false,items:[item]};
+ assert.deepEqual(parseScopedStaffPreparationPage(data,P,1),data);
+ assert.equal(parseScopedStaffPreparationPage({...data,partnerId:OTHER},P,1),null);
+ assert.equal(parseScopedStaffPreparationPage({...data,items:[{...item,mobile:"09121234567"}]},P,1),null);
+ for(const [kind,resource] of [["bank","banks"],["organization","organizations"]]){
+   const f=fixture(()=>response(data));
+   assert.deepEqual(await requestPartnerStaffNominations(context,kind,P,{type:"preparations",page:1},f.fetch),{type:"preparations",preparations:data});
+   assert.equal(f.calls[0].target,"https://api.example.test/api/v1/partners/"+resource+"/"+P+"/staff-provisioning?page=1");
+   assert.equal(await requestPartnerStaffNominations({...context,browserOrigin:"https://other.example.test"},kind,P,{type:"activate",nominationId:ID},()=>assert.fail("cross-origin")),null);
+   const grant=fixture(()=>response({id:ID,partnerId:P,state:"created",activationState:"activated",mobileVerified:true,passwordConfirmed:true}));
+   assert.deepEqual(await requestPartnerStaffNominations(context,kind,P,{type:"activate",nominationId:ID},grant.fetch),{type:"activate",id:ID});
+   assert.equal(grant.calls[0].target,"https://api.example.test/api/v1/partners/"+resource+"/"+P+"/staff-provisioning/"+ID+"/activate");
+   assert.equal(grant.calls[0].init.body,undefined);
+   const bind=fixture(()=>new Response(null,{status:204}));
+   assert.deepEqual(await requestPartnerStaffNominations(context,kind,P,{type:"bind",nominationId:ID},bind.fetch),{type:"bind",id:ID});
+ }
+});
