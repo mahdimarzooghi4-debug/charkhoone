@@ -43,10 +43,10 @@ test("manager display name uses presentation claims only, never subject, email o
  assert.equal(organizationManagerDisplayName("Bearer invalid"),null);
 });
 
-import {readBeneficiaryRoster,mutateBeneficiaryRoster,parseBeneficiaryForm,normalizeNationalId} from "../src/lib/organizationBeneficiaryRoster.ts";
+import {readBeneficiaryExport,readBeneficiaryRoster,mutateBeneficiaryRoster,parseBeneficiaryForm,normalizeNationalId} from "../src/lib/organizationBeneficiaryRoster.ts";
 test("beneficiary roster is exact organization, masked-only and disabled without explicit gate", async()=>{
  const prior=process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED;
- const data={organizationId:id,page:1,pageSize:25,hasMore:false,canAdd:true,items:[{id:other,maskedNationalId:"••••••4561",addedAtUtc:"2026-12-27T00:00:00Z"}]};
+ const data={organizationId:id,page:1,pageSize:25,hasMore:false,canAdd:true,items:[{id:other,maskedNationalId:"••••••4561",maskedMobile:"•••••••4567",addedAtUtc:"2026-12-27T00:00:00Z"}]};
  try{
   delete process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED;
   assert.equal(await readBeneficiaryRoster(context,id,1,()=>assert.fail("feature off")),null);
@@ -58,10 +58,14 @@ test("beneficiary roster is exact organization, masked-only and disabled without
   }),data);
   for(const payload of [{...data,organizationId:other},{...data,items:[{...data.items[0],maskedNationalId:"0071234561"}]},{...data,items:[data.items[0],data.items[0]]}])
    assert.equal(await readBeneficiaryRoster(context,id,1,fixture(payload)),null);
-  assert.equal(await mutateBeneficiaryRoster(context,id,{action:"add",nationalId:"0071234561"},async(url,init)=>{
+  assert.equal(await mutateBeneficiaryRoster(context,id,{action:"add",nationalId:"0071234561",firstName:"مریم",lastName:"احمدی",mobile:"09121234567"},async(url,init)=>{
    assert.equal(url.pathname,"/api/v1/partners/organizations/"+id+"/beneficiaries");
-   assert.equal(init.method,"POST");assert.equal(init.cache,"no-store");assert.deepEqual(JSON.parse(init.body),{nationalId:"0071234561",confirm:true});
+   assert.equal(init.method,"POST");assert.equal(init.cache,"no-store");assert.deepEqual(JSON.parse(init.body),{nationalId:"0071234561",firstName:"مریم",lastName:"احمدی",mobile:"09121234567",confirm:true});
    return new Response(null,{status:204});
+  }),true);
+  assert.equal(await mutateBeneficiaryRoster(context,id,{action:"complete",memberId:other,nationalId:"0071234561",firstName:"مریم",lastName:"احمدی",mobile:"09121234567"},async(url,init)=>{
+   assert.equal(url.pathname,"/api/v1/partners/organizations/"+id+"/beneficiaries/"+other+"/complete");assert.equal(init.method,"POST");assert.equal(init.cache,"no-store");
+   assert.deepEqual(JSON.parse(init.body),{nationalId:"0071234561",firstName:"مریم",lastName:"احمدی",mobile:"09121234567",confirm:true});return new Response(null,{status:204});
   }),true);
   assert.equal(await mutateBeneficiaryRoster(context,id,{action:"revoke",memberId:other},async(url,init)=>{
    assert.equal(url.pathname,"/api/v1/partners/organizations/"+id+"/beneficiaries/"+other+"/revoke");
@@ -72,7 +76,20 @@ test("beneficiary roster is exact organization, masked-only and disabled without
 test("beneficiary forms require explicit confirmation and normalized valid national ID, no injected fields",()=>{
  assert.equal(normalizeNationalId("۰۰۷۱۲۳۴۵۶۱"),"0071234561");
  assert.equal(normalizeNationalId("۰۰۰۰۰۰۰۰۰۰"),null);
- const form=new FormData();form.set("action","add");form.set("nationalId","۰۰۷۱۲۳۴۵۶۱");form.set("confirm","true");
- assert.deepEqual(parseBeneficiaryForm(form),{action:"add",nationalId:"0071234561"});
- form.append("organizationId",other);assert.equal(parseBeneficiaryForm(form),null);form.delete("organizationId");form.append("nationalId","0071234561");assert.equal(parseBeneficiaryForm(form),null);
+ const form=new FormData();form.set("action","add");form.set("nationalId","۰۰۷۱۲۳۴۵۶۱");form.set("confirm","true");form.set("firstName","مریم");form.set("lastName","احمدی");form.set("mobile","۰۹۱۲۱۲۳۴۵۶۷");
+ assert.deepEqual(parseBeneficiaryForm(form),{action:"add",nationalId:"0071234561",firstName:"مریم",lastName:"احمدی",mobile:"09121234567"});
+ form.delete("mobile");assert.equal(parseBeneficiaryForm(form),null);form.set("mobile","09121234567");form.append("organizationId",other);assert.equal(parseBeneficiaryForm(form),null);form.delete("organizationId");form.append("nationalId","0071234561");assert.equal(parseBeneficiaryForm(form),null);
+});
+
+test("roster export rejects foreign scope and unexpected private values, and preserves masked-only snapshot",async()=>{
+ const prior=process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED;
+ try{
+  process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED="true";
+  const row={maskedNationalId:"••••••4561",maskedMobile:"•••••••4567",firstName:"مریم",lastName:"احمدی",addedAtUtc:"2026-12-27T00:00:00Z"};
+  const value={organizationId:id,items:[row]};
+  assert.deepEqual(await readBeneficiaryExport(context,id,async(url,init)=>{assert.equal(url.pathname,"/api/v1/partners/organizations/"+id+"/beneficiaries/export");assert.equal(init.cache,"no-store");return new Response(JSON.stringify(value));}),{items:[row]});
+  for(const payload of [{...value,organizationId:other},{...value,items:[{...row,maskedMobile:"09121234567"}]},{...value,items:[{...row,mobile:"09121234567"}]}])
+    assert.equal(await readBeneficiaryExport(context,id,fixture(payload)),null);
+  assert.deepEqual(await readBeneficiaryExport(context,id,async()=>new Response(null,{status:409})),{tooLarge:true});
+ }finally{if(prior===undefined)delete process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED;else process.env.CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED=prior;}
 });

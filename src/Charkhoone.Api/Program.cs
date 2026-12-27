@@ -117,6 +117,8 @@ builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);
 });
+builder.Services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName,client=>client.Timeout=TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
 builder.Services.AddSingleton<KeycloakAdminUsersClient>();
 builder.Services
     .AddOpenTelemetry()

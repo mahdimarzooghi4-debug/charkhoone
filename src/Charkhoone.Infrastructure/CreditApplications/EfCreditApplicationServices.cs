@@ -4,6 +4,7 @@ using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
+using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.CreditApplications;
@@ -216,7 +217,8 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
                     x => x.PlanId == planId && x.Version == normalizedVersion,
                     cancellationToken);
 
-            if (selectedPlan is null || application.Status == CreditApplicationStatus.PlanSelectionPending)
+            if (selectedPlan is null || application.Status == CreditApplicationStatus.PlanSelectionPending ||
+                !await BankPlanBrokerageBinding.MatchesAcceptedSelectionAsync(dbContext, application.Id, selectedPlan.Id, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.InvalidState, null);
@@ -232,6 +234,17 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
         {
             await transaction.RollbackAsync(cancellationToken);
             return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.InvalidState, null);
+        }
+
+        // A pending organizational consent is a separate immutable case request,
+        // not a public plan selection. Require explicit owner withdrawal first.
+        if (await dbContext.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM public.organization_case_plan_consents
+              WHERE "ApplicationId"={application.Id} AND "WithdrawnAtUtc" IS NULL) AS "Value"
+            """).SingleAsync(cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.Conflict, null);
         }
 
         var plan = await dbContext.BankLoanPlanVersions
@@ -313,6 +326,11 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
         });
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (!await BankPlanBrokerageBinding.CaptureSelectionAsync(dbContext, application.Id, plan.Id, occurredAtUtc, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.PlanUnavailable, null);
+        }
         await transaction.CommitAsync(cancellationToken);
 
         return new SelectBankLoanPlanResult(

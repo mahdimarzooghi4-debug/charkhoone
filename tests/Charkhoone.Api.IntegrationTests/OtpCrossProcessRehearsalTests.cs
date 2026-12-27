@@ -38,8 +38,14 @@ public sealed class OtpCrossProcessRehearsalTests
         var realm = Required("OTP_FIXTURE_REALM");
         var clients = Required("OTP_FIXTURE_CLIENTS").Split(',');
         var subjects = Required("OTP_FIXTURE_SUBJECTS").Split(',');
+        var employeeSubjects=(Environment.GetEnvironmentVariable("OTP_FIXTURE_EMPLOYEE_SUBJECTS")??"").Split(',',StringSplitOptions.RemoveEmptyEntries);
+        string[] employeeClients=employeeSubjects.Length==0?[]:["charkhoone-bank-web","charkhoone-organization-web"];
+        Assert.Equal(employeeClients.Length,employeeSubjects.Length);
+        var employeeNominations=new List<(CentralPartnerKind Kind,Guid Partner,Guid Nomination)>();
         Assert.Equal(2, subjects.Length);
-        Assert.Equal(3, clients.Length);
+        Assert.Equal(4, clients.Length);
+        Assert.Equal("charkhoone-admin-web", clients[2]);
+        Assert.Equal(4, clients.Distinct(StringComparer.Ordinal).Count());
         await using var isolated = new IsolatedQueueDatabase(Required("CHARKHOONE_INTEGRATION_POSTGRES"));
         await isolated.Factory.MigrateAsync();
         await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
@@ -75,7 +81,7 @@ public sealed class OtpCrossProcessRehearsalTests
             await command.ExecuteNonQueryAsync();
 
         var options = new OtpIssuerBridgeOptions(authority, Required("OTP_FIXTURE_AUDIENCE"),
-            "charkhoone-api", Required("OTP_FIXTURE_SERVICE"), Required("OTP_FIXTURE_SERVICE_SUB"), realm, clients);
+            "charkhoone-api", Required("OTP_FIXTURE_SERVICE"), Required("OTP_FIXTURE_SERVICE_SUB"), realm, [..clients,..employeeClients]);
         using var loginResolver = new KeycloakOtpLoginFlowResolver(options, Required("OTP_FIXTURE_EVIDENCE_CLIENT"),
             Required("OTP_FIXTURE_EVIDENCE_SECRET"), Required("OTP_FIXTURE_CUSTOMER_ROLE"),
             Required("OTP_FIXTURE_ROLES").Split(','), registry,
@@ -128,11 +134,38 @@ public sealed class OtpCrossProcessRehearsalTests
                 db.Users.Add(new UserRow { Id = Guid.NewGuid(), OidcSubject = partnerSubject!, CreatedAtUtc = DateTimeOffset.UtcNow });
                 await db.SaveChangesAsync();
             }
+            for(var i=0;i<employeeSubjects.Length;i++){
+                var kind=i==0?CentralPartnerKind.Bank:CentralPartnerKind.Organization;
+                var partner=Guid.NewGuid();var person=Guid.NewGuid();var request=Guid.NewGuid();var nomination=Guid.NewGuid();
+                var scopeSubject=Guid.ParseExact(employeeSubjects[i],"D");
+                var phone="0912000000"+(6+i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var category=i==0?"bank-staff":"organization-staff";
+                if(i==0)await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({partner},{partner.ToString("D")},'Fixture employee bank')""");
+                else await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES ({partner},'Fixture employee organization')""");
+                Assert.Equal("admitted",(await provisioning.AdmitAsync(request,category,partner,actor,new string('C',64),i==0?"fixture-bank-employee":"fixture-organization-employee",phone,DateTimeOffset.UtcNow,default,"Fixture Employee")).Outcome);
+                await provisioning.CompleteAsync(request,actor,"created",scopeSubject,DateTimeOffset.UtcNow,default);
+                var binding=new OtpBinding(realm,employeeClients[i],"fixture-employee-onboarding-"+i,OtpPurpose.InitialPassword,employeeSubjects[i],phone);
+                var proof=(await store.IssueAsync(binding,policy))!;
+                Assert.Equal(OtpStoreResult.SendRecorded,await store.RecordSendAsync(proof.Challenge.Id,binding,0,new(OtpSmsStatus.Accepted,1)));
+                Assert.Equal(OtpStoreResult.ConsumptionCommitted,await store.VerifyAsync(proof.Challenge.Id,binding,1,proof.Code));
+                Assert.True(await registry.ReserveStaffInitialPasswordAsync(proof.Challenge.Id,binding));
+                Assert.True(await registry.ClaimStaffPasswordWriteAsync(proof.Challenge.Id,binding));
+                Assert.True(await registry.ConfirmStaffPasswordAsync(proof.Challenge.Id,binding));
+                Assert.True(await provisioning.AdmitActivationAsync(request,scopeSubject,actor,DateTimeOffset.UtcNow,default,adminScopedStaff:true));
+                await provisioning.CompleteActivationAsync(request,actor,true,DateTimeOffset.UtcNow,default);
+                db.Users.Add(new UserRow{Id=person,OidcSubject=employeeSubjects[i],CreatedAtUtc=DateTimeOffset.UtcNow});await db.SaveChangesAsync();
+                Assert.Equal(StaffNominationOutcome.Created,(await new EfPartnerStaffNominations(db).NominateAsync(kind,partner,nomination,person,actor,DateTimeOffset.UtcNow,default)).Outcome);
+                employeeNominations.Add((kind,partner,nomination));
+            }
         }
         var sms = new FixtureSms(Required("OTP_FIXTURE_CODE"), [.. mobiles, "09120000002", "09120000003", "09120000004"]);
         var operations = new OtpIssuerOperations(new OtpDeliveryCoordinator(store, sms));
         using var cert = X509Certificate2.CreateFromPemFile(Required("OTP_FIXTURE_CERT"), Required("OTP_FIXTURE_KEY"));
         var builder = WebApplication.CreateBuilder();
+        if(employeeSubjects.Length>0)foreach(var kind in new[]{"Bank","Organization"}){
+            builder.Configuration["PartnerStaff:"+kind+"EmployeePortalEnabled"]="true";
+            builder.Configuration["IdentityOtp:"+kind+"EmployeePhoneClaimsEnabled"]="true";
+        }
         builder.WebHost.ConfigureKestrel(server => server.ListenLocalhost(
             int.Parse(Required("OTP_FIXTURE_PORT"), System.Globalization.CultureInfo.InvariantCulture),
             listen => listen.UseHttps(cert)));
@@ -168,9 +201,9 @@ public sealed class OtpCrossProcessRehearsalTests
         if (staffEnabled)
         {
             app.MapStaffInitialPasswordCandidate();
-            app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+            app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT"), Required("OTP_FIXTURE_INTERNAL_ROLE_CLIENT")]);
             app.MapStaffLoginLookupCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
-            if (partnerEnabled) app.MapPartnerPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+            if (partnerEnabled) app.MapPartnerPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT"),..employeeClients]);
         }
         await app.StartAsync();
         await File.WriteAllTextAsync(Required("OTP_FIXTURE_READY"), "ready");
@@ -184,8 +217,17 @@ public sealed class OtpCrossProcessRehearsalTests
         var permissionTokenPath = Environment.GetEnvironmentVariable("OTP_FIXTURE_PERMISSION_TOKEN");
         var customerTokenPath = Required("OTP_FIXTURE_CUSTOMER_TOKENS");
         var customerPanelVerified = false;
+        var revokeSignal=Environment.GetEnvironmentVariable("OTP_FIXTURE_EMPLOYEE_REVOKE");
+        var employeeRevoked=false;
         while (!File.Exists(Required("OTP_FIXTURE_STOP")))
         {
+            if(!employeeRevoked&&employeeNominations.Count>0&&revokeSignal is not null&&File.Exists(revokeSignal)){
+                await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+                var staff=new EfPartnerStaffNominations(db);
+                foreach(var (kind,partner,nomination) in employeeNominations)
+                    Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(kind,partner,nomination,actor,DateTimeOffset.UtcNow,default)).Outcome);
+                employeeRevoked=true;await File.WriteAllTextAsync(revokeSignal+".done","done");
+            }
             if (staffEnabled && !activated && File.Exists(Required("OTP_FIXTURE_ACTIVATE")))
             {
                 // Real API endpoints, real PostgreSQL and real disposable issuer.
@@ -352,6 +394,7 @@ public sealed class OtpCrossProcessRehearsalTests
                 using var staffHost = isolated.Factory.WithWebHostBuilder(web =>
                 {
                     ConfigureAccess(web);
+                    web.UseSetting("InternalStaffRegistry:ScopedIssuerRoleRequired", "true");
                     web.ConfigureServices(services => services.AddAuthentication(auth =>
                     {
                         auth.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -365,8 +408,16 @@ public sealed class OtpCrossProcessRehearsalTests
                 using var staff = staffHost.CreateClient();
                 using var unsigned = staffHost.CreateClient();
                 using var forged = staffHost.CreateClient();
-                var bearer = await File.ReadAllTextAsync(permissionTokenPath, timeout.Token);
+                var tokens = System.Text.Json.JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(permissionTokenPath, timeout.Token))!;
                 File.Delete(permissionTokenPath);
+                Assert.Equal(4, tokens.Length);
+                var bearer = tokens[0];
+                using var roleless = staffHost.CreateClient();
+                using var wrongClient = staffHost.CreateClient();
+                using var legacyClient = staffHost.CreateClient();
+                roleless.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[1]);
+                wrongClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[2]);
+                legacyClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[3]);
                 staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 unsigned.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject!);
                 unsigned.DefaultRequestHeaders.Add("X-Test-Phone", "09120000004");
@@ -394,6 +445,9 @@ public sealed class OtpCrossProcessRehearsalTests
                     new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false }, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await roleless.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await wrongClient.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await legacyClient.GetAsync(banks, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(organizations, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null, timeout.Token)).StatusCode);
                 // The exact same valid signed token no longer grants the revoked access.
@@ -427,7 +481,7 @@ public sealed class OtpCrossProcessRehearsalTests
             Assert.Equal(1L, await staff.ExecuteScalarAsync());
             await using var staffTotal = new NpgsqlCommand(
                 "SELECT count(*) FROM identity_otp.challenges WHERE purpose = 'InitialPassword'", setup);
-            Assert.Equal(partnerEnabled ? 2L : 1L, await staffTotal.ExecuteScalarAsync());
+            Assert.Equal((partnerEnabled ? 2L : 1L)+employeeSubjects.Length, await staffTotal.ExecuteScalarAsync());
             Assert.Null(await registry.FindBoundSubjectAsync(realm, "09120000004"));
             await using var staffLogin = new NpgsqlCommand("""
                 SELECT count(*) FROM identity_otp.challenges WHERE realm = @realm AND subject = @subject

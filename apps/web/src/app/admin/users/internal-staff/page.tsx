@@ -3,7 +3,7 @@ import { selfIdentityActivationEnabled } from "@/lib/adminSelfIdentity";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { internalStaffWebEnabled, listInternalStaff, readDirectoryGrant, type InternalStaffPage, type InternalStaffAction, type DirectoryGrant, operationWebEnabled, operationKeys, readOperationGrants } from "@/lib/adminInternalStaff";
+import { internalStaffWebEnabled, listInternalStaff, readDirectoryGrant, type InternalStaffPage, type InternalStaffAction, type DirectoryGrant, operationWebEnabled, operationKeys, readOperationGrants,paymentDetailPermissionWebEnabled } from "@/lib/adminInternalStaff";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { AccountPicker, readAccountSelection } from "../../partners/AccountPicker";
 
@@ -68,7 +68,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
       <section className="admin-users__create"><h2>کارکنان</h2>
       {staff.items.length===0?<p>هنوز موردی ثبت نشده است.</p>:staff.items.map(row=>{
         const state=grants.find(g=>g.id===row.id);
-        return <section className="internal-staff-record" key={row.id}><h3>کارمند</h3><p>نام در دسترس نیست.</p>
+        return <section className="internal-staff-record" key={row.id}><h3>{typeof row.displayName==="string"&&/^\p{L}[\p{L}\p{M} .‌'-]{0,119}$/u.test(row.displayName)?row.displayName:"نام ثبت نشده"}</h3><p>کارمند چارخونه</p>
           {actionForm("cancel",row.id,"لغو معرفی کارمند")}
           <h3>مجوزهای مشاهده مجموعه‌ها</h3>
           {state?.unavailable?<p role="alert">وضعیت دسترسی در دسترس نیست.</p>:state?.grant?grantView(state.grant,row.id):<form action="/admin/api/users/internal-staff" method="post" className="admin-users__create-form">
@@ -82,7 +82,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
           {operationsEnabled ? <section>
             <h3>دسترسی‌ها</h3>
             {operationRows.find(entry => entry.id === row.id)?.items === undefined ? <p role="alert">وضعیت دسترسی‌ها در دسترس نیست.</p> :
-              operationKeys.map(key => {
+              operationKeys.filter(key=>key!=="payments.detail.read"||paymentDetailPermissionWebEnabled()).map(key => {
                 const current = operationRows.find(entry => entry.id === row.id)?.items?.find(item => item.capability === key);
                 const allowed = current?.allowed ?? false;
                 if (key === "users.account.create" && !allowed) return <p key={key}>ایجاد حساب عمومی: غیرفعال</p>;
@@ -90,7 +90,7 @@ export default async function InternalStaffPageView({ searchParams }: { searchPa
                   <input type="hidden" name="action" value="operation"/><input type="hidden" name="id" value={row.id}/>
                   <input type="hidden" name="capability" value={key}/><input type="hidden" name="expectedRevision" value={current?.revision ?? 0}/>
                   <input type="hidden" name="allowed" value={String(!allowed)}/>
-                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : key === "users.account.create" ? "مجوز قدیمی ایجاد حساب عمومی (غیرفعال در اجرا)" : "مشاهده جزئیات پرونده"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
+                  <p>{key === "cases.queue.read" ? "مشاهده صف پرونده‌ها" : key === "payments.queue.read" ? "مشاهده صف پرداخت‌ها"  : key === "users.directory.read" ? "مشاهده و جست‌وجوی کاربران" : key === "users.account.create" ? "مجوز قدیمی ایجاد حساب عمومی (غیرفعال در اجرا)" : key==="payments.detail.read"?"مشاهده جزئیات پرداخت":"مشاهده جزئیات پرونده"}: {allowed ? "اعطاشده" : "اعطا نشده"}</p>
                   <button type="submit">{allowed ? "لغو دسترسی" : "فعال‌کردن دسترسی"}</button>
                 </form>;
               })}

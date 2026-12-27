@@ -420,6 +420,20 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                            protocol='openid-connect', protocolMapper='charkhoone-staff-verified-phone',
                            config={'access.token.claim': 'true', 'id.token.claim': 'false'})])
             assert call(f'{admin}/clients', token=token, body=web).status == 201
+            # Separate confidential admin client, only in the disposable issuer.
+            admin_web_client = 'charkhoone-admin-web'
+            admin_web_callback = base + '/fixture-admin-callback'
+            admin_web_secret = secrets.token_urlsafe(32)
+            admin_web = dict(web, clientId=admin_web_client, secret=admin_web_secret,
+                             redirectUris=[admin_web_callback],
+                             protocolMappers=[*web['protocolMappers'],
+                                 dict(name='Scoped admin ingress role', protocol='openid-connect',
+                                      protocolMapper='oidc-usermodel-client-role-mapper',
+                                      config={'usermodel.clientRoleMapping.clientId': API,
+                                              'claim.name': f'resource_access.{API}.roles',
+                                              'jsonType.label': 'String', 'multivalued': 'true',
+                                              'access.token.claim': 'true', 'id.token.claim': 'true'})])
+            assert call(f'{admin}/clients', token=token, body=admin_web).status == 201
             customer_callback = base + '/fixture-customer-callback'
             customer_secret = secrets.token_urlsafe(32)
             customer = dict(mobile_template, clientId=CUSTOMER_WEB, publicClient=False,
@@ -515,8 +529,10 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert otp_clients[0][field] is False
 
             role_root = f'{admin}/clients/{client_id}/roles'
+            assert call(role_root, token=token, body={'name':'internal-staff',
+                'description':'Disposable scoped ingress role, no admin powers'}).status == 201
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
-            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff', 'bank-staff-employee', 'organization-staff-employee'} <= roles.keys()
 
             def make_user(name, role_names):
                 password = secrets.token_urlsafe(25)
@@ -602,6 +618,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 # Real independently scoped partner password presentation, without
                 # assigning any role via the form or changing the default flow.
                 partner_clients = []
+                employee_clients = []
                 for partner_kind, label, role in [('bank','بانک','bank-staff'),
                         ('organization','سازمان','organization-staff'),
                         ('brokerage','کارگزاری','brokerage-staff-manager')]:
@@ -623,8 +640,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
                     cfg['authenticationFlowBindingOverrides'] = {'browser': partner_flow_id}
                     assert call(f"{admin}/clients/{cfg['id']}", method='PUT', token=token, body=cfg).status == 204
+                    employee_role = {'bank':'bank-staff-employee','organization':'organization-staff-employee','brokerage':'brokerage-staff'}[partner_kind]
                     assert call(f"{admin}/clients/{cfg['id']}/scope-mappings/clients/{client_id}",
-                        token=token, body=[roles[role]]).status == 204
+                        token=token, body=[roles[role], roles[employee_role]]).status == 204
                     pname = 'fixture-' + partner_kind + '-manager'
                     psid, ppwd, _ = make_user(pname, [role])
                     verifier = secrets.token_urlsafe(55)
@@ -638,6 +656,21 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert login(pname, ppwd, pcid, pcb, pcs) == (psid, {role})
                     assert login('ordinary', plain_password, pcid, pcb, pcs) == (plain_id, set())
                     partner_clients.append((pcid,pcb,label))
+                    ename = 'fixture-' + partner_kind + '-employee'
+                    esid, epwd, emap = make_user(ename,[employee_role])
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,{employee_role})
+                    employee_clients.append((pcid,pcb,pcs,ename,esid,epwd,emap,employee_role))
+                # Real issuer exact client isolation and removal (disposable users only).
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients:
+                    for other_cid,other_cb,other_secret,*_ in employee_clients:
+                        if other_cid != pcid:
+                            assert login(ename,epwd,other_cid,other_cb,other_secret) == (esid,set())
+                    assert call(emap,token=token,method='DELETE',body=[roles[employee_role]]).status == 204
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,set())
+                print('PASS: real issuer exact bank/organization/brokerage employee roles; cross-client role scope and revoked role denied')
+                # Restore isolated exact bank/organization roles for registry-backed mapper evidence below.
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients[:2]:
+                    assert call(emap,token=token,body=[roles[employee_role]]).status == 204
                 print('PASS: three exact partner password forms, scoped role isolation and ordinary account not granted partner role')
             if otp_session_rehearsal:
                 # The actual candidate form is the REQUIRED phone-only execution
@@ -731,18 +764,23 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_PASSWORD_RECOVERY_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_UUID=roles['internal-staff']['id'],
+                                CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_CLIENT_UUID=client_id,
                                 CHARKHOONE_OTP_PARTNER_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_BANK_EMPLOYEE_PHONE_CLAIMS_ENABLED='true',
+                                CHARKHOONE_OTP_ORGANIZATION_EMPLOYEE_PHONE_CLAIMS_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
                                 CHARKHOONE_OTP_BROKERAGE_ROLE_EVIDENCE_ENABLED='true',
-                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client + "," + ",".join(p[0] for p in partner_clients),
+                                CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client + "," + admin_web_client + "," + ",".join(p[0] for p in partner_clients),
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
                                 CHARKHOONE_OTP_LOGIN_BRIDGE=bridge_origin + '/internal/identity/otp/',
                                 CHARKHOONE_OTP_LOGIN_SERVICE_CLIENT=OTP_SERVICE,
                                 CHARKHOONE_OTP_LOGIN_SERVICE_SECRET=otp_secret,
-                                CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
+                                CHARKHOONE_OTP_LOGIN_ALLOWED_CLIENTS=MOBILE + ',' + web_client + ',' + admin_web_client + ',' + CUSTOMER_WEB,
                                 CHARKHOONE_OTP_LOGIN_ALLOWED_ROLE_IDS=role_ids,
                                 CHARKHOONE_OTP_CUSTOMER_OFFLINE_ROLE_ID=offline_role['id'],
                                 JAVA_OPTS_APPEND=f'-Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=fixture-trust-only')
@@ -775,10 +813,13 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     OTP_FIXTURE_EVIDENCE_SECRET=evidence_secret, OTP_FIXTURE_CUSTOMER_ROLE=roles['customer']['id'],
                     OTP_FIXTURE_ROLES=role_ids, OTP_FIXTURE_REALM=REALM,
                     OTP_FIXTURE_CUSTOMER_OFFLINE_ROLE=offline_role['id'],
-                    OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client + ',' + CUSTOMER_WEB,
+                    OTP_FIXTURE_CLIENTS=MOBILE + ',' + web_client + ',' + admin_web_client + ',' + CUSTOMER_WEB,
                     OTP_FIXTURE_SUBJECTS=plain_id + ',' + second_id,
                     OTP_FIXTURE_STAFF_SUBJECT=staff_id, OTP_FIXTURE_PARTNER_SUBJECT=partner_subject, OTP_FIXTURE_STAFF_CLIENT=web_client,
+                    OTP_FIXTURE_INTERNAL_ROLE_CLIENT=admin_web_client,
                     OTP_FIXTURE_STAFF_ROLES=staff_role_ids,
+                    OTP_FIXTURE_EMPLOYEE_SUBJECTS=','.join(x[4] for x in employee_clients[:2]),
+                    OTP_FIXTURE_EMPLOYEE_REVOKE=str(work / 'fixture-employee-revoke'),
                     OTP_FIXTURE_ACTIVATION_CLIENT=activation_client, OTP_FIXTURE_ACTIVATION_SECRET=activation_secret,
                     OTP_FIXTURE_ACTIVATE=str(work / 'fixture-activate'),
                     OTP_FIXTURE_PERMISSION_TOKEN=str(work / 'fixture-permission-token'),
@@ -1289,6 +1330,34 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert call(partner_mapping, method='DELETE', body=[roles['organization-staff']], token=fresh_admin_token).status == 204
                 assert call(partner_mapping, body=[roles['bank-staff']], token=fresh_admin_token).status == 204
                 print('PASS: existing partner role, exact verified phone category and cross-category denial')
+                # Real Keycloak signed phone proof from disposable activated employee nominations.
+                for i,(pcid,pcb,pcs,ename,esid,epwd,emap,employee_role) in enumerate(employee_clients[:2]):
+                    category=('bank-staff','organization-staff')[i]
+                    mobile='0912000000'+str(6+i)
+                    session={}
+                    assert login(ename,epwd,pcid,pcb,pcs,token_capture=session)==(esid,{employee_role})
+                    claims=jwt_payload(session['access_token'])
+                    assert claims['sub']==esid and claims['phone_number']==mobile and claims['phone_number_verified'] is True
+                    assert 'phone_number_verified' not in jwt_payload(session['id_token'])
+                    req=dict(realm=REALM,clientId=pcid,subject=esid,category=category)
+                    assert decode(call(partner_claim_url,body=req,token=lookup_token))==dict(subject=esid,mobile=mobile)
+                    try:
+                        call(partner_claim_url,body=dict(req,clientId=employee_clients[1-i][0]),token=lookup_token)
+                        raise AssertionError('Employee phone evidence crossed portal client')
+                    except HTTPError as err:
+                        assert err.code==403
+                revoke=work/'fixture-employee-revoke'
+                revoke.write_text('revoke')
+                deadline=time.monotonic()+15
+                while not Path(str(revoke)+'.done').exists() and time.monotonic()<deadline:
+                    assert bridge_proc.poll() is None
+                    time.sleep(.2)
+                assert Path(str(revoke)+'.done').exists()
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients[:2]:
+                    session={}
+                    assert login(ename,epwd,pcid,pcb,pcs,token_capture=session)==(esid,{employee_role})
+                    assert 'phone_number_verified' not in jwt_payload(session['access_token'])
+                print('PASS: real signed employee mobile proof, wrong client denial and cancellation strips evidence from new tokens')
                 previous_session = {}
                 assert login('partner-manager-fixture', partner_password, web_client, web_callback, web_secret,
                              token_capture=previous_session) == (partner_subject, {'bank-staff'})
@@ -1493,12 +1562,31 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert claims['sub'] == staff_id and claims['phone_number'] == '09120000004'
                 assert claims['phone_number_verified'] is True
                 print('PASS: staff recovery, prior sessions revoked, no automatic OAuth login')
-                # Local disposable transfer of a short-lived access token only.
+                # Role comes only from the disposable realm operator, never from the
+                # user, web request, registry, or application service-account grant.
+                roleless_admin, scoped_admin, wrong_client = {}, {}, {}
+                assert login('staff-initial-fixture', staff_recovered, admin_web_client,
+                             admin_web_callback, admin_web_secret, token_capture=roleless_admin) == (staff_id, set())
+                mapping = f'{admin}/users/{staff_id}/role-mappings/clients/{client_id}'
+                assert call(mapping, token=fresh_admin_token, body=[roles['internal-staff']]).status == 204
+                assert login('staff-initial-fixture', staff_recovered, admin_web_client,
+                             admin_web_callback, admin_web_secret, token_capture=scoped_admin) == (staff_id, {'internal-staff'})
+                internal = jwt_payload(scoped_admin['access_token'])
+                assert internal['azp'] == admin_web_client and internal['sub'] == staff_id
+                assert internal['phone_number'] == '09120000004' and internal['phone_number_verified'] is True
+                assert internal['resource_access'][API]['roles'] == ['internal-staff']
+                assert jwt_payload(scoped_admin['id_token'])['resource_access'][API]['roles'] == ['internal-staff']
+                assert 'phone_number_verified' not in jwt_payload(scoped_admin['id_token'])
+                assert login('staff-initial-fixture', staff_recovered, web_client, web_callback, web_secret,
+                             token_capture=wrong_client) == (staff_id, {'internal-staff'})
+                assert 'phone_number_verified' not in jwt_payload(wrong_client['access_token'])
+                # Local disposable transfer of short-lived access tokens only.
                 # Never print it, include it in arguments, or preserve it as an artifact.
                 permission_path = work / 'fixture-permission-token'
                 pending_token = work / 'fixture-permission-token.pending'
                 with os.fdopen(os.open(pending_token, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as f:
-                    f.write(staff_after_recovery['access_token'])
+                    json.dump([scoped_admin['access_token'], roleless_admin['access_token'],
+                               wrong_client['access_token'], staff_after_recovery['access_token']], f)
                 pending_token.rename(permission_path)
                 deadline = time.monotonic() + 60
                 while not Path(str(permission_path) + '.done').exists() and time.monotonic() < deadline:

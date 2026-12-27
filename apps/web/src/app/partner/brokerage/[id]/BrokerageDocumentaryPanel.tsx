@@ -25,7 +25,7 @@ export async function BrokerageDocumentaryPanel({id,query}:{id:string;query:{pag
     <label className="brokerage-documentary-confirm brokerage-documentary-wide"><input type="checkbox" name="confirm" value="yes" required/> تأیید می‌کنم که مستند مربوط به عملیات واقعی خارج از سامانه است و برای بررسی مالی ثبت می‌شود.</label>
     <button className="brokerage-live-action brokerage-documentary-wide" type="submit">ثبت مستند</button>
   </form>:<p role="status">مجوز ثبت مستند برای این حساب در این صفحه موجود نیست.</p>}
-  <h2>سوابق ثبت‌شده</h2>
+  <h2>سوابق ثبت‌شده</h2><a href={"/partner/brokerage/"+id+"/reports/brokerage-evidence"} className="brokerage-live-action">خروجی اکسل</a>
   {result.items.length?<div className="brokerage-table-wrap"><table className="brokerage-live-table"><thead><tr><th>نوع</th><th>طرف مقابل</th><th>بانک رسید</th><th>شماره مرجع</th><th>مبلغ (ریال)</th><th>تاریخ</th><th>وضعیت</th></tr></thead><tbody>{result.items.map(e=><tr key={e.id}><td>{documentaryDirection(e.direction)}</td><td>{documentaryDisplay(e.counterpartyName)}</td><td>{documentaryDisplay(e.issuerName)}</td><td><bdi>{documentaryDisplay(e.bankReference)}</bdi></td><td><bdi>{documentaryDisplay(e.amountRial)}</bdi></td><td>{documentaryDate(e.paidAtUtc)}</td><td>در انتظار تطبیق</td></tr>)}</tbody></table></div>:<p role="status">هنوز مستندی در این صفحه ثبت نشده است.</p>}
   <nav aria-label="صفحات مستندات">{page>1?<Link href={base+"?page="+(page-1)}>صفحه قبل</Link>:null} <span>صفحه {page.toLocaleString("fa-IR")}</span> {result.hasMore&&page<10000?<Link href={base+"?page="+(page+1)}>صفحه بعد</Link>:null}</nav>
  </section>;

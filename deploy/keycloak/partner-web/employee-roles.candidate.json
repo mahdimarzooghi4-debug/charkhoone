@@ -1,0 +1,34 @@
+{
+  "realm": "charkhoone",
+  "status": "disabled-review-candidate",
+  "applicationClient": "charkhoone-api",
+  "roles": [
+    {
+      "kind": "bank",
+      "role": "bank-staff-employee",
+      "existing": false,
+      "composite": false,
+      "portalClient": "charkhoone-bank-web",
+      "managerRole": "bank-staff",
+      "ingressReplacement": "compose.bank-employee-web-ingress.yaml"
+    },
+    {
+      "kind": "organization",
+      "role": "organization-staff-employee",
+      "existing": false,
+      "composite": false,
+      "portalClient": "charkhoone-organization-web",
+      "managerRole": "organization-staff",
+      "ingressReplacement": "compose.organization-employee-web-ingress.yaml"
+    },
+    {
+      "kind": "brokerage",
+      "role": "brokerage-staff",
+      "existing": true,
+      "composite": false,
+      "portalClient": "charkhoone-brokerage-web",
+      "managerRole": "brokerage-staff-manager",
+      "ingressReplacement": "compose.brokerage-employee-web-ingress.yaml"
+    }
+  ]
+}

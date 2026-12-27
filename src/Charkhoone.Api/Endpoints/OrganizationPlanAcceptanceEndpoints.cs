@@ -27,11 +27,12 @@ public static class OrganizationPlanAcceptanceEndpoints
             ChangeGrant(partnerId,nominationId,req,principal,users,db,config,time,false,ct));
         g.MapPost("/revoke",(Guid partnerId,Guid nominationId,HttpRequest req,ClaimsPrincipal principal,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct)=>
             ChangeGrant(partnerId,nominationId,req,principal,users,db,config,time,true,ct));
+        OrganizationCaseConsentEndpoints.Map(api);
         return api;
     }
     private static bool Runtime(IConfiguration c)=>c.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled")&&c.GetValue<bool>("OrganizationPanel:ReadEnabled")&&c.GetValue<bool>("OrganizationPlanAcceptance:Enabled");
     private static bool Admin(IConfiguration c)=>c.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled")&&c.GetValue<bool>("OrganizationPlanAcceptance:GrantAdministrationEnabled");
-    private static string? VerifiedMobile(ClaimsPrincipal p)
+    internal static string? VerifiedMobile(ClaimsPrincipal p)
     {
         if(!p.HasClaim("charkhoone_roles","organization-staff")||
            !string.Equals(p.FindFirstValue("phone_number_verified"),"true",StringComparison.OrdinalIgnoreCase)||
@@ -42,12 +43,12 @@ public static class OrganizationPlanAcceptanceEndpoints
     }
     private static Task<Guid?> Actor(ClaimsPrincipal p,IUserIdentityLookup users,CancellationToken ct)=>
         p.FindFirstValue("sub") is {Length:>0} s?users.FindInternalUserIdAsync(s,ct):Task.FromResult<Guid?>(null);
-    private static Task<Guid> LockOrg(CharkhooneDbContext db,Guid org,CancellationToken ct)=>db.Database.SqlQuery<Guid>($"""
+    internal static Task<Guid> LockOrg(CharkhooneDbContext db,Guid org,CancellationToken ct)=>db.Database.SqlQuery<Guid>($"""
         SELECT "Id" AS "Value" FROM central_organization_directory WHERE "Id"={org} FOR UPDATE
         """).SingleOrDefaultAsync(ct);
 
     internal sealed class ManagerRow {public Guid UserId{get;set;}public Guid NominationId{get;set;}public string OrganizationName{get;set;}="";}
-    private static Task<ManagerRow?> Manager(CharkhooneDbContext db,Guid org,string subject,string mobile,CancellationToken ct)=>
+    internal static Task<ManagerRow?> Manager(CharkhooneDbContext db,Guid org,string subject,string mobile,CancellationToken ct)=>
         db.Database.SqlQuery<ManagerRow>($"""
             SELECT DISTINCT n."UserId",n."Id" AS "NominationId",o."Name" AS "OrganizationName"
             FROM central_organization_directory o
@@ -72,9 +73,9 @@ public static class OrganizationPlanAcceptanceEndpoints
         """).SingleOrDefaultAsync(ct);
     // The parent plan authoring contract guarantees immutable structured conditions.
     // Read them defensively and project only the financial facts (never organization IDs).
-    private sealed record PlanTerms(string AnnualRatePercent,string MinFinanceToman,string MaxFinanceToman,
+    internal sealed record PlanTerms(string AnnualRatePercent,string MinFinanceToman,string MaxFinanceToman,
         string TotalResourcesToman,string StartsOn,string EndsOn,string[] Grades);
-    private static PlanTerms? ReadTerms(PlanRow plan,Guid org)
+    internal static PlanTerms? ReadTerms(PlanRow plan,Guid org)
     {
         if(plan.StructuredDetailsJson is not {Length:>0 and <=8192} raw)return null;
         try

@@ -1,10 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { isCaseDetailPath } from "@/lib/adminRoutePolicy";
+import { isCaseDetailPath,isPaymentDetailPath } from "@/lib/adminRoutePolicy";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 
-export function AdminShell({ children, accessMode = "admin", staffPaths = [], staffCaseDetail = false, nativeLogout = false, previewMode = false }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[]; staffCaseDetail?: boolean; nativeLogout?: boolean; previewMode?: boolean }>) {
+export function AdminShell({ children, accessMode = "admin", staffPaths = [], staffCaseDetail = false, staffPaymentDetail=false,nativeLogout = false, previewMode = false }: Readonly<{ children: React.ReactNode; accessMode?: "admin" | "staff" | "denied"; staffPaths?: string[]; staffCaseDetail?: boolean; staffPaymentDetail?:boolean; nativeLogout?: boolean; previewMode?: boolean }>) {
   const pathname = usePathname();
   const isAuthRoute = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
@@ -12,7 +12,7 @@ export function AdminShell({ children, accessMode = "admin", staffPaths = [], st
     return <main className="admin-auth-shell" lang="fa" dir="rtl">{children}</main>;
   }
 
-  const allowed = accessMode === "admin" || (accessMode === "staff" && (staffPaths.includes(pathname) || (staffCaseDetail && isCaseDetailPath(pathname))));
+  const allowed = accessMode === "admin" || (accessMode === "staff" && (staffPaths.includes(pathname) || (staffCaseDetail && isCaseDetailPath(pathname)) || (staffPaymentDetail&&isPaymentDetailPath(pathname))));
   const isOperationalRoute = pathname === "/admin" || pathname === "/admin/payments" || pathname === "/admin/revenue" ||
     (!previewMode && ["/admin/settings", "/admin/users", "/admin/users/internal-staff", "/admin/partners", "/admin/partners/new", "/admin/partners/people", "/admin/partners/brokerage-people"].includes(pathname)) ||
     pathname === "/admin/cases" || pathname.startsWith("/admin/cases/");

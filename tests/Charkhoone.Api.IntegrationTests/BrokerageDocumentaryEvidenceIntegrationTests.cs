@@ -68,10 +68,11 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
         Assert.Equal(HttpStatusCode.Forbidden,(await Post(person,central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive",Guid.NewGuid()))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Post(a,central+"/grants/batch",new[]{Grant(receiptGrant,"receive"),Grant(paymentGrant,"receive")})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants/batch",new[]{Grant(receiptGrant,"receive"),Grant(paymentGrant,"pay")})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await noReview.GetAsync(own)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Post(noReview,own,Evidence(id,receiptGrant,reference))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(paymentGrant,"pay"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(a,central+"/grants",Grant(paymentGrant,"pay"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await Post(person,own,Evidence(id,receiptGrant,reference,"2000.0001"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
@@ -89,6 +90,13 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
             Assert.Equal("PendingReconciliation",x.GetProperty("status").GetString());
             Assert.False(x.TryGetProperty("receipt",out _));Assert.False(x.TryGetProperty("actorSubject",out _));Assert.False(x.TryGetProperty("caseId",out _));
         });
+        using(var export=await person.GetAsync(own+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain(id.ToString("D"),body);Assert.DoesNotContain(paymentId.ToString("D"),body);
+            using var doc=JsonDocument.Parse(body);Assert.Equal(2,doc.RootElement.GetProperty("rows").GetArrayLength());
+            Assert.All(doc.RootElement.GetProperty("rows").EnumerateArray(),r=>Assert.Equal("PendingReconciliation",r[6].GetString()));
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await person.GetAsync(foreignPath+"/export")).StatusCode);
         var review=await a.GetFromJsonAsync<JsonElement>(central);
         Assert.Equal(2,review.GetProperty("items").GetArrayLength());
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""
@@ -100,6 +108,9 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
         Assert.False(await db.ExternalTransactions.AnyAsync(x=>x.AggregateId==id||x.AggregateId==paymentId||x.ExternalReference==reference||x.ExternalReference==paymentRef));
         Assert.False(await db.JournalEntries.AnyAsync(x=>x.ReferenceId==id||x.ReferenceId==paymentId||x.IdempotencyKey==reference||x.IdempotencyKey==paymentRef));
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(central+$"/grants/{receiptGrant:D}/revoke",null)).StatusCode);
+        var rolledBack=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(a,central+"/grants/batch",new[]{Grant(rolledBack,"receive"),Grant(Guid.NewGuid(),"pay")})).StatusCode);
+        Assert.False(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM brokerage_documentary_grants WHERE "Id"={rolledBack}) AS "Value" """).SingleAsync());
         Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(Guid.NewGuid(),receiptGrant,"REVOKED"))).StatusCode);
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "UpdatedAtUtc"={ts.AddSeconds(1)} WHERE "BrokerageId"={b} AND "UserId"={manager}""");
         Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(Guid.NewGuid(),paymentGrant,"STALE"))).StatusCode);

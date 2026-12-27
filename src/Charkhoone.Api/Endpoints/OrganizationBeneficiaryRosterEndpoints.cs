@@ -17,17 +17,28 @@ internal static class OrganizationBeneficiaryRosterEndpoints
     {
         var r=api.MapGroup("/partners/organizations/{partnerId:guid}/beneficiaries").RequireAuthorization();
         r.MapGet("",ReadAsync);
+        r.MapGet("/export",ExportAsync);
         r.MapPost("",AddAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        r.MapPost("/bulk",AddBulkAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        r.MapPost("/{memberId:guid}/complete",CompleteAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/{memberId:guid}/revoke",RevokeAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         OrganizationBeneficiaryGrantEndpoints.Map(api);
+        OrganizationBeneficiaryAccountConsentEndpoints.Map(api);
     }
 
     public sealed class RosterRow
     {
         public Guid Id {get;set;}
         public string LastFour {get;set;}="";
+        public string? FirstName {get;set;}
+        public string? LastName {get;set;}
+        public string? MobileLastFour {get;set;}
         public DateTimeOffset AddedAtUtc {get;set;}
+        public bool AccountLinked {get;set;}
     }
+
+    private static string? DisplayName(string? value) => value is { Length: >0 and <=80 } && System.Text.RegularExpressions.Regex.IsMatch(value.Trim(),@"^\p{L}[\p{L}\p{M} .‌\u200d\x27’\-]*$") ? value.Trim().Normalize() : null;
+    private sealed record NamedMember(string NationalId,string FirstName,string LastName,string Mobile);
 
     private static bool ValidPrincipal(ClaimsPrincipal p,out Guid subject,out string mobile)
     {
@@ -68,7 +79,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
             ActorId=$"user:{actor:D}",Action=action,Reason=$"organization:{partner:D}",OccurredAtUtc=now});
 
     private static async Task<IResult> ReadAsync(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,
-        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
@@ -86,25 +97,70 @@ internal static class OrganizationBeneficiaryRosterEndpoints
                 await OrganizationBeneficiaryEligibility.KeyMatchesAsync(db,key,false,ct)||
                 !await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster_key) AS "Value" """).SingleAsync(ct));
         } finally {if(key is not null)CryptographicOperations.ZeroMemory(key);}
+        var consentEnabled=OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config);var now=clock.GetUtcNow();
         var rows=await db.Database.SqlQuery<RosterRow>($"""
-            SELECT "Id","LastFour","AddedAtUtc" FROM public.organization_beneficiary_roster
-            WHERE "OrganizationId"={partnerId} AND "RevokedAtUtc" IS NULL
-            ORDER BY "AddedAtUtc" DESC,"Id" OFFSET {(number-1)*pageSize} LIMIT {pageSize+1}
+            SELECT r."Id",r."LastFour",r."FirstName",r."LastName",r."MobileLastFour",r."AddedAtUtc",
+                ({consentEnabled} AND EXISTS(SELECT 1 FROM public.organization_beneficiary_account_consents c
+                    JOIN public.customer_profile_national_id p ON p.user_id=c."UserId" AND p.updated_at=c."ProfileUpdatedAtUtc"
+                    WHERE c."RosterId"=r."Id" AND c."RevokedAtUtc" IS NULL AND c."VerifiedUntilUtc">{now})) AS "AccountLinked"
+            FROM public.organization_beneficiary_roster r
+            WHERE r."OrganizationId"={partnerId} AND r."RevokedAtUtc" IS NULL
+            ORDER BY r."AddedAtUtc" DESC,r."Id" OFFSET {(number-1)*pageSize} LIMIT {pageSize+1}
             """).ToListAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,page=number,pageSize,hasMore=rows.Count>pageSize,canAdd,
-            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,addedAtUtc=x.AddedAtUtc})});
+            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc,accountLinkStatus=LinkStatus(x,consentEnabled)})});
     }
 
-    private static async Task<IResult> AddAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+    private static string LinkStatus(RosterRow row,bool enabled)=>row.MobileLastFour is null?"NeedsCompletion":!enabled?"Unavailable":row.AccountLinked?"Linked":"Pending";
+
+    // Export one complete, locked snapshot; never silently truncate or expose
+    // raw national/mobile or roster digest, and never accept a caller-supplied list.
+    private static async Task<IResult> ExportAsync(Guid partnerId,ClaimsPrincipal principal,HttpContext http,
         IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
         if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
-        if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >1024)return Results.BadRequest();
+        if(partnerId==Guid.Empty)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await LockOrganizationAsync(db,partnerId,ct)||
+            await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct)==Guid.Empty)return Results.NotFound();
+        const int maxRows=10000;
+        var consentEnabled=OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config);var now=clock.GetUtcNow();
+        var rows=await db.Database.SqlQuery<RosterRow>($"""
+            SELECT r."Id",r."LastFour",r."FirstName",r."LastName",r."MobileLastFour",r."AddedAtUtc",
+                ({consentEnabled} AND EXISTS(SELECT 1 FROM public.organization_beneficiary_account_consents c
+                    JOIN public.customer_profile_national_id p ON p.user_id=c."UserId" AND p.updated_at=c."ProfileUpdatedAtUtc"
+                    WHERE c."RosterId"=r."Id" AND c."RevokedAtUtc" IS NULL AND c."VerifiedUntilUtc">{now})) AS "AccountLinked"
+            FROM public.organization_beneficiary_roster r
+            WHERE r."OrganizationId"={partnerId} AND r."RevokedAtUtc" IS NULL
+            ORDER BY r."AddedAtUtc" DESC,r."Id" LIMIT {maxRows+1}
+            """).ToListAsync(ct);
+        if(rows.Count>maxRows)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{organizationId=partnerId,items=rows.Select(x=>new{
+            maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,
+            maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc,accountLinkStatus=LinkStatus(x,consentEnabled)})});
+    }
+
+    private static Task<IResult> AddAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)=>
+        AddOrCompleteAsync(partnerId,null,request,principal,http,config,db,clock,ct);
+
+    private static Task<IResult> CompleteAsync(Guid partnerId,Guid memberId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)=>
+        AddOrCompleteAsync(partnerId,memberId,request,principal,http,config,db,clock,ct);
+
+    private static async Task<IResult> AddOrCompleteAsync(Guid partnerId,Guid? memberId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
+        if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
+        if(partnerId==Guid.Empty||memberId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >1024)return Results.BadRequest();
         if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=1024;
-        string? national=null;bool confirmed=false;
+        string? national=null,firstName=null,lastName=null,beneficiaryMobile=null;bool confirmed=false;
         try {
             using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
             if(doc.RootElement.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
@@ -112,12 +168,15 @@ internal static class OrganizationBeneficiaryRosterEndpoints
             foreach(var field in doc.RootElement.EnumerateObject()){
                 if(!seen.Add(field.Name))return Results.BadRequest();
                 if(field.Name=="nationalId"&&field.Value.ValueKind==JsonValueKind.String)national=CustomerProfileNationalId.Normalize(field.Value.GetString());
+                else if(field.Name=="firstName"&&field.Value.ValueKind==JsonValueKind.String){firstName=DisplayName(field.Value.GetString());if(firstName is null)return Results.BadRequest();}
+                else if(field.Name=="lastName"&&field.Value.ValueKind==JsonValueKind.String){lastName=DisplayName(field.Value.GetString());if(lastName is null)return Results.BadRequest();}
+                else if(field.Name=="mobile"&&field.Value.ValueKind==JsonValueKind.String){beneficiaryMobile=EfPhoneNationalMatchService.NormalizeMobile(field.Value.GetString());if(beneficiaryMobile is null)return Results.BadRequest();}
                 else if(field.Name=="confirm"&&field.Value.ValueKind==JsonValueKind.True)confirmed=true;
                 else return Results.BadRequest();
             }
         } catch(JsonException) {return Results.BadRequest();}
           catch(BadHttpRequestException) {return Results.BadRequest();}
-        if(national is null||!confirmed)return Results.BadRequest();
+        if(national is null||!confirmed||firstName is null||lastName is null||beneficiaryMobile is null)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
         var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
@@ -127,20 +186,114 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         try {
             if(!await OrganizationBeneficiaryEligibility.KeyMatchesAsync(db,key,true,ct))return Results.StatusCode(503);
             var digest=OrganizationBeneficiaryEligibility.NationalDigest(key,national);
+            var mobileDigest=OrganizationBeneficiaryEligibility.MobileDigest(key,beneficiaryMobile);
             try {
                 var id=Guid.NewGuid();var now=clock.GetUtcNow();var suffix=national[^4..];
+                if(memberId is { } existingId){
+                    // Complete missing information only, on the exact active roster
+                    // row; keep the original national digest, creator and timestamp.
+                    var updated=await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE public.organization_beneficiary_roster
+                        SET "FirstName"={firstName},"LastName"={lastName},"MobileDigest"={mobileDigest},"MobileLastFour"={beneficiaryMobile[^4..]}
+                        WHERE "Id"={existingId} AND "OrganizationId"={partnerId} AND "NationalDigest"={digest}
+                          AND "RevokedAtUtc" IS NULL AND "MobileDigest" IS NULL AND "MobileLastFour" IS NULL
+                          AND ("FirstName" IS NULL OR "FirstName"={firstName}) AND ("LastName" IS NULL OR "LastName"={lastName})
+                        """,ct);
+                    if(updated==1){Audit(db,existingId,partnerId,actor,"organization_beneficiary_completed",now);await db.SaveChangesAsync(ct);}
+                    else if(!await db.Database.SqlQuery<bool>($"""
+                        SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster
+                          WHERE "Id"={existingId} AND "OrganizationId"={partnerId} AND "NationalDigest"={digest}
+                          AND "RevokedAtUtc" IS NULL AND "MobileDigest"={mobileDigest} AND "FirstName"={firstName} AND "LastName"={lastName}) AS "Value"
+                        """).SingleAsync(ct))return Results.NotFound();
+                    await tx.CommitAsync(ct);return Results.NoContent();
+                }
                 var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO public.organization_beneficiary_roster
-                    ("Id","OrganizationId","NationalDigest","LastFour","AddedBy","AddedAtUtc")
-                    VALUES({id},{partnerId},{digest},{suffix},{actor},{now})
+                    ("Id","OrganizationId","NationalDigest","LastFour","FirstName","LastName","MobileDigest","MobileLastFour","AddedBy","AddedAtUtc")
+                    VALUES({id},{partnerId},{digest},{suffix},{firstName},{lastName},{mobileDigest},{beneficiaryMobile[^4..]},{actor},{now})
                     ON CONFLICT ("OrganizationId","NationalDigest") WHERE "RevokedAtUtc" IS NULL DO NOTHING
                     """,ct);
                 if(inserted==1){Audit(db,id,partnerId,actor,"organization_beneficiary_added",now);await db.SaveChangesAsync(ct);}
+                else if(!await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster
+                      WHERE "OrganizationId"={partnerId} AND "NationalDigest"={digest} AND "RevokedAtUtc" IS NULL
+                        AND "MobileDigest"={mobileDigest} AND "FirstName"={firstName} AND "LastName"={lastName}) AS "Value"
+                    """).SingleAsync(ct))return Results.Conflict();
                 await tx.CommitAsync(ct);return Results.NoContent();
-            } finally {CryptographicOperations.ZeroMemory(digest);}
+            } finally {CryptographicOperations.ZeroMemory(digest);CryptographicOperations.ZeroMemory(mobileDigest);}
         } finally {CryptographicOperations.ZeroMemory(key);}
     }
 
+    // Atomic bounded batch, same organization lock, HMAC boundary, current manager grant
+    // and active uniqueness as individual enrollment; raw IDs never reach audit or response.
+    private static async Task<IResult> AddBulkAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
+        if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
+        if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >262144)return Results.BadRequest();
+        if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=262144;
+        List<NamedMember> members=[];bool confirmed=false;
+        try{
+            using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
+            if(doc.RootElement.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
+            var fields=new HashSet<string>();
+            foreach(var field in doc.RootElement.EnumerateObject()){
+                if(!fields.Add(field.Name))return Results.BadRequest();
+                if(field.Name=="confirm"&&field.Value.ValueKind==JsonValueKind.True)confirmed=true;
+                else if(field.Name=="members"&&field.Value.ValueKind==JsonValueKind.Array){
+                    if(field.Value.GetArrayLength() is <1 or >500)return Results.BadRequest();
+                    foreach(var item in field.Value.EnumerateArray()){
+                        if(item.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
+                        var memberFields=new HashSet<string>();string? nationalId=null,first=null,last=null,beneficiaryMobile=null;
+                        foreach(var column in item.EnumerateObject()){
+                            if(!memberFields.Add(column.Name)||column.Value.ValueKind!=JsonValueKind.String)return Results.BadRequest();
+                            if(column.Name=="nationalId")nationalId=CustomerProfileNationalId.Normalize(column.Value.GetString());
+                            else if(column.Name=="firstName")first=DisplayName(column.Value.GetString());
+                            else if(column.Name=="lastName")last=DisplayName(column.Value.GetString());
+                            else if(column.Name=="mobile")beneficiaryMobile=EfPhoneNationalMatchService.NormalizeMobile(column.Value.GetString());
+                            else return Results.BadRequest();
+                        }
+                        if(nationalId is null||first is null||last is null||beneficiaryMobile is null)return Results.BadRequest();
+                        members.Add(new(nationalId,first,last,beneficiaryMobile));
+                    }
+                }else return Results.BadRequest();
+            }
+        }catch(JsonException){return Results.BadRequest();}
+         catch(BadHttpRequestException){return Results.BadRequest();}
+        if(!confirmed||members.Count==0)return Results.BadRequest();
+        var groups=members.GroupBy(m=>m.NationalId,StringComparer.Ordinal).ToArray();
+        if(groups.Any(g=>g.Distinct().Count()!=1))return Results.BadRequest();
+        var unique=groups.Select(g=>g.First()).ToArray();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
+        var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
+        if(actor==Guid.Empty)return Results.NotFound();
+        var key=OrganizationBeneficiaryEligibility.ReadKey(config);
+        if(key is null)return Results.StatusCode(503);
+        try{
+            if(!await OrganizationBeneficiaryEligibility.KeyMatchesAsync(db,key,true,ct))return Results.StatusCode(503);
+            int added=0;var now=clock.GetUtcNow();
+            foreach(var member in unique){
+                var national=member.NationalId;var digest=OrganizationBeneficiaryEligibility.NationalDigest(key,national);
+                var mobileDigest=OrganizationBeneficiaryEligibility.MobileDigest(key,member.Mobile);
+                try{
+                    var id=Guid.NewGuid();var suffix=national[^4..];
+                    var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO public.organization_beneficiary_roster
+                        ("Id","OrganizationId","NationalDigest","LastFour","FirstName","LastName","MobileDigest","MobileLastFour","AddedBy","AddedAtUtc")
+                        VALUES({id},{partnerId},{digest},{suffix},{member.FirstName},{member.LastName},{mobileDigest},{member.Mobile[^4..]},{actor},{now})
+                        ON CONFLICT ("OrganizationId","NationalDigest") WHERE "RevokedAtUtc" IS NULL DO NOTHING
+                        """,ct);
+                    if(inserted==1){added++;Audit(db,id,partnerId,actor,"organization_beneficiary_added",now);}
+                }finally{CryptographicOperations.ZeroMemory(digest);CryptographicOperations.ZeroMemory(mobileDigest);}
+            }
+            await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+            return Results.Ok(new{added,existing=unique.Length-added,duplicates=members.Count-unique.Length});
+        }finally{CryptographicOperations.ZeroMemory(key);}
+    }
+    
     private static async Task<IResult> RevokeAsync(Guid partnerId,Guid memberId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
         IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
     {

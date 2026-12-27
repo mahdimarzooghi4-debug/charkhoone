@@ -162,7 +162,14 @@ public sealed class BankFundingEvidenceIntegrationTests(CharkhooneApiFactory fac
         Assert.False(await db.FrozenPrincipals.AnyAsync());
         Assert.Equal(CreditApplicationStatus.ExternalCheckIndeterminate,(await db.CreditApplications.AsNoTracking().SingleAsync(a=>a.Id==target.Application)).Status);
         Assert.Equal("Indeterminate",(await db.FundPrincipalFreezes.AsNoTracking().SingleAsync(a=>a.Id==target.Freeze)).Status);
+        using(var export=await manager.GetAsync(read+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain(requestId.ToString("D"),body);Assert.DoesNotContain("REF01",body);
+            using var doc=JsonDocument.Parse(body);Assert.Single(doc.RootElement.GetProperty("rows").EnumerateArray());
+            Assert.Equal("PendingReconciliation",doc.RootElement.GetProperty("rows")[0][4].GetString());
+        }
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(read)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Submit(requestId,target.Allocation,target.Freeze,"REF01")).StatusCode);
     }

@@ -74,6 +74,32 @@ if grep -q $'\tt$' "$output_dir/partner-delete-negative.tsv"; then
   echo 'Partner deletion granted an unguarded DELETE privilege' >&2
   exit 1
 fi
+psql_admin -1 -f - -v "app_role=$role" < deploy/brokerage-initial-activation-grants.sql > "$output_dir/brokerage-activation-grants.tsv"
+grep -qx 't' "$output_dir/brokerage-activation-grants.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-panel-read-grants.sql > "$output_dir/organization-plan-read-grants.tsv"
+grep -qx 't' "$output_dir/organization-plan-read-grants.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-beneficiary-roster-grants.sql > "$output_dir/beneficiary-consent-grants.tsv"
+psql_admin > "$output_dir/beneficiary-consent-privileges.tsv" <<SQL
+SELECT has_table_privilege('$role','public.organization_beneficiary_account_consents','SELECT'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','INSERT'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','RevokedAtUtc','UPDATE'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','UPDATE'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','UserId','UPDATE'),
+       has_column_privilege('$role','public.organization_beneficiary_account_consents','RosterId','UPDATE'),
+       has_table_privilege('$role','public.organization_beneficiary_account_consents','DELETE');
+SQL
+grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/beneficiary-consent-privileges.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-case-plan-consent-grants.sql > "$output_dir/organization-case-consent-grants.tsv"
+psql_admin > "$output_dir/organization-case-consent-privileges.tsv" <<SQL
+SELECT has_table_privilege('$role','public.organization_case_plan_consents','SELECT'),
+       has_table_privilege('$role','public.organization_case_plan_consents','INSERT'),
+       has_column_privilege('$role','public.organization_case_plan_consents','WithdrawnAtUtc','UPDATE'),
+       has_table_privilege('$role','public.organization_case_plan_consents','UPDATE'),
+       has_column_privilege('$role','public.organization_case_plan_consents','OrganizationShareBps','UPDATE'),
+       has_column_privilege('$role','public.organization_case_plan_consents','AcceptanceId','UPDATE'),
+       has_table_privilege('$role','public.organization_case_plan_consents','DELETE');
+SQL
+grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/organization-case-consent-privileges.tsv"
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 

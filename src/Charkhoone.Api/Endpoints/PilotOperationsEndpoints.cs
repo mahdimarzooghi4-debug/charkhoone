@@ -7,6 +7,8 @@ using Charkhoone.Infrastructure.Partners;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Payments;
 using Microsoft.AspNetCore.Mvc;
+using Charkhoone.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -22,10 +24,13 @@ public static class PilotOperationsEndpoints
         AdminSettingsEndpoints.Map(pilot);
         ManualPaymentEvidenceEndpoints.Map(pilot);
         pilot.MapGet("/payments", ListPaymentsAsync);
+        pilot.MapGet("/payments/export", ExportPaymentsAsync).RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         pilot.MapGet("/payments/{paymentId:guid}", GetPaymentAsync);
         pilot.MapGet("/settlements", AdminSettlementEndpoints.ListAsync)
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
+        pilot.MapGet("/settlements/export", AdminSettlementEndpoints.ExportAsync).RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         pilot.MapGet("/cases", ListCasesAsync);
+        pilot.MapGet("/cases/export", ExportCasesAsync).RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         pilot.MapGet("/cases/{applicationId:guid}", GetCaseAsync);
         pilot.MapPost("/cases/{applicationId:guid}/reconcile", ReconcileAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
@@ -36,6 +41,7 @@ public static class PilotOperationsEndpoints
         staff.MapGet("/cases", StaffCasesAsync);
         staff.MapGet("/cases/{applicationId:guid}", StaffCaseDetailAsync);
         staff.MapGet("/payments", StaffPaymentsAsync);
+        staff.MapGet("/payments/{paymentId:guid}", StaffPaymentDetailAsync);
 
         return api;
     }
@@ -62,6 +68,35 @@ public static class PilotOperationsEndpoints
         IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
         InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentQueueRead, principal, users,
             permissions, config, pilot, phoneEvidence, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
+
+    // Explicit additional read capability; no external provider call, mutation,
+    // reconciliation, raw beneficiary, account or reference data. No other case or
+    // contract IDs are exposed by this detail-specific permission.
+    private static Task<IResult> StaffPaymentDetailAsync(Guid paymentId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence,
+        HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        return InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentDetailRead,principal,users,
+            permissions,config,pilot,phoneEvidence,async () =>
+            {
+                if(paymentId==Guid.Empty)return Results.NotFound();
+                var payment=await service.GetPaymentAsync(paymentId,ct);
+                return payment is null?Results.NotFound():Results.Ok(new
+                {
+                    paymentInstructionId=payment.PaymentInstructionId,
+                    kind=payment.Kind.ToString(),amountRial=DecimalText(payment.AmountRial),
+                    paymentStatus=payment.PaymentStatus.ToString(),payment.ContractMonthNumber,
+                    externalTransactionStatus=payment.ExternalTransactionStatus?.ToString(),
+                    hasRecordedBeneficiary=!string.IsNullOrWhiteSpace(payment.BeneficiaryId),
+                    hasExternalTransaction=payment.ExternalTransactionId.HasValue,
+                    hasExternalReference=!string.IsNullOrWhiteSpace(payment.ExternalReference),
+                    hasReason=!string.IsNullOrWhiteSpace(payment.ReasonCode),
+                    payment.DueAtUtc,payment.UpdatedAtUtc
+                });
+            },ct);
+    }
 
     private static async Task<IResult> ListPaymentsAsync(
         [FromQuery] string? status,
@@ -161,6 +196,46 @@ public static class PilotOperationsEndpoints
             hasMore = items.Count > normalizedPageSize,
             items = items.Take(normalizedPageSize).Select(ToQueueResponse).ToArray(),
         });
+    }
+
+
+    private static string Mask(Guid id)=>"••••"+id.ToString("N")[^8..];
+    private static async Task<IResult> ExportPaymentsAsync([FromQuery] string? status, IPilotOperationsService service,
+        CharkhooneDbContext db, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        PaymentInstructionStatus? parsed=null;
+        if(!string.IsNullOrEmpty(status)){
+            if(!Enum.TryParse<PaymentInstructionStatus>(status,false,out var value)||!Enum.IsDefined(value)||value.ToString()!=status)return Results.BadRequest();
+            parsed=value;
+        }
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var rows=await service.ListPaymentsAsync(new PilotPaymentQueueQuery(parsed,1,10000,IncludeLookahead:true,ExportSnapshot:true),ct);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId="admin",report="admin-payments",rows=rows.Select(r=>new[]{
+            Mask(r.PaymentInstructionId),Mask(r.ContractId),r.Kind.ToString(),r.ContractMonthNumber.ToString(CultureInfo.InvariantCulture),
+            r.AmountRial.ToString(CultureInfo.InvariantCulture),r.PaymentStatus.ToString(),r.ExternalTransactionStatus?.ToString()??"",
+            r.DueAtUtc.ToString("O"),r.UpdatedAtUtc.ToString("O")})});
+    }
+
+    private static async Task<IResult> ExportCasesAsync([FromQuery] string? status, IPilotOperationsService service,
+        CharkhooneDbContext db,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        CreditApplicationStatus? parsed=null;
+        if(!string.IsNullOrEmpty(status)){
+            if(!Enum.TryParse<CreditApplicationStatus>(status,false,out var value)||!Enum.IsDefined(value)||value.ToString()!=status)return Results.BadRequest();
+            parsed=value;
+        }
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var rows=await service.ListCasesAsync(new PilotCaseQueueQuery(parsed,1,10000,IncludeLookahead:true,ExportSnapshot:true),ct);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId="admin",report="admin-cases",rows=rows.Select(r=>new[]{
+            Mask(r.CreditApplicationId),r.ContractId is {} id?Mask(id):"",r.ApplicationStatus.ToString(),r.ContractStatus?.ToString()??"",
+            r.CreditEligibilityStatus??"",r.BankApprovalStatus??"",r.FundFreezeStatus??"",r.TenantContributionStatus??"",
+            r.SuggestedOperation?.ToString()??"",r.UpdatedAtUtc.ToString("O")})});
     }
 
     private static async Task<IResult> GetPaymentAsync(Guid paymentId, IPilotOperationsService service,

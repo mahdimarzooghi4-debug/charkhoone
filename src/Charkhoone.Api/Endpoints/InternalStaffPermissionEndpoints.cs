@@ -141,9 +141,10 @@ public static class InternalStaffPermissionEndpoints
         var cases = operationsEnabled && keys.Contains(InternalStaffOperation.CaseQueueRead);
         var payments = operationsEnabled && keys.Contains(InternalStaffOperation.PaymentQueueRead);
         var caseDetail = operationsEnabled && keys.Contains(InternalStaffOperation.CaseDetailRead);
+        var paymentDetail = InternalStaffOperationEndpoints.PaymentDetailRuntimeEnabled(config,pilot) && keys.Contains(InternalStaffOperation.PaymentDetailRead);
         var userDirectory = userDirectoryEnabled && keys.Contains(InternalStaffOperation.UserDirectoryRead);
         var userCreate = userCreateEnabled && keys.Contains(InternalStaffOperation.UserCreate);
-        if (effective is null && !cases && !payments && !userDirectory && !userCreate && !caseDetail) return Results.NotFound();
+        if (effective is null && !cases && !payments && !userDirectory && !userCreate && !caseDetail && !paymentDetail) return Results.NotFound();
         return Results.Ok(new
         {
             mode = "staff",
@@ -153,6 +154,7 @@ public static class InternalStaffPermissionEndpoints
                 canReadCaseQueue = cases,
                 canReadCaseDetail = caseDetail,
                 canReadPaymentQueue = payments,
+                canReadPaymentDetail = paymentDetail,
                 canReadUserDirectory = userDirectory,
                 canCreateUser = userCreate
             }

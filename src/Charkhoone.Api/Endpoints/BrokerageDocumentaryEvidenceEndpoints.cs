@@ -21,11 +21,13 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
     {
         var owner=api.MapGroup("/brokerages/{brokerageId:guid}/documentary-evidence").RequireAuthorization();
         owner.MapGet("",ReadOwn);
+        owner.MapGet("/export",ExportOwn).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         owner.MapPost("",Submit).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         var admin=api.MapGroup("/pilot/brokerage-documentary/{brokerageId:guid}/managers/{managerId:guid}")
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy,PilotOperationsOptions.AuthorizationPolicy);
         admin.MapGet("",ReadAdmin);
         admin.MapPost("/grants",Grant).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        admin.MapPost("/grants/batch",GrantBatch).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         admin.MapPost("/grants/{grantId:guid}/revoke",Revoke).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
     }
 
@@ -76,14 +78,14 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
             (g."RevokedAtUtc" IS NULL AND s."IsActive" AND s."Role"='manager' AND p."IsActive" AND s."UpdatedAtUtc"=g."MembershipUpdatedAtUtc" AND u."OidcSubject"=g."Subject"))
         ORDER BY g."AuthorizedAtUtc" DESC,g."Id" LIMIT 26 OFFSET {(page-1)*25}
         """).ToListAsync(ct);
-    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,string subject,int page,CancellationToken ct)=>db.Database.SqlQuery<EvidenceRow>($"""
+    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,string subject,int page,CancellationToken ct,int size=25)=>db.Database.SqlQuery<EvidenceRow>($"""
         SELECT e."Id",g."Direction",i."Name" AS "IssuerName",c."Name" AS "CounterpartyName",e."BankReference",
             e."AmountRial"::text AS "AmountRial",e."PaidAtUtc",e."Status"
         FROM brokerage_documentary_evidence l JOIN brokerage_documentary_grants g ON g."Id"=l."GrantId"
         JOIN manual_payment_evidence e ON e."Id"=l."EvidenceId" AND e."PartnerBrokerageId"=g."BrokerageId" AND e."IssuerBankId"=g."IssuerBankId" AND e."ActorSubject"=g."Subject"
         JOIN central_bank_directory i ON i."Id"=g."IssuerBankId" JOIN central_bank_directory c ON c."Id"=g."CounterpartyBankId"
         WHERE g."BrokerageId"={b} AND g."UserId"={u} AND ({subject}='' OR g."Subject"={subject})
-        ORDER BY e."CreatedAtUtc" DESC,e."Id" LIMIT 26 OFFSET {(page-1)*25}
+        ORDER BY e."CreatedAtUtc" DESC,e."Id" LIMIT {size+1} OFFSET {(page-1)*size}
         """).ToListAsync(ct);
     private static async Task<IResult> ReadOwn(Guid brokerageId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
     {
@@ -95,6 +97,19 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         var grants=await Grants(db,brokerageId,u,n,true,ct);var items=await Evidence(db,brokerageId,u,member.Subject,n,ct);
         await tx.CommitAsync(ct);return Results.Ok(new{brokerageId,page=n,hasMore=grants.Count>25||items.Count>25,grants=grants.Take(25),items=items.Take(25)});
     }
+    private static async Task<IResult> ExportOwn(Guid brokerageId,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        Private(http);if(!Runtime(config))return Results.NotFound();
+        if(await BrokerageStaffEndpoints.ResolveManagerAsync(p,users,ct) is not {} u)return Results.Forbid();
+        if(brokerageId==Guid.Empty)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        if(await Member(db,brokerageId,u,ct) is not {} member||member.Subject!=p.FindFirstValue("sub"))return Results.NotFound();
+        var rows=await Evidence(db,brokerageId,u,member.Subject,1,ct,10000);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId=brokerageId,report="brokerage-evidence",rows=rows.Select(r=>new[]{
+            r.Direction,r.CounterpartyName,r.IssuerName,r.BankReference.Length>4?"••••"+r.BankReference[^4..]:"••••",r.AmountRial,r.PaidAtUtc.ToString("O"),r.Status})});
+    }
     private static async Task<IResult> ReadAdmin(Guid brokerageId,Guid managerId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
     {
         Private(http);if(!Administration(config))return Results.NotFound();if(await AdminActor(p,users,ct) is null)return Results.Forbid();
@@ -104,16 +119,27 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         var grants=await Grants(db,brokerageId,managerId,n,false,ct);var items=await Evidence(db,brokerageId,managerId,"",n,ct);
         await tx.CommitAsync(ct);return Results.Ok(new{brokerageId,managerId,page=n,hasMore=grants.Count>25||items.Count>25,grants=grants.Take(25),items=items.Take(25)});
     }
-    private static async Task<IResult> Grant(Guid brokerageId,Guid managerId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct)
+    private static Task<IResult> Grant(Guid brokerageId,Guid managerId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct) =>
+        GrantCore(brokerageId,managerId,request,p,users,db,config,time,ct,false);
+    private static Task<IResult> GrantBatch(Guid brokerageId,Guid managerId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct) =>
+        GrantCore(brokerageId,managerId,request,p,users,db,config,time,ct,true);
+    private static async Task<IResult> GrantCore(Guid brokerageId,Guid managerId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct,bool batch)
     {
         Private(request.HttpContext);if(!Administration(config))return Results.NotFound();if(await AdminActor(p,users,ct) is not {} actor)return Results.Forbid();
         if(actor==managerId)return Results.Conflict();
-        var input=await Json<GrantInput>(request,8192,ct);
-        if(input is null||input.Id==Guid.Empty||input.IssuerBankId==Guid.Empty||input.CounterpartyBankId==Guid.Empty||input.Direction is not ("receive" or "pay")||!Amount(input.MaxAmountRial,out var amount)||!Clean(input.AuthorizationReference,120))return Results.BadRequest();
-        var authRef=input.AuthorizationReference!.Trim();
+        GrantInput[]? inputs;
+        if(batch) inputs=await Json<GrantInput[]>(request,8192,ct);
+        else {var one=await Json<GrantInput>(request,8192,ct);inputs=one is null?null:[one];}
+        if(inputs is null||inputs.Length is <1 or >2||inputs.Any(input=>input is null||input.Id==Guid.Empty||input.IssuerBankId==Guid.Empty||input.CounterpartyBankId==Guid.Empty||input.Direction is not ("receive" or "pay")||!Amount(input.MaxAmountRial,out _)||!Clean(input.AuthorizationReference,120)))return Results.BadRequest();
+        if(inputs.Select(i=>i.Id).Distinct().Count()!=inputs.Length||inputs.Select(i=>i.Direction).Distinct().Count()!=inputs.Length)return Results.BadRequest();
+        if(batch&&inputs.Any(i=>i.IssuerBankId!=inputs[0].IssuerBankId||i.CounterpartyBankId!=inputs[0].CounterpartyBankId||i.MaxAmountRial!=inputs[0].MaxAmountRial||i.AuthorizationReference!=inputs[0].AuthorizationReference))return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockPartner(db,brokerageId,ct)||await Member(db,brokerageId,managerId,ct) is not {} member)return Results.NotFound();
         if(member.Subject.Length>200)return Results.Conflict();
+        foreach(var input in inputs)
+        {
+        if(!Amount(input.MaxAmountRial,out var amount))return Results.BadRequest();
+        var authRef=input.AuthorizationReference!.Trim();
         if(!await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM central_bank_directory WHERE "Id"={input.IssuerBankId}) AND EXISTS(SELECT 1 FROM central_bank_directory WHERE "Id"={input.CounterpartyBankId}) AS "Value"
             """).SingleAsync(ct))return Results.NotFound();
@@ -125,6 +151,7 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
             """,ct);
         if(inserted==0)return Results.Conflict();
         db.AuditEvents.Add(new AuditEventRow{Id=Guid.NewGuid(),AggregateType="BrokerageDocumentaryGrant",AggregateId=input.Id,ActorId=$"user:{actor:D}",Action="brokerage_documentary_scope_granted",Reason="Exact bank/issuer/direction scope permits documentary intake only.",OccurredAtUtc=now});
+        }
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Results.NoContent();
     }
     private static async Task<IResult> Revoke(Guid brokerageId,Guid managerId,Guid grantId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct){

@@ -584,6 +584,109 @@ public sealed class InternalStaffRegistryIntegrationTests(CharkhooneApiFactory f
             x.AggregateType == "InternalStaffOperationPermission"));
     }
 
+    [Fact]
+    public async Task PaymentDetailReadIsIndependentRedactedRevocableAndFeatureGated()
+    {
+        await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);
+        var host=isolated.Factory;await host.MigrateAsync();
+        var adminId=Guid.NewGuid();var staffId=Guid.NewGuid();var queueStaffId=Guid.NewGuid();var outsiderId=Guid.NewGuid();
+        var owner=Guid.NewGuid();var tenant=Guid.NewGuid();var nomination=Guid.NewGuid();var queueNomination=Guid.NewGuid();
+        var adminSubject=$"internal-staff-admin-{adminId:D}";var staffSubject=$"detail-staff-{staffId:D}";
+        var queueSubject=$"queue-staff-{queueStaffId:D}";var outsiderSubject=$"outside-{outsiderId:D}";
+        var application=Guid.NewGuid();var contract=Guid.NewGuid();var obligation=Guid.NewGuid();var payment=Guid.NewGuid();var external=Guid.NewGuid();
+        var now=DateTimeOffset.UtcNow;
+        await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(host.ConnectionString).Options);
+        db.Users.AddRange(new[]{(adminId,adminSubject),(staffId,staffSubject),(queueStaffId,queueSubject),(outsiderId,outsiderSubject),(owner,"owner-"+owner),(tenant,"tenant-"+tenant)}
+            .Select(u=>new UserRow{Id=u.Item1,OidcSubject=u.Item2,CreatedAtUtc=now,PreferredName=u.Item1==staffId?"کارمند نمونه":null}));
+        db.CreditApplications.Add(new CreditApplicationRow{Id=application,ApplicantUserId=tenant,
+            Status=Charkhoone.Domain.CreditApplications.CreditApplicationStatus.ApprovedFunded,CreatedAtUtc=now,UpdatedAtUtc=now});
+        db.LeaseContracts.Add(new LeaseContractRow{Id=contract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),CreditApplicationId=application,
+            Status=Charkhoone.Domain.Contracts.LeaseContractStatus.Active,CreatedAtUtc=now,UpdatedAtUtc=now});
+        db.MonthlyObligations.Add(new MonthlyObligationRow{Id=obligation,ContractId=contract,ContractMonthNumber=3,DueAtUtc=now.AddDays(1),
+            Status=Charkhoone.Domain.Payments.MonthlyObligationStatus.Open,CreatedAtUtc=now,UpdatedAtUtc=now});
+        db.PaymentInstructions.Add(new PaymentInstructionRow{Id=payment,ObligationId=obligation,DueAtUtc=now.AddDays(1),
+            BeneficiaryId="private-fixture-beneficiary",AmountRial=1234567890123456.78m,IdempotencyKey="detail-payment-"+payment,
+            Status=Charkhoone.Domain.Payments.PaymentInstructionStatus.ReconciliationRequired,CreatedAtUtc=now,UpdatedAtUtc=now});
+        db.MonthlyObligationComponents.Add(new MonthlyObligationComponentRow{PaymentInstructionId=payment,MonthlyObligationId=obligation,
+            Kind=Charkhoone.Domain.Payments.MonthlyObligationComponentKind.OwnerPayment});
+        db.ExternalTransactions.Add(new ExternalTransactionRow{Id=external,Provider="private-fixture-provider",OperationType="payment_reconciliation",
+            AggregateType="PaymentInstruction",AggregateId=payment,Status=Charkhoone.Domain.Payments.ExternalTransactionStatus.Unknown,
+            AmountRial=1234567890123456.78m,Currency="IRR",IdempotencyKey="detail-external-"+payment,
+            ExternalReference="private-fixture-reference",ReasonCode="private-fixture-reason",CreatedAtUtc=now,UpdatedAtUtc=now});
+        await db.SaveChangesAsync();
+        void Configure(IWebHostBuilder builder,bool detail){
+            foreach(var flag in new[]{"NominationsEnabled","OperationPermissionsEnabled","OperationRuntimeEnabled"})
+                builder.UseSetting($"InternalStaffRegistry:{flag}","true");
+            builder.UseSetting("InternalStaffRegistry:PaymentDetailPermissionsEnabled",detail?"true":"false");
+            builder.UseSetting("InternalStaffRegistry:PaymentDetailRuntimeEnabled",detail?"true":"false");
+            builder.UseSetting("PilotOperations:Enabled","true");builder.UseSetting("PilotOperations:AllowedSubjects:0",adminSubject);
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation,FixtureRole>());
+        }
+        using var enabled=host.WithWebHostBuilder(b=>Configure(b,true));
+        using var disabled=host.WithWebHostBuilder(b=>Configure(b,false));
+        HttpClient Client(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> f,string subject,bool verified=true){
+            var c=f.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject);
+            if(verified){c.DefaultRequestHeaders.Add("X-Test-Phone","+10000000000");c.DefaultRequestHeaders.Add("X-Test-Phone-Verified","true");}
+            return c;
+        }
+        using var admin=Client(enabled,adminSubject);using var staff=Client(enabled,staffSubject);
+        using var queueStaff=Client(enabled,queueSubject);using var outsider=Client(enabled,outsiderSubject);
+        using var unverified=Client(enabled,staffSubject,false);using var off=Client(disabled,staffSubject);using var disabledAdmin=Client(disabled,adminSubject);
+        var nominationPath=$"/api/v1/admin/internal-staff/nomination/{nomination:D}";
+        var queueNominationPath=$"/api/v1/admin/internal-staff/nomination/{queueNomination:D}";
+        var permission=nominationPath+"/operation-permissions/payments.detail.read";
+        var paymentPath=$"/api/v1/internal-staff/operations/payments/{payment:D}";
+        var queuePath="/api/v1/internal-staff/operations/payments";
+        var panel="/api/v1/internal-staff/directories/panel-access";
+        var grant=new{expectedRevision=0L,allowed=true};
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(nominationPath,new{userId=staffId})).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await admin.PutAsJsonAsync(queueNominationPath,new{userId=queueStaffId})).StatusCode);
+        using(var roster=System.Text.Json.JsonDocument.Parse(await admin.GetStringAsync("/api/v1/admin/internal-staff/nomination"))){
+            var named=roster.RootElement.GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==nomination);
+            Assert.Equal("کارمند نمونه",named.GetProperty("displayName").GetString());
+            Assert.False(named.TryGetProperty("subject",out _));
+        }
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsJsonAsync(queueNominationPath+"/operation-permissions/payments.queue.read",grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await queueStaff.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await queueStaff.GetAsync(queuePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await staff.PutAsJsonAsync(permission,grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await disabledAdmin.PutAsJsonAsync(permission,grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsJsonAsync(permission,grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await off.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await unverified.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(queuePath)).StatusCode);
+        using(var context=System.Text.Json.JsonDocument.Parse(await staff.GetStringAsync(panel))){
+            Assert.Equal("staff",context.RootElement.GetProperty("mode").GetString());
+            Assert.True(context.RootElement.GetProperty("operations").GetProperty("canReadPaymentDetail").GetBoolean());
+            Assert.False(context.RootElement.GetProperty("operations").GetProperty("canReadPaymentQueue").GetBoolean());
+        }
+        using(var response=await staff.GetAsync(paymentPath)){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
+            var raw=await response.Content.ReadAsStringAsync();Assert.DoesNotContain("private-fixture",raw);
+            Assert.DoesNotContain(contract.ToString("D"),raw);Assert.DoesNotContain(application.ToString("D"),raw);Assert.DoesNotContain(external.ToString("D"),raw);
+            using var detail=System.Text.Json.JsonDocument.Parse(raw);var d=detail.RootElement;
+            Assert.Equal(payment,d.GetProperty("paymentInstructionId").GetGuid());Assert.Equal("1234567890123456.78",d.GetProperty("amountRial").GetString());
+            Assert.Equal("ReconciliationRequired",d.GetProperty("paymentStatus").GetString());Assert.Equal("Unknown",d.GetProperty("externalTransactionStatus").GetString());
+            Assert.True(d.GetProperty("hasExternalReference").GetBoolean());Assert.True(d.GetProperty("hasReason").GetBoolean());
+            Assert.False(d.TryGetProperty("externalReference",out _));Assert.False(d.TryGetProperty("beneficiaryId",out _));Assert.False(d.TryGetProperty("provider",out _));
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(queuePath+"/"+Guid.NewGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await staff.GetAsync($"/api/v1/pilot/payments/{payment:D}")).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed,(await staff.PostAsync(paymentPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsJsonAsync(permission,new{expectedRevision=1L,allowed=false})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(panel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.PutAsJsonAsync(permission,grant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsJsonAsync(permission,new{expectedRevision=2L,allowed=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await staff.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await admin.PostAsync(nominationPath+"/cancel",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await staff.GetAsync(paymentPath)).StatusCode);
+        Assert.Equal(Charkhoone.Domain.Payments.PaymentInstructionStatus.ReconciliationRequired,
+            (await db.PaymentInstructions.AsNoTracking().SingleAsync(p=>p.Id==payment)).Status);
+    }
+
     public sealed record QueueAccess(bool CanReadCaseQueue, bool CanReadPaymentQueue);
     public sealed record QueuePanelAccess(string Mode, QueueAccess Operations);
     [Fact]

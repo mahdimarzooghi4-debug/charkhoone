@@ -18,9 +18,15 @@ public sealed class ScopedStaffPhoneEvidence(EfCentralAccountProvisioning provis
             string.IsNullOrWhiteSpace(mobile) ||
             principal.FindFirstValue("sub") is not { Length: > 0 } subject) return null;
 
-        // Previously established identities retain the original claim contract.
+        // An ingress role is not a permission; strict mode accepts only this
+        // exact app role and admin web token, backed by activated provisioning.
+        var strict = configuration.GetValue<bool>("InternalStaffRegistry:ScopedIssuerRoleRequired");
+        if (strict && (!principal.FindAll("charkhoone_roles").Select(c => c.Value).SequenceEqual(["internal-staff"]) ||
+            !principal.FindAll("azp").Select(c => c.Value).SequenceEqual(["charkhoone-admin-web"])))
+            return null;
+        // Existing installations retain the legacy claim contract only while strict mode is off.
         if (!Guid.TryParse(subject, out var id) || !await provisioning.IsProvisionedSubjectAsync(id, ct))
-            return subject;
+            return strict ? null : subject;
         if (subject != id.ToString("D") ||
             principal.FindAll("sub").Count() != 1 || principal.FindAll("phone_number").Count() != 1 ||
             principal.FindAll("phone_number_verified").Count() != 1 ||
