@@ -59,6 +59,31 @@ public sealed class AddApprovedPaymentExecutionClaims : Migration
                 OR ("FinalizedOutcome" IS NOT NULL AND "FinalizedOutcome" = 'Failed'
                     AND "JournalEntryId" IS NULL AND num_nonnulls("OutboxMessageId","FinalizedAtUtc") = 2 AND "FinalizedAtUtc" >= "CreatedAtUtc"))
         );
+        -- Guard immutable evidence even against an accidentally broad DML grant.
+        -- Only one terminal pointer transition is permitted; ledger/outbox rows
+        -- remain the authoritative accounting/projection evidence.
+        CREATE FUNCTION public.guard_approved_payment_execution_claim() RETURNS trigger
+        LANGUAGE plpgsql SET search_path = pg_catalog, public AS $
+        BEGIN
+          IF TG_OP = 'DELETE' THEN
+            RAISE EXCEPTION 'Cannot delete approved payment execution evidence' USING ERRCODE = '23514';
+          END IF;
+          IF OLD."FinalizedOutcome" IS NOT NULL OR NEW."FinalizedOutcome" IS NULL OR
+             ROW(OLD."InstructionId",OLD."ExternalTransactionId",OLD."ApprovalId",OLD."ContractId",OLD."Purpose",
+                 OLD."SourceKind",OLD."SourcePartyId",OLD."SourceAccountBindingId",OLD."DestinationKind",
+                 OLD."DestinationPartyId",OLD."DestinationAccountBindingId",OLD."AmountRial",OLD."Currency",
+                 OLD."Provider",OLD."Mode",OLD."CreatedAtUtc") IS DISTINCT FROM
+             ROW(NEW."InstructionId",NEW."ExternalTransactionId",NEW."ApprovalId",NEW."ContractId",NEW."Purpose",
+                 NEW."SourceKind",NEW."SourcePartyId",NEW."SourceAccountBindingId",NEW."DestinationKind",
+                 NEW."DestinationPartyId",NEW."DestinationAccountBindingId",NEW."AmountRial",NEW."Currency",
+                 NEW."Provider",NEW."Mode",NEW."CreatedAtUtc") THEN
+            RAISE EXCEPTION 'Approved payment execution route and terminal evidence are immutable' USING ERRCODE = '23514';
+          END IF;
+          RETURN NEW;
+        END $;
+        CREATE TRIGGER approved_payment_execution_claim_guard BEFORE UPDATE OR DELETE
+          ON public.approved_payment_execution_claims FOR EACH ROW
+          EXECUTE FUNCTION public.guard_approved_payment_execution_claim();
         -- No new grants to runtime/provider roles; rollout must explicitly review
         -- role grants alongside the trusted authority/finalizer/provider.
         """);
@@ -67,5 +92,6 @@ public sealed class AddApprovedPaymentExecutionClaims : Migration
         DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.approved_payment_execution_claims)
           THEN RAISE EXCEPTION 'Cannot remove approved payment execution claim history'; END IF; END $$;
         DROP TABLE public.approved_payment_execution_claims;
+        DROP FUNCTION public.guard_approved_payment_execution_claim();
         """);
 }

@@ -4,6 +4,7 @@ using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace Charkhoone.Api.IntegrationTests;
@@ -53,6 +54,12 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
             Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM public.approved_payment_execution_claims WHERE "InstructionId"={intent.InstructionId}""").SingleAsync());
         }
 
+        // The DB itself rejects mutation of route evidence, including with a
+        // broadly privileged integration fixture role.
+        await using(var db=await dbFactory.CreateDbContextAsync()){
+            var error=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE public.approved_payment_execution_claims SET "ApprovalId"={Guid.NewGuid()} WHERE "InstructionId"={intent.InstructionId}"""));
+            Assert.Equal("23514",error.SqlState);
+        }
         // Changed/revoked approval or account binding never reuses a claim.
         authority.Intent=intent with{Destination=intent.Destination with{VerifiedAccountBindingId=Guid.NewGuid()}};
         Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await restarted.ClaimAsync(intent.InstructionId,intent.Provider,modes,default)).Kind);
@@ -101,6 +108,12 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
             Assert.DoesNotContain(intent.Destination.VerifiedAccountBindingId.ToString("D"),projection[0].PayloadJson);
         }
 
+        await using(var db=await dbFactory.CreateDbContextAsync()){
+            var error=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE public.approved_payment_execution_claims SET "FinalizedOutcome"='Failed',"JournalEntryId"=NULL WHERE "InstructionId"={intent.InstructionId}"""));
+            Assert.Equal("23514",error.SqlState);
+            var deletion=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM public.approved_payment_execution_claims WHERE "InstructionId"={intent.InstructionId}"""));
+            Assert.Equal("23514",deletion.SqlState);
+        }
         // Defensive same-aggregate overlap and independently persisted terminal
         // failure. Failure writes no new ledger and is never resubmitted.
         var legacy=intent with{InstructionId=Guid.NewGuid(),ApprovalId=Guid.NewGuid()};
