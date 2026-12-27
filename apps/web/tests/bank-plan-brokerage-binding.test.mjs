@@ -27,3 +27,18 @@ test("form uses exact approved relationship id, expected prior value and no inje
  form.append("brokerageRelationshipId",relation);assert.equal(parseBankPlanForm(form),null);
  form.delete("brokerageRelationshipId");form.set("brokerageRelationshipId","");form.delete("expectedBrokerageRelationshipId");assert.equal(parseBankPlanForm(form),null);
 });
+
+import {isPartnerGrantRoute} from "../src/lib/partnerGrantRoutePolicy.ts";
+test("admin relationship transport is exact method/body, never broad partner routes",()=>{
+ const list=new URL("https://example.invalid/api/v1/admin/banks/"+partner+"/brokerage-relationships");
+ const item=new URL(list.href+"/"+relation);
+ assert.equal(isPartnerGrantRoute(list,{}),true);
+ assert.equal(isPartnerGrantRoute(item,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brokerageId:brokerage})}),true);
+ assert.equal(isPartnerGrantRoute(new URL(item.href+"/revoke"),{method:"POST"}),true);
+ for(const body of ["{}",JSON.stringify({brokerageId:brokerage,all:true}),JSON.stringify({brokerageId:"name"}),JSON.stringify({brokerageId:"00000000-0000-0000-0000-000000000000"})]){
+  assert.equal(isPartnerGrantRoute(item,{method:"PUT",headers:{"content-type":"application/json"},body}),false);
+ }
+ assert.equal(isPartnerGrantRoute(item,{method:"GET"}),false);
+ assert.equal(isPartnerGrantRoute(new URL(item.href+"?other=true"),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brokerageId:brokerage})}),false);
+ assert.equal(isPartnerGrantRoute(new URL(list.href.replace("/banks/","/organizations/")),{}),false);
+});

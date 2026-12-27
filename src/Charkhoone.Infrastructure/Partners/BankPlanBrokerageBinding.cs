@@ -11,6 +11,14 @@ public sealed class BankPlanBrokerageChoice
     public string Name {get;set;}="";
 }
 
+public sealed class BankPlanBrokerageAdminChoice
+{
+    public Guid RelationshipId {get;set;}
+    public Guid BrokerageId {get;set;}
+    public string Name {get;set;}="";
+    public bool BrokerageActive {get;set;}
+}
+
 public sealed class BankPlanBrokerageDestination
 {
     public Guid PlanVersionId {get;set;}
@@ -79,6 +87,12 @@ public static class BankPlanBrokerageBinding
         await db.Database.SqlQuery<BankPlanBrokerageChoice>($"""
             SELECT r."Id" AS "RelationshipId",r."BrokerageId",p."Name" FROM central_bank_brokerage_relationships r
             JOIN brokerage_partners p ON p."Id"=r."BrokerageId" AND p."IsActive"
+            WHERE r."BankPartnerId"={bank} AND r."RevokedAtUtc" IS NULL ORDER BY p."Name",p."Id" LIMIT 500
+            """).ToListAsync(ct);
+    public static async Task<IReadOnlyList<BankPlanBrokerageAdminChoice>> AdminChoicesAsync(CharkhooneDbContext db,Guid bank,CancellationToken ct)=>
+        await db.Database.SqlQuery<BankPlanBrokerageAdminChoice>($"""
+            SELECT r."Id" AS "RelationshipId",r."BrokerageId",p."Name",p."IsActive" AS "BrokerageActive"
+            FROM central_bank_brokerage_relationships r JOIN brokerage_partners p ON p."Id"=r."BrokerageId"
             WHERE r."BankPartnerId"={bank} AND r."RevokedAtUtc" IS NULL ORDER BY p."Name",p."Id" LIMIT 500
             """).ToListAsync(ct);
     internal static async Task<bool> IsEligibleAsync(CharkhooneDbContext db,Guid bank,Guid relationship,CancellationToken ct)=>

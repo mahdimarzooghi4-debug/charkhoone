@@ -121,7 +121,7 @@ public static class BankPlanAuthoringEndpoints
         if(!BrokerageAdministration(config))return Results.NotFound();
         if(await Actor(principal,users,ct) is null)return Results.Forbid();
         if(partnerId==Guid.Empty)return Results.BadRequest();
-        return Results.Ok(await BankPlanBrokerageBinding.ChoicesAsync(db,partnerId,ct));
+        return Results.Ok(await BankPlanBrokerageBinding.AdminChoicesAsync(db,partnerId,ct));
     }
     private static async Task<IResult> AuthorizeBrokerage(Guid partnerId,Guid relationshipId,HttpRequest request,ClaimsPrincipal principal,
         IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider clock,CancellationToken ct)

@@ -29,3 +29,34 @@ export async function mutateBankPlanGrant(partner:string,nomination:string,revok
   const after=await readBankPlanGrant(partner);
   if(after.nominationId!==nomination||after.state!==(revoke?"revoked":"active"))throw new Error("unconfirmed");
 }
+
+export function bankBrokerageRelationshipWebEnabled():boolean{
+ return bankPlanGrantWebEnabled()&&process.env.CHARKHOONE_ADMIN_BANK_PLAN_BROKERAGE_RELATIONSHIPS_ENABLED==="true";
+}
+export type BankBrokerageRelationship={relationshipId:string;brokerageId:string;name:string;brokerageActive:boolean};
+export async function readBankBrokerageRelationships(partner:string):Promise<BankBrokerageRelationship[]>{
+ if(!bankBrokerageRelationshipWebEnabled()||!isUuid(partner))throw new Error("unavailable");
+ const data=await pilotApiRequest<unknown>("/api/v1/admin/banks/"+partner+"/brokerage-relationships");
+ if(!Array.isArray(data)||data.length>500)throw new Error("invalid relationships");
+ const seen=new Set<string>(),parties=new Set<string>(),out:BankBrokerageRelationship[]=[];
+ for(const raw of data){
+  if(!raw||typeof raw!=="object"||!isUuid(raw.relationshipId)||!isUuid(raw.brokerageId)||
+    typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>120||typeof raw.brokerageActive!=="boolean"||
+    seen.has(raw.relationshipId.toLowerCase())||parties.has(raw.brokerageId.toLowerCase()))throw new Error("invalid relationship");
+  seen.add(raw.relationshipId.toLowerCase());parties.add(raw.brokerageId.toLowerCase());
+  out.push({relationshipId:raw.relationshipId,brokerageId:raw.brokerageId,name:raw.name,brokerageActive:raw.brokerageActive});
+ }
+ return out;
+}
+export async function mutateBankBrokerageRelationship(partner:string,relationship:string,brokerage:string,revoke:boolean){
+ if(!isUuid(relationship)||!isUuid(brokerage))throw new Error("invalid relationship");
+ const before=await readBankBrokerageRelationships(partner);
+ const existing=before.find(r=>r.relationshipId===relationship);
+ if(revoke?existing?.brokerageId!==brokerage:!!existing||before.some(r=>r.brokerageId===brokerage))throw new Error("stale relationship");
+ const path="/api/v1/admin/banks/"+partner+"/brokerage-relationships/"+relationship;
+ if(revoke)await pilotApiRequest<void>(path+"/revoke",{method:"POST"});
+ else await pilotApiRequest<void>(path,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brokerageId:brokerage})});
+ const after=await readBankBrokerageRelationships(partner);
+ if(revoke?after.some(r=>r.relationshipId===relationship):!after.some(r=>r.relationshipId===relationship&&r.brokerageId===brokerage))
+   throw new Error("unconfirmed");
+}
