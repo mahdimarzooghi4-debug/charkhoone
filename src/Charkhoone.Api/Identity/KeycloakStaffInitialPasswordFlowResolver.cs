@@ -73,7 +73,7 @@ public sealed class StaffInitialPasswordAdmission
                 category!="organization-manager"||entry.OrganizationId is null||entry.BankId is not null||entry.BrokerageId is not null)return null;
         }
         else if(category is not null&&entry.Category!=category)return null;
-        if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
+        if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, flow.ClientId, flow.SessionId, ct))
             return null;
         return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,
             evidence.Subject, evidence.Mobile);

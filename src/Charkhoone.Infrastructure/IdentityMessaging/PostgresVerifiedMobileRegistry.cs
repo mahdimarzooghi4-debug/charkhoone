@@ -155,18 +155,40 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
         if (await locked.ExecuteScalarAsync(ct) is not Guid stored || stored != challengeId) return false;
         var now = await ClockAsync(connection, tx, ct);
         await using var insert = new NpgsqlCommand("""
-            INSERT INTO identity_otp.mobile_bindings
+            INSERT INTO identity_otp.mobile_bindings AS b
                 (realm, mobile, registration_challenge_id, binding_purpose, client_id, auth_session_id, state, reserved_subject)
             SELECT realm, mobile, id, 'InitialPassword', client_id, auth_session_id, 'Reserved', subject
             FROM identity_otp.challenges
             WHERE id = @id AND expires_utc_ticks > @now
-            ON CONFLICT DO NOTHING
+            ON CONFLICT (realm, mobile) DO UPDATE
+                SET registration_challenge_id = EXCLUDED.registration_challenge_id,
+                    auth_session_id = EXCLUDED.auth_session_id
+            WHERE b.state = 'Reserved' AND b.binding_purpose = 'InitialPassword'
+              AND b.subject IS NULL AND b.reserved_subject = EXCLUDED.reserved_subject
+              AND b.client_id = EXCLUDED.client_id AND b.auth_session_id <> EXCLUDED.auth_session_id
+              AND NOT b.password_write_claimed AND NOT b.password_confirmed
+              AND EXISTS (SELECT 1 FROM identity_otp.challenges old
+                  WHERE old.id = b.registration_challenge_id AND old.realm = b.realm
+                    AND old.mobile = b.mobile AND old.subject = b.reserved_subject
+                    AND old.client_id = b.client_id AND old.auth_session_id = b.auth_session_id
+                    AND old.purpose = 'InitialPassword' AND old.state = 'Consumed'
+                    AND old.expires_utc_ticks <= @now)
             """, connection, tx);
         insert.Parameters.AddWithValue("id", challengeId);
         insert.Parameters.AddWithValue("now", now.UtcTicks);
-        if (await insert.ExecuteNonQueryAsync(ct) != 1) return false;
-        await tx.CommitAsync(ct);
-        return true;
+        try
+        {
+            // A new consumed proof may replace only this exact expired, unclaimed
+            // staff reservation. The previous challenge remains historical evidence.
+            if (await insert.ExecuteNonQueryAsync(ct) != 1) return false;
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            // A different mobile/identity still occupies a unique slot.
+            return false;
+        }
     }
 
     // Only one credential-write attempt may be admitted for this exact consumed
@@ -264,17 +286,32 @@ public sealed class PostgresVerifiedMobileRegistry(NpgsqlDataSource dataSource)
     // Advisory admission check before any SMS; the later reservation INSERT is
     // authoritative and protects against a concurrent customer or staff claim.
     public async Task<bool> IsInitialPasswordIdentityAvailableAsync(string realm, string mobile, string subject,
-        CancellationToken ct = default)
+        string clientId, string sessionId, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(realm) || !ValidMobile(mobile) || string.IsNullOrWhiteSpace(subject)) return false;
+        if (string.IsNullOrWhiteSpace(realm) || !ValidMobile(mobile) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(sessionId)) return false;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = new NpgsqlCommand("""
-            SELECT NOT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings
-                WHERE realm = @realm AND (mobile = @mobile OR COALESCE(subject, reserved_subject) = @subject))
+            SELECT NOT EXISTS (SELECT 1 FROM identity_otp.mobile_bindings b
+                WHERE b.realm = @realm AND (b.mobile = @mobile OR COALESCE(b.subject, b.reserved_subject) = @subject)
+                  AND (b.mobile = @mobile AND b.reserved_subject = @subject AND b.subject IS NULL
+                    AND b.binding_purpose = 'InitialPassword' AND b.state = 'Reserved'
+                    AND b.client_id = @client AND b.auth_session_id <> @session
+                    AND NOT b.password_write_claimed AND NOT b.password_confirmed
+                    AND EXISTS (SELECT 1 FROM identity_otp.challenges old
+                        WHERE old.id = b.registration_challenge_id AND old.realm = b.realm
+                          AND old.mobile = b.mobile AND old.subject = b.reserved_subject
+                          AND old.client_id = b.client_id AND old.auth_session_id = b.auth_session_id
+                          AND old.purpose = 'InitialPassword' AND old.state = 'Consumed'
+                          AND old.expires_utc_ticks <=
+                              ((extract(epoch FROM clock_timestamp()) * 10000000)::bigint + 621355968000000000))
+                  ) IS NOT TRUE)
             """, connection);
         command.Parameters.AddWithValue("realm", realm);
         command.Parameters.AddWithValue("mobile", mobile);
         command.Parameters.AddWithValue("subject", subject);
+        command.Parameters.AddWithValue("client", clientId);
+        command.Parameters.AddWithValue("session", sessionId);
         return await command.ExecuteScalarAsync(ct) is true;
     }
 
