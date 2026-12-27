@@ -60,7 +60,7 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogo
       {nativeLogout && accessMode !== "denied" ? (
         <form method="post" action="/admin/logout" className="admin-sidebar__logout-form">
           <button type="submit" className="admin-sidebar__link admin-sidebar__logout">
-            <span>خروج از حساب کاربری</span>
+            <span>خروج از حساب</span>
             <SidebarIcon name="logout" />
           </button>
         </form>
