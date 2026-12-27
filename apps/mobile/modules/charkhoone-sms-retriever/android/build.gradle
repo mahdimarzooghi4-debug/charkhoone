@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'ir.charkhoone.smsretriever'
+version = '1.0.0'
+
+android {
+  namespace "ir.charkhoone.smsretriever"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  implementation 'com.google.android.gms:play-services-auth-api-phone:18.3.1'
+  testImplementation 'junit:junit:4.13.2'
+}
