@@ -705,6 +705,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 assert staff_response.status == 201
                 staff_id = staff_response.headers['Location'].rsplit('/', 1)[1]
                 partner_subject, partner_password, partner_mapping = make_user('partner-manager-fixture', ['bank-staff'])
+                broker_role_subject, _, broker_role_mapping = make_user('brokerage-role-evidence-fixture', ['brokerage-staff-manager'])
                 staff_role_ids = ','.join(sorted(observed_roles - {roles['customer']['id']}))
 
                 # Restart only this temporary issuer with the observed exact
@@ -734,6 +735,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                                 CHARKHOONE_OTP_STAFF_LOGIN_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_RECOVERY_ENABLED='true',
                                 CHARKHOONE_STAFF_ACTIVATION_ENABLED='true',
+                                CHARKHOONE_OTP_BROKERAGE_ROLE_EVIDENCE_ENABLED='true',
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS=web_client + "," + ",".join(p[0] for p in partner_clients),
                                 CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_ROLE_IDS=staff_role_ids,
                                 CHARKHOONE_OTP_LOGIN_ISSUER=issuer,
@@ -923,6 +925,27 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                             raise AssertionError('Invalid staff activation evidence')
                     except HTTPError as err:
                         assert err.code == 403
+                brokerage_role_evidence = issuer + '/charkhoone-otp-evidence/brokerage-manager-role'
+                brokerage_request = dict(realm=REALM, subject=broker_role_subject)
+                for bad_token in (None, lookup_token):
+                    try:
+                        with call(brokerage_role_evidence, body=brokerage_request, token=bad_token):
+                            raise AssertionError('Unauthorized brokerage role evidence')
+                    except HTTPError as err:
+                        assert err.code in (401, 403)
+                for invalid in (dict(brokerage_request, realm='foreign'), dict(brokerage_request, subject=plain_id),
+                                dict(brokerage_request, subject=staff_id), dict(brokerage_request, subject=str(uuid.uuid4()))):
+                    try:
+                        with call(brokerage_role_evidence, body=invalid, token=evidence_token_now):
+                            raise AssertionError('Invalid brokerage manager role evidence')
+                    except HTTPError as err:
+                        assert err.code == 403
+                assert decode(call(brokerage_role_evidence, body=brokerage_request, token=evidence_token_now)) == dict(
+                    realm=REALM, subject=broker_role_subject, roleState='assigned')
+                assert call(broker_role_mapping, token=fresh_admin_token, method='DELETE',
+                            body=[roles['brokerage-staff-manager']]).status == 204
+                assert decode(call(brokerage_role_evidence, body=brokerage_request, token=evidence_token_now)) == dict(
+                    realm=REALM, subject=broker_role_subject, roleState='not_assigned')
                 activation_proof = decode(call(activation_evidence, body=activation_request, token=evidence_token_now))
                 assert activation_proof['realm'] == REALM and activation_proof['subject'] == staff_id
                 assert activation_proof['username'] == 'staff-initial-fixture' and activation_proof['disabled'] is True

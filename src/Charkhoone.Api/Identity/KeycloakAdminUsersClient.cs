@@ -39,7 +39,8 @@ public enum KeycloakUserMutationResult
 public sealed class KeycloakAdminUsersClient(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
-    IHostEnvironment environment)
+    IHostEnvironment environment,
+    IBrokerageManagerRoleEvidence? brokerageRoleEvidence = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -143,6 +144,11 @@ public sealed class KeycloakAdminUsersClient(
     {
         if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
             return KeycloakBrokerageManagerRoleState.Unavailable;
+        // Production can opt into the least-privilege issuer evidence channel.
+        // Never fall back to broader admin-role permissions on failure.
+        if (configuration.GetValue<bool>("IdentityOtp:BrokerageRoleEvidenceEnabled"))
+            return brokerageRoleEvidence is null ? KeycloakBrokerageManagerRoleState.Unavailable
+                : await brokerageRoleEvidence.ReadAsync(subject, cancellationToken);
         var settings = ReadSettings();
         if (settings is null) return KeycloakBrokerageManagerRoleState.Unavailable;
         try

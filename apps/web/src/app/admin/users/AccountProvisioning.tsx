@@ -34,18 +34,18 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       {record?.state === "created" ? <p>{record.activationState === "activated" ? "فعال‌سازی حساب به معنای انتصاب یا فعال‌کردن دسترسی نیست." : "حساب هنوز برای ورود فعال نشده و اختیارات مدیریتی اعطا نشده است."}</p>:null}
       {record?.activationAvailable === true && record.activationState === "not_started" ? <form action="/admin/api/users/provisioning" method="post">
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="activate"/>
-        <button type="submit">فعال‌سازی حساب تأییدشده</button>
+        <button className="admin-flow-button admin-flow-button--primary" type="submit">فعال‌سازی حساب تأییدشده</button>
       </form>:null}
       {record?.activationState === "activated" ? <p>وضعیت فعلی حساب: {record.accountState === "enabled" ? "فعال" : record.accountState === "disabled" ? "غیرفعال" : "نامشخص"}</p>:null}
       {record?.bindingAvailable === true ? <form action="/admin/api/users/provisioning" method="post">
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="bind"/>
-        <button type="submit">اتصال همین حساب به چارخونه</button>
+        <button className="admin-flow-button admin-flow-button--primary" type="submit">اتصال همین حساب به چارخونه</button>
       </form>:null}
       {isUuid(record?.internalUserId) ? <p>اتصال حساب تأیید شد.</p>:null}
-      <Link href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
-      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":"تعیین مدیر مجموعه"}</Link>:null}
-      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link href={`/admin/users/internal-staff?provisioningId=${requested}`}>تعیین سمت و دسترسی کارمند</Link>:null}
-      <Link href="/admin/users?view=requests">بازگشت به درخواست‌ها</Link>
+      <div className="admin-flow-actions"><Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
+      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":"تعیین مدیر مجموعه"}</Link>:null}
+      {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/users/internal-staff?provisioningId=${requested}`}>تعیین سمت و دسترسی کارمند</Link>:null}
+      <Link className="admin-flow-button admin-flow-button--secondary" href="/admin/users?view=requests">بازگشت به درخواست‌ها ‹</Link></div>
     </section>;
   }
   const raw = first(query.category);

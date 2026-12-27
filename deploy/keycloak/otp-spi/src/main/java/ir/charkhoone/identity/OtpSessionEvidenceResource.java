@@ -294,6 +294,42 @@ public final class OtpSessionEvidenceResource implements RealmResourceProvider {
                 .header("Cache-Control", "no-store").build();
     }
 
+    // Exact read-only brokerage manager evidence, using the existing isolated
+    // reverse channel rather than granting the admin service realm-wide client access.
+    @POST @Path("brokerage-manager-role") @Consumes("application/json") @Produces("application/json")
+    public Response brokerageManagerRole(Map<String, Object> input) {
+        int authorization = authorize();
+        if (authorization != 0) return deny(authorization);
+        var realm = session.getContext().getRealm();
+        var clients = System.getenv("CHARKHOONE_OTP_STAFF_INITIAL_PASSWORD_CLIENTS");
+        if (!"true".equals(System.getenv("CHARKHOONE_OTP_BROKERAGE_ROLE_EVIDENCE_ENABLED")) ||
+                !"true".equals(System.getenv("CHARKHOONE_STAFF_ACTIVATION_ENABLED")) ||
+                clients == null || !Arrays.asList(clients.split(",")).contains("charkhoone-brokerage-web"))
+            return deny(404);
+        if (input == null || !input.keySet().equals(Set.of("realm", "subject")) ||
+                !realm.getName().equals(input.get("realm")) ||
+                !(input.get("subject") instanceof String subject)) return deny(403);
+        try {
+            if (!java.util.UUID.fromString(subject).toString().equals(subject)) return deny(403);
+        } catch (IllegalArgumentException ex) { return deny(403); }
+        var user = session.users().getUserById(realm, subject);
+        var app = realm.getClientByClientId(System.getenv("CHARKHOONE_OTP_EVIDENCE_APP_CLIENT"));
+        var client = realm.getClientByClientId("charkhoone-brokerage-web");
+        if (user == null || !user.isEnabled() || user.getServiceAccountClientLink() != null ||
+                user.getRequiredActionsStream().findAny().isPresent() ||
+                app == null || client == null || !client.isEnabled()) return deny(403);
+        var role = app.getRole("brokerage-staff-manager");
+        if (role == null) return deny(403);
+        var effective = RoleUtils.getDeepUserRoleMappings(user);
+        if (effective.stream().anyMatch(r -> "platform-admin".equals(r.getName()) ||
+                (app.getId().equals(r.getContainerId()) && !role.getId().equals(r.getId()))))
+            return deny(403);
+        boolean assigned = effective.stream().anyMatch(r -> role.getId().equals(r.getId()));
+        return Response.ok(Map.of("realm", realm.getName(), "subject", subject,
+                "roleState", assigned ? "assigned" : "not_assigned"))
+                .header("Cache-Control", "no-store").build();
+    }
+
     public static final class Factory implements RealmResourceProviderFactory {
         @Override public RealmResourceProvider create(KeycloakSession session) {
             return new OtpSessionEvidenceResource(session);
