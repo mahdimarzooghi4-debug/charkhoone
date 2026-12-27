@@ -64,12 +64,15 @@ public sealed class StaffInitialPasswordAdmission
         // Exact production partner clients accept only their own prepared category.
         // Existing explicitly allowlisted non-partner fixture/internal clients remain
         // governed by the existing issuer and provisioning contract.
-        if (ExpectedPartnerCategory(flow.ClientId) is { } category)
+        var entry=await provisioning.FindForSubjectAsync(subject,ct);
+        if(entry is null||entry.Id!=requestId||entry.State!="created")return null;
+        var category=ExpectedPartnerCategory(flow.ClientId);
+        if(EfCentralAccountProvisioning.IsScopedStaff(entry.Category))
         {
-            var entry = await provisioning.FindForSubjectAsync(subject, ct);
-            if (entry is null || entry.Id != requestId || entry.Category != category || entry.State != "created")
-                return null;
+            if(entry.Category=="bank-staff"?category!="bank-manager"||entry.BankId is null||entry.OrganizationId is not null||entry.BrokerageId is not null:
+                category!="organization-manager"||entry.OrganizationId is null||entry.BankId is not null||entry.BrokerageId is not null)return null;
         }
+        else if(category is not null&&entry.Category!=category)return null;
         if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
             return null;
         return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,

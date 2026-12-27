@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.Partners;
 
-public sealed record StaffDelegationActor(Guid UserId, string Subject);
+public sealed record StaffDelegationActor(Guid UserId, string Subject, string? VerifiedMobile = null);
 public enum StaffCapability { List, Nominate, Cancel }
 public sealed record StaffPermissionSet(bool CanList, bool CanNominate, bool CanCancel);
 public sealed class StaffDelegationEntry
