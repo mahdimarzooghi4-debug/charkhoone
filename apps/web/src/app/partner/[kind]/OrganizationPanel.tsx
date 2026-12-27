@@ -14,6 +14,8 @@ import styles from "./organization-product.module.css";
 import {readBeneficiaryRoster,accountLinkStatusLabel} from "@/lib/organizationBeneficiaryRoster";
 import {BulkBeneficiaryForm} from "./BulkBeneficiaryForm";
 import {requestOrganizationAcceptanceAccess} from "@/lib/organizationPlanAcceptance";
+import {requestOrganizationCases} from "@/lib/organizationCases";
+import {organizationCaseStateLabel,shareLabel} from "@/lib/organizationCaseConsentData";
 
 const nav=[['overview','خانه','home'],['personnel','پرسنل','personnel'],['bank-plans','طرح‌های بانکی','plans'],['cases','پرونده‌ها','cases'],['payments','دریافت و پرداخت','payments'],['settings','تنظیمات','settings']] as const;
 const n=(value:number)=>value.toLocaleString("fa-IR");
@@ -69,6 +71,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
  const acceptanceAccess=section==="bank-plans"?await requestOrganizationAcceptanceAccess(context,id):false;
  const roster=section==="personnel"||section==="overview"||section==="settings"?await readBeneficiaryRoster(context,id,section==="personnel"?page:1):null;
+ const cases=section==="cases"||section==="overview"||section==="settings"?await requestOrganizationCases(context,id,section==="cases"?page:1):null;
  const evidence=section==="payments"||section==="settings"?await readOrganizationPaymentEvidence(context,id,section==="payments"?page:1,section==="payments"?paymentBankPage:1):null;
  const paymentOrigin=process.env.CHARKHOONE_ORGANIZATION_PAYMENT_EVIDENCE_ORIGIN;
  let allowPaymentSubmit=false;
@@ -109,7 +112,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
        {shortcuts.map(([route,title,note,icon])=><Link href={base+"/"+route} key={route} className={styles.actionRow} data-organization-quick={route}><span className={styles.quickIcon} aria-hidden="true"><SidebarIcon name={icon}/></span><span className={styles.quickCopy}><strong>{title}</strong><small>{note}</small></span><LeftArrow/></Link>)}
      </div></section>
    </div>
-   <Surface title="آخرین وضعیت پرونده‌ها"><div className={styles.statusList}><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="cases"/></span><div><strong>پرونده‌های سازمان</strong><small>سوابق پرونده‌های این سازمان هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="personnel"/></span><div><strong>پرسنل سازمان</strong><small>{roster?"فهرست افراد مشمول قابل مدیریت است.":"اطلاعات پرسنل هنوز در دسترس نیست."}</small></div>{roster?<Link className={styles.textLink} href={base+"/personnel"}>مدیریت <LeftArrow/></Link>:<span className={styles.statusNeutral}>در دسترس نیست</span>}</div></div></Surface>
+   <Surface title="آخرین وضعیت پرونده‌ها"><div className={styles.statusList}><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="cases"/></span><div><strong>پرونده‌های سازمان</strong><small>{cases?"درخواست‌های سازمانی ثبت‌شده با رضایت افراد قابل پیگیری است.":"سوابق پرونده‌های این سازمان هنوز در دسترس نیست."}</small></div>{cases?<Link className={styles.textLink} href={base+"/cases"}>مشاهده <LeftArrow/></Link>:<span className={styles.statusNeutral}>در دسترس نیست</span>}</div><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="personnel"/></span><div><strong>پرسنل سازمان</strong><small>{roster?"فهرست افراد مشمول قابل مدیریت است.":"اطلاعات پرسنل هنوز در دسترس نیست."}</small></div>{roster?<Link className={styles.textLink} href={base+"/personnel"}>مدیریت <LeftArrow/></Link>:<span className={styles.statusNeutral}>در دسترس نیست</span>}</div></div></Surface>
  </>:
  section==="personnel"&&roster?<>
    <Header title="پرسنل" subtitle="مدیریت افراد مشمول طرح‌های اختصاصی سازمان" name={name} managerName={managerName}/>
@@ -141,6 +144,14 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    <Surface title="طرح‌های بانک برای سازمان" action={<a className={styles.rosterSecondary} href={base+"/reports/organization-plans"}>دریافت خروجی اکسل</a>}>{table}
      <nav className={styles.pagination} aria-label="صفحه‌بندی طرح‌ها">{page>1&&<Link href={base+"/bank-plans?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{r.plans.hasMore&&page<10000&&<Link href={base+"/bank-plans?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
    </Surface>
+ </>:
+ section==="cases"&&cases?<>
+  <Header title="پرونده‌ها" subtitle="درخواست‌های سازمانی دارای رضایت ثبت‌شده" name={name} managerName={managerName}/>
+  <Surface title="درخواست‌های سازمان" action={<a className={styles.rosterSecondary} href={base+"/cases/export"} download>دریافت خروجی اکسل</a>}>
+   <p className={styles.note}>سهم‌های نمایش‌داده‌شده از رضایت و پذیرش دقیق طرح گرفته شده‌اند؛ مبلغ قطعی، تأیید وام یا مجوز پرداخت نیستند.</p>
+   {cases.items.length===0?<EmptyState title="هنوز درخواست سازمانی دارای رضایت ثبت نشده است." icon="cases"/>:<div className={styles.tableWrap}><table className={styles.table} aria-label="پرونده‌های دارای رضایت سازمان"><thead><tr><th>نام و نام خانوادگی</th><th>طرح بانکی</th><th>بانک</th><th>سهم سازمان</th><th>سهم مستأجر</th><th>تاریخ ثبت</th><th>وضعیت</th></tr></thead><tbody>{cases.items.map(x=><tr key={x.id}><td>{x.firstName&&x.lastName?x.firstName+" "+x.lastName:"نام ثبت نشده"}</td><td>{x.title}</td><td>{x.bankName}</td><td>{shareLabel(x.organizationShareBps)}</td><td>{shareLabel(x.tenantShareBps)}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(x.consentedAtUtc))}</td><td>{organizationCaseStateLabel(x.caseState)}</td></tr>)}</tbody></table></div>}
+   <nav className={styles.pagination} aria-label="صفحه‌بندی پرونده‌های سازمان">{page>1&&<Link href={base+"/cases?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{cases.hasMore&&page<10000&&<Link href={base+"/cases?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
+  </Surface>
  </>:
  section==="payments"?<>
    <Header title="دریافت و پرداخت" subtitle="ثبت و پیگیری مستند پرداخت‌های سازمان" name={name} managerName={managerName}/>
@@ -174,7 +185,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    <Header title="تنظیمات" subtitle="مشخصات و دسترسی‌های سازمان" name={name} managerName={managerName}/>
    <div className={styles.settingsGrid}>
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={organizationIdentityName(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
-     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>مدیریت افراد مشمول</span><span className={roster?styles.statusPositive:styles.statusNeutral}>{roster?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>ثبت مستند پرداخت</span><span className={evidence?styles.statusPositive:styles.statusNeutral}>{evidence?"مجاز":"در دسترس نیست"}</span></div></Surface>
+     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>مدیریت افراد مشمول</span><span className={roster?styles.statusPositive:styles.statusNeutral}>{roster?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>پرونده‌ها</span><span className={cases?styles.statusPositive:styles.statusNeutral}>{cases?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>ثبت مستند پرداخت</span><span className={evidence?styles.statusPositive:styles.statusNeutral}>{evidence?"مجاز":"در دسترس نیست"}</span></div></Surface>
    </div>
    <Surface title="مدیریت کارکنان">{staffAccess?<><p className={styles.note}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<p className={styles.note} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</Surface>
  </>:

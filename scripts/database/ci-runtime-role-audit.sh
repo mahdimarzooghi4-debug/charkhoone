@@ -89,6 +89,17 @@ SELECT has_table_privilege('$role','public.organization_beneficiary_account_cons
        has_table_privilege('$role','public.organization_beneficiary_account_consents','DELETE');
 SQL
 grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/beneficiary-consent-privileges.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-case-plan-consent-grants.sql > "$output_dir/organization-case-consent-grants.tsv"
+psql_admin > "$output_dir/organization-case-consent-privileges.tsv" <<SQL
+SELECT has_table_privilege('$role','public.organization_case_plan_consents','SELECT'),
+       has_table_privilege('$role','public.organization_case_plan_consents','INSERT'),
+       has_column_privilege('$role','public.organization_case_plan_consents','WithdrawnAtUtc','UPDATE'),
+       has_table_privilege('$role','public.organization_case_plan_consents','UPDATE'),
+       has_column_privilege('$role','public.organization_case_plan_consents','OrganizationShareBps','UPDATE'),
+       has_column_privilege('$role','public.organization_case_plan_consents','AcceptanceId','UPDATE'),
+       has_table_privilege('$role','public.organization_case_plan_consents','DELETE');
+SQL
+grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/organization-case-consent-privileges.tsv"
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 
