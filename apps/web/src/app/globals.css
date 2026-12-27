@@ -1597,3 +1597,20 @@ button:disabled {
   body[data-ck-report-print="contracts"] > [data-ck-report="contracts"],
   body[data-ck-report-print="finance"] > [data-ck-report="finance"] { display:block!important; }
 }
+
+/* Native checkbox + its associated label are a single, readable RTL row. */
+label:has(> input[type="checkbox"]):not(:has(> :is(select,textarea,input:not([type="checkbox"])))) {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+}
+label > input[type="checkbox"] {
+  flex: 0 0 auto;
+  inline-size: 18px !important;
+  block-size: 18px !important;
+  min-height: 0 !important;
+  margin: 0;
+  accent-color: var(--ch-color-primary);
+}
