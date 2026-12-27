@@ -2,19 +2,20 @@ import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
 import type { PartnerKind } from "@/lib/adminPartnerDirectory";
 
-export const provisioningCategories = ["internal-staff","bank-manager","organization-manager","brokerage-manager"] as const;
+export const provisioningCategories = ["internal-staff","bank-manager","organization-manager","brokerage-manager","bank-staff","organization-staff"] as const;
 export type ProvisioningCategory = typeof provisioningCategories[number];
 export const provisioningLabels: Record<ProvisioningCategory,string> = {
   "internal-staff":"کارکنان داخلی چارخونه","bank-manager":"مدیر بانک",
   "organization-manager":"مدیر سازمان","brokerage-manager":"مدیر کارگزاری",
+  "bank-staff":"کارمند بانک","organization-staff":"کارمند سازمان",
 };
 export function isProvisioningCategory(value: unknown): value is ProvisioningCategory {
   return typeof value === "string" && provisioningCategories.some(category => category === value);
 }
 export function provisioningPartnerKind(category: ProvisioningCategory): PartnerKind | null {
   switch (category) {
-    case "bank-manager": return "banks";
-    case "organization-manager": return "organizations";
+    case "bank-manager": case "bank-staff": return "banks";
+    case "organization-manager": case "organization-staff": return "organizations";
     case "brokerage-manager": return "brokerages";
     default: return null;
   }
@@ -28,8 +29,9 @@ export function canonicalStaffMobile(value: unknown): string | null {
 export function provisioningEnabled() {
   return !isAdminPreviewMode() && process.env.CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED === "true";
 }
+export function scopedStaffProvisioningEnabled(){return process.env.CHARKHOONE_ADMIN_PARTNER_STAFF_PROVISIONING_ENABLED==="true";}
 export type ProvisioningResult = { id: string; category: ProvisioningCategory; partnerId: string|null;
-  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; mobileRegistered: true; mobileVerified: boolean; passwordConfirmed?: boolean; activationState?: "not_started"|"pending"|"activated"|"unknown"; activationAvailable?: boolean; activationAuthorized: false;
+  state: "pending"|"created"|"conflict"|"unknown"; subject: string|null; staffDisplayName?:string|null; mobileRegistered: true; mobileVerified: boolean; passwordConfirmed?: boolean; activationState?: "not_started"|"pending"|"activated"|"unknown"; activationAvailable?: boolean; activationAuthorized: false;
   accountState?: "enabled"|"disabled"|"missing"|"unavailable"|null; internalUserId?: string|null; bindingAvailable?: boolean };
 export function readProvisioning(id: string) {
   if (!provisioningEnabled() || !isUuid(id)) throw new Error("Provisioning unavailable");
@@ -39,7 +41,7 @@ export function readProvisioning(id: string) {
 export { scopedAppointmentTarget } from "@/lib/adminProvisioningScope";
 
 export type ProvisioningSummary = Pick<ProvisioningResult, "id" | "category" | "state" | "subject" | "activationState"> & {
-  partnerName: string | null; requestedAtUtc: string;
+  partnerName: string | null; staffDisplayName?:string|null; requestedAtUtc: string;
 };
 export function listProvisioning(page: number) {
   if (!provisioningEnabled() || !Number.isInteger(page) || page < 1 || page > 10000) throw new Error("Provisioning unavailable");

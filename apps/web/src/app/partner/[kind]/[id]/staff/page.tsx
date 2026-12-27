@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
+import {randomUUID} from "node:crypto";
 import { isPartnerStaffKind, isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
 import { delegatedStaffRequest } from "./staffApi";
 import styles from "./staff.module.css";
@@ -32,14 +33,47 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   const confirmed=await delegatedStaffRequest(kind,id,{type:"cancel",nominationId});
   redirect(confirmed?.type==="cancel"?path+"?page="+page:path+"?error=1");
  }
+ async function prepare(data:FormData){
+  "use server";
+  if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
+  const requestId=data.get("requestId");
+  const read=(key:string)=>typeof data.get(key)==="string"?String(data.get(key)).trim():"";
+  const mobile=read("mobile").replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x06f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x0660));
+  const current=await delegatedStaffRequest(kind,id,{type:"workspace",page});
+  if(!isStaffNominationId(requestId)||current?.type!=="workspace"||!current.workspace.canPrepareAccounts)redirect(path+"?error=1");
+  const result=await delegatedStaffRequest(kind,id,{type:"prepare",nominationId:requestId,username:read("username"),mobile,firstName:read("firstName"),lastName:read("lastName")});
+  redirect(path+(result?.type==="prepare"?"?prepared=1":"?error=1"));
+ }
+ async function nominateCandidate(data:FormData){
+  "use server";
+  if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
+  const requestId=data.get("requestId"),candidate=data.get("candidate");
+  const current=await delegatedStaffRequest(kind,id,{type:"workspace",page});
+  if(!isStaffNominationId(requestId)||!isStaffNominationId(candidate)||current?.type!=="workspace"||
+      !current.workspace.canPrepareAccounts||!current.workspace.candidates?.some(c=>c.id===candidate))redirect(path+"?error=1");
+  const result=await delegatedStaffRequest(kind,id,{type:"nominateCandidate",nominationId:requestId,provisioningId:candidate});
+  redirect(path+(result?.type==="nominateCandidate"?"?nominated=1":"?error=1"));
+ }
  return <main dir="rtl" className={styles.page}>
   <header className={styles.header}><div><p>تنظیمات / کارکنان</p><h1>مدیریت کارکنان {kind==="bank"?"بانک":"سازمان"}</h1><p>مرور و مدیریت کارکنان</p></div><Link href={back} className={styles.back}>بازگشت به تنظیمات ←</Link></header>
+  {query.prepared==="1"&&<p role="status">حساب غیرفعال ایجاد شد؛ صاحب حساب باید موبایل خود را تأیید و رمز را انتخاب کند. مدیر سامانه پس از بررسی، حساب را فعال و متصل می‌کند.</p>}
+  {query.nominated==="1"&&<p role="status">معرفی کارمند ثبت شد. دسترسی عملیاتی جداگانه است.</p>}
   {query.error==="1"&&<p className={styles.error} role="alert">نتیجه تغییر مشخص نیست. وضعیت کارمند را بررسی کنید.</p>}
   <section className={styles.card}>
-    <div className={styles.sectionHeading}><h2>معرفی کارمند</h2><span className={styles.pill}>{workspace.canNominate?"بدون حساب آماده":"دسترسی ندارد"}</span></div>
-    <p>{workspace.canNominate?"کاربری برای معرفی در دسترس نیست.":"شما دسترسی معرفی کارکنان ندارید."}</p>
+    <div className={styles.sectionHeading}><h2>معرفی کارمند</h2><span className={styles.pill}>{workspace.nominationCandidatesAvailable?"حساب آماده":workspace.canNominate?"بدون حساب آماده":"دسترسی ندارد"}</span></div>
+    {workspace.canPrepareAccounts&&workspace.candidates?.length?<form action={nominateCandidate} className={styles.cancelForm}><input type="hidden" name="requestId" value={randomUUID()}/><label>حساب تأییدشده همین مجموعه <select name="candidate" required defaultValue=""><option value="" disabled>انتخاب کارمند</option>{workspace.candidates.map(c=><option key={c.id} value={c.id}>{c.displayName} — پایان موبایل {c.mobileSuffix.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</option>)}</select></label><label><input type="checkbox" name="confirm" value="yes" required/>تأیید معرفی</label><button type="submit">معرفی کارمند</button></form>:<p>{workspace.canNominate?"کاربری برای معرفی در دسترس نیست.":"شما دسترسی معرفی کارکنان ندارید."}</p>}
     <p className={styles.notice}>معرفی کارمند، حساب جدید یا دسترسی مالی ایجاد نمی‌کند.</p>
   </section>
+  {workspace.canPrepareAccounts&&<section className={styles.card}>
+    <h2>تعریف حساب کارمند جدید</h2><p>حساب فقط برای همین مجموعه و ابتدا غیرفعال ساخته می‌شود. صاحب حساب رمز و موبایل خود را تأیید می‌کند؛ مدیر سامانه فعال‌سازی و اتصال حساب را بررسی می‌کند. پس از آن حساب آماده معرفی خواهد بود.</p>
+    <form action={prepare} className={styles.provisioningForm}><input type="hidden" name="requestId" value={randomUUID()}/>
+      <label>نام <input name="firstName" required maxLength={100}/></label>
+      <label>نام خانوادگی <input name="lastName" required maxLength={100}/></label>
+      <label>نام کاربری <input name="username" required minLength={3} maxLength={120} autoComplete="off" dir="ltr"/></label>
+      <label>موبایل صاحب حساب <input name="mobile" required maxLength={11} inputMode="numeric" dir="ltr" autoComplete="off"/></label>
+      <label><input type="checkbox" name="confirm" value="yes" required/>تأیید درخواست ساخت حساب</label><button type="submit">ایجاد حساب غیرفعال</button>
+    </form>
+  </section>}
   <section className={styles.card}>
     <div className={styles.sectionHeading}><h2>کارکنان</h2>{workspace.canList&&<span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span>}</div>
     {!workspace.canList?<p role="status">شما دسترسی مشاهده کارکنان ندارید.</p>:workspace.items.length===0?<p role="status">در این صفحه معرفی فعالی ثبت نشده است.</p>:<div className={styles.tableWrap}>

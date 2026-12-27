@@ -9,17 +9,18 @@ export async function readAccountSelection(rawSearch:string|undefined,rawSubject
   let accounts:PlatformUserListResponse|undefined;
   if(scoped){
     let userId:string|undefined;
+    let scopedStaff=false;
     try{
       const record=await readProvisioning(scoped.id);
-      if(record.id===scoped.id)userId=scopedAppointmentTarget(record,scoped.kind,scoped.partner);
+      if(record.id===scoped.id){userId=scopedAppointmentTarget(record,scoped.kind,scoped.partner);scopedStaff=record.category==="bank-staff"||record.category==="organization-staff";}
     }catch{/* No fallback to a different person or a query-supplied subject. */}
-    return {search,page,accounts,selected:undefined,userId,scopedId:scoped.id};
+    return {search,page,accounts,selected:undefined,userId,scopedId:scoped.id,scopedStaff};
   }
   try{accounts=await getPlatformUsers(search,page,25);}catch{}
   const selected=accounts?.items.find(x=>x.id===rawSubject&&x.enabled&&isUuid(x.id));
   let userId:string|undefined;
   if(selected){try{const result=await pilotApiRequest<{userId:string}>(`/api/v1/admin/users/${selected.id}/internal-identity`);if(isUuid(result.userId))userId=result.userId;}catch{}}
-  return {search,page,accounts,selected,userId,scopedId:undefined};
+  return {search,page,accounts,selected,userId,scopedId:undefined,scopedStaff:false};
 }
 export function AccountPicker({selection,target,kind,partner}:{selection:Awaited<ReturnType<typeof readAccountSelection>>;target:"brokerage"|"people"|"internal";kind:string;partner:string}) {
   const path=target==="internal"?"/admin/users/internal-staff":target==="brokerage"?"/admin/partners/brokerage-people":"/admin/partners/people";

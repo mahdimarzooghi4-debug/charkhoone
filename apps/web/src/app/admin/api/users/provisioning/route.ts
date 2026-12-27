@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
-import { canonicalStaffMobile, isProvisioningCategory, provisioningEnabled, readProvisioning } from "@/lib/adminAccountProvisioning";
+import { canonicalStaffMobile, isProvisioningCategory, provisioningEnabled, scopedStaffProvisioningEnabled, readProvisioning } from "@/lib/adminAccountProvisioning";
 
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
   if (!isUuid(id) || !isProvisioningCategory(category) ||
       (category === "internal-staff" ? partner !== null : !isUuid(partner)))
     return new NextResponse(null,{status:400});
+  if ((category === "bank-staff" || category === "organization-staff") && !scopedStaffProvisioningEnabled()) return new NextResponse(null,{status:404});
   const read = (key: string) => {
     const value = form.get(key);
     return typeof value === "string" ? value.trim() : "";
