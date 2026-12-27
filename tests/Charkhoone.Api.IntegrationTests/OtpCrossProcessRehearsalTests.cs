@@ -168,7 +168,7 @@ public sealed class OtpCrossProcessRehearsalTests
         if (staffEnabled)
         {
             app.MapStaffInitialPasswordCandidate();
-            app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
+            app.MapStaffPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT"), Required("OTP_FIXTURE_INTERNAL_ROLE_CLIENT")]);
             app.MapStaffLoginLookupCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
             if (partnerEnabled) app.MapPartnerPhoneClaimCandidate([Required("OTP_FIXTURE_STAFF_CLIENT")]);
         }
@@ -352,6 +352,7 @@ public sealed class OtpCrossProcessRehearsalTests
                 using var staffHost = isolated.Factory.WithWebHostBuilder(web =>
                 {
                     ConfigureAccess(web);
+                    web.UseSetting("InternalStaffRegistry:ScopedIssuerRoleRequired", "true");
                     web.ConfigureServices(services => services.AddAuthentication(auth =>
                     {
                         auth.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -365,8 +366,16 @@ public sealed class OtpCrossProcessRehearsalTests
                 using var staff = staffHost.CreateClient();
                 using var unsigned = staffHost.CreateClient();
                 using var forged = staffHost.CreateClient();
-                var bearer = await File.ReadAllTextAsync(permissionTokenPath, timeout.Token);
+                var tokens = System.Text.Json.JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(permissionTokenPath, timeout.Token))!;
                 File.Delete(permissionTokenPath);
+                Assert.Equal(4, tokens.Length);
+                var bearer = tokens[0];
+                using var roleless = staffHost.CreateClient();
+                using var wrongClient = staffHost.CreateClient();
+                using var legacyClient = staffHost.CreateClient();
+                roleless.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[1]);
+                wrongClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[2]);
+                legacyClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens[3]);
                 staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 unsigned.DefaultRequestHeaders.Add("X-Test-Subject", staffSubject!);
                 unsigned.DefaultRequestHeaders.Add("X-Test-Phone", "09120000004");
@@ -394,6 +403,9 @@ public sealed class OtpCrossProcessRehearsalTests
                     new { canReadBanks = true, canReadOrganizations = false, canReadBrokerages = false }, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(panel, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await roleless.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await wrongClient.GetAsync(banks, timeout.Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await legacyClient.GetAsync(banks, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(organizations, timeout.Token)).StatusCode);
                 Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(grant + "/revoke", null, timeout.Token)).StatusCode);
                 // The exact same valid signed token no longer grants the revoked access.

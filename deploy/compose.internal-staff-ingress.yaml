@@ -1,0 +1,32 @@
+# Optional reviewed overlay; Docker Compose >= 2.24.4. Do not apply until the
+# exact issuer role, binding and live gateway rehearsal are independently approved.
+services:
+  api:
+    environment:
+      InternalStaffRegistry__ScopedIssuerRoleRequired: "true"
+  web:
+    environment:
+      CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED: "true"
+      CHARKHOONE_ADMIN_PREVIEW_MODE: "false"
+  admin-auth:
+    command: !override
+      - --provider=keycloak-oidc
+      - --oidc-issuer-url=${CHARKHOONE_ADMIN_OIDC_ISSUER:?set the Charkhoone Keycloak realm issuer}
+      - --client-id=charkhoone-admin-web
+      - --redirect-url=${CHARKHOONE_ADMIN_OIDC_REDIRECT_URL:?set the HTTPS OAuth callback URL}
+      - --scope=openid profile email
+      - --email-domain=*
+      - --oidc-email-claim=preferred_username
+      - --allowed-role=platform-admin
+      - --allowed-role=charkhoone-api:internal-staff
+      - --upstream=static://200
+      - --reverse-proxy=true
+      - --set-xauthrequest=true
+      - --pass-access-token=true
+      - --code-challenge-method=S256
+      - --skip-provider-button=true
+      - --cookie-secure=true
+      - --cookie-samesite=lax
+      - --cookie-expire=24h
+      - --cookie-refresh=1h
+      - --trusted-proxy-ip=172.16.0.0/12
