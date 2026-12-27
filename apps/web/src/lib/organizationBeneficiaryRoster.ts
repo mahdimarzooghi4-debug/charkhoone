@@ -46,3 +46,28 @@ export async function mutateBeneficiaryRoster(context:Context,id:string,input:Ro
  else{if(!isStaffNominationId(input.memberId))return false;path+="/"+input.memberId+"/revoke";}
  try{const r=await fetcher(new URL(path,base),{method:"POST",headers,body,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});return r.status===204;}catch{return false;}
 }
+
+export function parseBulkBeneficiaries(input:unknown):{ids:string[];invalidRows:number[];duplicateCount:number;tooMany:boolean}{
+ if(typeof input!=="string"||input.length>24000)return {ids:[],invalidRows:[],duplicateCount:0,tooMany:true};
+ const rows=input.replace(/^\uFEFF/,"").split(/\r?\n/);const ids:string[]=[],invalidRows:number[]=[];const seen=new Set<string>();let duplicateCount=0;let count=0;
+ for(let i=0;i<rows.length;i++){
+  const raw=rows[i].trim();if(!raw)continue;
+  const value=raw.replace(/^"([^"]*)"$/,"$1").trim();
+  if(i===0&&["کد ملی","کدملی","nationalId","national_id"].includes(value))continue;
+  count++;if(count>500)return {ids:[],invalidRows:[],duplicateCount,tooMany:true};
+  const id=normalizeNationalId(value);
+  if(!id){invalidRows.push(i+1);continue;}
+  if(seen.has(id)){duplicateCount++;continue;}
+  seen.add(id);ids.push(id);
+ }
+ return {ids,invalidRows,duplicateCount,tooMany:false};
+}
+export async function bulkBeneficiaryRoster(context:Context,id:string,nationalIds:string[],fetcher:typeof fetch=fetch):Promise<{added:number;existing:number;duplicates:number}|null>{
+ const base=baseContext(context,id);if(!base||nationalIds.length<1||nationalIds.length>500||nationalIds.some(x=>normalizeNationalId(x)!==x))return null;
+ try{
+  const path="/api/v1/partners/organizations/"+id+"/beneficiaries/bulk";
+  const r=await fetcher(new URL(path,base),{method:"POST",headers:{authorization:context.authorization!,accept:"application/json","content-type":"application/json"},body:JSON.stringify({nationalIds,confirm:true}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(30000)});
+  if(!r.ok)return null;const p:unknown=await r.json();if(!object(p)||typeof p.added!=="number"||typeof p.existing!=="number"||typeof p.duplicates!=="number"||![p.added,p.existing,p.duplicates].every(n=>Number.isSafeInteger(n)&&n>=0)||p.added+p.existing+p.duplicates!==nationalIds.length)return null;
+  return {added:p.added,existing:p.existing,duplicates:p.duplicates};
+ }catch{return null;}
+}

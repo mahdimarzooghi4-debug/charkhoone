@@ -79,6 +79,32 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
             var row=Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
             Assert.Equal("••••••4561",row.GetProperty("maskedNationalId").GetString());member=row.GetProperty("id").GetGuid();
         }
+        // Batch is scoped and all valid entries are committed once; no raw identifiers in the response.
+        static string FixtureNational(string firstNine) {
+            var rem=firstNine.Select((ch,i)=>(ch-'0')*(10-i)).Sum()%11;
+            return firstNine+(rem<2?rem:11-rem).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var bulkNational=FixtureNational("007123457");
+        var anotherNational=FixtureNational("007123458");
+        var bulkPath=basePath+"/bulk";
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath+"/bulk",new{nationalIds=new[]{bulkNational},confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{bulkNational},confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{anotherNational,"123"},confirm=true})).StatusCode);
+        Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
+        using(var response=await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{national,bulkNational,bulkNational},confirm=true})){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);var raw=await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(national,raw);Assert.DoesNotContain(bulkNational,raw);
+            using var json=JsonDocument.Parse(raw);
+            Assert.Equal(1,json.RootElement.GetProperty("added").GetInt32());
+            Assert.Equal(1,json.RootElement.GetProperty("existing").GetInt32());
+            Assert.Equal(1,json.RootElement.GetProperty("duplicates").GetInt32());
+        }
+        using(var response=await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{national,bulkNational},confirm=true})){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);var result=await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(0,result.GetProperty("added").GetInt32());
+            Assert.Equal(2,result.GetProperty("existing").GetInt32());
+        }
+        Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
             ["CentralPartnerDirectory:OrganizationsEnabled"]="true",["OrganizationBeneficiaryRoster:Enabled"]="true",
             ["OrganizationBeneficiaryRoster:HmacKey"]=Convert.ToBase64String(rosterKey),

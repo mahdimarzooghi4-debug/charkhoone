@@ -12,6 +12,7 @@ import { organizationContext } from "./organizationContext";
 import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
 import {readBeneficiaryRoster} from "@/lib/organizationBeneficiaryRoster";
+import {BulkBeneficiaryForm} from "./BulkBeneficiaryForm";
 import {requestOrganizationAcceptanceAccess} from "@/lib/organizationPlanAcceptance";
 
 const nav=[['overview','خانه','home'],['personnel','پرسنل','personnel'],['bank-plans','طرح‌های بانکی','plans'],['cases','پرونده‌ها','cases'],['payments','دریافت و پرداخت','payments'],['settings','تنظیمات','settings']] as const;
@@ -56,7 +57,7 @@ export async function OrganizationSelector(){
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
  </Frame>;
 }
-export async function OrganizationPanel({id,section,page,rosterResult,paymentBankPage=1,paymentResult,recordedId,requestId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error";paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string}){
+export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts,paymentBankPage=1,paymentResult,recordedId,requestId}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"|"bulkSaved";bulkCounts?:{added:number;existing:number;duplicates:number};paymentBankPage?:number;paymentResult?:"recorded"|"error";recordedId?:string;requestId?:string}){
  if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section))notFound();
  const context=await organizationContext();
  const r=await requestOrganizationOverview(context,id,section==="bank-plans"?page:1);if(!r)notFound();
@@ -112,7 +113,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,paymentBan
  </>:
  section==="personnel"&&roster?<>
    <Header title="پرسنل" subtitle="مدیریت افراد مشمول طرح‌های اختصاصی سازمان" name={name} managerName={managerName}/>
-   {rosterResult&&<p role="status" className={rosterResult==="saved"?styles.rosterSuccess:styles.rosterError}>{rosterResult==="saved"?"تغییرات ثبت شد.":"عملیات انجام نشد. اطلاعات را بررسی کنید و دوباره تلاش کنید."}</p>}
+   {rosterResult&&<p role="status" className={rosterResult!=="error"?styles.rosterSuccess:styles.rosterError}>{rosterResult==="bulkSaved"&&bulkCounts?("ثبت گروهی: "+n(bulkCounts.added)+" جدید، "+n(bulkCounts.existing)+" قبلاً ثبت‌شده، "+n(bulkCounts.duplicates)+" تکراری در فایل."):rosterResult==="saved"||rosterResult==="bulkSaved"?"تغییرات ثبت شد.":"عملیات انجام نشد. اطلاعات را بررسی کنید و دوباره تلاش کنید."}</p>}
    <Surface title="ثبت فرد مشمول">
       <p className={styles.note}>تنها افرادی که در فهرست ثبت شده‌اند و هویتشان در چارخونه تأیید شده است می‌توانند طرح‌های اختصاصی این سازمان را انتخاب کنند.</p>
       {roster.canAdd?<form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}>
@@ -122,6 +123,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,paymentBan
         <button className={styles.rosterPrimary} type="submit">ثبت فرد</button>
       </form>:<p className={styles.note} role="status">ثبت فرد در حال حاضر در دسترس نیست.</p>}
    </Surface>
+   {roster.canAdd&&<Surface title="ثبت گروهی افراد مشمول"><BulkBeneficiaryForm action={base+"/personnel/actions"}/></Surface>}
    <Surface title="فهرست افراد مشمول">
      {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
        <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>کد ملی</th><th>تاریخ ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
