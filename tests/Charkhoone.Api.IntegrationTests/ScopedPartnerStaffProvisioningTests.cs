@@ -91,7 +91,7 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Bank,same,nomination,Guid.Empty,manager,now,default,delegated,request,true)).Outcome);
         var list=await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true);
         Assert.Empty(list!.Candidates!);Assert.Equal("مریم احمدی",Assert.Single(list.Items).DisplayName);
-        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Bank,same,other,subject,"09120000001",async ()=>{
+        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Bank,same,other,subject,"09120000001",managerSubject,"09120000000",nomination,$"fixture-{request:N}",async ()=>{
             Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(CentralPartnerKind.Bank,same,nomination,manager,now,default,delegated)).Outcome);
         });
         Assert.Null(await provisioning.FindActivatedScopedPartnerEmployeeMobileAsync(CentralPartnerKind.Bank,subject,default));
@@ -305,7 +305,7 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(request,ready.Id);
         var nomination=Guid.NewGuid();
         Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Organization,own,nomination,Guid.Empty,manager,now,default,actor,request,true)).Outcome);
-        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Organization,own,other,employeeSubject,"09110000001",async ()=>{
+        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Organization,own,other,employeeSubject,"09110000001",subject,"09110000000",nomination,"fixture-employee",async ()=>{
             Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(CentralPartnerKind.Organization,own,nomination,manager,now,default,actor)).Outcome);
         });
         Assert.Null(await provisioning.FindActivatedScopedPartnerEmployeeMobileAsync(CentralPartnerKind.Organization,employeeSubject,default));
@@ -313,10 +313,29 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Organization,own,appointment,admin,now,default));
         Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
     }
-    private static async Task VerifyEmployeeLanding(IsolatedQueueDatabase isolated,CentralPartnerKind kind,Guid own,Guid other,Guid subject,string mobile,Func<Task> revoke)
+    private static async Task VerifyEmployeeLanding(IsolatedQueueDatabase isolated,CentralPartnerKind kind,Guid own,Guid other,Guid subject,string mobile,Guid managerSubject,string managerMobile,Guid nomination,string username,Func<Task> revoke)
     {
         var route=kind==CentralPartnerKind.Bank?"banks":"organizations";
         var role=kind==CentralPartnerKind.Bank?"bank-staff-employee":"organization-staff-employee";
+        var managerRole=kind==CentralPartnerKind.Bank?"bank-staff":"organization-staff";
+        var portalClient=kind==CentralPartnerKind.Bank?"charkhoone-bank-web":"charkhoone-organization-web";
+        await using var otpSource=NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using(var otpSetup=await otpSource.OpenConnectionAsync()){
+            var sql=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"otp-challenge-store-candidate.sql"));
+            await using(var command=new NpgsqlCommand(sql,otpSetup))await command.ExecuteNonQueryAsync();
+            await using(var command=new NpgsqlCommand("INSERT INTO identity_otp.admission_policy VALUES (true, 100)",otpSetup))await command.ExecuteNonQueryAsync();
+        }
+        using var kernel=new OtpChallengeKernel("fixture-role",RandomNumberGenerator.GetBytes(32));
+        var store=new PostgresOtpChallengeStore(otpSource,kernel);var registry=new PostgresVerifiedMobileRegistry(otpSource);
+        var binding=new OtpBinding("fixture",portalClient,"fixture-employee-role",OtpPurpose.InitialPassword,subject.ToString("D"),mobile);
+        var proof=(await store.IssueAsync(binding,new OtpChallengePolicy(6,TimeSpan.FromMinutes(2),5)))!;
+        Assert.Equal(OtpStoreResult.SendRecorded,await store.RecordSendAsync(proof.Challenge.Id,binding,0,new(OtpSmsStatus.Accepted,1)));
+        Assert.Equal(OtpStoreResult.ConsumptionCommitted,await store.VerifyAsync(proof.Challenge.Id,binding,1,proof.Code));
+        Assert.True(await registry.ReserveStaffInitialPasswordAsync(proof.Challenge.Id,binding));
+        Assert.True(await registry.ClaimStaffPasswordWriteAsync(proof.Challenge.Id,binding));
+        Assert.True(await registry.ConfirmStaffPasswordAsync(proof.Challenge.Id,binding));
+        var issuer=new OtpIssuerBridgeOptions("https://identity.invalid/realms/fixture","fixture-bridge-audience","charkhoone-api","fixture-service",Guid.NewGuid().ToString("D"),"fixture",[portalClient]);
+        var provider=new BrokerageEmployeeRoleFixture(subject,username,role){ConfirmAssignment=false};
         using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
             builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled","true");
@@ -325,7 +344,23 @@ public sealed class ScopedPartnerStaffProvisioningTests
             builder.UseSetting("CentralAccountProvisioning:PartnerStaffEnabled","true");
             builder.UseSetting("PartnerStaff:"+kind+"EmployeePortalEnabled","true");
             builder.UseSetting("IdentityOtp:"+kind+"EmployeePhoneClaimsEnabled","true");
-            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation>(_=>new ScopedEmployeeClaims(subject,role,mobile)));
+            foreach(var flag in new[]{"CentralPartnerDirectory:StaffDelegationsEnabled","CentralPartnerDirectory:ManagerNominationsEnabled","CentralPartnerDirectory:DelegatedStaffRuntimeEnabled","CentralAccountProvisioning:ActivationEnabled","CentralAccountProvisioning:DelegatedStaffLifecycleEnabled","IdentityOtp:StaffInitialPasswordEnabled","InternalStaffRegistry:IdentityBindingEnabled"})builder.UseSetting(flag,"true");
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordClients",portalClient);
+            builder.UseSetting("IdentityOtp:Enabled","false");
+            builder.UseSetting("Authentication:Authority","https://identity.invalid/realms/fixture");
+            builder.UseSetting("KeycloakAdmin:BaseUrl","https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm","fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
+            builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled","true");
+            builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleClientUuid",provider.ClientId.ToString("D"));
+            builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleUuid",provider.RoleId.ToString("D"));
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordAllowedRoleIds",provider.BaselineId.ToString("D"));
+            builder.ConfigureServices(services=>{
+                services.AddSingleton<IClaimsTransformation>(new ScopedEmployeeClaims(subject,role,mobile,managerSubject,managerRole,managerMobile));
+                services.AddSingleton(issuer);services.AddSingleton(registry);
+                services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName).ConfigurePrimaryHttpMessageHandler(()=>provider);
+            });
         });
         using var client=enabled.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Subject",subject.ToString("D"));
@@ -336,16 +371,36 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.True(overview.Headers.CacheControl!.NoStore);
         Assert.DoesNotContain(mobile,await overview.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+other.ToString("D")+"/employee-overview")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+own.ToString("D")+"/staff-nominations/employee-role-status")).StatusCode);
+        var statusUrl=root+"/"+own.ToString("D")+"/staff-nominations/employee-role-status";
+        var issueUrl=root+"/"+own.ToString("D")+"/staff-nominations/"+nomination.ToString("D")+"/issuer-role";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(statusUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(issueUrl,null)).StatusCode);
+        using var director=enabled.CreateClient();
+        director.DefaultRequestHeaders.Add("X-Test-Subject",managerSubject.ToString("D"));
+        Assert.Equal(HttpStatusCode.OK,(await director.GetAsync(statusUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await director.PostAsync(root+"/"+other.ToString("D")+"/staff-nominations/"+nomination.ToString("D")+"/issuer-role",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await director.PostAsync(issueUrl,null)).StatusCode);
+        Assert.Equal(1,provider.Writes);
+        Assert.Equal(HttpStatusCode.Conflict,(await director.PostAsync(issueUrl,null)).StatusCode);
+        Assert.Equal(1,provider.Writes);
+        provider.Assigned=true;
+        Assert.Equal(HttpStatusCode.NoContent,(await director.PostAsync(issueUrl,null)).StatusCode);
+        Assert.Equal(1,provider.Writes);
         await revoke();
+        Assert.Equal(HttpStatusCode.NotFound,(await director.PostAsync(issueUrl,null)).StatusCode);
+        Assert.Equal(1,provider.Writes);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+own.ToString("D")+"/employee-overview")).StatusCode);
     }
-    private sealed class ScopedEmployeeClaims(Guid subject,string role,string mobile):IClaimsTransformation
+    private sealed class ScopedEmployeeClaims(Guid subject,string role,string mobile,Guid managerSubject,string managerRole,string managerMobile):IClaimsTransformation
     {
         public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
             if(p.Identity is ClaimsIdentity identity&&p.FindFirstValue("sub")==subject.ToString("D")&&!p.HasClaim("charkhoone_roles",role)){
                 identity.AddClaim(new Claim("charkhoone_roles",role));
                 identity.AddClaim(new Claim("phone_number",mobile));identity.AddClaim(new Claim("phone_number_verified","true"));
+            }
+            if(p.Identity is ClaimsIdentity director&&p.FindFirstValue("sub")==managerSubject.ToString("D")&&!p.HasClaim("charkhoone_roles",managerRole)){
+                director.AddClaim(new Claim("charkhoone_roles",managerRole));
+                director.AddClaim(new Claim("phone_number",managerMobile));director.AddClaim(new Claim("phone_number_verified","true"));
             }
             return Task.FromResult(p);
         }
