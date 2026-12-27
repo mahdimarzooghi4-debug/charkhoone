@@ -8,6 +8,7 @@ public sealed class InternalStaffEntry
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
+    public string? DisplayName { get; set; }
     public DateTimeOffset NominatedAtUtc { get; set; }
     public DateTimeOffset? CancelledAtUtc { get; set; }
 }
@@ -40,13 +41,35 @@ public sealed class EfInternalStaffRegistry(CharkhooneDbContext db)
         db.Database.SqlQuery<string>(
             $"""SELECT "OidcSubject" AS "Value" FROM users WHERE "Id" = {user} FOR UPDATE""").SingleOrDefaultAsync(ct);
 
-    private Task<InternalStaffEntry?> ReadAsync(Guid id, CancellationToken ct) =>
-        db.Database.SqlQuery<InternalStaffEntry>(
-            $"""SELECT "Id", "UserId", "NominatedAtUtc", "CancelledAtUtc" FROM internal_staff_nominations WHERE "Id" = {id}""").SingleOrDefaultAsync(ct);
+    // Local display name only from the exact nominated subject/user pair.
+    // A missing name remains missing; neither this label nor a profile is a grant.
+    private static void SanitizeDisplayName(InternalStaffEntry row)
+    {
+        var name=row.DisplayName?.Trim();
+        row.DisplayName=name is {Length:>0 and <=120}&&System.Text.RegularExpressions.Regex.IsMatch(name,@"^\p{L}[\p{L}\p{M} .‌'-]{0,119}$")?name:null;
+    }
 
-    public async Task<IReadOnlyList<InternalStaffEntry>> ListAsync(int offset, int limit, CancellationToken ct) =>
-        await db.Database.SqlQuery<InternalStaffEntry>(
-            $"""SELECT "Id", "UserId", "NominatedAtUtc", "CancelledAtUtc" FROM internal_staff_nominations WHERE "CancelledAtUtc" IS NULL ORDER BY "Id" LIMIT {limit} OFFSET {offset}""").ToListAsync(ct);
+    private async Task<InternalStaffEntry?> ReadAsync(Guid id, CancellationToken ct)
+    {
+        var row=await db.Database.SqlQuery<InternalStaffEntry>($"""
+            SELECT n."Id",n."UserId",u."PreferredName" AS "DisplayName",n."NominatedAtUtc",n."CancelledAtUtc"
+            FROM internal_staff_nominations n LEFT JOIN users u ON u."Id"=n."UserId" AND u."OidcSubject"=n."Subject"
+            WHERE n."Id"={id}
+            """).SingleOrDefaultAsync(ct);
+        if(row is not null)SanitizeDisplayName(row);
+        return row;
+    }
+
+    public async Task<IReadOnlyList<InternalStaffEntry>> ListAsync(int offset, int limit, CancellationToken ct)
+    {
+        var rows=await db.Database.SqlQuery<InternalStaffEntry>($"""
+            SELECT n."Id",n."UserId",u."PreferredName" AS "DisplayName",n."NominatedAtUtc",n."CancelledAtUtc"
+            FROM internal_staff_nominations n LEFT JOIN users u ON u."Id"=n."UserId" AND u."OidcSubject"=n."Subject"
+            WHERE n."CancelledAtUtc" IS NULL ORDER BY n."Id" LIMIT {limit} OFFSET {offset}
+            """).ToListAsync(ct);
+        foreach(var row in rows)SanitizeDisplayName(row);
+        return rows;
+    }
 
     public async Task<InternalStaffResult> NominateAsync(Guid id, Guid target, Guid actor, DateTimeOffset now, CancellationToken ct)
     {
