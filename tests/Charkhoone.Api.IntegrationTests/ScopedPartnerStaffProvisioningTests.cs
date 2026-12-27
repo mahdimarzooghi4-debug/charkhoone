@@ -99,9 +99,32 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal("admitted",result.Outcome);Assert.Equal(own,result.Entry!.BrokerageId);Assert.Equal("brokerage-staff",result.Entry.Category);Assert.Equal("مریم احمدی",result.Entry.StaffDisplayName);
         var employeeSubject=Guid.NewGuid();await provisioning.CompleteAsync(request,manager,"created",employeeSubject,now,default);
         Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(employeeSubject,"brokerage-manager",default));
-        Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(other,actor,"09120000000",1,25,default));
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(own,actor,"09120000009",1,25,default));
+        var pending=Assert.Single((await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default))!);
+        Assert.Equal(request,pending.Id);Assert.Equal("مریم احمدی",pending.StaffDisplayName);Assert.Equal("0001",pending.MobileSuffix);
+        Assert.Equal("not_started",pending.ActivationState);Assert.False(pending.MembershipPrepared);
+        Assert.False(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(other,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,Guid.NewGuid(),actor,"09120000000",now,default));
+        // Fixtures simulate the endpoint's separate verified mobile/password and issuer enable evidence.
+        Assert.True(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        await provisioning.CompleteActivationAsync(request,manager,true,now,default);
+        Assert.True(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.True(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.True(Assert.Single((await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default))!).MembershipPrepared);
+        var directory=new Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory(db);
+        var employee=Assert.Single((await directory.ListAsync(own,manager,default))!,x=>x.UserId!=manager);
+        Assert.Equal("مریم احمدی",employee.Name);Assert.Null(employee.Role);Assert.False(employee.IsActive);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Invalid,(await directory.UpdateAsync(own,manager,employee.UserId,"manager",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default)).Outcome);
+        Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={own} AND "UserId"={manager}""");
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),own,"09120000000")).Outcome);
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default));
+        Assert.False(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
     }
 
 }

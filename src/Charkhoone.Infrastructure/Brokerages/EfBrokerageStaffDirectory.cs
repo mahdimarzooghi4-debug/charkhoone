@@ -24,7 +24,12 @@ public sealed class EfBrokerageStaffDirectory(CharkhooneDbContext db)
         if (!await LockAndAuthorizeAsync(brokerage, manager, ct)) return null;
         return await db.Database.SqlQuery<BrokerageStaffEntry>(
             $"""
-            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            SELECT s."UserId", COALESCE(u."PreferredName", (
+                SELECT p."StaffDisplayName" FROM central_account_provisioning p
+                WHERE p."Subject"::text=u."OidcSubject" AND p."Category"='brokerage-staff'
+                    AND p."BrokerageId"=s."BrokerageId" AND p."State"='created' AND p."ActivationState"='activated'
+                    AND NOT EXISTS(SELECT 1 FROM central_account_provisioning q WHERE q."Subject"=p."Subject" AND q."Id"<>p."Id")
+                )) AS "Name", s."Role", s."IsActive"
             FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
             WHERE s."BrokerageId" = {brokerage}
             ORDER BY u."PreferredName", s."UserId"
@@ -42,7 +47,12 @@ public sealed class EfBrokerageStaffDirectory(CharkhooneDbContext db)
 
         var staff = await db.Database.SqlQuery<BrokerageStaffEntry>(
             $"""
-            SELECT s."UserId", u."PreferredName" AS "Name", s."Role", s."IsActive"
+            SELECT s."UserId", COALESCE(u."PreferredName", (
+                SELECT p."StaffDisplayName" FROM central_account_provisioning p
+                WHERE p."Subject"::text=u."OidcSubject" AND p."Category"='brokerage-staff'
+                    AND p."BrokerageId"=s."BrokerageId" AND p."State"='created' AND p."ActivationState"='activated'
+                    AND NOT EXISTS(SELECT 1 FROM central_account_provisioning q WHERE q."Subject"=p."Subject" AND q."Id"<>p."Id")
+                )) AS "Name", s."Role", s."IsActive"
             FROM brokerage_staff s INNER JOIN users u ON u."Id" = s."UserId"
             WHERE s."BrokerageId" = {brokerage} AND s."UserId" = {target}
             """).SingleOrDefaultAsync(ct);

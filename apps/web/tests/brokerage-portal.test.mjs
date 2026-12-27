@@ -119,3 +119,35 @@ test("a centrally approved exact pending first entry uses same-origin POST, not 
  assert.match(client,/action=\{complete\}/);
  assert.doesNotMatch(client,/fetch\(|localStorage|onClick/);
 });
+
+import {parseBrokerageStaffPreparationPage,parseBrokerageStaffPreparationForm,requestBrokerageStaffPreparation} from "../src/lib/brokerageStaffProvisioning.ts";
+test("brokerage manager preparation form requires exact confirmation, manager-free fields and mobile canonicalization",()=>{
+ const form=new FormData();
+ for(const [k,v] of Object.entries({requestId:agreementId,firstName:"مریم",lastName:"احمدی",username:"maryam.staff",mobile:"۰۹۱۲۱۲۳۴۵۶۷",confirm:"yes"}))form.set(k,v);
+ assert.deepEqual(parseBrokerageStaffPreparationForm(form),{requestId:agreementId,firstName:"مریم",lastName:"احمدی",username:"maryam.staff",mobile:"09121234567"});
+ form.set("confirm","no");assert.equal(parseBrokerageStaffPreparationForm(form),null);
+});
+test("scoped preparation transport rejects unverified responses and foreign scope; only exact manager form is sent",async()=>{
+ const context={enabled:true,authorization:"Bearer fixture.token",apiOrigin:new URL("https://api.example.test"),browserOrigin:"https://char-khoone.ir",configuredBrowserOrigin:"https://char-khoone.ir"};
+ const item={id:agreementId,staffDisplayName:"مریم احمدی",mobileSuffix:"4567",state:"created",activationState:"not_started",membershipPrepared:false};
+ const fixture={partnerId:own,page:1,hasMore:false,items:[item]};
+ assert.deepEqual(parseBrokerageStaffPreparationPage(fixture,own,1),fixture);
+ assert.equal(parseBrokerageStaffPreparationPage({...fixture,partnerId:foreign},own,1),null);
+ assert.equal(parseBrokerageStaffPreparationPage({...fixture,items:[{...item,mobile:"09121234567"}]},own,1),null);
+ assert.equal(parseBrokerageStaffPreparationPage({...fixture,items:[{...item,membershipPrepared:true}]},own,1),null);
+ const input={requestId:agreementId,firstName:"مریم",lastName:"احمدی",username:"maryam.staff",mobile:"09121234567"};
+ const action={type:"prepare",input};
+ assert.equal(await requestBrokerageStaffPreparation({...context,browserOrigin:"https://foreign.test"},own,action,()=>assert.fail("foreign origin")),null);
+ assert.deepEqual(await requestBrokerageStaffPreparation(context,own,action,async(url,init)=>{
+   assert.equal(url.pathname,"/api/v1/partners/brokerages/"+own+"/staff-provisioning/"+agreementId);
+   assert.equal(init.method,"PUT");assert.equal(init.cache,"no-store");assert.equal(init.redirect,"error");
+   assert.deepEqual(JSON.parse(init.body),{category:"brokerage-staff",partnerId:own,username:input.username,mobile:input.mobile,firstName:input.firstName,lastName:input.lastName});
+   return new Response(JSON.stringify({id:agreementId,partnerId:own,state:"created"}),{status:201});
+ }),{type:"prepare"});
+ assert.equal(await requestBrokerageStaffPreparation(context,own,{type:"activate",requestId:agreementId},async()=>new Response(JSON.stringify({id:agreementId,partnerId:own,state:"created",activationState:"activated",mobileVerified:false,passwordConfirmed:true}))),null);
+ assert.deepEqual(await requestBrokerageStaffPreparation(context,own,{type:"activate",requestId:agreementId},async(url,init)=>{
+   assert.equal(url.pathname,"/api/v1/partners/brokerages/"+own+"/staff-provisioning/"+agreementId+"/activate");assert.equal(init.method,"POST");assert.equal(init.body,undefined);
+   return new Response(JSON.stringify({id:agreementId,partnerId:own,state:"created",activationState:"activated",mobileVerified:true,passwordConfirmed:true}));
+ }),{type:"activate"});
+ assert.deepEqual(await requestBrokerageStaffPreparation(context,own,{type:"prepare-membership",requestId:agreementId},async()=>new Response(null,{status:204})),{type:"prepare-membership"});
+});

@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { isId, staffRequest } from "./staffApi";
+import { isId, staffRequest, brokerageStaffPreparationRequest } from "./staffApi";
+import { randomUUID } from "node:crypto";
+import { parseBrokerageStaffPreparationForm } from "@/lib/brokerageStaffProvisioning";
 import styles from "./staff.module.css";
 import Link from "next/link";
 import { LeftArrow, BrokeragePortalFrame, PortalHeading } from "../../BrokeragePortalFrame";
@@ -12,14 +14,34 @@ const roles = { manager: "مدیر کارگزاری", viewer: "فقط مشاهد
 
 export default async function BrokerageStaffPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; preparationPage?: string }>;
 }) {
   const { id } = await params;
   if (!isId(id)) notFound();
   const [staff, partner] = await Promise.all([staffRequest(id), getBrokerageOverview(id)]);
   if (!staff || !partner) notFound();
   const path = `/partner/brokerage/${id}/staff`;
-  const error = (await searchParams).error === "1";
+  const query=await searchParams;
+  const error = query.error === "1";
+  const preparationPage=/^[1-9][0-9]{0,4}$/.test(query.preparationPage??"")?Number(query.preparationPage):1;
+  const prepared=preparationPage<=10000?await brokerageStaffPreparationRequest(id,{type:"list",page:preparationPage}):null;
+  const workspace=prepared?.type==="list"?prepared.data:null;
+  const requestId=randomUUID();
+
+  async function prepare(data:FormData){
+    "use server";
+    const input=parseBrokerageStaffPreparationForm(data);
+    if(!input)redirect(path+"?error=1");
+    const response=await brokerageStaffPreparationRequest(id,{type:"prepare",input});
+    redirect(response?.type==="prepare"?path:path+"?error=1");
+  }
+  async function advance(data:FormData){
+    "use server";
+    const requestId=data.get("requestId"),action=data.get("action");
+    if(typeof requestId!=="string"||!isId(requestId)||data.get("confirm")!=="yes"||(action!=="activate"&&action!=="prepare-membership"))redirect(path+"?error=1");
+    const response=await brokerageStaffPreparationRequest(id,{type:action,requestId});
+    redirect(response?.type===action?path:path+"?error=1");
+  }
 
   async function update(data: FormData) {
     "use server";
@@ -43,6 +65,36 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     <PortalHeading title="کارکنان کارگزاری" description="مدیریت کارکنان و اختیارات همین مجموعه"/><section className="brokerage-live-surface brokerage-section"><Link href={`/partner/brokerage/${id}/settings`} className={styles.back}>تنظیمات <LeftArrow/></Link>
     <p>کاربران معرفی‌شده و نقش‌ آن‌ها را در این بخش مدیریت کنید.</p>
     {error && <p role="alert">تغییر ثبت نشد. دسترسی و وضعیت تازهٔ کاربر را بررسی کنید.</p>}
+    {workspace&&<section aria-label="ایجاد حساب کارکنان" className={styles.preparation}>
+      <h2>ایجاد حساب کارمند جدید</h2>
+      <p>کارمند شماره موبایل خودش را تأیید و رمز عبور را شخصاً انتخاب می‌کند. پس از تأیید، مدیر همین کارگزاری می‌تواند حساب و عضویت محلی را آماده کند؛ ایجاد حساب به‌تنهایی دسترسی عملیاتی یا اجازه مالی نمی‌دهد.</p>
+      <form action={prepare} className={styles.prepareForm}>
+        <input type="hidden" name="requestId" value={requestId}/>
+        <label>نام <input name="firstName" required maxLength={100} autoComplete="off"/></label>
+        <label>نام خانوادگی <input name="lastName" required maxLength={100} autoComplete="off"/></label>
+        <label>نام کاربری <input name="username" required minLength={3} maxLength={120} dir="ltr" autoComplete="off"/></label>
+        <label>موبایل کارمند <input name="mobile" required maxLength={11} inputMode="numeric" dir="ltr" autoComplete="off"/></label>
+        <label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید می‌کنم این حساب برای کارمند همین کارگزاری است.</label>
+        <button type="submit">آماده‌سازی حساب</button>
+      </form>
+      <h3>درخواست‌های حساب همین کارگزاری</h3>
+      {workspace.items.length===0&&<p role="status">هنوز درخواستی ثبت نشده است.</p>}
+      <ul className={styles.people}>{workspace.items.map(entry=><li key={entry.id} className={styles.person}>
+        <div><strong>{entry.staffDisplayName}</strong><p>پایان موبایل: {entry.mobileSuffix.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</p>
+          <p>{entry.membershipPrepared?"عضویت محلی آماده":entry.state==="created"&&entry.activationState==="activated"?"حساب فعال؛ در انتظار آماده‌سازی عضویت":entry.state==="created"&&entry.activationState==="not_started"?"در انتظار تأیید موبایل و رمز عبور":"در انتظار بررسی نتیجه حساب"}</p></div>
+        {entry.state==="created"&&!entry.membershipPrepared&&(entry.activationState==="not_started"||entry.activationState==="activated")&&<form action={advance} className={styles.controls}>
+          <input type="hidden" name="requestId" value={entry.id}/><label className={styles.check}><input type="checkbox" name="confirm" value="yes" required/>تأیید درخواست همین کارمند</label>
+          <button type="submit" name="action" value={entry.activationState==="activated"?"prepare-membership":"activate"}>{entry.activationState==="activated"?"آماده‌سازی عضویت":"فعال‌سازی بعد از تأیید رمز"}</button>
+        </form>}
+      </li>)}</ul>
+      <nav className={styles.pager} aria-label="صفحه‌بندی درخواست‌ها">
+        {workspace.page>1&&<Link href={path+"?preparationPage="+(workspace.page-1)}>صفحه قبل</Link>}
+        <span>صفحه {workspace.page.toLocaleString("fa-IR")}</span>
+        {workspace.hasMore&&workspace.page<10000&&<Link href={path+"?preparationPage="+(workspace.page+1)}>صفحه بعد</Link>}
+      </nav>
+    </section>}
+    <h2>عضویت‌های محلی کارکنان</h2>
+    <p>سمت ثبت‌شده در این فهرست، جایگزین احراز هویت یا مجوز عملیاتی نیست.</p>
     {staff.length === 0 && <p role="status">هنوز کاربری معرفی نشده است.</p>}
     <ul className={styles.people}>{staff.map(user => <li key={user.userId} className={styles.person}>
       <div>
@@ -54,8 +106,8 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
         <label>نقش <select name="role" defaultValue={user.role || "viewer"}>
           <option value="viewer">{roles.viewer}</option><option value="operations">{roles.operations}</option>
         </select></label>
-        <button type="submit" name="action" value="activate">{user.isActive ? "ذخیره سمت" : "فعال‌کردن کاربر"}</button>
-        {user.isActive && <button type="submit" name="action" value="deactivate">غیرفعال‌کردن</button>}
+        <button type="submit" name="action" value="activate">{user.isActive ? "ذخیره سمت" : "فعال‌کردن عضویت"}</button>
+        {user.isActive && <button type="submit" name="action" value="deactivate">غیرفعال‌کردن عضویت</button>}
       </form>}
       {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر مشخص نیست.</small>}
     </li>)}</ul>

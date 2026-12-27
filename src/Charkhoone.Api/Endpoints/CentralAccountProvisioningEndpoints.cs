@@ -28,6 +28,9 @@ public static partial class CentralAccountProvisioningEndpoints
         delegated.MapPut("/organizations/{partnerId:guid}/staff-provisioning/{id:guid}", (Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct) =>
             CreateScopedAsync(CentralPartnerKind.Organization,partnerId,id,http,principal,users,registry,provider,config,time,ct));
         delegated.MapPut("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}", CreateBrokerageStaffAsync);
+        delegated.MapGet("/brokerages/{partnerId:guid}/staff-provisioning", ListBrokerageStaffAsync);
+        delegated.MapPost("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}/activate", ActivateBrokerageStaffAsync);
+        delegated.MapPost("/brokerages/{partnerId:guid}/staff-provisioning/{id:guid}/prepare-membership", PrepareBrokerageMembershipAsync);
         return api;
     }
 
@@ -132,11 +135,20 @@ public static partial class CentralAccountProvisioningEndpoints
         if (row is null || !CanAdminRead(row, actor, config)) return Results.NotFound();
         if (EfCentralAccountProvisioning.IsScopedStaff(row.Category) && !PartnerStaffEnabled(config)) return Results.NotFound();
         if (row.Category=="brokerage-staff" && !BrokerageStaffPreparationEnabled(config)) return Results.NotFound();
+        return await ActivatePreparedAsync(id,row,actor,principal.FindFirstValue("sub"),http,registry,provider,config,time,ct,
+            subject=>registry.AdmitActivationAsync(id,subject,actor,time.GetUtcNow(),ct,PartnerStaffEnabled(config)),
+            ()=>Task.FromResult(true),(entry,confirmed)=>Projection(entry,confirmed));
+    }
+
+    private static async Task<IResult> ActivatePreparedAsync(Guid id,CentralAccountProvisioningEntry row,Guid actor,string? actorSubject,
+        HttpContext http,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct,
+        Func<Guid,Task<bool>> admit,Func<Task<bool>> recheck,Func<CentralAccountProvisioningEntry,bool,object> project)
+    {
         if (row.State != "created" || row.Subject is not { } subject ||
-            string.Equals(principal.FindFirstValue("sub"), subject.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            string.Equals(actorSubject, subject.ToString("D"), StringComparison.OrdinalIgnoreCase))
             return Results.Conflict();
-        if (row.ActivationState == "activated") return Results.Ok(Projection(row, true));
-        if (row.ActivationState != "not_started") return Results.Conflict(Projection(row));
+        if (row.ActivationState == "activated") return Results.Ok(project(row, true));
+        if (row.ActivationState != "not_started") return Results.Conflict(project(row, false));
         var mobile = http.RequestServices.GetService<PostgresVerifiedMobileRegistry>();
         var issuer = http.RequestServices.GetService<OtpIssuerBridgeOptions>();
         var evidence = http.RequestServices.GetService<IStaffInitialPasswordFlowResolver>();
@@ -148,16 +160,16 @@ public static partial class CentralAccountProvisioningEndpoints
             !string.Equals(config["Authentication:Authority"]?.Trim().TrimEnd('/'), issuer.Authority, StringComparison.Ordinal))
             return Results.StatusCode(503);
         if (!await mobile.HasConfirmedStaffPasswordAsync(issuer.Realm, row.ExpectedMobile, subject.ToString("D"), ct))
-            return Results.Conflict(Projection(row));
-        if (!await evidence.CheckActivationAsync(row, ct)) return Results.Conflict(Projection(row, true));
-        if (!await registry.AdmitActivationAsync(id, subject, actor, time.GetUtcNow(), ct, PartnerStaffEnabled(config)))
+            return Results.Conflict(project(row, false));
+        if (!await evidence.CheckActivationAsync(row, ct)) return Results.Conflict(project(row, true));
+        if (!await admit(subject))
             return Results.Conflict();
         var confirmed = false;
         try
         {
             // Re-check the issuer after durable admission; only this scoped action
             // may bypass the generic reservation denial for the exact username.
-            if (await evidence.CheckActivationAsync(row, ct))
+            if (await recheck() && await evidence.CheckActivationAsync(row, ct))
             {
                 var result = await provider.SetEnabledAsync(subject.ToString("D"), true, ct,
                     (name, _) => Task.FromResult(EfCentralAccountProvisioning.HashUsername(name) != row.UsernameHash), requireDisabled: true);
@@ -172,8 +184,8 @@ public static partial class CentralAccountProvisioningEndpoints
         await registry.CompleteActivationAsync(id, actor, confirmed, time.GetUtcNow(), CancellationToken.None);
         var completed = await registry.ReadAsync(id, CancellationToken.None)
             ?? throw new InvalidOperationException("Activation record missing.");
-        return confirmed ? Results.Ok(Projection(completed, true)) :
-            Results.Json(Projection(completed, true), statusCode: 503);
+        return confirmed ? Results.Ok(project(completed, true)) :
+            Results.Json(project(completed, true), statusCode: 503);
     }
 
     private static async Task<IResult> CreateAsync(Guid id, HttpRequest http, ClaimsPrincipal principal,
@@ -209,6 +221,62 @@ public static partial class CentralAccountProvisioningEndpoints
         if(input is null||input.Category!=role||input.PartnerId!=partner)return Results.BadRequest();
         http.Response.Headers["Cache-Control"]="no-store";
         return await PrepareAsync(input,id,actor,registry,provider,config,time,ct,new(actor,subject),mobile);
+    }
+
+    private static async Task<StaffDelegationActor?> BrokerageActorAsync(ClaimsPrincipal principal,IUserIdentityLookup users,CancellationToken ct)
+    {
+        if(!principal.HasClaim("charkhoone_roles","brokerage-staff-manager")||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"),"true",StringComparison.OrdinalIgnoreCase)||
+            principal.FindAll("phone_number").Count()!=1||principal.FindAll("sub").Count()!=1||principal.FindAll("phone_number_verified").Count()!=1||
+            principal.FindFirstValue("phone_number") is not {} mobile||!mobile.All(char.IsAsciiDigit)||
+            principal.FindFirstValue("sub") is not {} subject||await Actor(principal,users,ct) is not {} actor)return null;
+        return new(actor,subject,mobile);
+    }
+
+    private static async Task<IResult> ListBrokerageStaffAsync(Guid partnerId,int? page,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,IConfiguration config,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!BrokerageStaffPreparationEnabled(config))return Results.NotFound();
+        if(await BrokerageActorAsync(principal,users,ct) is not {} actor)return Results.Forbid();
+        var number=page??1;if(partnerId==Guid.Empty||number<1||number>10000)return Results.BadRequest();
+        const int size=25;
+        var rows=await registry.ListBrokerageStaffAsync(partnerId,actor,actor.VerifiedMobile!,number,size,ct);
+        return rows is null?Results.NotFound():Results.Ok(new{partnerId,page=number,hasMore=rows.Count>size,items=rows.Take(size)});
+    }
+
+    private static async Task<IResult> ActivateBrokerageStaffAsync(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!BrokerageStaffPreparationEnabled(config))return Results.NotFound();
+        if(await BrokerageActorAsync(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(id==Guid.Empty||partnerId==Guid.Empty||http.Request.ContentLength is >0||http.Request.Headers.ContainsKey("Transfer-Encoding"))return Results.BadRequest();
+        var row=await registry.ReadBrokerageStaffAsync(partnerId,id,actor,actor.VerifiedMobile!,ct);
+        if(row is null)return Results.NotFound();
+        return await ActivatePreparedAsync(id,row,actor.UserId,actor.Subject,http,registry,provider,config,time,ct,
+            subject=>registry.AdmitBrokerageStaffActivationAsync(partnerId,id,subject,actor,actor.VerifiedMobile!,time.GetUtcNow(),ct),
+            async()=>await registry.ReadBrokerageStaffAsync(partnerId,id,actor,actor.VerifiedMobile!,ct) is not null,
+            (entry,confirmed)=>new{entry.Id,partnerId,entry.State,entry.ActivationState,mobileVerified=confirmed,passwordConfirmed=confirmed});
+    }
+
+    private static async Task<IResult> PrepareBrokerageMembershipAsync(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
+        IUserIdentityLookup users,EfCentralAccountProvisioning registry,KeycloakAdminUsersClient provider,IConfiguration config,TimeProvider time,CancellationToken ct)
+    {
+        http.Response.Headers["Cache-Control"]="no-store";
+        if(!BrokerageStaffPreparationEnabled(config))return Results.NotFound();
+        if(await BrokerageActorAsync(principal,users,ct) is not {} actor)return Results.Forbid();
+        if(id==Guid.Empty||partnerId==Guid.Empty||http.Request.ContentLength is >0||http.Request.Headers.ContainsKey("Transfer-Encoding"))return Results.BadRequest();
+        var row=await registry.ReadBrokerageStaffAsync(partnerId,id,actor,actor.VerifiedMobile!,ct);
+        if(row is null)return Results.NotFound();
+        if(row.State!="created"||row.ActivationState!="activated"||row.Subject is not {} subject||
+            !await registry.IsActivatedSubjectAsync(subject,ct))return Results.Conflict();
+        var mobile=http.RequestServices.GetService<PostgresVerifiedMobileRegistry>();
+        var issuer=http.RequestServices.GetService<OtpIssuerBridgeOptions>();
+        if(mobile is null||issuer is null)return Results.StatusCode(503);
+        if(!await mobile.HasConfirmedStaffPasswordAsync(issuer.Realm,row.ExpectedMobile,subject.ToString("D"),ct)||
+            await provider.ReadAccountStateAsync(subject.ToString("D"),ct)!=KeycloakAccountState.Enabled)return Results.Conflict();
+        return await registry.PrepareBrokerageStaffMembershipAsync(partnerId,id,subject,actor,actor.VerifiedMobile!,time.GetUtcNow(),ct)?Results.NoContent():Results.NotFound();
     }
 
     private static async Task<IResult> CreateBrokerageStaffAsync(Guid partnerId,Guid id,HttpContext http,ClaimsPrincipal principal,
