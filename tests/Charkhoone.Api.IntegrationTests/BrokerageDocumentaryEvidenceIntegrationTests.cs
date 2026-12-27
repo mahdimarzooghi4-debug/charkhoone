@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Authentication;
@@ -48,6 +49,7 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
             builder.ConfigureServices(s=>s.AddTransient<IClaimsTransformation,FixtureRoles>());
         });
         static HttpClient Signed(WebApplicationFactory<Program> h,string s){var c=h.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",s);return c;}
+        static async Task<HttpResponseMessage> Post(HttpClient client,string path,object body){var json=JsonSerializer.Serialize(body);using var content=new StringContent(json,Encoding.UTF8,"application/json");content.Headers.ContentLength=Encoding.UTF8.GetByteCount(json);return await client.PostAsync(path,content); }
         using var host=Setup(true);using var offHost=Setup(false);
         using var person=Signed(host,Subject(manager));using var outsider=Signed(host,Subject(other));using var view=Signed(host,Subject(viewer));using var a=Signed(host,adminSub);using var absent=host.CreateClient();using var denied=Signed(host,roleless);using var off=Signed(offHost,Subject(manager));
         var own=$"/api/v1/brokerages/{b:D}/documentary-evidence";
@@ -63,21 +65,21 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
         Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(own)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await off.GetAsync(own)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await person.GetAsync(foreignPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden,(await person.PostAsJsonAsync(central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await person.PostAsJsonAsync(own,Evidence(id,receiptGrant,reference))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await a.PostAsJsonAsync(central+"/grants",Grant(Guid.NewGuid(),"receive",Guid.NewGuid()))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsJsonAsync(central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsJsonAsync(central+"/grants",Grant(paymentGrant,"pay"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await a.PostAsJsonAsync(central+"/grants",Grant(Guid.NewGuid(),"receive"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await person.PostAsJsonAsync(own,Evidence(id,receiptGrant,reference,"2000.0001"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await person.PostAsJsonAsync(own,Evidence(id,receiptGrant,reference))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await person.PostAsJsonAsync(own,Evidence(id,receiptGrant,reference))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await person.PostAsJsonAsync(own,Evidence(id,receiptGrant,reference,"13"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await person.PostAsJsonAsync(own,Evidence(Guid.NewGuid(),paymentGrant,reference))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await Post(person,central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive",Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(paymentGrant,"pay"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Post(person,own,Evidence(id,receiptGrant,reference,"2000.0001"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(person,own,Evidence(id,receiptGrant,reference,"13"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(person,own,Evidence(Guid.NewGuid(),paymentGrant,reference))).StatusCode);
         var paymentId=Guid.NewGuid();var paymentRef="CK"+Guid.NewGuid().ToString("N");
-        Assert.Equal(HttpStatusCode.OK,(await person.PostAsJsonAsync(own,Evidence(paymentId,paymentGrant,paymentRef))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Post(person,own,Evidence(paymentId,paymentGrant,paymentRef))).StatusCode);
         // Existing central manual intake cannot register the same bank/reference again.
-        Assert.Equal(HttpStatusCode.Conflict,(await a.PostAsJsonAsync("/api/v1/pilot/manual-payments",new{id=Guid.NewGuid(),paymentType="partner",targetKind="brokerages",targetId=b,issuerBankId=issuer,bankReference=reference,amountRial="12.3456",paidAtLocal=date,method="transfer",reason="Central duplicate",receiptBase64=receipt})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Post(a,"/api/v1/pilot/manual-payments",new{id=Guid.NewGuid(),paymentType="partner",targetKind="brokerages",targetId=b,issuerBankId=issuer,bankReference=reference,amountRial="12.3456",paidAtLocal=date,method="transfer",reason="Central duplicate",receiptBase64=receipt})).StatusCode);
         var list=await person.GetFromJsonAsync<JsonElement>(own);
         Assert.Equal(2,list.GetProperty("grants").GetArrayLength());
         Assert.Equal(2,list.GetProperty("items").GetArrayLength());
@@ -92,10 +94,13 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
             """).SingleAsync());
         Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==id&&x.Action=="brokerage_documentary_evidence_recorded"));
         Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM partner_revenue_agreements WHERE "BrokerageId"={b}""").SingleAsync());
+        Assert.False(await db.PaymentInstructions.AnyAsync(x=>x.Id==id||x.Id==paymentId||x.IdempotencyKey==reference||x.IdempotencyKey==paymentRef));
+        Assert.False(await db.ExternalTransactions.AnyAsync(x=>x.AggregateId==id||x.AggregateId==paymentId||x.ExternalReference==reference||x.ExternalReference==paymentRef));
+        Assert.False(await db.JournalEntries.AnyAsync(x=>x.ReferenceId==id||x.ReferenceId==paymentId||x.IdempotencyKey==reference||x.IdempotencyKey==paymentRef));
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(central+$"/grants/{receiptGrant:D}/revoke",null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await person.PostAsJsonAsync(own,Evidence(Guid.NewGuid(),receiptGrant,"REVOKED"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(Guid.NewGuid(),receiptGrant,"REVOKED"))).StatusCode);
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "UpdatedAtUtc"={ts.AddSeconds(1)} WHERE "BrokerageId"={b} AND "UserId"={manager}""");
-        Assert.Equal(HttpStatusCode.NotFound,(await person.PostAsJsonAsync(own,Evidence(Guid.NewGuid(),paymentGrant,"STALE"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(Guid.NewGuid(),paymentGrant,"STALE"))).StatusCode);
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={b} AND "UserId"={manager}""");
         Assert.Equal(HttpStatusCode.NotFound,(await person.GetAsync(own)).StatusCode);
     }

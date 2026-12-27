@@ -14,7 +14,9 @@ export function parseDocumentaryPage(v:unknown,brokerageId:string,page:number,ma
  if(!Array.isArray(x.grants)||x.grants.length>25||!Array.isArray(x.items)||x.items.length>25)return null;
  if(!x.grants.every(g=>g&&documentaryId(g.id)&&documentaryId(g.issuerBankId)&&documentaryId(g.counterpartyBankId)&&text(g.issuerName,120)&&text(g.counterpartyName,120)&&direction(g.direction)&&amount(g.maxAmountRial)&&text(g.authorizationReference,120)&&date(g.authorizedAtUtc)&&(g.revokedAtUtc===null||date(g.revokedAtUtc))&&typeof g.available==="boolean"&&(managerId!==undefined||g.available===true)))return null;
  if(!x.items.every(e=>e&&documentaryId(e.id)&&direction(e.direction)&&text(e.issuerName,120)&&text(e.counterpartyName,120)&&text(e.bankReference,120)&&amount(e.amountRial)&&date(e.paidAtUtc)&&e.status==="PendingReconciliation"))return null;
- return x as unknown as DocumentaryPage;
+ const grants=(x.grants as DocumentaryGrant[]).map(g=>({id:g.id,issuerBankId:g.issuerBankId,counterpartyBankId:g.counterpartyBankId,issuerName:g.issuerName,counterpartyName:g.counterpartyName,direction:g.direction,maxAmountRial:g.maxAmountRial,authorizationReference:g.authorizationReference,authorizedAtUtc:g.authorizedAtUtc,revokedAtUtc:g.revokedAtUtc,available:g.available}));
+ const items=(x.items as DocumentaryEvidence[]).map(e=>({id:e.id,direction:e.direction,issuerName:e.issuerName,counterpartyName:e.counterpartyName,bankReference:e.bankReference,amountRial:e.amountRial,paidAtUtc:e.paidAtUtc,status:e.status}));
+ return {brokerageId,page,hasMore:x.hasMore,grants,items,...(managerId===undefined?{}:{managerId})};
 }
 export const documentaryDigits=(v:string)=>v.replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٠-٩]/g,c=>String("٠١٢٣٤٥٦٧٨٩".indexOf(c)));
 export const documentaryDisplay=(v:string)=>v.replace(/[0-9]/g,c=>"۰۱۲۳۴۵۶۷۸۹"[Number(c)]);

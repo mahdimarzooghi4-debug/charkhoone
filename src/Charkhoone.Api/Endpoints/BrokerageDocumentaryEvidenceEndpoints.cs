@@ -76,13 +76,13 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
             (g."RevokedAtUtc" IS NULL AND s."IsActive" AND s."Role"='manager' AND p."IsActive" AND s."UpdatedAtUtc"=g."MembershipUpdatedAtUtc" AND u."OidcSubject"=g."Subject"))
         ORDER BY g."AuthorizedAtUtc" DESC,g."Id" LIMIT 26 OFFSET {(page-1)*25}
         """).ToListAsync(ct);
-    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,int page,CancellationToken ct)=>db.Database.SqlQuery<EvidenceRow>($"""
+    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,string subject,int page,CancellationToken ct)=>db.Database.SqlQuery<EvidenceRow>($"""
         SELECT e."Id",g."Direction",i."Name" AS "IssuerName",c."Name" AS "CounterpartyName",e."BankReference",
             e."AmountRial"::text AS "AmountRial",e."PaidAtUtc",e."Status"
         FROM brokerage_documentary_evidence l JOIN brokerage_documentary_grants g ON g."Id"=l."GrantId"
         JOIN manual_payment_evidence e ON e."Id"=l."EvidenceId" AND e."PartnerBrokerageId"=g."BrokerageId" AND e."IssuerBankId"=g."IssuerBankId" AND e."ActorSubject"=g."Subject"
         JOIN central_bank_directory i ON i."Id"=g."IssuerBankId" JOIN central_bank_directory c ON c."Id"=g."CounterpartyBankId"
-        WHERE g."BrokerageId"={b} AND g."UserId"={u}
+        WHERE g."BrokerageId"={b} AND g."UserId"={u} AND ({subject}='' OR g."Subject"={subject})
         ORDER BY e."CreatedAtUtc" DESC,e."Id" LIMIT 26 OFFSET {(page-1)*25}
         """).ToListAsync(ct);
     private static async Task<IResult> ReadOwn(Guid brokerageId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
@@ -92,7 +92,7 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         var n=page??1;if(n is <1 or >10000)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         if(await Member(db,brokerageId,u,ct) is not {} member||member.Subject!=p.FindFirstValue("sub"))return Results.NotFound();
-        var grants=await Grants(db,brokerageId,u,n,true,ct);var items=await Evidence(db,brokerageId,u,n,ct);
+        var grants=await Grants(db,brokerageId,u,n,true,ct);var items=await Evidence(db,brokerageId,u,member.Subject,n,ct);
         await tx.CommitAsync(ct);return Results.Ok(new{brokerageId,page=n,hasMore=grants.Count>25||items.Count>25,grants=grants.Take(25),items=items.Take(25)});
     }
     private static async Task<IResult> ReadAdmin(Guid brokerageId,Guid managerId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
@@ -101,7 +101,7 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         var n=page??1;if(n is <1 or >10000)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         if(!await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM brokerage_staff WHERE "BrokerageId"={brokerageId} AND "UserId"={managerId}) AS "Value" """).SingleAsync(ct)) return Results.NotFound();
-        var grants=await Grants(db,brokerageId,managerId,n,false,ct);var items=await Evidence(db,brokerageId,managerId,n,ct);
+        var grants=await Grants(db,brokerageId,managerId,n,false,ct);var items=await Evidence(db,brokerageId,managerId,"",n,ct);
         await tx.CommitAsync(ct);return Results.Ok(new{brokerageId,managerId,page=n,hasMore=grants.Count>25||items.Count>25,grants=grants.Take(25),items=items.Take(25)});
     }
     private static async Task<IResult> Grant(Guid brokerageId,Guid managerId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct)
