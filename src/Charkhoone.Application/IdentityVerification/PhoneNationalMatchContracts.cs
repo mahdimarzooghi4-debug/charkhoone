@@ -56,6 +56,10 @@ public interface IPhoneNationalMatchService
         Guid userId, string verifiedMobile, string nationalId,
         CancellationToken cancellationToken = default);
 
+    // Exact expiry from the actual proof, not a new lifetime measured at consent.
+    Task<DateTimeOffset?> ReadVerifiedPairUntilAsync(Guid userId,string verifiedMobile,string nationalId,CancellationToken cancellationToken=default)
+        => Task.FromResult<DateTimeOffset?>(null);
+
     Task<PhoneNationalMatchResult> VerifyAsync(
         Guid userId, string verifiedMobile, string nationalId, DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default);

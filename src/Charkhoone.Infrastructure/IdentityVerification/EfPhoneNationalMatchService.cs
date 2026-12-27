@@ -91,6 +91,21 @@ public sealed class EfPhoneNationalMatchService(
             cancellationToken);
     }
 
+    public async Task<DateTimeOffset?> ReadVerifiedPairUntilAsync(Guid userId,string verifiedMobile,string nationalId,CancellationToken cancellationToken=default)
+    {
+        var mobile=NormalizeMobile(verifiedMobile);var key=GetHmacKey();var validFor=GetEvidenceValidity();
+        if(userId==Guid.Empty||mobile is null||!ValidNationalId(nationalId)||key is null||validFor is null)return null;
+        try{
+            var now=timeProvider.GetUtcNow();var cutoff=now-validFor.Value;
+            var prefix="phone:"+Digest(key,mobile)+";national:"+Digest(key,nationalId)+";";
+            var proof=await db.AuditEvents.AsNoTracking().Where(x=>x.AggregateType==AggregateType&&x.AggregateId==userId&&
+                x.Action==Action&&x.Reason.StartsWith(prefix)&&x.OccurredAtUtc>=cutoff&&x.OccurredAtUtc<=now)
+                .OrderByDescending(x=>x.OccurredAtUtc).Select(x=>(DateTimeOffset?)x.OccurredAtUtc).FirstOrDefaultAsync(cancellationToken);
+            return proof is null?null:proof.Value+validFor.Value;
+        }catch(ArgumentOutOfRangeException){return null;}
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+
     public async Task<PhoneNationalMatchResult> VerifyAsync(
         Guid userId, string verifiedMobile, string nationalId, DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default)
