@@ -166,7 +166,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
     <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
       <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
       <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
-        {authorized.map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
+        {authorized.filter(a=>a.route!=="plan-authoring").map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
         {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
       </nav>
     </aside>
