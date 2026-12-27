@@ -41,7 +41,7 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
         var claims=await Task.WhenAll(Enumerable.Range(0,6).Select(_=>
             new EfApprovedPaymentExecutionStore(dbFactory,authority,finalizer,TimeProvider.System)
                 .ClaimAsync(intent.InstructionId,intent.Provider,modes,default)));
-        Assert.Single(claims.Where(x=>x.Kind==PaymentExecutionClaimKind.FirstSubmission));
+        Assert.Single(claims,x=>x.Kind==PaymentExecutionClaimKind.FirstSubmission);
         Assert.Equal(5,claims.Count(x=>x.Kind==PaymentExecutionClaimKind.QueryExisting));
         Assert.All(claims,x=>Assert.Equal(intent,x.Intent));
         var restarted=new EfApprovedPaymentExecutionStore(dbFactory,authority,finalizer,TimeProvider.System);
@@ -127,6 +127,16 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
         }
         authority.Intent=legacy;
         Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await restarted.ClaimAsync(legacy.InstructionId,legacy.Provider,modes,default)).Kind);
+        var priorJournal=intent with{InstructionId=Guid.NewGuid(),ApprovalId=Guid.NewGuid()};
+        await using(var db=await dbFactory.CreateDbContextAsync()){
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var staged=await finalizer.FinalizeAsync(db,priorJournal,new(priorJournal.InstructionId,ApprovedPaymentRouting.IdempotencyKey(priorJournal.InstructionId),
+                ProviderExecutionStatus.Confirmed,priorJournal.Provider,"fixture-prior-journal"),DateTimeOffset.UtcNow,default);
+            Assert.True(staged.Applied);
+            await db.SaveChangesAsync();await tx.CommitAsync();
+        }
+        authority.Intent=priorJournal;
+        Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await restarted.ClaimAsync(priorJournal.InstructionId,priorJournal.Provider,modes,default)).Kind);
         var failure=intent with{InstructionId=Guid.NewGuid(),ApprovalId=Guid.NewGuid()};
         authority.Intent=failure;
         Assert.Equal(PaymentExecutionClaimKind.FirstSubmission,(await restarted.ClaimAsync(failure.InstructionId,failure.Provider,modes,default)).Kind);

@@ -42,16 +42,15 @@ public sealed class AddApprovedPaymentExecutionClaims : Migration
                 AND "AmountRial" = trunc("AmountRial") AND "Currency" = 'IRR' AND
                 btrim("Provider") <> '' AND lower("Provider") NOT IN ('unavailable','development-mock')),
             CONSTRAINT ck_approved_payment_claim_route CHECK (
-                ("Purpose","SourceKind","DestinationKind","Mode") IN (
-                    ('TenantContribution','Tenant','CharKhooneSettlement','GatewayCollection'),
-                    ('TenantMonthly','Tenant','CharKhooneSettlement','GatewayCollection'),
-                    ('OrganizationShare','Organization','CharKhooneSettlement','GatewayCollection'),
-                    ('BankFunding','Bank','Brokerage','AuthorizedTransfer'),
-                    ('OwnerPayout','CharKhooneSettlement','Owner','AuthorizedTransfer'),
-                    ('BankRemittance','CharKhooneSettlement','Bank','AuthorizedTransfer'),
-                    ('BrokeragePlacement','CharKhooneSettlement','Brokerage','AuthorizedTransfer'),
-                    ('BrokerageReturn','Brokerage','CharKhooneSettlement','AuthorizedTransfer'),
-                    ('MembershipFee','Tenant','CharKhooneRevenue','GatewayCollection'))),
+                ("Purpose" = 'TenantContribution' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'GatewayCollection') OR
+                ("Purpose" = 'TenantMonthly' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'GatewayCollection') OR
+                ("Purpose" = 'OrganizationShare' AND "SourceKind" = 'Organization' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'GatewayCollection') OR
+                ("Purpose" = 'BankFunding' AND "SourceKind" = 'Bank' AND "DestinationKind" = 'Brokerage' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose" = 'OwnerPayout' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Owner' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose" = 'BankRemittance' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Bank' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose" = 'BrokeragePlacement' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Brokerage' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose" = 'BrokerageReturn' AND "SourceKind" = 'Brokerage' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose" = 'MembershipFee' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneRevenue' AND "Mode" = 'GatewayCollection')),
             CONSTRAINT ck_approved_payment_claim_terminal CHECK (
                 ( "FinalizedOutcome" IS NULL AND num_nonnulls("JournalEntryId","OutboxMessageId","FinalizedAtUtc") = 0 )
                 OR ("FinalizedOutcome" IS NOT NULL AND "FinalizedOutcome" = 'Reconciled'
@@ -63,7 +62,7 @@ public sealed class AddApprovedPaymentExecutionClaims : Migration
         -- Only one terminal pointer transition is permitted; ledger/outbox rows
         -- remain the authoritative accounting/projection evidence.
         CREATE FUNCTION public.guard_approved_payment_execution_claim() RETURNS trigger
-        LANGUAGE plpgsql SET search_path = pg_catalog, public AS $
+        LANGUAGE plpgsql SET search_path = pg_catalog, public AS $approved_payment_guard$
         BEGIN
           IF TG_OP = 'DELETE' THEN
             RAISE EXCEPTION 'Cannot delete approved payment execution evidence' USING ERRCODE = '23514';
@@ -80,7 +79,7 @@ public sealed class AddApprovedPaymentExecutionClaims : Migration
             RAISE EXCEPTION 'Approved payment execution route and terminal evidence are immutable' USING ERRCODE = '23514';
           END IF;
           RETURN NEW;
-        END $;
+        END; $approved_payment_guard$;
         CREATE TRIGGER approved_payment_execution_claim_guard BEFORE UPDATE OR DELETE
           ON public.approved_payment_execution_claims FOR EACH ROW
           EXECUTE FUNCTION public.guard_approved_payment_execution_claim();

@@ -73,7 +73,7 @@ public sealed class EfApprovedPaymentExecutionStore(
         var approved = await authority.ReadAuthorizedAsync(db, instructionId, ct);
         if (approved is null || approved.InstructionId != instructionId ||
             !ApprovedPaymentRouting.IsValid(approved) || approved.Provider != configuredProvider ||
-            !supportedModes.Contains(approved.Mode))
+            !supportedModes.Contains(approved.Mode) || db.ChangeTracker.HasChanges())
             return Missing();
 
         var existing = await ReadSnapshotAsync(db, instructionId, ct);
@@ -95,8 +95,10 @@ public sealed class EfApprovedPaymentExecutionStore(
 
         // Defensive same-id block; the authority also excludes any differently
         // keyed/aggregated older transaction for this exact financial leg.
+        var journalKey=JournalKey(instructionId);
         if (await db.ExternalTransactions.AsNoTracking().AnyAsync(
-                x => x.AggregateId == instructionId || x.IdempotencyKey == key, ct))
+                x => x.AggregateId == instructionId || x.IdempotencyKey == key, ct) ||
+            await db.JournalEntries.AsNoTracking().AnyAsync(x => x.ReferenceId == instructionId || x.IdempotencyKey == journalKey, ct))
             return Missing();
 
         var now = clock.GetUtcNow();
@@ -137,7 +139,7 @@ public sealed class EfApprovedPaymentExecutionStore(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, evidence.IdempotencyKey, ct);
         var approved = await authority.ReadAuthorizedAsync(db, expected.InstructionId, ct);
-        if (approved != expected) return false;
+        if (approved != expected || db.ChangeTracker.HasChanges()) return false;
         var snapshot = await ReadSnapshotAsync(db, expected.InstructionId, ct);
         if (snapshot is null) return false;
         var external = await ReadExternalAsync(db, snapshot.ExternalTransactionId, ct);
