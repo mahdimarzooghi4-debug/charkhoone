@@ -34,13 +34,15 @@ export async function readBeneficiaryRoster(context:Context,id:string,page:numbe
   return {organizationId:id,page,pageSize:25,hasMore:v.hasMore,canAdd:v.canAdd,items};
  }catch{return null;}
 }
-export type RosterMutation={action:"add";nationalId:string;firstName:string;lastName:string;mobile:string}|{action:"revoke";memberId:string};
+type NamedFields={nationalId:string;firstName:string;lastName:string;mobile:string};
+export type RosterMutation=({action:"add"}&NamedFields)|({action:"complete";memberId:string}&NamedFields)|{action:"revoke";memberId:string};
 export function parseBeneficiaryForm(form:FormData):RosterMutation|null{
- const action=form.get("action");if(action!=="add"&&action!=="revoke"||form.get("confirm")!=="true")return null;
- const keys=action==="add"?["action","nationalId","confirm","firstName","lastName","mobile"]:["action","memberId","confirm"];
+ const action=form.get("action");if(action!=="add"&&action!=="complete"&&action!=="revoke"||form.get("confirm")!=="true")return null;
+ const keys=action==="revoke"?["action","memberId","confirm"]:["action","nationalId","confirm","firstName","lastName","mobile",...(action==="complete"?["memberId"]:[])];
  if([...form.keys()].some(k=>!keys.includes(k)||form.getAll(k).length!==1)||keys.some(k=>!form.has(k)))return null;
- if(action==="add"){const nationalId=normalizeNationalId(form.get("nationalId"));if(!nationalId)return null;
- const firstName=normalizeBeneficiaryName(form.get("firstName")),lastName=normalizeBeneficiaryName(form.get("lastName")),mobile=normalizeBeneficiaryMobile(form.get("mobile"));return firstName&&lastName&&mobile?{action,nationalId,firstName,lastName,mobile}:null;}
+ if(action==="add"||action==="complete"){const nationalId=normalizeNationalId(form.get("nationalId"));if(!nationalId)return null;
+ const firstName=normalizeBeneficiaryName(form.get("firstName")),lastName=normalizeBeneficiaryName(form.get("lastName")),mobile=normalizeBeneficiaryMobile(form.get("mobile"));if(!firstName||!lastName||!mobile)return null;
+ if(action==="complete"){const memberId=form.get("memberId");return isStaffNominationId(memberId)?{action,memberId,nationalId,firstName,lastName,mobile}:null;}return {action,nationalId,firstName,lastName,mobile};}
  const memberId=form.get("memberId");return isStaffNominationId(memberId)?{action,memberId}:null;
 }
 export async function mutateBeneficiaryRoster(context:Context,id:string,input:RosterMutation,fetcher:typeof fetch=fetch):Promise<boolean>{
@@ -48,7 +50,7 @@ export async function mutateBeneficiaryRoster(context:Context,id:string,input:Ro
  const prefix="/api/v1/partners/organizations/"+id+"/beneficiaries";
  const headers:Record<string,string>={authorization:context.authorization!,accept:"application/json"};
  let path=prefix,body:string|undefined;
- if(input.action==="add"){const national=normalizeNationalId(input.nationalId);if(!national||!normalizeBeneficiaryName(input.firstName)||!normalizeBeneficiaryName(input.lastName)||normalizeBeneficiaryMobile(input.mobile)!==input.mobile)return false;headers["content-type"]="application/json";body=JSON.stringify({nationalId:national,firstName:input.firstName,lastName:input.lastName,mobile:input.mobile,confirm:true});}
+ if(input.action==="add"||input.action==="complete"){if(input.action==="complete"){if(!isStaffNominationId(input.memberId))return false;path+="/"+input.memberId+"/complete";}const national=normalizeNationalId(input.nationalId);if(!national||!normalizeBeneficiaryName(input.firstName)||!normalizeBeneficiaryName(input.lastName)||normalizeBeneficiaryMobile(input.mobile)!==input.mobile)return false;headers["content-type"]="application/json";body=JSON.stringify({nationalId:national,firstName:input.firstName,lastName:input.lastName,mobile:input.mobile,confirm:true});}
  else{if(!isStaffNominationId(input.memberId))return false;path+="/"+input.memberId+"/revoke";}
  try{const r=await fetcher(new URL(path,base),{method:"POST",headers,body,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});return r.status===204;}catch{return false;}
 }

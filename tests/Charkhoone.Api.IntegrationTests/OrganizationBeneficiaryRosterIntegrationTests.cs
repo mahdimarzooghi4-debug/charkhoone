@@ -154,6 +154,26 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsync(basePath+"/"+member.ToString("D")+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsync(basePath+"/"+member.ToString("D")+"/revoke",null)).StatusCode);
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,p,tenant,default));
+        // Complete a pre-upgrade row in place: never replace ID, original actor/time,
+        // national digest or a previously bound mobile; exact retry adds no audit.
+        var legacy=Guid.NewGuid();var legacyDigest=HMACSHA256.HashData(rosterKey,Encoding.ASCII.GetBytes("charkhoone:organization-beneficiary:v1:"+anotherNational));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO public.organization_beneficiary_roster ("Id","OrganizationId","NationalDigest","LastFour","AddedBy","AddedAtUtc")
+              VALUES({legacy},{org},{legacyDigest},{anotherNational[^4..]},{manager},{now})
+            """);
+        var completePath=basePath+"/"+legacy.ToString("D")+"/complete";
+        var completion=new{nationalId=anotherNational,firstName="علی",lastName="رضایی",mobile="09121234589",confirm=true};
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath+"/"+legacy.ToString("D")+"/complete",completion)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(completePath,new{nationalId=bulkNational,firstName="علی",lastName="رضایی",mobile="09121234589",confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await m.PostAsJsonAsync(basePath,completion)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(completePath,completion)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(completePath,completion)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(completePath,new{nationalId=anotherNational,firstName="علی",lastName="رضایی",mobile="09121234588",confirm=true})).StatusCode);
+        Assert.Equal(1,await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM public.organization_beneficiary_roster
+            WHERE "Id"={legacy} AND "NationalDigest"={legacyDigest} AND "AddedBy"={manager} AND "AddedAtUtc"={now} AND "MobileLastFour"='4589'
+            """).SingleAsync());
+        Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.AggregateId==legacy&&x.Action=="organization_beneficiary_completed"));
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(basePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(basePath+"/export")).StatusCode);
