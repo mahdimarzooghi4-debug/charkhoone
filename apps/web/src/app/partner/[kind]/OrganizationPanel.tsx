@@ -118,7 +118,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
       <p className={styles.note}>تنها افرادی که در فهرست ثبت شده‌اند و هویتشان در چارخونه تأیید شده است می‌توانند طرح‌های اختصاصی این سازمان را انتخاب کنند.</p>
       {roster.canAdd?<form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}>
         <input type="hidden" name="action" value="add"/>
-        <label>نام <input name="firstName" required maxLength={80}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80}/></label><label>کد ملی <input name="nationalId" inputMode="numeric" autoComplete="off" maxLength={10} required dir="ltr" placeholder="کد ملی ۱۰ رقمی"/></label>
+        <label>نام <input name="firstName" required maxLength={80}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80}/></label><label>کد ملی <input name="nationalId" inputMode="numeric" autoComplete="off" maxLength={10} required dir="ltr" placeholder="کد ملی ۱۰ رقمی"/></label><label>شماره موبایل <input name="mobile" inputMode="tel" autoComplete="off" maxLength={14} required dir="ltr" placeholder="۰۹…"/></label>
         <label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> ثبت این فرد در فهرست افراد مشمول را تأیید می‌کنم.</label>
         <button className={styles.rosterPrimary} type="submit">ثبت فرد</button>
       </form>:<p className={styles.note} role="status">ثبت فرد در حال حاضر در دسترس نیست.</p>}
@@ -126,12 +126,12 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    {roster.canAdd&&<Surface title="ثبت گروهی افراد مشمول"><BulkBeneficiaryForm action={base+"/personnel/actions"}/></Surface>}
    <Surface title="فهرست افراد مشمول">
      {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
-       <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>تاریخ ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
-       {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>ثبت‌شده</span></td><td>
+       <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>موبایل</th><th>تاریخ ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+       {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td dir="ltr">{item.maskedMobile?faDisplay(item.maskedMobile):"ثبت نشده"}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>{item.maskedMobile?"معرفی‌شده":"اطلاعات نیازمند تکمیل"}</span></td><td>
         <form action={base+"/personnel/actions"} method="post" className={styles.rosterRevoke}><input type="hidden" name="action" value="revoke"/><input type="hidden" name="memberId" value={item.id}/><label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> تأیید لغو</label><button className={styles.rosterSecondary} type="submit">لغو معرفی</button></form>
        </td></tr>)}</tbody></table></div>}
      <nav className={styles.pagination} aria-label="صفحه‌بندی افراد مشمول">{page>1&&<Link href={base+"/personnel?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{roster.hasMore&&page<10000&&<Link href={base+"/personnel?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
-     <p className={styles.note}>کد ملی به‌صورت پوشیده نمایش داده می‌شود. لغو معرفی فقط بر انتخاب‌های آینده اثر دارد و قرارداد پذیرفته‌شده را تغییر نمی‌دهد.</p>
+     <p className={styles.note}>کد ملی و موبایل به‌صورت پوشیده نمایش داده می‌شوند. لغو معرفی فقط بر انتخاب‌های آینده اثر دارد و قرارداد پذیرفته‌شده را تغییر نمی‌دهد.</p>
    </Surface>
  </>:
  section==="bank-plans"?<>

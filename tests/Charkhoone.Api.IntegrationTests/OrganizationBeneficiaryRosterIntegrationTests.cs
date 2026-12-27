@@ -66,18 +66,19 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.GetAsync(basePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(foreignPath)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(basePath,new{nationalId="1234567890",confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(basePath,new{nationalId=national,firstName="مریم",lastName="احمدی",confirm=true})).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(basePath,new{nationalId=national,confirm=true,userId=tenant})).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(basePath,new{nationalId=national,confirm=false})).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath,new{nationalId=national,confirm=true})).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(basePath,new{nationalId=national,confirm=true})).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(basePath,new{nationalId=national,confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath,new{nationalId=national,firstName="مریم",lastName="احمدی",mobile=tenantPhone,confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(basePath,new{nationalId=national,firstName="مریم",lastName="احمدی",mobile=tenantPhone,confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(basePath,new{nationalId=national,firstName="مریم",lastName="احمدی",mobile=tenantPhone,confirm=true})).StatusCode);
         Guid member;
         using(var response=await m.GetAsync(basePath)){
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
-            var body=await response.Content.ReadAsStringAsync();Assert.DoesNotContain(national,body);Assert.DoesNotContain("NationalDigest",body);
+            var body=await response.Content.ReadAsStringAsync();Assert.DoesNotContain(national,body);Assert.DoesNotContain(tenantPhone,body);Assert.DoesNotContain("NationalDigest",body);Assert.DoesNotContain("MobileDigest",body);
             using var json=JsonDocument.Parse(body);
             var row=Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
-            Assert.Equal("••••••4561",row.GetProperty("maskedNationalId").GetString());member=row.GetProperty("id").GetGuid();
+            Assert.Equal("••••••4561",row.GetProperty("maskedNationalId").GetString());Assert.Equal("•••••••4567",row.GetProperty("maskedMobile").GetString());member=row.GetProperty("id").GetGuid();
         }
         // Batch is scoped and all valid entries are committed once; no raw identifiers in the response.
         static string FixtureNational(string firstNine) {
@@ -87,7 +88,7 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         var bulkNational=FixtureNational("007123457");
         var anotherNational=FixtureNational("007123458");
         var bulkPath=basePath+"/bulk";
-        object Member(string id,string first="مریم",string last="احمدی")=>new{nationalId=id,firstName=first,lastName=last};
+        object Member(string id,string first="مریم",string last="احمدی")=>new{nationalId=id,firstName=first,lastName=last,mobile=id==national?tenantPhone:"09121234568"};
         Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath+"/bulk",new{members=new[]{Member(bulkNational)},confirm=true})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.PostAsJsonAsync(bulkPath,new{members=new[]{Member(bulkNational)},confirm=true})).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(anotherNational),Member("123")},confirm=true})).StatusCode);
@@ -108,7 +109,7 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(anotherNational),Member(anotherNational,"علی")},confirm=true})).StatusCode);
         var named=await m.GetFromJsonAsync<JsonElement>(basePath);
-        var namedRow=Assert.Single(named.GetProperty("items").EnumerateArray().Where(v=>v.GetProperty("firstName").ValueKind==JsonValueKind.String));
+        var namedRow=Assert.Single(named.GetProperty("items").EnumerateArray().Where(v=>v.GetProperty("maskedMobile").GetString()=="•••••••4568"));
         Assert.Equal("مریم",namedRow.GetProperty("firstName").GetString());Assert.Equal("احمدی",namedRow.GetProperty("lastName").GetString());
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
             ["CentralPartnerDirectory:OrganizationsEnabled"]="true",["OrganizationBeneficiaryRoster:Enabled"]="true",
@@ -132,6 +133,8 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
             OccurredAtUtc=now});
         await db.SaveChangesAsync();
         Assert.Equal(new[]{org},await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,p,tenant,default));
+        db.AuditEvents.Add(new AuditEventRow{Id=Guid.NewGuid(),AggregateType="User",AggregateId=tenant,Action="phone_national_match_verified_v1",ActorId="phone-national:fixture",Reason=$"phone:{Digest(evidenceKey,managerPhone)};national:{Digest(evidenceKey,national)};provider:fixture;reference:other-phone",OccurredAtUtc=now});
+        await db.SaveChangesAsync();
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,Principal(tenant,managerPhone),tenant,default));
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,Principal(tenant,tenantPhone,false),tenant,default));
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,Principal(tenant,tenantPhone,true,"organization-staff"),tenant,default));
@@ -146,7 +149,7 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,p,tenant,default));
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(basePath)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(basePath,new{nationalId=national,confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(basePath,new{nationalId=national,firstName="مریم",lastName="احمدی",mobile=tenantPhone,confirm=true})).StatusCode);
     }
     private sealed class FixtureClaims(Guid admin,Guid manager,Guid outsider,string phone):IClaimsTransformation
     {

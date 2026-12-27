@@ -28,6 +28,8 @@ public static class OrganizationBeneficiaryEligibility
     }
     internal static byte[] NationalDigest(byte[] key,string nationalId)=>
         HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("charkhoone:organization-beneficiary:v1:"+nationalId));
+    internal static byte[] MobileDigest(byte[] key,string phone)=>
+        HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("charkhoone:organization-beneficiary:mobile:v1:"+phone));
     internal static byte[] Fingerprint(byte[] key)=>
         HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("charkhoone:organization-beneficiary:key-check:v1"));
 
@@ -79,18 +81,19 @@ public static class OrganizationBeneficiaryEligibility
             var national=profile is null?null:CustomerProfileNationalId.Decrypt(userId,profile.Ciphertext,profileKey);
             if(national is null||!await matches.IsVerifiedForPairAsync(userId,phone,national,ct))return [];
             var digest=NationalDigest(key,national);
+            var mobileDigest=MobileDigest(key,phone);
             try {
                 var ids=inTransaction?
                     await db.Database.SqlQuery<Guid>($"""
                         SELECT "OrganizationId" AS "Value" FROM public.organization_beneficiary_roster
-                        WHERE "NationalDigest"={digest} AND "RevokedAtUtc" IS NULL ORDER BY "OrganizationId" FOR SHARE
+                        WHERE "NationalDigest"={digest} AND ("MobileDigest" IS NULL OR "MobileDigest"={mobileDigest}) AND "RevokedAtUtc" IS NULL ORDER BY "OrganizationId" FOR SHARE
                         """).ToListAsync(ct):
                     await db.Database.SqlQuery<Guid>($"""
                         SELECT "OrganizationId" AS "Value" FROM public.organization_beneficiary_roster
-                        WHERE "NationalDigest"={digest} AND "RevokedAtUtc" IS NULL ORDER BY "OrganizationId"
+                        WHERE "NationalDigest"={digest} AND ("MobileDigest" IS NULL OR "MobileDigest"={mobileDigest}) AND "RevokedAtUtc" IS NULL ORDER BY "OrganizationId"
                         """).ToListAsync(ct);
                 return ids.Distinct().ToArray();
-            } finally { CryptographicOperations.ZeroMemory(digest); }
+            } finally { CryptographicOperations.ZeroMemory(digest); CryptographicOperations.ZeroMemory(mobileDigest); }
         } finally {
             if(key is not null)CryptographicOperations.ZeroMemory(key);
             if(profileKey is not null)CryptographicOperations.ZeroMemory(profileKey);

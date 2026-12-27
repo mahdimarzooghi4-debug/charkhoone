@@ -5,7 +5,7 @@ import { bankIdentityName } from "@/lib/bankDisplay";
 export const bankSections=[
   ["summary","خانه","home"],["requests","درخواست‌ها","requests"],["plans","طرح‌ها","plans"],["receive-pay","دریافت و پرداخت","payments"],["settings","تنظیمات","settings"],
 ] as const;
-export function BankPortalFrame({id,bankName,managerName,section,allowLogout,funding,children}:{id:string;bankName:string;managerName?:string|null;section:string;allowLogout:boolean;funding:boolean;children:React.ReactNode}){
+export function BankPortalFrame({id,bankName,managerName,section,allowLogout,funding,children}:{id:string;bankName:string;managerName?:string|null;section:string;allowLogout?:boolean;funding:boolean;children:React.ReactNode}){
  const prefix="/partner/bank/"+id;
  return <main className={shell.page+" "+styles.productPanel} dir="rtl">
   <section className={shell.mainContent+" "+styles.productMain}>{children}</section>
