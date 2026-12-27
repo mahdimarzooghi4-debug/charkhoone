@@ -1,0 +1,11 @@
+# Default-off only; requires verified live roles, narrow DB grants and safe upload ingress.
+services:
+  api:
+    environment:
+      BrokerageDocumentaryEvidence__Enabled: "${BROKERAGE_DOCUMENTARY_EVIDENCE_ENABLED:-false}"
+      BrokerageDocumentaryEvidence__GrantAdministrationEnabled: "${BROKERAGE_DOCUMENTARY_GRANT_ADMIN_ENABLED:-false}"
+  web:
+    environment:
+      CHARKHOONE_BROKERAGE_DOCUMENTARY_WEB_ENABLED: "${BROKERAGE_DOCUMENTARY_WEB_ENABLED:-false}"
+      CHARKHOONE_ADMIN_BROKERAGE_DOCUMENTARY_ENABLED: "${ADMIN_BROKERAGE_DOCUMENTARY_ENABLED:-false}"
+      CHARKHOONE_BROKERAGE_DOCUMENTARY_ORIGIN: "${BROKERAGE_DOCUMENTARY_ORIGIN:-}"

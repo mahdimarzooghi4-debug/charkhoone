@@ -79,3 +79,19 @@ test('native SMS input is behind the opaque six-box display even on autofill',()
  assert.match(form,/accessible=\{false\} accessibilityRole="none" style=\{styles.codeWrap\}/);
  assert.match(form,/nativeAdvance\("verify", code\)/);
 });
+
+test('native Retriever is scoped to the issuer send/resend and does not auto-submit OTP',()=>{
+ const form=readFileSync(new URL('../src/components/NativeOtpForm.tsx',import.meta.url),'utf8');
+ const bridge=readFileSync(new URL('../src/auth/smsRetriever.ts',import.meta.url),'utf8');
+ const native=readFileSync(new URL('../modules/charkhoone-sms-retriever/android/src/main/java/ir/charkhoone/smsretriever/CharkhooneSmsRetrieverModule.kt',import.meta.url),'utf8');
+ const manifest=readFileSync(new URL('../modules/charkhoone-sms-retriever/android/src/main/AndroidManifest.xml',import.meta.url),'utf8');
+ assert.match(form,/await prepareSms\(\);\s*return nativeAdvance\("send"\)/);
+ assert.match(form,/await prepareSms\(\); return nativeAdvance\("resend"\)/);
+ assert.match(form,/current.id !== event.id/);
+ assert.match(form,/setCode\(previous => previous \|\| event.code\)/);
+ assert.match(form,/subscription\?\.remove\(\); clearSms\(\); nativeCancel\(\)/);
+ assert.match(bridge,/requireOptionalNativeModule/);
+ assert.match(native,/SmsRetriever.SEND_PERMISSION/);
+ assert.match(native,/startSmsRetriever\(\)/);
+ assert.doesNotMatch(manifest,/READ_SMS|RECEIVE_SMS/);
+});

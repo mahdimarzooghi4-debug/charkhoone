@@ -66,3 +66,8 @@ return login pages, actual provider identity/activation where available,
 draft create/edit/reload under exact institution, and authorized organization
 roster and acceptance without financial posting. Never enable DevelopmentMock
 in production or invent bank/fund/credit/identity provider credentials.
+
+## Additional documentary payment registration (2026-12-27)
+
+- Brokerage and organization documentary records use the existing global manual-payment-evidence queue, with immutable scoped source linkage. The brokerage grant is pinned to current manager, registered issuer/counterparty, direction, per-document cap and approved external reference; the organization grant is exact current appointed manager and own organization. No case/lease/settlement assignment, invoice, ledger write, transfer, payout, or recognition of cash entitlement. Both use `PendingReconciliation`; existing central list uses documentary language. See `brokerage-documentary-evidence.md` and `organization-payment-evidence.md` for exact grants, flags, migration IDs, origin and tests. Do not enable receipt runtime unless the existing ManualPaymentEvidence/PilotOperations infrastructure and ingress limits permit actual bounded upload. All external funding/structured selection prohibitions still apply.
+- Android SMS Retriever uses exact app hash from installed APK signer and the explicitly approved SMS.ir template; old text-input autofill hints alone were not successful on user's actual device. See `android-sms-retriever.md`. No real template change or user-device success is assumed; keep manual fallback.
