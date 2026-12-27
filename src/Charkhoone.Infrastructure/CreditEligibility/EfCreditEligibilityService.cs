@@ -344,6 +344,7 @@ public sealed class EfCreditEligibilityService(
             .AnyAsync(
                 x => x.PlanId == planId
                     && x.Version == planVersion
+                    && x.StructuredDetailsJson == null
                     && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths,
                 cancellationToken);
 

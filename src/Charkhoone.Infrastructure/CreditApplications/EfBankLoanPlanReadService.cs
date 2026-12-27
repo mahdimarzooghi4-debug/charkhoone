@@ -65,7 +65,8 @@ public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
         => await dbContext.BankLoanPlanVersions
             .AsNoTracking()
             .Where(x =>
-                x.Status == BankLoanPlanStatus.Published
+                x.StructuredDetailsJson == null
+                && x.Status == BankLoanPlanStatus.Published
                 && x.Scope == BankLoanPlanScope.Public
                 && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths)
             .OrderBy(x => x.Title)

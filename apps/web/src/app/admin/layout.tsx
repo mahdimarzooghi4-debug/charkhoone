@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { readAdminPanelAccess, staffPanelPaths, scopedAdminPanelEnabled } from "@/lib/adminPanelAccess";
+import { mayShowNativeAdminLogout } from "@/lib/adminRoutePolicy";
 import { isAdminPreviewMode } from "@/lib/pilotOperations";
 import "./admin.css";
 import "./users.css";
@@ -20,7 +21,9 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
   const access = await readAdminPanelAccess();
   const previewMode = isAdminPreviewMode();
   // The reviewed VPS gateway owns the native POST logout; other deployments must opt in.
-  // Scoped staff ingress has not yet been accepted; keep the existing gateway boundary.
-  const nativeLogout = !previewMode && !scopedAdminPanelEnabled() && process.env.CHARKHOONE_ADMIN_NATIVE_LOGOUT_ENABLED === "true";
-  return <AdminShell nativeLogout={nativeLogout} previewMode={previewMode} accessMode={access.mode} staffPaths={staffPanelPaths(access)} staffCaseDetail={access.mode === "staff" && access.operations.canReadCaseDetail}>{children}</AdminShell>;
+  // Scoped use requires its own independent browser/IdP/Redis acceptance.
+  const nativeLogout = mayShowNativeAdminLogout(previewMode, scopedAdminPanelEnabled(),
+    process.env.CHARKHOONE_ADMIN_NATIVE_LOGOUT_ENABLED === "true",
+    process.env.CHARKHOONE_ADMIN_SCOPED_NATIVE_LOGOUT_ENABLED === "true");
+  return <AdminShell nativeLogout={nativeLogout} previewMode={previewMode} accessMode={access.mode} staffPaths={staffPanelPaths(access)} staffCaseDetail={access.mode === "staff" && access.operations.canReadCaseDetail} staffPaymentDetail={access.mode==="staff"&&access.operations.canReadPaymentDetail===true}>{children}</AdminShell>;
 }

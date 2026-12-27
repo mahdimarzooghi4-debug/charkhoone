@@ -92,6 +92,19 @@ public sealed class StaffInitialPasswordAdmissionTests
                 Assert.Null(await portalAdmission.ResolveAsync(portalFlow, proof with { ClientId = portalFlow.ClientId }, provisioning, registry, default));
             }
         }
+        foreach(var (category,partner,client,mobile) in new[]{
+            ("bank-staff",bank,partnerClients[0],"09120000020"),("organization-staff",org,partnerClients[1],"09120000021")}){
+            var staffSubject=Guid.NewGuid();var staffRequest=Guid.NewGuid();
+            Assert.Equal("admitted",(await provisioning.AdmitAsync(staffRequest,category,partner,actor,
+                Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N"),$"staff-{staffRequest:N}",mobile,DateTimeOffset.UtcNow,default,"مریم احمدی")).Outcome);
+            await provisioning.CompleteAsync(staffRequest,actor,"created",staffSubject,DateTimeOffset.UtcNow,default);
+            foreach(var portal in partnerClients){
+                var scopedFlow=flow with{ClientId=portal};
+                var scopedProof=proof with{ClientId=portal,Subject=staffSubject.ToString("D"),Mobile=mobile};
+                Assert.Equal(portal==client,await portalAdmission.ResolveAsync(scopedFlow,scopedProof,provisioning,registry,default) is not null);
+            }
+            Assert.Null(await Resolve(flow,proof with{Subject=staffSubject.ToString("D"),Mobile=mobile}));
+        }
         using var kernel = new OtpChallengeKernel("test-key", new byte[32]);
         var store = new PostgresOtpChallengeStore(source, kernel);
         var challenge = (await store.IssueAsync(binding, new(6, TimeSpan.FromMinutes(2), 5)))!;

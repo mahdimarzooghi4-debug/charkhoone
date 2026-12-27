@@ -117,6 +117,8 @@ builder.Services.AddHttpClient(nameof(KeycloakAdminUsersClient), client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);
 });
+builder.Services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName,client=>client.Timeout=TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
 builder.Services.AddSingleton<KeycloakAdminUsersClient>();
 builder.Services
     .AddOpenTelemetry()
@@ -192,6 +194,8 @@ api.MapCentralPartnerDirectoryEndpoints();
 api.MapPartnerManagerNominationEndpoints();
 api.MapPartnerStaffNominationEndpoints();
 api.MapOrganizationPanelEndpoints();
+api.MapOrganizationPlanAcceptanceEndpoints();
+api.MapOrganizationPaymentEvidenceEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapBankReadSummaryEndpoints();
 api.MapBankPlanAuthoringEndpoints();

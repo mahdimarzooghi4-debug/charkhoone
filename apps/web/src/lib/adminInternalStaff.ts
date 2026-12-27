@@ -1,7 +1,7 @@
 import { isAdminPreviewMode, pilotApiRequest } from "@/lib/pilotOperations";
 import { isUuid } from "@/lib/adminPartnerPeople";
 
-export type InternalStaffEntry = { id: string; userId: string; nominatedAtUtc: string; cancelledAtUtc: string | null };
+export type InternalStaffEntry = { id: string; userId: string; displayName?:string|null; nominatedAtUtc: string; cancelledAtUtc: string | null };
 export type InternalStaffPage = { items: InternalStaffEntry[]; page: number; pageSize: number; hasMore: boolean };
 export type DirectoryPermissions = { canReadBanks: boolean; canReadOrganizations: boolean; canReadBrokerages: boolean };
 export type DirectoryGrant = DirectoryPermissions & { nominationId: string; userId: string; revision: number; authorizedAtUtc: string; revokedAtUtc: string | null };
@@ -46,7 +46,7 @@ export function mutateInternalStaff(id: string, action: InternalStaffAction, use
   }
 }
 
-export const operationKeys = ["cases.queue.read", "payments.queue.read", "users.directory.read", "users.account.create", "cases.detail.read"] as const;
+export const operationKeys = ["cases.queue.read", "payments.queue.read", "users.directory.read", "users.account.create", "cases.detail.read","payments.detail.read"] as const;
 export type OperationKey = (typeof operationKeys)[number];
 export type OperationGrant = { capability: OperationKey; revision: number; allowed: boolean };
 export function isOperationKey(value: unknown): value is OperationKey {
@@ -54,6 +54,9 @@ export function isOperationKey(value: unknown): value is OperationKey {
 }
 export function operationWebEnabled() {
   return internalStaffWebEnabled() && process.env.CHARKHOONE_ADMIN_OPERATION_PERMISSIONS_ENABLED === "true";
+}
+export function paymentDetailPermissionWebEnabled() {
+  return operationWebEnabled()&&process.env.CHARKHOONE_ADMIN_PAYMENT_DETAIL_PERMISSIONS_ENABLED==="true";
 }
 export async function readOperationGrants(id: string): Promise<OperationGrant[]> {
   if (!operationWebEnabled() || !isUuid(id)) throw new Error("Operation permissions unavailable");
@@ -64,7 +67,7 @@ export async function readOperationGrants(id: string): Promise<OperationGrant[]>
   return result.items;
 }
 export function setOperationGrant(id: string, key: OperationKey, expectedRevision: number, allowed: boolean) {
-  if (!operationWebEnabled() || !isUuid(id) || !isOperationKey(key) ||
+  if (!operationWebEnabled() || (key==="payments.detail.read"&&!paymentDetailPermissionWebEnabled())|| !isUuid(id) || !isOperationKey(key) ||
       !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof allowed !== "boolean")
     throw new Error("Invalid operation permission");
   return pilotApiRequest<void>(base() + `/${id}/operation-permissions/${key}`, {

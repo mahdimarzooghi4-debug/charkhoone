@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
@@ -10,7 +11,7 @@ namespace Charkhoone.Api.Endpoints;
 public static class BankManualReviewEndpoints
 {
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record DecisionInput(string? Revision,string? Decision,string? ApprovedLoanRial,string? DecisionReference);
+    public sealed record DecisionInput(string? Revision,string? Decision,string? ApprovedLoanRial,string? DecisionReference,bool Confirm);
 
     private sealed record Manager(Guid UserId,string Subject,string Phone);
     private static Task<Guid?> Actor(ClaimsPrincipal p,IUserIdentityLookup users,CancellationToken ct)=>
@@ -41,11 +42,9 @@ public static class BankManualReviewEndpoints
         admin.MapPost("/revoke",(Guid partnerId,Guid nominationId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,EfBankManualReview review,IConfiguration cfg,TimeProvider clock,CancellationToken ct)=>
             MutateGrant(partnerId,nominationId,request,p,users,review,cfg,clock,true,ct));
         var bank=api.MapGroup("/partners/banks/{partnerId:guid}/manual-review").RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
-        // No operational decision surface before an approved, consent-bound
-        // human bank-facing correlation contract exists. Do not bind a body or
-        // expose candidate queue records in this release.
-        bank.MapGet("",Blocked);
-        bank.MapPut("/{approvalId:guid}/decision",Blocked);
+        bank.MapGet("",ReadQueue);
+        bank.MapGet("/{approvalId:guid}/decision",ReadReceipt);
+        bank.MapPut("/{approvalId:guid}/decision",Decide);
         return api;
     }
 
@@ -71,26 +70,48 @@ public static class BankManualReviewEndpoints
         return result switch{NominationOutcome.Created or NominationOutcome.Existing=>Results.NoContent(),
           NominationOutcome.NotFound=>Results.NotFound(),_=>Results.Conflict()};
     }
-    private static IResult Blocked(HttpContext http){NoStore(http);return Results.NotFound();}
-
-    // Unmapped candidate handlers retained for review; domain methods are
-    // exercised in isolated integration tests, not reachable via HTTP.
     private static async Task<IResult> ReadQueue(Guid partnerId,int? page,int? pageSize,ClaimsPrincipal p,IUserIdentityLookup users,
       EfBankManualReview review,IConfiguration cfg,HttpContext http,CancellationToken ct)
     {
-        NoStore(http);if(!EfBankManualReview.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
+        NoStore(http);if(!review.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
         if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
         int number=page??1,size=pageSize??20;
         if(partnerId==Guid.Empty||number<1||number>10000||size<1||size>25)return Results.BadRequest();
         var result=await review.ReadQueueAsync(partnerId,m.UserId,m.Subject,m.Phone,number,size,ct);
         return result is null?Results.NotFound():Results.Ok(result);
     }
-    private static async Task<IResult> Decide(Guid partnerId,Guid approvalId,DecisionInput input,ClaimsPrincipal p,IUserIdentityLookup users,
+    private static async Task<DecisionInput?> ParseDecision(HttpRequest request,CancellationToken ct)
+    {
+        if(!request.HasJsonContentType()||request.ContentLength is >4096)return null;
+        if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=4096;
+        try
+        {
+            using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
+            if(doc.RootElement.ValueKind!=JsonValueKind.Object)return null;
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var p in doc.RootElement.EnumerateObject())
+              if(p.Name is not ("revision" or "decision" or "approvedLoanRial" or "decisionReference" or "confirm")||!seen.Add(p.Name))return null;
+            if(seen.Count!=5)return null;
+            return doc.RootElement.Deserialize<DecisionInput>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch(JsonException){return null;}catch(BadHttpRequestException){return null;}catch(NotSupportedException){return null;}
+    }
+    private static async Task<IResult> ReadReceipt(Guid partnerId,Guid approvalId,ClaimsPrincipal p,IUserIdentityLookup users,
+      EfBankManualReview review,IConfiguration cfg,HttpContext http,CancellationToken ct)
+    {
+        NoStore(http);if(!review.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
+        if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
+        if(partnerId==Guid.Empty||approvalId==Guid.Empty)return Results.BadRequest();
+        var result=await review.ReadReceiptAsync(partnerId,m.UserId,m.Subject,m.Phone,approvalId,ct);
+        return result is null?Results.NotFound():Results.Ok(result);
+    }
+    private static async Task<IResult> Decide(Guid partnerId,Guid approvalId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,
       EfBankManualReview review,IConfiguration cfg,TimeProvider clock,HttpContext http,CancellationToken ct)
     {
-        NoStore(http);if(!EfBankManualReview.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
+        NoStore(http);if(!review.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
         if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
-        if(partnerId==Guid.Empty||approvalId==Guid.Empty||input.Revision is null||input.Decision is null||input.DecisionReference is null)
+        var input=await ParseDecision(request,ct);
+        if(partnerId==Guid.Empty||approvalId==Guid.Empty||input is null||!input.Confirm||input.Revision is null||input.Decision is null||input.DecisionReference is null)
             return Results.BadRequest();
         var result=await review.DecideAsync(partnerId,m.UserId,m.Subject,m.Phone,approvalId,input.Revision,input.Decision,
             input.ApprovedLoanRial,input.DecisionReference,clock.GetUtcNow(),ct);

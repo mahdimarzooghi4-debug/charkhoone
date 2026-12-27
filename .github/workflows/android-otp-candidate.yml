@@ -12,6 +12,8 @@ on:
       - feature/brokerage-panel-operations-20261225
       - feature/organization-panel-operations-20261225
       - feature/customer-intake-confirmation-20261225
+      - feature/android-sms-retriever-20261227
+      - feature/bank-plan-structured-20261227
 
 permissions:
   contents: read
@@ -61,7 +63,17 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+          ./gradlew :app:assembleRelease :charkhoone-sms-retriever:testReleaseUnitTest --no-daemon -PreactNativeArchitectures=arm64-v8a
+          # Run our actual native parser test, not every third-party dependency's test tasks.
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("../modules/charkhoone-sms-retriever/android/build/test-results/testReleaseUnitTest")
+          matches = list(root.glob("TEST-*CharkhooneOtpMessageTest.xml"))
+          assert len(matches) == 1, "Native OTP parser test result absent"
+          suite = ET.parse(matches[0]).getroot()
+          assert int(suite.attrib["tests"]) >= 1 and int(suite.attrib["failures"]) == 0 and int(suite.attrib["errors"]) == 0 and int(suite.attrib["skipped"]) == 0
+          print("NATIVE_SMS_PARSER_TEST_PASS")
+          PY
       - name: Package candidate (not production-signed)
         run: |
           set -euo pipefail
@@ -69,6 +81,19 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk ../../artifacts/android-otp/charkhoone-otp-candidate.apk
           test -s ../../artifacts/android-otp/charkhoone-otp-candidate.apk
           sha256sum ../../artifacts/android-otp/charkhoone-otp-candidate.apk > ../../artifacts/android-otp/charkhoone-otp-candidate.apk.sha256
+          # Derive the public, app-specific SMS hash from the exact APK signing certificate.
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs-pem ../../artifacts/android-otp/charkhoone-otp-candidate.apk > /tmp/ck-signer.txt
+          python3 - <<'PY' > ../../artifacts/android-otp/sms-app-hash.txt
+          import base64, hashlib, re
+          text = open('/tmp/ck-signer.txt').read()
+          certs = re.findall(r'-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----', text, re.S)
+          assert len(certs) == 1, 'Expected exactly one APK signer'
+          cert_hex = base64.b64decode(re.sub(r'\s+', '', certs[0])).hex()
+          digest = hashlib.sha256(('ir.charkhoone.app ' + cert_hex).encode()).digest()
+          print(base64.b64encode(digest[:9]).decode()[:11])
+          PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: charkhoone-otp-candidate-${{ github.sha }}

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { bankGrantOperation } from "@/lib/bankAdminGrantData";
-import { isPeopleKind,bankGrantWebEnabled,organizationGrantWebEnabled, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
+import { isPeopleKind,bankGrantWebEnabled,organizationGrantWebEnabled,organizationBeneficiaryGrantWebEnabled, isUuid, mutatePeople, peopleWebEnabled, type PeopleAction } from "@/lib/adminPartnerPeople";
 
-const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke","bank-summary-grant","bank-summary-revoke","bank-requests-grant","bank-requests-revoke","organization-read-grant","organization-read-revoke"];
+const actions: readonly string[] = ["manager-nominate","manager-cancel","staff-nominate","staff-cancel","grant","revoke","bank-summary-grant","bank-summary-revoke","bank-requests-grant","bank-requests-revoke","organization-read-grant","organization-read-revoke","organization-beneficiary-grant","organization-beneficiary-revoke"];
 export async function POST(request: NextRequest) {
   const configured = process.env.CHARKHOONE_ADMIN_PARTNER_ORIGIN;
   let origin: URL;
@@ -17,8 +17,9 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null,{status:400});
   const bankOp=bankGrantOperation(action);
   if(bankOp && (kind!=="banks"||!bankGrantWebEnabled()||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
-  const orgOp=action==="organization-read-grant"||action==="organization-read-revoke";
-  if(orgOp&&(kind!=="organizations"||!organizationGrantWebEnabled()||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
+  const beneficiaryOp=action==="organization-beneficiary-grant"||action==="organization-beneficiary-revoke";
+  const orgOp=beneficiaryOp||action==="organization-read-grant"||action==="organization-read-revoke";
+  if(orgOp&&(kind!=="organizations"||!(beneficiaryOp?organizationBeneficiaryGrantWebEnabled():organizationGrantWebEnabled())||form.get("confirm")!=="true"))return new NextResponse(null,{status:403});
   const nominate = action === "manager-nominate" || action === "staff-nominate";
   const grant = action === "grant";
   const fields = ["canList","canNominate","canCancel"];

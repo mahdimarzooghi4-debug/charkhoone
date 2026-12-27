@@ -422,6 +422,7 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         string Prepare(Guid id) => $"{Register(id)}/initial-manager/{target:D}";
         string Authorize(Guid id) => $"{Prepare(id)}/authorize-activation";
         string Confirm(Guid id) => $"/api/v1/brokerages/{id:D}/initial-activation/confirm";
+        const string pendingPath="/api/v1/brokerages/initial-activation/pending";
         string Roster(Guid id) => $"/api/v1/brokerages/{id:D}/staff";
 
         foreach (var id in new[] { brokerage, cancelled })
@@ -430,10 +431,16 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
             Assert.Equal(HttpStatusCode.Created, (await admin.PutAsync(Prepare(id), null)).StatusCode);
         }
         Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Empty((await manager.GetFromJsonAsync<System.Text.Json.JsonElement>(pendingPath)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden,(await admin.GetAsync(pendingPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(pendingPath)).StatusCode);
         Assert.Equal(0, provider.Calls);
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsync(Authorize(brokerage), null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Authorize(brokerage), null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Authorize(brokerage), null)).StatusCode);
+        var pending=(await manager.GetFromJsonAsync<System.Text.Json.JsonElement>(pendingPath)).GetProperty("items");
+        Assert.Equal(brokerage,Assert.Single(pending.EnumerateArray()).GetGuid());
+        Assert.Equal(0,provider.Calls);
         Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync(Roster(brokerage))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(Confirm(brokerage), null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsync(Confirm(brokerage), null)).StatusCode);
@@ -449,6 +456,7 @@ public sealed class CentralBrokerageRegistryIntegrationTests(CharkhooneApiFactor
         provider.Status = HttpStatusCode.OK;
 
         Assert.Equal(HttpStatusCode.NoContent, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
+        Assert.Empty((await manager.GetFromJsonAsync<System.Text.Json.JsonElement>(pendingPath)).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(Roster(brokerage))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsync(Confirm(brokerage), null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Register(brokerage)}/suspend", null)).StatusCode);

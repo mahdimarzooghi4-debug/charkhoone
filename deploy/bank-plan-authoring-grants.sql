@@ -7,3 +7,11 @@ GRANT UPDATE ("Title", "InterestTerms", "PublishedBy", "PublishedAtUtc") ON TABL
 GRANT INSERT ON TABLE public.bank_loan_plan_versions TO :"app_role";
 GRANT UPDATE ("Status") ON TABLE public.bank_loan_plan_versions TO :"app_role";
 -- Existing scoped directory reads/locks, plan reads and audit insert must already be authorized.
+
+-- Bank-plan destination binding is metadata only; no payment authorizations.
+-- Existing bank/brokerage/plan/directory grants are independently reviewed.
+GRANT SELECT, INSERT ON public.central_bank_brokerage_relationships TO :"app_role";
+GRANT UPDATE ("RevokedBy", "RevokedAtUtc") ON public.central_bank_brokerage_relationships TO :"app_role";
+GRANT UPDATE ("BrokerageRelationshipId") ON public.central_bank_plan_drafts TO :"app_role";
+GRANT SELECT, INSERT ON public.bank_loan_plan_brokerage_bindings TO :"app_role";
+GRANT SELECT, INSERT ON public.credit_application_brokerage_bindings TO :"app_role";

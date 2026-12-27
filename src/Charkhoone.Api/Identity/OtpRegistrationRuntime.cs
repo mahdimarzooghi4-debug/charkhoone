@@ -76,6 +76,13 @@ public static class OtpRegistrationRuntime
                 settings, evidenceClient, evidenceSecret, admission, sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<PostgresVerifiedMobileRegistry>()));
         }
+        if (config.GetValue<bool>("IdentityOtp:BrokerageRoleEvidenceEnabled"))
+        {
+            if (!config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
+                throw new InvalidOperationException("Brokerage role evidence requires isolated staff onboarding.");
+            services.AddSingleton<IBrokerageManagerRoleEvidence>(_ =>
+                new KeycloakBrokerageManagerRoleEvidence(settings, evidenceClient, evidenceSecret));
+        }
         if (config.GetValue<bool>("IdentityOtp:PartnerPhoneClaimsEnabled") && !config.GetValue<bool>("IdentityOtp:StaffInitialPasswordEnabled"))
             throw new InvalidOperationException("Partner phone claims require verified onboarding.");
         if (config.GetValue<bool>("IdentityOtp:StaffRecoveryEnabled") && !config.GetValue<bool>("IdentityOtp:StaffLoginEnabled"))

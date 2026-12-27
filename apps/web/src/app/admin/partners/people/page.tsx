@@ -1,5 +1,7 @@
 import { manualReviewUiReady } from "@/lib/bankManualReview";
 import { bankPlanGrantWebEnabled, readBankPlanGrant } from "@/lib/adminBankPlanAuthoring";
+import {organizationPaymentEvidenceGrantWebEnabled} from "@/lib/adminOrganizationPaymentEvidence";
+import {organizationPlanAcceptanceGrantWebEnabled} from "@/lib/adminOrganizationPlanAcceptance";
 import { planGrantLinkScope, planGrantDiscoveryLink } from "@/lib/bankOperationalGrantData";
 import { bankOperationalGrantEnabled, readBankOperationalGrant, type BankOperationalCapability, type BankOperationalGrant } from "@/lib/bankOperationalGrant";
 import { adminUserDigits } from "@/lib/adminUserDisplay";
@@ -10,7 +12,7 @@ import { AccountPicker, readAccountSelection } from "../AccountPicker";
 import { randomUUID } from "node:crypto";
 import { PilotApiError } from "@/lib/pilotOperations";
 import type {BankAdminCapability,BankAdminGrant,BankAdminGrantAction} from "@/lib/bankAdminGrantData";
-import { bankAdminGrant,bankGrantWebEnabled,organizationAdminGrant,organizationGrantWebEnabled,currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
+import { bankAdminGrant,bankGrantWebEnabled,organizationAdminGrant,organizationGrantWebEnabled,organizationBeneficiaryGrantWebEnabled,currentManager, isPeopleKind, isUuid, peopleWebEnabled, staffDelegation, staffNominations, type Delegation, type Nomination, type NominationPage, type PeopleAction } from "@/lib/adminPartnerPeople";
 
 type Query = Record<string, string | string[] | undefined>;
 function first(value: Query[string]) { return Array.isArray(value) ? value[0] : value; }
@@ -61,6 +63,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   let orgGrant:{authorizedAtUtc:string;revokedAtUtc:string|null}|undefined;let orgGrantError=false;
   const orgGrantVisible=kind==="organizations"&&organizationGrantWebEnabled();
   if(orgGrantVisible&&manager){try{orgGrant=await organizationAdminGrant(partner,manager.id,manager.userId);}catch(e){orgGrantError=!missing(e);}}
+  let beneficiaryGrant:{authorizedAtUtc:string;revokedAtUtc:string|null}|undefined;let beneficiaryGrantError=false;
+  const beneficiaryGrantVisible=kind==="organizations"&&organizationBeneficiaryGrantWebEnabled();
+  if(beneficiaryGrantVisible&&manager){try{beneficiaryGrant=await organizationAdminGrant(partner,manager.id,manager.userId,true);}catch(e){beneficiaryGrantError=!missing(e);}}
   const scopedId = first(q.provisioningId);
   const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
     scopedId !== undefined ? {id:scopedId,kind,partner} : undefined);
@@ -76,7 +81,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <form action="/admin/api/partners/people" method="post" className="admin-users__create-form">
       {hidden(action, newId(action))}
       {account.userId ? <input type="hidden" name="userId" value={account.userId} /> : null}
-      <button type="submit" disabled={!account.userId}>{label}</button>
+      <button type="submit" disabled={!account.userId||(action==="manager-nominate"&&account.scopedStaff)}>{label}</button>
     </form>;
   const cancelForm = (action: "manager-cancel" | "staff-cancel" | "revoke", id: string, label: string) =>
     <form action="/admin/api/partners/people" method="post">{hidden(action,id)}<button className="admin-users__toggle" type="submit">{label}</button></form>;
@@ -100,7 +105,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
-      <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(selectedPartner?.partnerCode,kind))}</bdi></p></div><Link href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران</Link></header>
+      <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(selectedPartner?.partnerCode,kind))}</bdi></p></div><Link className="admin-flow-button admin-flow-button--secondary" href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران ‹</Link></header>
     <p>کاربر را انتخاب کنید. فعال‌سازی حساب و دسترسی مالی جداگانه انجام می‌شود.</p>
     <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">تغییرات ذخیره شد.</p> : null}
@@ -124,7 +129,10 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         </form>}
       </> : <><p>مدیر در دسترس نیست.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>
-    {orgGrantVisible&&manager?<section className="admin-users__create"><h2>مجوز مشاهده پنل سازمان</h2><p>این دسترسی فقط برای مشاهده اطلاعات همین سازمان است.</p>{orgGrantError?<p role="alert">وضعیت دسترسی در دسترس نیست.</p>:orgGrant?.revokedAtUtc?<p>مجوز لغو شده است.</p>:<form method="post" action="/admin/api/partners/people">{hidden(orgGrant?"organization-read-revoke":"organization-read-grant",manager.id)}<label><input type="checkbox" name="confirm" value="true" required/> تغییر دسترسی را تأیید می‌کنم</label><button className="admin-users__toggle" type="submit">{orgGrant?"لغو مشاهده پنل سازمان":"اعطای مشاهده پنل سازمان"}</button></form>}</section>:null}
+    <div className="admin-permission-grid" aria-label="دسترسی‌های مدیر مجموعه">{orgGrantVisible&&manager?<section className="admin-users__create"><h2>مجوز مشاهده پنل سازمان</h2><p>این دسترسی فقط برای مشاهده اطلاعات همین سازمان است.</p>{orgGrantError?<p role="alert">وضعیت دسترسی در دسترس نیست.</p>:orgGrant?.revokedAtUtc?<p>مجوز لغو شده است.</p>:<form method="post" action="/admin/api/partners/people">{hidden(orgGrant?"organization-read-revoke":"organization-read-grant",manager.id)}<label><input type="checkbox" name="confirm" value="true" required/> تغییر دسترسی را تأیید می‌کنم</label><button className="admin-users__toggle" type="submit">{orgGrant?"لغو مشاهده پنل سازمان":"اعطای مشاهده پنل سازمان"}</button></form>}</section>:null}
+    {beneficiaryGrantVisible&&manager?<section className="admin-users__create"><h2>مدیریت افراد مشمول طرح</h2><p>این اختیار فقط به مدیر فعلی همین سازمان اجازه ثبت و لغو معرفی افراد مشمول طرح‌های اختصاصی را می‌دهد.</p>{beneficiaryGrantError?<p role="alert">وضعیت دسترسی در دسترس نیست.</p>:beneficiaryGrant?.revokedAtUtc?<p>مجوز لغو شده است.</p>:<form method="post" action="/admin/api/partners/people">{hidden(beneficiaryGrant?"organization-beneficiary-revoke":"organization-beneficiary-grant",manager.id)}<label><input type="checkbox" name="confirm" value="true" required/> تغییر دسترسی را تأیید می‌کنم</label><button className="admin-users__toggle" type="submit">{beneficiaryGrant?"لغو مدیریت افراد مشمول":"اعطای مدیریت افراد مشمول"}</button></form>}</section>:null}
+    {kind==="organizations"&&manager&&selectedPartner?.id===partner&&organizationPlanAcceptanceGrantWebEnabled()&&<section className="admin-users__create"><h2>پذیرش طرح‌های اختصاصی سازمان</h2><p>دسترسی پذیرش طرح و تعیین سهم پرداخت سازمان را برای مدیر فعلی تنظیم کنید.</p><Link className="admin-users__toggle" href={"/admin/partners/organization-plan-acceptance?partner="+partner}>مدیریت دسترسی پذیرش طرح</Link></section>}
+    {kind==="organizations"&&manager&&selectedPartner?.id===partner&&organizationPaymentEvidenceGrantWebEnabled()&&<section className="admin-users__create"><h2>ثبت مستند پرداخت سازمان</h2><p>اختیار مستقل ثبت رسید پرداخت انجام‌شده سازمان، برای بررسی مالی.</p><Link className="admin-users__toggle" href={"/admin/partners/organization-payment-evidence?partner="+partner}>مدیریت دسترسی ثبت پرداخت</Link></section>}
     {bankGrantVisible&&manager?<section className="admin-users__create">
       <h2>دسترسی به پنل بانک</h2>
       <p>این دسترسی‌ها فقط برای مشاهده اطلاعات همین بانک‌اند؛ تأیید وام، پرداخت و تسویه مجاز نیست.</p>
@@ -150,12 +158,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         </>}
       </div>)}
     </section>:null}
+    </div>
     <section className="admin-users__create"><h2>کارکنان</h2>
       {staff ? <>
-        {account.scopedId === undefined ? nomineeForm("staff-nominate","معرفی کارمند") : null}
-        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند</th><th>عملیات</th></tr></thead>
-          <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
-            {staff.items.length === 0 ? <tr><td colSpan={2}>هنوز موردی ثبت نشده است.</td></tr> : null}</tbody>
+        {(account.scopedId === undefined || account.scopedStaff) ? nomineeForm("staff-nominate","معرفی کارمند") : null}
+        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند</th><th>عنوان معرفی‌شده</th><th>عملیات</th></tr></thead>
+          <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</td><td>{kind==="banks"?"کارمند بانک":"کارمند سازمان"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
+            {staff.items.length === 0 ? <tr><td colSpan={3}>هنوز موردی ثبت نشده است.</td></tr> : null}</tbody>
         </table></div>
         <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>
           {page > 1 ? <Link href={url + `&page=${page-1}`}>صفحه قبل</Link> : null}

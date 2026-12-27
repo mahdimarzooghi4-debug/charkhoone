@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -26,6 +27,8 @@ public enum KeycloakAccountState { Enabled, Disabled, Missing, Unavailable }
 // Evidence only. No value grants permission to mutate a target account.
 public enum KeycloakAccountProtectionEvidence { ProtectedRoleObserved, Unclassified, Missing, Unavailable }
 public enum KeycloakBrokerageManagerRoleState { Assigned, NotAssigned, Unavailable }
+public enum KeycloakBrokerageEmployeeRoleState { EligibleUnassigned, Assigned, Blocked, Unavailable }
+public enum KeycloakEmployeeRoleKind { Brokerage, Bank, Organization }
 
 public enum KeycloakUserMutationResult
 {
@@ -39,9 +42,11 @@ public enum KeycloakUserMutationResult
 public sealed class KeycloakAdminUsersClient(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
-    IHostEnvironment environment)
+    IHostEnvironment environment,
+    IBrokerageManagerRoleEvidence? brokerageRoleEvidence = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    public const string EmployeeRoleHttpClientName = nameof(KeycloakAdminUsersClient)+".EmployeeRole";
 
     public async Task<KeycloakUserSearchResult?> SearchAsync(
         string? search,
@@ -143,6 +148,11 @@ public sealed class KeycloakAdminUsersClient(
     {
         if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
             return KeycloakBrokerageManagerRoleState.Unavailable;
+        // Production can opt into the least-privilege issuer evidence channel.
+        // Never fall back to broader admin-role permissions on failure.
+        if (configuration.GetValue<bool>("IdentityOtp:BrokerageRoleEvidenceEnabled"))
+            return brokerageRoleEvidence is null ? KeycloakBrokerageManagerRoleState.Unavailable
+                : await brokerageRoleEvidence.ReadAsync(subject, cancellationToken);
         var settings = ReadSettings();
         if (settings is null) return KeycloakBrokerageManagerRoleState.Unavailable;
         try
@@ -348,6 +358,149 @@ public sealed class KeycloakAdminUsersClient(
         catch (JsonException) { return result; }
         catch (InvalidOperationException) { return result; }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return result; }
+    }
+
+    private sealed record EmployeeRoleBinding(Guid ClientId,Guid RoleId,string RoleName,HashSet<string> AllowedBaselineRoles);
+    private EmployeeRoleBinding? EmployeeRoleSettings(KeycloakEmployeeRoleKind kind)
+    {
+        var name=kind switch {KeycloakEmployeeRoleKind.Brokerage=>"brokerage-staff",KeycloakEmployeeRoleKind.Bank=>"bank-staff-employee",KeycloakEmployeeRoleKind.Organization=>"organization-staff-employee",_=>null};
+        if(name is null||!configuration.GetValue<bool>("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled")||
+            !Guid.TryParseExact(configuration["IdentityOtp:"+kind+"EmployeeRoleClientUuid"],"D",out var client)||client==Guid.Empty||
+            !Guid.TryParseExact(configuration["IdentityOtp:"+kind+"EmployeeRoleUuid"],"D",out var role)||role==Guid.Empty)return null;
+        var allowed=(configuration["IdentityOtp:StaffInitialPasswordAllowedRoleIds"]??"").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        return allowed.Count==0||allowed.Contains(role.ToString("D"))||allowed.Any(x=>!Guid.TryParseExact(x,"D",out var id)||id==Guid.Empty||id.ToString("D")!=x)
+            ?null:new(client,role,name,allowed);
+    }
+    private static bool ExactEmployeeRole(JsonElement role,EmployeeRoleBinding binding)=>
+        role.ValueKind==JsonValueKind.Object&&role.TryGetProperty("id",out var id)&&id.ValueKind==JsonValueKind.String&&id.GetString()==binding.RoleId.ToString("D")&&
+        role.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString()==binding.RoleName&&
+        role.TryGetProperty("clientRole",out var clientRole)&&clientRole.ValueKind==JsonValueKind.True&&
+        role.TryGetProperty("containerId",out var container)&&container.ValueKind==JsonValueKind.String&&container.GetString()==binding.ClientId.ToString("D")&&
+        role.TryGetProperty("composite",out var composite)&&composite.ValueKind==JsonValueKind.False;
+
+    private static bool BaselineRole(JsonElement role,EmployeeRoleBinding binding)
+    {
+        if(role.ValueKind!=JsonValueKind.Object||!role.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||
+            !binding.AllowedBaselineRoles.Contains(id.GetString()??"")||!role.TryGetProperty("name",out var name)||name.ValueKind!=JsonValueKind.String||
+            !role.TryGetProperty("composite",out var composite)||composite.ValueKind is not(JsonValueKind.True or JsonValueKind.False)||
+            !role.TryGetProperty("clientRole",out var clientRole)||clientRole.ValueKind is not(JsonValueKind.True or JsonValueKind.False)||
+            !role.TryGetProperty("containerId",out var owner)||owner.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(owner.GetString()))return false;
+        // An accidentally allowlisted application or administrative role is never
+        // a harmless onboarding baseline. The dedicated employee role is handled separately.
+        return name.GetString() is {Length:>0} n && n is not ("platform-admin" or "realm-admin" or "manage-users" or "manage-realm" or "manage-clients" or
+            "brokerage-staff-manager" or "brokerage-staff" or "bank-staff" or "organization-staff" or "bank-staff-employee" or "organization-staff-employee" or "customer");
+    }
+
+    private async Task<KeycloakBrokerageEmployeeRoleState> InspectEmployeeRoleAsync(HttpClient client,AdminClientSettings settings,string token,
+        EmployeeRoleBinding binding,string subject,string expectedUsernameHash,CancellationToken ct)
+    {
+        async Task<JsonDocument?> Read(string path){
+            using var request=new HttpRequestMessage(HttpMethod.Get,BuildAdminUri(settings,path));
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);ApplyPublicHostHeaders(request,settings);
+            using var response=await client.SendAsync(request,ct);
+            if(!response.IsSuccessStatusCode)return null;
+            await using var stream=await response.Content.ReadAsStreamAsync(ct);
+            return await JsonDocument.ParseAsync(stream,cancellationToken:ct);
+        }
+        var target="users/"+Uri.EscapeDataString(subject);
+        using var account=await Read(target);
+        if(account is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        var user=account.RootElement;
+        if(user.ValueKind!=JsonValueKind.Object||!user.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||id.GetString()!=subject||
+            !user.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True||
+            !user.TryGetProperty("username",out var username)||username.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(username.GetString())||
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(username.GetString()!.Trim().ToLowerInvariant())))!=expectedUsernameHash||
+            !user.TryGetProperty("requiredActions",out var actions)||actions.ValueKind!=JsonValueKind.Array||actions.GetArrayLength()!=0||
+            (user.TryGetProperty("serviceAccountClientId",out var service)&&service.ValueKind!=JsonValueKind.Null))
+            return KeycloakBrokerageEmployeeRoleState.Blocked;
+        using var groups=await Read(target+"/groups?first=0&max=1");
+        if(groups is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(groups.RootElement.ValueKind!=JsonValueKind.Array||groups.RootElement.GetArrayLength()!=0)return KeycloakBrokerageEmployeeRoleState.Blocked;
+        using var app=await Read("clients/"+binding.ClientId.ToString("D"));
+        if(app is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(app.RootElement.ValueKind!=JsonValueKind.Object||!app.RootElement.TryGetProperty("id",out var appId)||appId.ValueKind!=JsonValueKind.String||
+            appId.GetString()!=binding.ClientId.ToString("D")||!app.RootElement.TryGetProperty("clientId",out var appName)||appName.ValueKind!=JsonValueKind.String||
+            appName.GetString()!="charkhoone-api")return KeycloakBrokerageEmployeeRoleState.Blocked;
+        using var role=await Read("clients/"+binding.ClientId.ToString("D")+"/roles/"+binding.RoleName);
+        if(role is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(!ExactEmployeeRole(role.RootElement,binding))return KeycloakBrokerageEmployeeRoleState.Blocked;
+        var checkedRoles=new HashSet<string>(StringComparer.Ordinal);
+        async Task<bool> VerifyBaseline(JsonElement candidate){
+            if(!BaselineRole(candidate,binding))return false;
+            var roleId=candidate.GetProperty("id").GetString()!;
+            if(!checkedRoles.Add(roleId))return true;
+            if(checkedRoles.Count>32)return false;
+            if(candidate.GetProperty("composite").ValueKind==JsonValueKind.False)return true;
+            using var composites=await Read("roles-by-id/"+roleId+"/composites");
+            if(composites is null||composites.RootElement.ValueKind!=JsonValueKind.Array||composites.RootElement.GetArrayLength()>32)return false;
+            foreach(var child in composites.RootElement.EnumerateArray())if(!await VerifyBaseline(child))return false;
+            return true;
+        }
+        using var realm=await Read(target+"/role-mappings/realm/composite");
+        if(realm is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(realm.RootElement.ValueKind!=JsonValueKind.Array||realm.RootElement.GetArrayLength()>32)return KeycloakBrokerageEmployeeRoleState.Blocked;
+        foreach(var baseline in realm.RootElement.EnumerateArray())if(!await VerifyBaseline(baseline))return KeycloakBrokerageEmployeeRoleState.Blocked;
+        using var direct=await Read(target+"/role-mappings");
+        if(direct is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(direct.RootElement.ValueKind!=JsonValueKind.Object)return KeycloakBrokerageEmployeeRoleState.Blocked;
+        if(direct.RootElement.TryGetProperty("realmMappings",out var directRealm)){
+            if(directRealm.ValueKind!=JsonValueKind.Array||directRealm.GetArrayLength()>32)return KeycloakBrokerageEmployeeRoleState.Blocked;
+            foreach(var baseline in directRealm.EnumerateArray())if(!await VerifyBaseline(baseline))return KeycloakBrokerageEmployeeRoleState.Blocked;
+        }
+        if(direct.RootElement.TryGetProperty("clientMappings",out var directClients)){
+            if(directClients.ValueKind!=JsonValueKind.Object)return KeycloakBrokerageEmployeeRoleState.Blocked;
+            foreach(var entry in directClients.EnumerateObject()){
+                if(entry.Value.ValueKind!=JsonValueKind.Object||!entry.Value.TryGetProperty("mappings",out var roles)||roles.ValueKind!=JsonValueKind.Array||roles.GetArrayLength()>32)
+                    return KeycloakBrokerageEmployeeRoleState.Blocked;
+                foreach(var mapped in roles.EnumerateArray())if(!ExactEmployeeRole(mapped,binding)&&!await VerifyBaseline(mapped))return KeycloakBrokerageEmployeeRoleState.Blocked;
+            }
+        }
+        using var effective=await Read(target+"/role-mappings/clients/"+binding.ClientId.ToString("D")+"/composite");
+        if(effective is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        if(effective.RootElement.ValueKind!=JsonValueKind.Array||effective.RootElement.GetArrayLength()>1||
+            effective.RootElement.EnumerateArray().Any(x=>!ExactEmployeeRole(x,binding)))return KeycloakBrokerageEmployeeRoleState.Blocked;
+        return effective.RootElement.GetArrayLength()==1?KeycloakBrokerageEmployeeRoleState.Assigned:KeycloakBrokerageEmployeeRoleState.EligibleUnassigned;
+    }
+
+    // Only the scope-pinned employee issuance workflow uses this default-off adapter.
+    // It does not broaden the existing admin service account's permissions.
+    public Task<KeycloakBrokerageEmployeeRoleState> ReadBrokerageEmployeeRoleAsync(string subject,string expectedUsernameHash,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind.Brokerage,subject,expectedUsernameHash,null,ct);
+    public Task<KeycloakBrokerageEmployeeRoleState> AssignBrokerageEmployeeRoleAsync(string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>> stillAuthorized,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind.Brokerage,subject,expectedUsernameHash,stillAuthorized,ct);
+
+    public Task<KeycloakBrokerageEmployeeRoleState> ReadScopedPartnerEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(kind,subject,expectedUsernameHash,null,ct);
+    public Task<KeycloakBrokerageEmployeeRoleState> AssignScopedPartnerEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>> stillAuthorized,CancellationToken ct)=>
+        ResolveEmployeeRoleAsync(kind,subject,expectedUsernameHash,stillAuthorized,ct);
+
+    private async Task<KeycloakBrokerageEmployeeRoleState> ResolveEmployeeRoleAsync(KeycloakEmployeeRoleKind kind,string subject,string expectedUsernameHash,Func<CancellationToken,Task<bool>>? assign,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out var id)||id==Guid.Empty||id.ToString("D")!=subject||
+            expectedUsernameHash.Length!=64||expectedUsernameHash.Any(c=>!char.IsAsciiHexDigit(c)))return KeycloakBrokerageEmployeeRoleState.Blocked;
+        var binding=EmployeeRoleSettings(kind);var settings=ReadSettings();
+        if(binding is null||settings is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+        try{
+            var client=httpClientFactory.CreateClient(EmployeeRoleHttpClientName);
+            var token=await GetAccessTokenAsync(client,settings,ct);
+            if(string.IsNullOrWhiteSpace(token))return KeycloakBrokerageEmployeeRoleState.Unavailable;
+            var state=await InspectEmployeeRoleAsync(client,settings,token,binding,subject,expectedUsernameHash,ct);
+            if(assign is null||state!=KeycloakBrokerageEmployeeRoleState.EligibleUnassigned)return state;
+            if(!await assign(ct))return KeycloakBrokerageEmployeeRoleState.Blocked;
+            var target=$"users/{subject}/role-mappings/clients/{binding.ClientId:D}";
+            using var request=new HttpRequestMessage(HttpMethod.Post,BuildAdminUri(settings,target)){
+                Content=new StringContent(JsonSerializer.Serialize(new[]{new{id=binding.RoleId.ToString("D"),name=binding.RoleName,clientRole=true,composite=false,containerId=binding.ClientId.ToString("D")}},JsonOptions),Encoding.UTF8,"application/json")
+            };
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);ApplyPublicHostHeaders(request,settings);
+            using var result=await client.SendAsync(request,ct);
+            if(result.StatusCode!=HttpStatusCode.NoContent)return KeycloakBrokerageEmployeeRoleState.Unavailable;
+            // HTTP success is not role evidence. Verify the exact effective role and all account gates again.
+            return await InspectEmployeeRoleAsync(client,settings,token,binding,subject,expectedUsernameHash,ct);
+        }
+        catch(HttpRequestException){return KeycloakBrokerageEmployeeRoleState.Unavailable;}
+        catch(JsonException){return KeycloakBrokerageEmployeeRoleState.Unavailable;}
+        catch(InvalidOperationException){return KeycloakBrokerageEmployeeRoleState.Unavailable;}
+        catch(OperationCanceledException) when(!ct.IsCancellationRequested){return KeycloakBrokerageEmployeeRoleState.Unavailable;}
     }
 
     private static bool TryReadRoleNames(JsonElement roles, bool clientRole, string? container, out List<string> names)

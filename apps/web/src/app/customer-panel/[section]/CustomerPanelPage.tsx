@@ -18,6 +18,8 @@ import calculatorStyles from "@/app/user/calculator/page.module.css";
 import propertyStyles from "@/app/user/properties/page.module.css";
 import { AccountNameForm } from "./AccountNameForm";
 import { AccountNationalIdForm } from "./AccountNationalIdForm";
+import { AccountOrganizationLinks } from "./AccountOrganizationLinks";
+import {parseAccountLinks} from "@/lib/customerOrganizationLinks";
 import { AccountPhotoForm } from "./AccountPhotoForm";
 import { customerAvatarDataUrl, parseCustomerNationalId } from "@/lib/customerNationalIdData";
 import type { CustomerDashboard } from "@/lib/customerPanelApi";
@@ -203,10 +205,11 @@ async function PayList({ page, contribution, contractId }: { page: number; contr
 }
 async function Account() {
   const s = accountStyles;
-  const [response,nationalResponse] = await Promise.all([customerApi("/api/v1/mobile/account"),customerApi("/api/v1/mobile/account/national-id")]);
+  const [response,nationalResponse,linksResponse] = await Promise.all([customerApi("/api/v1/mobile/account"),customerApi("/api/v1/mobile/account/national-id"),customerApi("/api/v1/mobile/account/organization-links")]);
   if (response?.status===401) redirect("/login");
   const account=await response?.json().catch(()=>null);
   const profile=nationalResponse?.ok?parseCustomerNationalId(await nationalResponse.json().catch(()=>null)):null;
+  const links=linksResponse?.ok?parseAccountLinks(await linksResponse.json().catch(()=>null)):null;
   if(!response?.ok||!account||(account.preferredName!==null&&typeof account.preferredName!=="string"))
     return <article className={s.card} role="status">{emptyMessage}</article>;
   const avatar=customerAvatarDataUrl(account.avatarDataUrl);
@@ -217,6 +220,7 @@ async function Account() {
         <AccountNameForm initialName={account.preferredName??""}/><div className={s.divider}/>
         <AccountNationalIdForm profile={profile}/>
       </section>
+      {links!==null&&<AccountOrganizationLinks links={links}/>}
     </div>
     <aside className={s.secondaryColumn}><section className={s.settingsCard}><h2>راهنما</h2>
       <div className={s.settingsList}><a className={s.liveSettingsRow} href="/terms?from=account"><span>قوانین و مقررات</span><span aria-hidden="true">‹</span></a>

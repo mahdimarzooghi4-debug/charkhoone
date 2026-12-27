@@ -7,6 +7,7 @@ using Charkhoone.Infrastructure.CreditApplications;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Charkhoone.Infrastructure.BankFunding;
 
@@ -15,7 +16,8 @@ public sealed class EfBankFundingService(
     IExternalBankApprovalAdapter bankAdapter,
     IExternalFundAdapter fundAdapter,
     EfBankManualReview? manualReview = null,
-    BankApprovalAdapterSelection? bankSelection = null) : IBankFundingService
+    BankApprovalAdapterSelection? bankSelection = null,
+    IConfiguration? configuration = null) : IBankFundingService
 {
     private const string AggregateType = "CreditApplication";
 
@@ -117,12 +119,22 @@ public sealed class EfBankFundingService(
                     cancellationToken)
                 ?? null!;
 
-            if (plan is null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
+            if (plan is null || plan.StructuredDetailsJson is not null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(
                     ProcessBankFundingOutcome.InvalidState,
                     ToView(application, contract, allocation, null));
+            }
+
+            // The old fund query/freeze adapter has no verified brokerage destination.
+            // A newly bound plan must use the dedicated destination-aware execution
+            // authority rather than fall through to a generic legacy provider.
+            if (configuration?.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")==true ||
+                await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,plan.Id,cancellationToken) is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
             }
 
             selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
@@ -142,7 +154,7 @@ public sealed class EfBankFundingService(
             // Manual review cannot globally admit another bank or an intake that
             // lacks explicit customer consent. Lock order is application -> bank.
             var manual = selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
-            if (manual && allocation is null && (!EfBankManualReview.OperationalDecisionsReady() || intake is null || manualReview is null ||
+            if (manual && allocation is null && (manualReview is null || !manualReview.OperationalDecisionsReady() || intake is null ||
                 !await manualReview.CanReceiveAsync(plan.BankId, cancellationToken)))
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -319,7 +331,7 @@ public sealed class EfBankFundingService(
         {
             // Revalidate the exact immutable decision under the application lock.
             // A revocation or changed consent cannot race a trusted manual result.
-            if (!EfBankManualReview.OperationalDecisionsReady() || manualReview is null)
+            if (manualReview is null || !manualReview.OperationalDecisionsReady())
                 return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState, ToView(application, contract, null, null));
             var current = await manualReview.CurrentResponseAsync(new BankApprovalRequest(
                 approvalId, applicationId, applicantUserId, plan.PlanId, plan.Version, plan.BankId,

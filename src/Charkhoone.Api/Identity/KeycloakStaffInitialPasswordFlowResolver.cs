@@ -64,13 +64,22 @@ public sealed class StaffInitialPasswordAdmission
         // Exact production partner clients accept only their own prepared category.
         // Existing explicitly allowlisted non-partner fixture/internal clients remain
         // governed by the existing issuer and provisioning contract.
-        if (ExpectedPartnerCategory(flow.ClientId) is { } category)
+        var entry=await provisioning.FindForSubjectAsync(subject,ct);
+        if(entry is null||entry.Id!=requestId||entry.State!="created")return null;
+        var category=ExpectedPartnerCategory(flow.ClientId);
+        if(EfCentralAccountProvisioning.IsScopedStaff(entry.Category))
         {
-            var entry = await provisioning.FindForSubjectAsync(subject, ct);
-            if (entry is null || entry.Id != requestId || entry.Category != category || entry.State != "created")
-                return null;
+            var matches=entry.Category switch
+            {
+                "bank-staff"=>category=="bank-manager"&&entry.BankId is not null&&entry.OrganizationId is null&&entry.BrokerageId is null,
+                "organization-staff"=>category=="organization-manager"&&entry.OrganizationId is not null&&entry.BankId is null&&entry.BrokerageId is null,
+                "brokerage-staff"=>category=="brokerage-manager"&&entry.BrokerageId is not null&&entry.BankId is null&&entry.OrganizationId is null,
+                _=>false
+            };
+            if(!matches)return null;
         }
-        if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, ct))
+        else if(category is not null&&entry.Category!=category)return null;
+        if (!reservedWrite && !await registry.IsInitialPasswordIdentityAvailableAsync(flow.Realm, evidence.Mobile, evidence.Subject, flow.ClientId, flow.SessionId, ct))
             return null;
         return new OtpBinding(flow.Realm, flow.ClientId, flow.SessionId, OtpPurpose.InitialPassword,
             evidence.Subject, evidence.Mobile);

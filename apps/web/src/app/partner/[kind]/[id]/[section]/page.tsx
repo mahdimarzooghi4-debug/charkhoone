@@ -1,4 +1,6 @@
+import {bankManualReviewAccess} from "@/lib/bankManualReview";
 import { OrganizationPanel } from "../../OrganizationPanel";
+import { BankPortalFrame, bankSections as sections } from "../../BankPortalFrame";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
@@ -12,13 +14,6 @@ import shell from "@/app/bank/panel.module.css";
 import styles from "./bank-read.module.css";
 
 export const dynamic = "force-dynamic";
-const sections=[
-  ["summary","خانه","home"],
-  ["requests","درخواست‌ها","requests"],
-  ["plans","طرح‌ها","plans"],
-  ["receive-pay","دریافت و پرداخت","payments"],
-  ["settings","تنظیمات","settings"],
-] as const;
 const n=(value:number|bigint)=>value.toLocaleString("fa-IR");
 const Arrow=()=> <svg className={styles.leftArrow} viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 const Icon=({name}:{name:string})=><img src={"/brand/bank-preview-"+name+".svg"} width={20} height={20} alt=""/>;
@@ -44,13 +39,15 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   const managerName=bankHumanName(rawManagerName);
   const prefix="/partner/bank/"+id;
   // Each companion capability must be authorized by its own scoped endpoint, for this bank and current session.
-  const [authoring,funding,staffResult]=await Promise.all([
+  const [authoring,funding,staffResult,reviewAccess]=await Promise.all([
     bankPlanAuthoringWebEnabled()?readBankPlanAuthoring(context,id,1):null,
     readFundingEvidence(id,1,1),
     section==="settings"?delegatedStaffRequest("bank",id,{type:"workspace",page:1}):null,
+    bankManualReviewAccess(context,id),
   ]);
   const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
   const authorized=[
+    ...(reviewAccess?[{route:"review",label:"بررسی درخواست‌ها",caption:"ثبت تصمیم بانک",icon:"requests"}]:[]),
     ...(authoring?[{route:"plan-authoring",label:"ایجاد و مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
     ...(funding?[{route:"funding-evidence",label:"ثبت رسید پرداخت",caption:"ثبت و پیگیری رسید",icon:"payments"}]:[]),
   ];
@@ -92,8 +89,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   </nav>;
   const info=(label:string,value:string)=><div className={styles.infoRow}><span>{label}</span><strong>{value}</strong></div>;
   const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><Icon name={a.icon}/><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
-  return <main className={shell.page+" "+styles.productPanel} dir="rtl">
-    <section className={shell.mainContent+" "+styles.productMain}>
+  return <BankPortalFrame id={id} bankName={data.bankName} managerName={managerName} section={section} allowLogout={context.allowInternalApiHttp} funding={!!funding}>
       <header className={shell.header+" "+styles.productHeader}>
 
         <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / {nav[1]}</p><h1>{nav[1]}</h1><p>{section==="summary"?"خلاصه وضعیت و پیگیری عملیات بانک":"اطلاعات و خدمات بانک"}</p></div>
@@ -117,8 +113,9 @@ export default async function BankReadSummaryPage({params,searchParams}:{
         </nav>
       </>}
       {section==="requests"&&<>
+        {reviewAccess&&capabilityLinks("review")}
         {metrics}
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های رسیده به بانک</h2></div>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های رسیده به بانک</h2>{visibleRefs&&<a href={prefix+"/reports/bank-requests"} className={styles.primaryLink}>خروجی اکسل</a>}</div>
           {referenceTable(false,visibleRefs?.items??[])}
           {visibleRefs&&<nav className={styles.pagination} aria-label="صفحه‌های درخواست">
             {requestPage>1&&<Link href={prefix+"/requests?page="+page+"&requestsPage="+(requestPage-1)}>صفحه قبل</Link>}
@@ -141,7 +138,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
           {metric("طرح‌های عمومی",plans.filter(p=>p.scope==="Public").length,"در این صفحه","home")}
           {metric("طرح‌های سازمانی",plans.filter(p=>p.scope==="Organizational").length,"در این صفحه","requests")}
         </section>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>طرح‌های بانک</h2></div>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>طرح‌های بانک</h2><a href={prefix+"/reports/bank-plans"} className={styles.primaryLink}>خروجی اکسل</a></div>
           {plans.length===0?empty("در این صفحه طرحی برای بانک ثبت نشده است.","plans"):<div className={shell.tableWrap}>
           <table className={styles.table} aria-label="نسخه‌های ثبت‌شده طرح‌های بانک"><thead><tr><th>نام طرح</th><th>نوع</th><th>مدت</th><th>نسخه</th><th>وضعیت</th><th>شرایط طرح</th></tr></thead><tbody>
             {plans.map(p=><tr key={JSON.stringify([p.planId,p.version])}><td>{display(p.title)}</td><td>{p.scope==="Public"?"عمومی":"سازمانی"}</td><td>{n(p.termMonths)} ماه</td><td>{display(p.version)}</td><td><span className={styles.statusChip+" "+(p.status==="Published"?styles.approved:p.status==="Draft"?styles.waiting:styles.neutral)}>{planLabels[p.status]}</span></td>
@@ -157,18 +154,10 @@ export default async function BankReadSummaryPage({params,searchParams}:{
             {managerName&&info("نام و نام خانوادگی",managerName)}{info("مجموعه",bankIdentityName(data.bankName))}{info("سمت","مدیر بانک")}{info("وضعیت حساب","فعال")}
           </section>
           <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>دسترسی‌ها</h2></div>
-            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("سوابق مالی","نیازمند مجوز جداگانه")}{info("مدیریت کارکنان",staffAccess?"فعال":"نیازمند مجوز")}
+            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("ایجاد و مدیریت طرح‌ها",authoring?"مجاز":"در دسترس نیست")}{info("ثبت و پیگیری رسید پرداخت",funding?"مجاز":"در دسترس نیست")}{info("سوابق مالی","در حال حاضر در دسترس نیست")}{info("مدیریت کارکنان",staffAccess?"مجاز":"در حال حاضر در دسترس نیست")}
           </section>
         </div>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</section>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">مدیریت کارکنان در حال حاضر در دسترس نیست.</p>}</section>
       </>}
-    </section>
-    <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
-      <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
-      <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
-        {authorized.map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
-        {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
-      </nav>
-    </aside>
-  </main>;
+  </BankPortalFrame>;
 }

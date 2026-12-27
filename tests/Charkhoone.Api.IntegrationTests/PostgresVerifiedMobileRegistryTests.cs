@@ -8,6 +8,78 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class PostgresVerifiedMobileRegistryTests
 {
     [Fact]
+    public async Task ExpiredUnclaimedStaffReservationAllowsOnlyFreshExactProof()
+    {
+        var connection = Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
+            ?? "Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
+        await using var isolated = new IsolatedQueueDatabase(connection);
+        await isolated.Factory.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(isolated.Factory.ConnectionString);
+        await using var setup = await source.OpenConnectionAsync();
+        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "otp-challenge-store-candidate.sql"));
+        await using (var command = new NpgsqlCommand(sql, setup)) await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand("INSERT INTO identity_otp.admission_policy VALUES (true, 100)", setup))
+            await command.ExecuteNonQueryAsync();
+        using var kernel = new OtpChallengeKernel("test-key", new byte[32]);
+        var store = new PostgresOtpChallengeStore(source, kernel);
+        var registry = new PostgresVerifiedMobileRegistry(source);
+        var first = new OtpBinding("test-realm", "staff-web", "initial-old", OtpPurpose.InitialPassword,
+            Guid.NewGuid().ToString("D"), "09120000000");
+        var fresh = first with { AuthenticationSessionId = "initial-new" };
+
+        async Task<Guid> Consume(OtpBinding binding)
+        {
+            var issue = (await store.IssueAsync(binding, new(6, TimeSpan.FromMinutes(2), 5)))!;
+            Assert.Equal(OtpStoreResult.SendRecorded, await store.RecordSendAsync(issue.Challenge.Id, binding, 0,
+                new(OtpSmsStatus.Accepted, 1)));
+            Assert.Equal(OtpStoreResult.ConsumptionCommitted, await store.VerifyAsync(issue.Challenge.Id, binding, 1, issue.Code));
+            return issue.Challenge.Id;
+        }
+        async Task Expire(Guid id)
+        {
+            await using var age = new NpgsqlCommand("""
+                UPDATE identity_otp.challenges SET issued_utc_ticks = issued_utc_ticks - 1800000000,
+                    expires_utc_ticks = expires_utc_ticks - 1800000000 WHERE id = @id
+                """, setup);
+            age.Parameters.AddWithValue("id", id);
+            Assert.Equal(1, await age.ExecuteNonQueryAsync());
+        }
+        Task<bool> Available(OtpBinding binding) => registry.IsInitialPasswordIdentityAvailableAsync(
+            binding.Realm, binding.Mobile, binding.Subject!, binding.ClientId, binding.AuthenticationSessionId);
+
+        var firstId = await Consume(first);
+        Assert.True(await registry.ReserveStaffInitialPasswordAsync(firstId, first));
+        Assert.False(await Available(fresh));
+        await Expire(firstId);
+        Assert.False(await registry.ClaimStaffPasswordWriteAsync(firstId, first));
+        Assert.False(await Available(first));
+        Assert.True(await Available(fresh));
+        Assert.False(await Available(fresh with { ClientId = "other" }));
+        Assert.False(await Available(fresh with { Subject = Guid.NewGuid().ToString("D") }));
+        Assert.False(await Available(fresh with { Mobile = "09120000001" }));
+
+        var freshId = await Consume(fresh);
+        var otherRegistry = new PostgresVerifiedMobileRegistry(source);
+        Assert.Single((await Task.WhenAll(registry.ReserveStaffInitialPasswordAsync(freshId, fresh),
+            otherRegistry.ReserveStaffInitialPasswordAsync(freshId, fresh))).Where(x => x));
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(firstId, first));
+        Assert.False(await registry.ClaimStaffPasswordWriteAsync(firstId, first));
+        Assert.False(await registry.ConfirmStaffPasswordAsync(firstId, first));
+        Assert.True(await registry.ClaimStaffPasswordWriteAsync(freshId, fresh));
+        await Expire(freshId);
+        var third = fresh with { AuthenticationSessionId = "initial-third" };
+        Assert.False(await Available(third)); // Uncertain credential writes never become retryable.
+        Assert.False(await registry.ReserveStaffInitialPasswordAsync(await Consume(third), third));
+        Assert.True(await registry.ConfirmStaffPasswordAsync(freshId, fresh)); // Original confirmation remains possible.
+        Assert.False(await Available(third));
+        Assert.Null(await registry.FindBoundSubjectAsync(first.Realm, first.Mobile));
+        Assert.True(await registry.HasConfirmedStaffPasswordAsync(fresh.Realm, fresh.Mobile, fresh.Subject!));
+        await using var history = new NpgsqlCommand("SELECT count(*) FROM identity_otp.challenges WHERE id = @id AND state = 'Consumed'", setup);
+        history.Parameters.AddWithValue("id", firstId);
+        Assert.Equal(1L, (long)(await history.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
     public async Task StaffInitialPasswordReservationSharesCustomerUniquenessAndNeverGrantsLogin()
     {
         var connection = Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")

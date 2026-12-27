@@ -33,7 +33,7 @@ public sealed class EfPilotOperationsService(
             throw new ArgumentOutOfRangeException(nameof(query), "Page must be at least 1.");
         }
 
-        if (query.PageSize is < 1 or > 200)
+        if (query.PageSize < 1 || query.PageSize > (query.ExportSnapshot ? 10000 : 200) || (query.ExportSnapshot && (query.Page != 1 || !query.IncludeLookahead)))
         {
             throw new ArgumentOutOfRangeException(nameof(query), "Page size must be between 1 and 200.");
         }
@@ -150,7 +150,7 @@ public sealed class EfPilotOperationsService(
             throw new ArgumentOutOfRangeException(nameof(query), "Page must be at least 1.");
         }
 
-        if (query.PageSize is < 1 or > 200)
+        if (query.PageSize < 1 || query.PageSize > (query.ExportSnapshot ? 10000 : 200) || (query.ExportSnapshot && (query.Page != 1 || !query.IncludeLookahead)))
         {
             throw new ArgumentOutOfRangeException(nameof(query), "Page size must be between 1 and 200.");
         }

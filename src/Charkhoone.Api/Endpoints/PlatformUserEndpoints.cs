@@ -20,6 +20,7 @@ public static class PlatformUserEndpoints
 
         users.MapGet("", LegacySearchAsync);
         users.MapGet("/directory", DirectoryAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        users.MapGet("/directory/export", DirectoryExportAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapGet("/{userId:guid}/protection-evidence", ReadProtectionEvidenceAsync)
             .RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         users.MapPost("", () => Results.Conflict(new { code = "scoped_account_provisioning_required" }))
@@ -79,6 +80,16 @@ public static class PlatformUserEndpoints
             config.GetValue<bool>("CentralAccountProvisioning:DirectoryCustomerRoleDisplayEnabled"));
     }
 
+    private static Task<IResult> DirectoryExportAsync(string? search,KeycloakAdminUsersClient users,
+        ClaimsPrincipal principal,IUserIdentityLookup identity,EfCentralAccountProvisioning provisioning,CharkhooneDbContext db,
+        IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        // Identity provider's single bounded search result. Never stitch unstable pages.
+        return SearchAsync(search,1,100,users,ct,principal,identity,provisioning,db,
+            config.GetValue<bool>("CentralAccountProvisioning:DirectoryCustomerRoleDisplayEnabled"),exportOnly:true);
+    }
+
     private static async Task<IResult> SearchAsync(
         string? search,
         int? page,
@@ -86,7 +97,7 @@ public static class PlatformUserEndpoints
         KeycloakAdminUsersClient users,
         CancellationToken cancellationToken, ClaimsPrincipal? principal = null,
         IUserIdentityLookup? identity = null, EfCentralAccountProvisioning? provisioning = null,
-        CharkhooneDbContext? db = null, bool classifyCustomers = false)
+        CharkhooneDbContext? db = null, bool classifyCustomers = false, bool exportOnly = false)
     {
         var term = search?.Trim();
         if (term?.Length > 120)
@@ -119,6 +130,7 @@ public static class PlatformUserEndpoints
             return IdentityUnavailable();
         }
 
+        if(exportOnly && result?.HasMore==true)return Results.Conflict();
         if (result is not null && principal is not null && identity is not null && provisioning is not null && db is not null)
         {
             var subject = principal.FindFirstValue("sub");
@@ -146,6 +158,7 @@ public static class PlatformUserEndpoints
                 records.Where(row => row.Value is null && row.Key != subject).Select(row => row.Key), cancellationToken)
                 : new HashSet<string>(StringComparer.Ordinal);
             var items = new List<object>();
+            var reportRows = new List<string[]>();
             foreach (var user in result.Items)
             {
                 var valid = Guid.TryParse(user.Id, out var id) && id != Guid.Empty;
@@ -157,6 +170,13 @@ public static class PlatformUserEndpoints
                     await provisioning.IsReservedUsernameAsync(user.Username, cancellationToken));
                 var profileName = valid && string.IsNullOrWhiteSpace(user.FirstName) && string.IsNullOrWhiteSpace(user.LastName)
                     && profileNames.TryGetValue(user.Id, out var storedName) ? storedName : null;
+                if(exportOnly){
+                    var accountMask=user.Username.Length>4?"••••"+user.Username[^4..]:"••••";
+                    reportRows.Add(new[]{user.FirstName??"",user.LastName??"",profileName??"",accountMask,
+                        current?"current":record is {State:"created"}?(record.Category??""):record is null&&customers.Contains(user.Id)?"customer":"",
+                        user.Enabled?"active":"inactive",user.CreatedTimestamp?.ToString(System.Globalization.CultureInfo.InvariantCulture)??""});
+                    continue;
+                }
                 items.Add(new { user.Id, user.Username, user.Email, user.FirstName, user.LastName, profileName,
                     user.Enabled, user.EmailVerified, user.CreatedTimestamp, isCurrent = current,
                     provisioningCategory = record?.State == "created" ? record.Category : null,
@@ -164,6 +184,7 @@ public static class PlatformUserEndpoints
                     provisioningId = record is not null && record.ActorId == actor ? (Guid?)record.Id : null,
                     enabledAction = !valid || current ? "none" : restricted ? "onboarding" : user.Enabled ? "disable" : "enable" });
             }
+            if(exportOnly)return Results.Ok(new{scopeId="admin",report="admin-users",rows=reportRows});
             return Results.Ok(new { items, result.Page, result.PageSize, result.HasMore });
         }
         return result is null

@@ -35,8 +35,8 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogo
       <div className="admin-sidebar__brand">
         <BrandLogo className="admin-sidebar__logo" />
         <div className="admin-sidebar__identity">
-          <strong>مدیریت چارخونه</strong>
-          <span>پنل مدیریت پلتفرم</span>
+          <strong>{accessMode==="staff"?"کارمند چارخونه":"مدیریت چارخونه"}</strong>
+          <span>{accessMode==="staff"?"پنل کارکنان چارخونه":"پنل مدیریت پلتفرم"}</span>
         </div>
       </div>
 
@@ -60,16 +60,16 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogo
       {nativeLogout && accessMode !== "denied" ? (
         <form method="post" action="/admin/logout" className="admin-sidebar__logout-form">
           <button type="submit" className="admin-sidebar__link admin-sidebar__logout">
-            <span>خروج از حساب کاربری</span>
+            <span>خروج از حساب</span>
             <SidebarIcon name="logout" />
           </button>
         </form>
-      ) : (
+      ) : accessMode === "admin" ? (
         <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
           <span>صفحهٔ ورود مدیران</span>
           <SidebarIcon name="logout" />
         </Link>
-      )}
+      ) : null}
     </aside>
   );
 }

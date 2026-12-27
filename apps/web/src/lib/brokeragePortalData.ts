@@ -54,3 +54,16 @@ export function parseBrokerageAgreementPage(v: unknown, id: string, requested: n
   const page=parsePage(v,requested,agreement,x=>x.agreementId);
   return page?{...partner,...page}:null;
 }
+
+export type BrokerageEmployee = OwnBrokerage & {role:"viewer"|"operations";agreementReadAvailable?:boolean};
+function employee(v:unknown):BrokerageEmployee|null {
+  const partner=own(v);
+  return partner&&obj(v)&&Object.keys(v).every(k=>["brokerageId","name","role","agreementReadAvailable"].includes(k))&&(v.role==="viewer"||v.role==="operations")&&
+    (v.agreementReadAvailable===undefined||typeof v.agreementReadAvailable==="boolean")?{...partner,role:v.role,...(typeof v.agreementReadAvailable==="boolean"?{agreementReadAvailable:v.agreementReadAvailable}:{})}:null;
+}
+export function parseBrokerageEmployeePage(v:unknown,requested:number):BrokeragePage<BrokerageEmployee>|null{
+  return parsePage(v,requested,employee,x=>x.brokerageId);
+}
+export function parseBrokerageEmployeeOverview(v:unknown,id:string):BrokerageEmployee|null{
+  const result=employee(v);return brokerageId(id)&&result?.brokerageId===id.toLowerCase()?result:null;
+}

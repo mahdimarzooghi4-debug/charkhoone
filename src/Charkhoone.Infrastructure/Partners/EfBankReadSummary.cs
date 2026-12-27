@@ -141,10 +141,10 @@ public sealed class EfBankReadSummary(CharkhooneDbContext db)
             """).SingleOrDefaultAsync(ct);
 
     public async Task<BankReadPage?> ReadAsync(Guid partner, Guid user, string subject, string phone,
-        int page, int size, CancellationToken ct)
+        int page, int size, CancellationToken ct, bool exportSnapshot=false)
     {
-        // Serialize revocation, nomination cancellation and read authorization.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Export also pins all plan and aggregate reads to the same snapshot.
+        await using var tx = await db.Database.BeginTransactionAsync(exportSnapshot?System.Data.IsolationLevel.RepeatableRead:System.Data.IsolationLevel.ReadCommitted,ct);
         if (await LockBank(partner, ct) == Guid.Empty) return null;
         var scope = await ScopeAsync(partner, user, subject, phone, BankReadCapability.Summary, ct);
         if (scope is null) return null;
@@ -197,9 +197,9 @@ public sealed class EfBankReadSummary(CharkhooneDbContext db)
     }
 
     public async Task<BankRequestReadPage?> ReadRequestsAsync(Guid partner, Guid user, string subject, string phone,
-        int page, int size, CancellationToken ct)
+        int page, int size, CancellationToken ct, bool exportSnapshot=false)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(exportSnapshot?System.Data.IsolationLevel.RepeatableRead:System.Data.IsolationLevel.ReadCommitted,ct);
         if (await LockBank(partner, ct) == Guid.Empty) return null;
         if (await ScopeAsync(partner, user, subject, phone, BankReadCapability.Summary, ct) is null) return null;
         var scope = await ScopeAsync(partner, user, subject, phone, BankReadCapability.RequestReferences, ct);

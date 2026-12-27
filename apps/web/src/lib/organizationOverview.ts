@@ -21,7 +21,7 @@ export async function requestOrganizationOverview(context:Context,id:string,page
     const items:Plan[]=[];const seen=new Set<string>();
     for(const p of v.plans.items){
       if(!object(p)||!isStaffNominationId(p.id)||seen.has(p.id)||!label(p.bankName,120)||!label(p.title,256)||
-         !label(p.version,64)||p.termMonths!==12||!label(p.interestTerms,10000))return null;
+         !label(p.version,64)||(typeof p.termMonths!=="number"||!Number.isSafeInteger(p.termMonths)||p.termMonths<1||p.termMonths>120)||!label(p.interestTerms,10000))return null;
       seen.add(p.id);items.push({id:p.id,bankName:p.bankName,title:p.title,version:p.version,termMonths:p.termMonths,interestTerms:p.interestTerms});
     }
     return {organization:{id:v.organization.id,name:v.organization.name,partnerCode:v.organization.partnerCode},plans:{items,page,pageSize:25,hasMore:v.plans.hasMore},casesAvailable:false};

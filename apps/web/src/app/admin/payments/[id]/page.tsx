@@ -1,10 +1,12 @@
 import { adminUserDigits } from "@/lib/adminUserDisplay";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { getPilotPayment, isAdminPreviewMode, PilotApiError, type PilotPaymentQueueItem } from "@/lib/pilotOperations";
+import { getPilotPayment, pilotApiRequest, isAdminPreviewMode, PilotApiError, type PilotPaymentQueueItem } from "@/lib/pilotOperations";
 import { formatPaymentKind, formatPaymentStatus, paymentStatusTone } from "@/lib/adminPaymentLabels";
 import { dashboardRial } from "@/lib/adminDashboardValues";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
+import {parseStaffPaymentDetail,type StaffPaymentDetail} from "@/lib/staffPaymentDetail";
+import {isPaymentDetailPath} from "@/lib/adminRoutePolicy";
 
 type PaymentTone = "success" | "warning" | "neutral" | "danger";
 
@@ -55,8 +57,38 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
   return <span className={`admin-payment-detail__badge admin-payment-detail__badge--${tone}`}>{children}</span>;
 }
 
+async function StaffPaymentDetailPage({id,queueAllowed}:{id:string;queueAllowed:boolean}){
+  if(!isPaymentDetailPath("/admin/payments/"+id)||id!==id.toLowerCase())notFound();
+  const back=queueAllowed?"/admin/payments":"/admin";
+  let data:StaffPaymentDetail|null=null;
+  try{data=parseStaffPaymentDetail(await pilotApiRequest<unknown>("/api/v1/internal-staff/operations/payments/"+id),id);}
+  catch(error){if(error instanceof PilotApiError&&error.status===404)notFound();}
+  if(!data)return <section className="admin-payment-detail"><header className="admin-payment-detail__header"><Link href={back}>بازگشت</Link><h1>جزئیات پرداخت</h1></header><p role="alert">اطلاعات این پرداخت در دسترس نیست.</p></section>;
+  const formatDate=(v:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(v));
+  const evidence=[["ذی‌نفع",data.hasRecordedBeneficiary],["تراکنش خارجی",data.hasExternalTransaction],["مرجع پیگیری",data.hasExternalReference],["نتیجه بررسی",data.hasReason]] as const;
+  return <section className="admin-payment-detail" dir="rtl">
+    <header className="admin-payment-detail__header"><Link className="admin-payment-detail__back" href={back}>{queueAllowed?"بازگشت به پرداخت‌ها":"بازگشت به داشبورد"}</Link><div className="admin-payment-detail__heading"><h1>جزئیات پرداخت</h1><p>مشاهده در محدوده دسترسی کارمند چارخونه</p></div></header>
+    <section className="admin-payment-detail__panel admin-payment-detail__summary"><h2>خلاصه پرداخت</h2><div className="admin-payment-detail__summary-grid">
+      <article><span>وضعیت دستور پرداخت</span><strong><Badge tone={paymentStatusTone(data.paymentStatus)}>{formatPaymentStatus(data.paymentStatus)}</Badge></strong><small>{formatDate(data.updatedAtUtc)}</small></article>
+      <article><span>مبلغ دستور پرداخت</span><strong>{dashboardRial(data.amountRial)}</strong><small>مقدار ثبت‌شده</small></article>
+      <article><span>نوع پرداخت</span><strong>{formatPaymentKind(data.kind)}</strong><small>ماه {data.contractMonthNumber.toLocaleString("fa-IR")} قرارداد</small></article>
+      <article><span>نتیجه تراکنش خارجی</span><strong>{data.externalTransactionStatus ? formatPaymentStatus(data.externalTransactionStatus) : "ثبت نشده"}</strong></article>
+    </div></section>
+    <section className="admin-payment-detail__panel admin-payment-detail__detail-panel"><h2>وضعیت شواهد</h2><div className="admin-payment-detail__detail-list">
+      {evidence.map(([label,exists])=><div key={label} className="admin-payment-detail__detail-row"><div><span>{label}</span><strong>{exists?"ثبت‌شده":"ثبت نشده"}</strong></div></div>)}
+      <div className="admin-payment-detail__detail-row"><div><span>سررسید</span><strong>{formatDate(data.dueAtUtc)}</strong></div></div>
+    </div></section>
+    <p>این اطلاعات فقط برای مشاهده است و امکان تغییر وضعیت یا انتقال وجه را فراهم نمی‌کند.</p>
+  </section>;
+}
+
 export default async function AdminPaymentDetailPage({ params }: PageProps) {
-  if ((await readAdminPanelAccess()).mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
+  const access=await readAdminPanelAccess();
+  if(access.mode==="staff"){
+    if(access.operations.canReadPaymentDetail!==true||isAdminPreviewMode())return <p role="alert">دسترسی تأیید نشد.</p>;
+    const {id}=await params;return <StaffPaymentDetailPage id={id} queueAllowed={access.operations.canReadPaymentQueue}/>;
+  }
+  if (access.mode !== "admin") return <p role="alert">دسترسی تأیید نشد.</p>;
   if (!isAdminPreviewMode()) {
     const {id} = await params;
     let data: PilotPaymentQueueItem;

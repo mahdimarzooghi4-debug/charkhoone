@@ -251,6 +251,15 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal(cancelledId,second.GetProperty("id").GetGuid());
         Assert.Equal("Completed",second.GetProperty("ownerStatus").GetString());
         Assert.Equal(JsonValueKind.Null,second.GetProperty("bankStatus").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden,(await denied.GetAsync(path+"/export?kind=normal")).StatusCode);
+        using(var export=await ReadAsync(client,path+"/export?kind=cancellation")){
+            var row=Assert.Single(export.RootElement.GetProperty("rows").EnumerateArray());
+            Assert.StartsWith("••••",row[0].GetString()!);Assert.Equal("",row[1].GetString());Assert.Equal("",row[2].GetString());Assert.Equal("250",row[4].GetString());
+        }
+        using(var export=await ReadAsync(client,path+"/export?kind=normal")){
+            var row=Assert.Single(export.RootElement.GetProperty("rows").EnumerateArray());
+            Assert.Equal("9000000000000000.25",row[1].GetString());Assert.Equal("Unknown",row[2].GetString());
+        }
         await using var check = isolated.Factory.Services.CreateAsyncScope();
         var finalDb = check.ServiceProvider.GetRequiredService<CharkhooneDbContext>();
         Assert.Equal(0,await finalDb.ExternalTransactions.CountAsync());
@@ -532,6 +541,12 @@ public sealed class AdminDashboardIntegrationTests
         Assert.Equal("950",filtered.RootElement.GetProperty("totalRial").GetString());
         Assert.Contains(filtered.RootElement.GetProperty("items").EnumerateArray(),item=>item.GetProperty("amountRial").GetString()=="-50");
         Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"?source=test-frozen-principal")).StatusCode);
+        using(var export=await ReadAsync(client,path+"/export?source=platform-revenue-bank-fee")){
+            var rows=export.RootElement.GetProperty("rows").EnumerateArray().ToArray();Assert.Equal(2,rows.Length);
+            Assert.All(rows,row=>Assert.Equal("platform-revenue-bank-fee",row[0].GetString()));
+            Assert.Contains(rows,row=>row[3].GetString()=="-50");
+        }
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"/export?source=test-frozen-principal")).StatusCode);
     }
 
     [Fact]

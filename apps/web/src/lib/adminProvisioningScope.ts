@@ -11,9 +11,9 @@ export function scopedAppointmentTarget(record: ProvisioningResult, kind: string
   switch (record.category) {
     case "internal-staff":
       return kind === "internal" && partner === "" && record.partnerId === null ? record.internalUserId : undefined;
-    case "bank-manager":
+    case "bank-manager": case "bank-staff":
       return kind === "banks" && valid(partner) && record.partnerId === partner ? record.internalUserId : undefined;
-    case "organization-manager":
+    case "organization-manager": case "organization-staff":
       return kind === "organizations" && valid(partner) && record.partnerId === partner ? record.internalUserId : undefined;
     case "brokerage-manager":
       return kind === "brokerages" && valid(partner) && record.partnerId === partner ? record.internalUserId : undefined;

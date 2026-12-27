@@ -24,7 +24,7 @@ export const planLabels={Draft:"پیش‌نویس",Published:"منتشرشده",
 function row(v:unknown):BankPlanSummary|null{
   if(!obj(v)||!id(v.planId)||!txt(v.version,64)||!txt(v.title,256)||!txt(v.interestTerms,4000)||
     (v.scope!=="Public"&&v.scope!=="Organizational")||typeof v.status!=="string"||!Object.hasOwn(planLabels,v.status)||
-    v.termMonths!==12||!Array.isArray(v.applications)||v.applications.length>Object.keys(applicationLabels).length)return null;
+    (typeof v.termMonths!=="number"||!Number.isSafeInteger(v.termMonths)||v.termMonths<1||v.termMonths>120)||!Array.isArray(v.applications)||v.applications.length>Object.keys(applicationLabels).length)return null;
   const counts:BankCount[]=[],seen=new Set<string>();
   for(const c of v.applications){
     if(!obj(c)||typeof c.status!=="string"||!Object.hasOwn(applicationLabels,c.status)||seen.has(c.status)||

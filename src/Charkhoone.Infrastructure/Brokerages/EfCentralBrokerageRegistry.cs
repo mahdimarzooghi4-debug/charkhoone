@@ -238,6 +238,17 @@ public sealed class EfCentralBrokerageRegistry(CharkhooneDbContext db)
         return InitialActivationOutcome.Applied;
     }
 
+    public Task<List<Guid>> ListPendingInitialActivationAsync(Guid target, string subject, CancellationToken ct) =>
+        db.Database.SqlQuery<Guid>($"""
+            SELECT a."BrokerageId" AS "Value" FROM brokerage_initial_activations a
+            JOIN brokerage_staff s ON s."BrokerageId"=a."BrokerageId" AND s."UserId"=a."UserId"
+            JOIN brokerage_partners p ON p."Id"=a."BrokerageId"
+            JOIN users u ON u."Id"=s."UserId"
+            WHERE a."UserId"={target} AND a."Subject"={subject} AND u."OidcSubject"={subject}
+                AND a."State"='pending' AND s."Role"='manager' AND NOT s."IsActive" AND NOT p."IsActive"
+            ORDER BY a."BrokerageId" LIMIT 2
+            """).ToListAsync(ct);
+
     public async Task<bool> HasPendingInitialActivationAsync(Guid brokerage, Guid target, string subject, CancellationToken ct) =>
         await db.Database.SqlQuery<bool>(
             $"""

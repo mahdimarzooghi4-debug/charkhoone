@@ -488,6 +488,13 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.Equal(System.Text.Json.JsonValueKind.Null, named.GetProperty("displayName").ValueKind);
         Assert.False(named.TryGetProperty("userId", out _));
         Assert.False(named.TryGetProperty("subject", out _));
+        using(var response=await delegated.GetAsync(bank+"/export")){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
+            var body=await response.Content.ReadAsStringAsync();Assert.DoesNotContain(staff.ToString("D"),body);
+            using var report=System.Text.Json.JsonDocument.Parse(body);Assert.Single(report.RootElement.GetProperty("rows").EnumerateArray());
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await delegated.GetAsync(StaffPath("banks",other)+"/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await delegated.GetAsync(org+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(org + "/workspace")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(StaffPath("banks", other) + "/workspace")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(orgGrant, new { canList = true, canNominate = false, canCancel = false })).StatusCode);
@@ -496,11 +503,13 @@ public sealed class CentralPartnerDirectoryIntegrationTests(CharkhooneApiFactory
         Assert.True(orgWorkspace.RootElement.GetProperty("canList").GetBoolean());
         Assert.False(orgWorkspace.RootElement.GetProperty("canNominate").GetBoolean());
         Assert.Empty(orgWorkspace.RootElement.GetProperty("items").EnumerateArray());
+        using(var response=await delegated.GetAsync(org+"/export")){Assert.Equal(HttpStatusCode.OK,response.StatusCode);using var report=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());Assert.Empty(report.RootElement.GetProperty("rows").EnumerateArray());}
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.PutAsJsonAsync($"{org}/{staffNomination:D}", new { userId = staff })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{grant}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await delegated.GetAsync(bank + "/workspace")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await delegated.GetAsync(bank+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(grant, permissions)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await delegated.GetAsync(org)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"{orgManager}/cancel", null)).StatusCode);

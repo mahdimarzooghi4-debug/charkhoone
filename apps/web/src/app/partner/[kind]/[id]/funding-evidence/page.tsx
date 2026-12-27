@@ -56,7 +56,7 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
      <span>صفحه {tp.toLocaleString("fa-IR")}</span>{data.targetsHasMore&&tp<10000&&<Link href={base+"?targetPage="+(tp+1)+"&historyPage="+hp}>صفحه بعد ‹</Link>}
     </nav>
    </section>
-   <section className={styles.surface}><h2 className={shell.sectionTitle}>سوابق رسیدها</h2>
+   <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>سوابق رسیدها</h2><a href={prefix+"/reports/bank-funding"} className={styles.primaryLink}>خروجی اکسل</a></div>
     {data.items.length===0?<p className={styles.smallNote}>در این صفحه رسید ثبت نشده است.</p>:<div className={shell.tableWrap}><table className={styles.table}><thead><tr><th>شماره مرجع بانکی</th><th>مبلغ رسید (ریال)</th><th>زمان انتقال</th><th>زمان ثبت</th><th>وضعیت</th></tr></thead>
       <tbody>{data.items.map(e=><tr key={e.id}><td><bdi dir="ltr">{e.bankReference}</bdi></td><td>{n(e.amountRial)}</td><td>{d(e.paidAtUtc)}</td><td>{d(e.createdAtUtc)}</td><td><span className={styles.statusChip+" "+styles.waiting}>در انتظار بررسی مالی</span></td></tr>)}</tbody></table></div>}
     <nav className={styles.pagination} aria-label="صفحات سوابق رسید">
