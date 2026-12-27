@@ -1,3 +1,4 @@
+import {bankManualReviewAccess} from "@/lib/bankManualReview";
 import { OrganizationPanel } from "../../OrganizationPanel";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -44,13 +45,15 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   const managerName=bankHumanName(rawManagerName);
   const prefix="/partner/bank/"+id;
   // Each companion capability must be authorized by its own scoped endpoint, for this bank and current session.
-  const [authoring,funding,staffResult]=await Promise.all([
+  const [authoring,funding,staffResult,reviewAccess]=await Promise.all([
     bankPlanAuthoringWebEnabled()?readBankPlanAuthoring(context,id,1):null,
     readFundingEvidence(id,1,1),
     section==="settings"?delegatedStaffRequest("bank",id,{type:"workspace",page:1}):null,
+    bankManualReviewAccess(context,id),
   ]);
   const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
   const authorized=[
+    ...(reviewAccess?[{route:"review",label:"بررسی درخواست‌ها",caption:"ثبت تصمیم بانک",icon:"requests"}]:[]),
     ...(authoring?[{route:"plan-authoring",label:"ایجاد و مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
     ...(funding?[{route:"funding-evidence",label:"ثبت رسید پرداخت",caption:"ثبت و پیگیری رسید",icon:"payments"}]:[]),
   ];
@@ -117,6 +120,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
         </nav>
       </>}
       {section==="requests"&&<>
+        {reviewAccess&&capabilityLinks("review")}
         {metrics}
         <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های رسیده به بانک</h2></div>
           {referenceTable(false,visibleRefs?.items??[])}
@@ -166,7 +170,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
     <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
       <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankIdentityName(data.bankName)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>مدیر بانک</span></div></div>
       <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link key={key} href={prefix+"/"+key} data-bank-nav={key} aria-current={section===key?"page":undefined} className={shell.navItem+(section===key?" "+shell.navActive:"")}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt="" /></Link>)}
-        {authorized.filter(a=>a.route!=="plan-authoring").map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
+        {authorized.filter(a=>a.route!=="plan-authoring"&&a.route!=="review").map(a=><Link key={a.route} href={prefix+"/"+a.route} data-bank-nav={a.route} className={shell.navItem}><span>{a.label}</span><Icon name={a.icon}/></Link>)}
         {context.allowInternalApiHttp&&<a href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank" className={shell.navItem+" "+shell.logout}><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt="" /></a>}
       </nav>
     </aside>
