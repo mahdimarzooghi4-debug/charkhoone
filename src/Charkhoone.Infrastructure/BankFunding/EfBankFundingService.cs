@@ -125,6 +125,15 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, allocation, null));
             }
 
+            // The old fund query/freeze adapter has no verified brokerage destination.
+            // A newly bound plan must use the dedicated destination-aware execution
+            // authority rather than fall through to a generic legacy provider.
+            if (await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,plan.Id,cancellationToken) is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
+            }
+
             selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
             var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
             if(intake is not null)

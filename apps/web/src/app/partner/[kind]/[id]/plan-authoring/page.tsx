@@ -25,10 +25,19 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
   const nav=[["summary","خانه","home"],["requests","درخواست‌ها","requests"],["plans","طرح‌ها","plans"],["receive-pay","دریافت و پرداخت","payments"],["settings","تنظیمات","settings"]] as const;
   const n=(value:number)=>value.toLocaleString("fa-IR");
   const fields=(title="",terms="",detailsJson:string|null=null)=><BankPlanStructuredFields details={parseBankPlanDetails(detailsJson)} organizations={data.organizations} title={title} terms={terms}/>;
+  const brokerages=data.brokerages??[];
+  const eligible=(relationship?:string)=>!!relationship&&brokerages.some(b=>b.relationshipId===relationship);
+  const brokerageField=(relationship?:string)=>data.brokerageBindingEnabled?<label className={styles.fieldWide}>کارگزاری مقصد تأمین منابع
+    <select name="brokerageRelationshipId" defaultValue={eligible(relationship)?relationship:""}>
+      <option value="">انتخاب کارگزاری مجاز</option>{brokerages.map(b=><option key={b.relationshipId} value={b.relationshipId}>{bankDisplay(b.name)}</option>)}
+    </select>
+    {brokerages.length===0&&<small className={styles.helper}>هنوز کارگزاری مجاز برای این بانک تعیین نشده است.</small>}
+    {relationship&&!eligible(relationship)&&<small className={styles.helper}>کارگزاری قبلی دیگر قابل انتخاب نیست. برای نسخه جدید، کارگزاری مجاز را تعیین کنید.</small>}
+  </label>:null;
   const draft=(source?:BankPlanSource)=><form action={path+"/actions"} method="post" className={styles.form}>
     <input type="hidden" name="action" value="create"/><input type="hidden" name="id" value={randomUUID()}/>
     <input type="hidden" name="sourceVersionId" value={source?.id??""}/>
-    {fields(source?.title??"",source?.interestTerms??"",source?.detailsJson??null)}<button className={styles.primary} type="submit">ذخیره پیش‌نویس</button>
+    {fields(source?.title??"",source?.interestTerms??"",source?.detailsJson??null)}{brokerageField(source?.brokerageRelationshipId)}<button className={styles.primary} type="submit">ذخیره پیش‌نویس</button>
   </form>;
   return <main className={shell.page+" "+product.productPanel} dir="rtl">
     <section className={shell.mainContent+" "+product.productMain}>
@@ -43,20 +52,22 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
         <header className={styles.heading}><h3>{bankDisplay(item.title)}</h3><span className={styles.draftChip}>پیش‌نویس</span></header>
         <form action={path+"/actions"} method="post" className={styles.form}>
           <input type="hidden" name="action" value="edit"/><input type="hidden" name="id" value={item.id}/>
-          <input type="hidden" name="expectedTitle" value={item.title}/><input type="hidden" name="expectedTerms" value={item.interestTerms}/><input type="hidden" name="expectedDetailsJson" value={item.detailsJson??""}/>{fields(item.title,item.interestTerms,item.detailsJson)}
+          <input type="hidden" name="expectedTitle" value={item.title}/><input type="hidden" name="expectedTerms" value={item.interestTerms}/><input type="hidden" name="expectedDetailsJson" value={item.detailsJson??""}/>{fields(item.title,item.interestTerms,item.detailsJson)}{data.brokerageBindingEnabled&&<input type="hidden" name="expectedBrokerageRelationshipId" value={item.brokerageRelationshipId??""}/>}
+          {brokerageField(item.brokerageRelationshipId)}
           <button type="submit" className={styles.secondary}>ذخیره تغییرات</button>
         </form>
-        {item.detailsJson&&!data.canPublishStructured?<p className={styles.notice}>شرایط جدید ذخیره شده است. انتشار پس از آماده‌شدن خدمات مربوط به این شرایط امکان‌پذیر خواهد بود.</p>:data.canPublish&&<form action={path+"/actions"} method="post" className={styles.publish}>
+        {data.brokerageBindingEnabled&&!eligible(item.brokerageRelationshipId)?<p className={styles.notice}>برای انتشار، یک کارگزاری مجاز مشخص کنید.</p>:item.detailsJson&&!data.canPublishStructured?<p className={styles.notice}>شرایط جدید ذخیره شده است. انتشار پس از آماده‌شدن خدمات مربوط به این شرایط امکان‌پذیر خواهد بود.</p>:data.canPublish&&<form action={path+"/actions"} method="post" className={styles.publish}>
           <input type="hidden" name="action" value="publish"/><input type="hidden" name="id" value={item.id}/>
           <input type="hidden" name="expectedTitle" value={item.title}/><input type="hidden" name="expectedTerms" value={item.interestTerms}/>
           {item.detailsJson&&<input type="hidden" name="expectedDetailsJson" value={item.detailsJson}/>}
+          {data.brokerageBindingEnabled&&<input type="hidden" name="expectedBrokerageRelationshipId" value={item.brokerageRelationshipId??""}/>}
           <label><input type="checkbox" name="confirm" value="true" required/> شرایط ثبت‌شده را برای انتشار تأیید می‌کنم.</label>
           <button className={styles.primary} type="submit">انتشار طرح</button>
         </form>}
       </article>)}</section>
       <section className={styles.card}><header className={styles.heading}><div><h2>طرح‌های منتشرشده</h2><p className={styles.helper}>برای تغییر شرایط، نسخه جدیدی ایجاد کنید. شرایط نسخه قبلی تغییر نمی‌کند.</p></div><span className={styles.chip}>{n(data.publishedPlans.length)} طرح در این صفحه</span></header>
         {data.publishedPlans.length===0?<p className={styles.empty}>طرح منتشرشده‌ای در این صفحه نیست.</p>:data.publishedPlans.map(source=><details key={source.id} className={styles.item}>
-          <summary><span><strong>{bankDisplay(source.title)}</strong><small>ایجاد نسخه جدید</small></span><span dir="ltr" aria-hidden="true" className={styles.arrow}>‹</span></summary>{draft(source)}
+          <summary><span><strong>{bankDisplay(source.title)}</strong><small>{data.brokerageBindingEnabled&&source.brokerageRelationshipId?(brokerages.find(b=>b.relationshipId===source.brokerageRelationshipId)?.name??"کارگزاری تعیین‌شده در نسخه قبلی")+" · ":""}ایجاد نسخه جدید</small></span><span dir="ltr" aria-hidden="true" className={styles.arrow}>‹</span></summary>{draft(source)}
         </details>)}
       </section>
       <nav className={styles.pagination} aria-label="صفحه‌ها">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{(data.hasMoreDrafts||data.hasMoreSources)&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد</Link>}</nav>
