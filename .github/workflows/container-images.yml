@@ -246,7 +246,7 @@ jobs:
             fi
             # Retry only temporary rate limiting of the exact pinned official
             # image registry. Never retry a compile/test failure or change the digest.
-            if [[ "$attempt" -ge 3 ]] || ! grep -Eq 'public\.ecr\.aws/.*429 Too Many Requests' "$log"; then
+            if [[ "$attempt" -ge 3 ]] || ! grep -Eq '(registry-1\.docker\.io|auth\.docker\.io|docker\.io).*(429 Too Many Requests|toomanyrequests)' "$log"; then
               exit 1
             fi
             sleep "$((attempt * 30))"

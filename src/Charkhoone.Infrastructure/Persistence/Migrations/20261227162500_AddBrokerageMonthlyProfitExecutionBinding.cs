@@ -32,7 +32,7 @@ public sealed class AddBrokerageMonthlyProfitExecutionBinding : Migration
                 ("Purpose" = 'OwnerPayout' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Owner' AND "Mode" = 'AuthorizedTransfer') OR
                 ("Purpose" = 'BankRemittance' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Bank' AND "Mode" = 'AuthorizedTransfer') OR
                 ("Purpose" = 'BrokeragePlacement' AND "SourceKind" = 'CharKhooneSettlement' AND "DestinationKind" = 'Brokerage' AND "Mode" = 'AuthorizedTransfer') OR
-                ("Purpose" IN ('BrokerageReturn', 'BrokerageMonthlyProfitReturn') AND "SourceKind" = 'Brokerage' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'AuthorizedTransfer') OR
+                ("Purpose"::text = ANY (ARRAY['BrokerageReturn'::text,'BrokerageMonthlyProfitReturn'::text]) AND "SourceKind" = 'Brokerage' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'AuthorizedTransfer') OR
                 ("Purpose" = 'MembershipFee' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneRevenue' AND "Mode" = 'GatewayCollection'));
 
         -- The immutable canonical execution instruction is the semantic request
