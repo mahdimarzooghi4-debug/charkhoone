@@ -95,6 +95,12 @@ public sealed class BrokerageStaffIntegrationTests(CharkhooneApiFactory factory)
         Assert.Contains("Local eligible staff", before);
         Assert.DoesNotContain("Other brokerage staff", before);
         Assert.DoesNotContain(unlisted.ToString("D"), before);
+        using(var export=await actorClient.GetAsync(List(first)+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.Contains("Local eligible staff",body);Assert.DoesNotContain("Other brokerage staff",body);Assert.DoesNotContain(own.ToString("D"),body);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await actorClient.GetAsync(List(second)+"/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await ordinary.GetAsync(List(first)+"/export")).StatusCode);
         Assert.Equal(0, await db.AuditEvents.CountAsync(x => x.AggregateType == "BrokerageStaff" && x.AggregateId == first));
 
         Assert.Equal(HttpStatusCode.OK, (await actorClient.PutAsJsonAsync(Own(own), grant)).StatusCode);

@@ -2,6 +2,8 @@ using System.Data;
 using System.Security.Claims;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Brokerages;
+using Charkhoone.Api.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Api.Endpoints;
@@ -19,6 +21,7 @@ internal static class BrokeragePortalEndpoints
         route.MapGet("/{brokerageId:guid}/overview", ReadOverviewAsync);
         route.MapGet("/{brokerageId:guid}/agreements", ReadAgreementsAsync);
         route.MapGet("/{brokerageId:guid}/agreements/export", ExportAgreementsAsync);
+        route.MapGet("/{brokerageId:guid}/staff/export",ExportStaffAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         BrokerageAgreementGrantEndpoints.Map(api);
         BrokerageDocumentaryEvidenceEndpoints.Map(api);
     }
@@ -150,5 +153,19 @@ internal static class BrokeragePortalEndpoints
         return Results.Ok(new {scopeId=brokerageId,report="brokerage-agreements",rows=rows.Select(r=>new[]{
             r.ContractReference.Length>4?"••••"+r.ContractReference[^4..]:"••••",r.RatePercent,r.StartsOn.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
             r.EndsOn?.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)??""})});
+    }
+
+    private static async Task<IResult> ExportStaffAsync(Guid brokerageId,ClaimsPrincipal principal,IUserIdentityLookup users,
+        EfBrokerageStaffDirectory staff,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        Private(http);
+        if (!Enabled(config,"BrokerageStaff:Enabled"))return Results.NotFound();
+        if (await BrokerageStaffEndpoints.ResolveManagerAsync(principal,users,ct) is not {} manager)return Results.Forbid();
+        if(brokerageId==Guid.Empty)return Results.BadRequest();
+        var rows=await staff.ListAsync(brokerageId,manager,ct);
+        if(rows is null)return Missing();
+        if(rows.Count>10000)return Results.Conflict();
+        return Results.Ok(new{scopeId=brokerageId,report="brokerage-staff",rows=rows.Select(r=>new[]{
+            r.Name??"",r.Role??"",r.IsActive?"active":"inactive"})});
     }
 }
