@@ -2,6 +2,26 @@
 
 Baseline audited: deployed `4ad3b91c651fbabf22bbbe27e9cb50c6f87457bf`. This is a requirements map and capability audit, not payment execution approval. No real funds were moved during acceptance. User requested one shared payment service across bank, brokerage, organization and admin; each transaction is recorded once and shown to the exact counterparties. The organization pays its share via gateway; the same verified payment appears to the bank associated with the exact contract. Admin sees all authorized financial activity, including owner payments. Bank/brokerage approvals should eventually cause automatic provider-backed transfers and confirmed accounting documents. Preserve delegated employee capabilities and audit.
 
+
+## Approved correction — 17:49 Tehran
+
+The user clarified the target payment topology and explicitly selected **bank funding directly to brokerage**, not through CharKhoone. This correction supersedes the destination assumptions in the historical baseline table below. The intended logical routes are:
+
+| From | To | Purpose / accounting boundary |
+|---|---|---|
+| Tenant | CharKhoone | Tenant contribution (آورده); track separately from recurring payment and platform revenue. |
+| Tenant | CharKhoone | Recurring monthly tenant obligation; allocate only against exact contract schedule. |
+| Organization | CharKhoone | Organization's share via payment gateway; link to exact obligation/contract and show the confirmed transaction to associated bank and organization. |
+| Bank | Brokerage | Direct principal/funding; never route through CharKhoone. Independent confirmation and exact brokerage/fund destination required. |
+| CharKhoone | Owner | Contractual owner payout; route to verified exact beneficiary based on schedule and confirmed available funds. |
+| CharKhoone | Bank | Contractual bank payment; preserve categories of principal, interest and settlement. |
+| CharKhoone | Brokerage | Contractual transfer/contribution to verified brokerage destination; distinguish principal placement from fees. |
+| Brokerage | CharKhoone | Contractual return/proceeds; reconcile with actual brokerage confirmation; distinguish realized return from principal and fees. |
+
+Membership fee remains a separate platform revenue flow, not a component of entrusted principal. Cancellation, normal settlement, final principal return and fee directions require separate exact confirmation; do not infer them from the recurring flow. The term "CharKhoone" in this table means the requested logical payment orchestration/receipt route, **not permission to hold client funds in an ordinary corporate account**. Confirm the legally permitted custody and settlement accounts with licensed payment/banking partners, segregate principal and funds from platform revenue, and document exact provider-backed execution and reconciliation before enabling real transfers. Bank-to-brokerage mapping needs an explicit immutable per-plan or per-case relationship; this choice is still pending. No provider transaction execution or authorization is implied by these product decisions.
+
+## Historical baseline and code audit
+
 | Movement | Existing internal source | Remaining operational boundary |
 |---|---|---|
 | Tenant membership fee to CharKhoone | [Customer membership](customer-membership-web-v1.md), immutable purchase and revenue [accounting](central-admin-revenue-sources-v1.md) | No customer checkout or real gateway adapter; payment-backed activation must follow confirmed receipt. |
