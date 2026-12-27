@@ -10,9 +10,10 @@ export default async function BrokerageHomePage({params}:{params:Promise<{id:str
   const data=await getBrokerageOverview(id);
   if(!data){
     const employee=await getBrokerageEmployeeOverview(id);if(!employee)notFound();
-    return <BrokeragePortalFrame partner={employee} employeeRole={employee.role} active="home">
+    const agreementAccess=employee.agreementReadAvailable===true&&process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_AGREEMENTS_WEB_ENABLED==="true";
+    return <BrokeragePortalFrame partner={employee} employeeRole={employee.role} employeeAgreementReadAvailable={agreementAccess} active="home">
       <PortalHeading title="خانه" description="میزکار کارکنان همین کارگزاری"/>
-      <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>عضویت فعال کارگزاری</h2><p>نقش ثبت‌شده: {employee.role==="viewer"?"فقط مشاهده":"عملیات"}</p><p>در حال حاضر دسترسی مستقل به عملیات مالی یا مدیریت کاربران برای این حساب تعریف نشده است.</p></div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/>عضویت فعال</span></div></section>
+      <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>عضویت فعال کارگزاری</h2><p>نقش ثبت‌شده: {employee.role==="viewer"?"فقط مشاهده":"عملیات"}</p><p>{agreementAccess?"اختیار مشاهده توافق‌های همین کارگزاری فعال است.":"اختیار مشاهده توافق‌ها هنوز برای این حساب تعریف نشده است."}</p><p>دسترسی مالی یا مدیریت کاربران مستقل است.</p>{agreementAccess&&<Link className="brokerage-live-action" href={"/partner/brokerage/"+employee.brokerageId+"/agreements"}>مشاهده توافق‌ها <LeftArrow/></Link>}</div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/>عضویت فعال</span></div></section>
     </BrokeragePortalFrame>;
   }
   const base=`/partner/brokerage/${data.brokerageId}`;

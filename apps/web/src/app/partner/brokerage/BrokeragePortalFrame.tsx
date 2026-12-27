@@ -11,11 +11,11 @@ const iconPaths:Record<SidebarIconName,string>={home:"M3 11l9-8 9 8M5 10v10h14V1
 export function SidebarIcon({name}:{name:SidebarIconName}){if(name==="settings")return <AdminStyleIcon name="settings"/>;return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]}/></svg>}
 type Section="own"|"home"|"cases"|"agreements"|"receive-transfer"|"settings";
 export function LeftArrow(){return <svg aria-hidden="true" className="brokerage-left-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7"/></svg>;}
-export async function BrokeragePortalFrame({children,partner,active="own",employeeRole}:{children:React.ReactNode;partner?:OwnBrokerage;agreements?:boolean;active?:Section;employeeRole?:"viewer"|"operations"}) {
+export async function BrokeragePortalFrame({children,partner,active="own",employeeRole,employeeAgreementReadAvailable=false}:{children:React.ReactNode;partner?:OwnBrokerage;agreements?:boolean;active?:Section;employeeRole?:"viewer"|"operations";employeeAgreementReadAvailable?:boolean}) {
   const base=partner?`/partner/brokerage/${partner.brokerageId}`:null;
   // A partner is supplied only after the scoped API has authorized the exact manager.
   const managerName=partner?await brokerageOperatorName():null;
-  const items:{label:string;href:string;icon:SidebarIconName;section:Section}[]=base&&employeeRole?[{label:"خانه",href:base,icon:"home",section:"home"}]:base?[
+  const items:{label:string;href:string;icon:SidebarIconName;section:Section}[]=base&&employeeRole?[{label:"خانه",href:base,icon:"home",section:"home"},...(employeeAgreementReadAvailable?[{label:"توافق‌ها",href:base+"/agreements",icon:"revenue" as const,section:"agreements" as const}]:[])]:base?[
     {label:"خانه",href:base,icon:"home",section:"home"},
     {label:"پرونده‌ها",href:base+"/cases",icon:"cases",section:"cases"},
     {label:"منابع و سود",href:base+"/agreements",icon:"revenue",section:"agreements"},

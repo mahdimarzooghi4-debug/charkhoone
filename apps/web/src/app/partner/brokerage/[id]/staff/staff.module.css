@@ -24,3 +24,5 @@
 .pager { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
 
 .reportActions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.reportLink{border:1px solid var(--ch-color-border);border-radius:8px;padding:8px 12px;color:var(--ch-color-primary);text-decoration:none;font-weight:700;}
+
+.employeeCapability{display:grid;gap:8px;flex-basis:100%;border-top:1px solid var(--ch-color-border);padding-top:12px}.employeeCapability span{color:var(--ch-color-muted);font-size:13px}

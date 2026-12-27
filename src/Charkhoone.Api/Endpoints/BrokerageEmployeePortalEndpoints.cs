@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,18 +16,18 @@ internal static class BrokerageEmployeePortalEndpoints
         route.MapGet("/{brokerageId:guid}/employee-overview",ReadAsync);
     }
 
-    private sealed class EmployeeRow
+    internal sealed class EmployeeRow
     {
         public Guid BrokerageId {get;set;}
         public string Name {get;set;}="";
         public string Role {get;set;}="";
     }
 
-    private static bool Enabled(IConfiguration config)=>config.GetValue<bool>("BrokeragePortal:Enabled")&&
+    internal static bool Enabled(IConfiguration config)=>config.GetValue<bool>("BrokeragePortal:Enabled")&&
         config.GetValue<bool>("BrokerageStaff:Enabled")&&config.GetValue<bool>("BrokerageStaff:EmployeePortalEnabled")&&
         config.GetValue<bool>("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled");
 
-    private static bool Principal(ClaimsPrincipal p,out Guid subject,out string mobile)
+    internal static bool Principal(ClaimsPrincipal p,out Guid subject,out string mobile)
     {
         subject=Guid.Empty;mobile="";
         if(p.Identity?.IsAuthenticated!=true||p.FindAll("charkhoone_roles").Count()!=1||!p.HasClaim("charkhoone_roles","brokerage-staff")||
@@ -38,7 +39,7 @@ internal static class BrokerageEmployeePortalEndpoints
         mobile=phone;return true;
     }
 
-    private static Task<List<EmployeeRow>> Rows(CharkhooneDbContext db,Guid subject,string mobile,Guid? brokerage,int offset,int size,CancellationToken ct)=>
+    internal static Task<List<EmployeeRow>> Rows(CharkhooneDbContext db,Guid subject,string mobile,Guid? brokerage,int offset,int size,CancellationToken ct)=>
         db.Database.SqlQuery<EmployeeRow>($"""
             SELECT b."Id" AS "BrokerageId",b."Name",s."Role"
             FROM central_account_provisioning p JOIN users u ON u."OidcSubject"=p."Subject"::text
@@ -65,7 +66,7 @@ internal static class BrokerageEmployeePortalEndpoints
         return Results.Ok(new{page=number,hasMore=rows.Count>size,items=rows.Take(size)});
     }
 
-    private static async Task<IResult> ReadAsync(Guid brokerageId,ClaimsPrincipal principal,CharkhooneDbContext db,
+    private static async Task<IResult> ReadAsync(Guid brokerageId,ClaimsPrincipal principal,IUserIdentityLookup users,CharkhooneDbContext db,
         IConfiguration config,HttpContext http,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
@@ -73,6 +74,9 @@ internal static class BrokerageEmployeePortalEndpoints
         if(!Principal(principal,out var subject,out var mobile)) return Results.Forbid();
         if(brokerageId==Guid.Empty)return Results.BadRequest();
         var rows=await Rows(db,subject,mobile,brokerageId,0,2,ct);
-        return rows.Count==1?Results.Ok(rows[0]):Results.NotFound();
+        if(rows.Count!=1)return Results.NotFound();
+        var employee=await users.FindInternalUserIdAsync(subject.ToString("D"),ct);
+        var available=employee is {} id&&await BrokerageEmployeeAgreementEndpoints.IsGranted(config,db,brokerageId,id,ct);
+        var row=rows[0];return Results.Ok(new{row.BrokerageId,row.Name,row.Role,agreementReadAvailable=available});
     }
 }
