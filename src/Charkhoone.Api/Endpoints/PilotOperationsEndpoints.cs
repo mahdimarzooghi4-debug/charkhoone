@@ -41,6 +41,7 @@ public static class PilotOperationsEndpoints
         staff.MapGet("/cases", StaffCasesAsync);
         staff.MapGet("/cases/{applicationId:guid}", StaffCaseDetailAsync);
         staff.MapGet("/payments", StaffPaymentsAsync);
+        staff.MapGet("/payments/{paymentId:guid}", StaffPaymentDetailAsync);
 
         return api;
     }
@@ -67,6 +68,35 @@ public static class PilotOperationsEndpoints
         IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence, CancellationToken ct) =>
         InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentQueueRead, principal, users,
             permissions, config, pilot, phoneEvidence, () => ListPaymentsAsync(status, page, pageSize, service, ct), ct);
+
+    // Explicit additional read capability; no external provider call, mutation,
+    // reconciliation, raw beneficiary, account or reference data. No other case or
+    // contract IDs are exposed by this detail-specific permission.
+    private static Task<IResult> StaffPaymentDetailAsync(Guid paymentId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config, PilotOperationsOptions pilot,
+        IPilotOperationsService service, Charkhoone.Api.Identity.ScopedStaffPhoneEvidence phoneEvidence,
+        HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        return InternalStaffOperationEndpoints.AuthorizeReadAsync(InternalStaffOperation.PaymentDetailRead,principal,users,
+            permissions,config,pilot,phoneEvidence,async () =>
+            {
+                if(paymentId==Guid.Empty)return Results.NotFound();
+                var payment=await service.GetPaymentAsync(paymentId,ct);
+                return payment is null?Results.NotFound():Results.Ok(new
+                {
+                    paymentInstructionId=payment.PaymentInstructionId,
+                    kind=payment.Kind.ToString(),amountRial=DecimalText(payment.AmountRial),
+                    paymentStatus=payment.PaymentStatus.ToString(),payment.ContractMonthNumber,
+                    externalTransactionStatus=payment.ExternalTransactionStatus?.ToString(),
+                    hasRecordedBeneficiary=!string.IsNullOrWhiteSpace(payment.BeneficiaryId),
+                    hasExternalTransaction=payment.ExternalTransactionId.HasValue,
+                    hasExternalReference=!string.IsNullOrWhiteSpace(payment.ExternalReference),
+                    hasReason=!string.IsNullOrWhiteSpace(payment.ReasonCode),
+                    payment.DueAtUtc,payment.UpdatedAtUtc
+                });
+            },ct);
+    }
 
     private static async Task<IResult> ListPaymentsAsync(
         [FromQuery] string? status,

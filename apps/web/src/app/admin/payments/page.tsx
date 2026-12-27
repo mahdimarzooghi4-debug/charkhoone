@@ -241,7 +241,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                   {formatPaymentKind(item.kind)} • ماه {item.contractMonthNumber.toLocaleString("fa-IR")}
                 </span>
                 <strong role="cell">
-                  {!staffRead && !previewMode ? <Link className="admin-payments__identifier admin-payments__payment-link" href={`/admin/payments/${item.paymentInstructionId}`}><bdi>{formatPaymentId(item.paymentInstructionId)}</bdi></Link> : <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>}
+                  {(!staffRead||access.mode==="staff"&&access.operations.canReadPaymentDetail===true) && !previewMode ? <Link className="admin-payments__identifier admin-payments__payment-link" href={`/admin/payments/${item.paymentInstructionId}`}><bdi>{formatPaymentId(item.paymentInstructionId)}</bdi></Link> : <bdi className="admin-payments__identifier">{formatPaymentId(item.paymentInstructionId)}</bdi>}
                 </strong>
               </div>
             ))}

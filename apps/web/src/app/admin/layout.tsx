@@ -22,5 +22,5 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
   // The reviewed VPS gateway owns the native POST logout; other deployments must opt in.
   // Scoped staff ingress has not yet been accepted; keep the existing gateway boundary.
   const nativeLogout = !previewMode && !scopedAdminPanelEnabled() && process.env.CHARKHOONE_ADMIN_NATIVE_LOGOUT_ENABLED === "true";
-  return <AdminShell nativeLogout={nativeLogout} previewMode={previewMode} accessMode={access.mode} staffPaths={staffPanelPaths(access)} staffCaseDetail={access.mode === "staff" && access.operations.canReadCaseDetail}>{children}</AdminShell>;
+  return <AdminShell nativeLogout={nativeLogout} previewMode={previewMode} accessMode={access.mode} staffPaths={staffPanelPaths(access)} staffCaseDetail={access.mode === "staff" && access.operations.canReadCaseDetail} staffPaymentDetail={access.mode==="staff"&&access.operations.canReadPaymentDetail===true}>{children}</AdminShell>;
 }

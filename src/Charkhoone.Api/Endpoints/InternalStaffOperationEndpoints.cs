@@ -30,6 +30,13 @@ public static class InternalStaffOperationEndpoints
     internal static bool RuntimeEnabled(IConfiguration config, PilotOperationsOptions pilot) =>
         Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:OperationRuntimeEnabled") && pilot.Enabled;
 
+    internal static bool PaymentDetailPermissionsEnabled(IConfiguration config) =>
+        Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:PaymentDetailPermissionsEnabled");
+
+    internal static bool PaymentDetailRuntimeEnabled(IConfiguration config, PilotOperationsOptions pilot) =>
+        RuntimeEnabled(config, pilot) && PaymentDetailPermissionsEnabled(config) &&
+        config.GetValue<bool>("InternalStaffRegistry:PaymentDetailRuntimeEnabled");
+
     internal static bool UserDirectoryRuntimeEnabled(IConfiguration config) =>
         Enabled(config) && config.GetValue<bool>("InternalStaffRegistry:UserDirectoryRuntimeEnabled");
 
@@ -45,7 +52,8 @@ public static class InternalStaffOperationEndpoints
         IUserIdentityLookup users, EfInternalStaffOperations permissions, IConfiguration config,
         PilotOperationsOptions pilot, ScopedStaffPhoneEvidence phoneEvidence, Func<Task<IResult>> read, CancellationToken ct)
     {
-        if (!RuntimeEnabled(config, pilot)) return Results.NotFound();
+        if (!RuntimeEnabled(config, pilot) ||
+            (capability == InternalStaffOperation.PaymentDetailRead && !PaymentDetailRuntimeEnabled(config, pilot))) return Results.NotFound();
         if (await phoneEvidence.VerifiedInternalSubjectAsync(principal, ct) is not { } subject ||
             await users.FindInternalUserIdAsync(subject, ct) is not { } actor) return Results.Forbid();
         return await permissions.WithReadAccessAsync(actor, subject, capability, read, ct) ?? Results.NotFound();
@@ -67,6 +75,7 @@ public static class InternalStaffOperationEndpoints
     {
         if (!Enabled(config)) return Results.NotFound();
         if (await Actor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (capability == InternalStaffOperation.PaymentDetailRead && !PaymentDetailPermissionsEnabled(config)) return Results.NotFound();
         if (id == Guid.Empty || !InternalStaffOperation.IsKnown(capability) || !request.HasJsonContentType())
             return Results.BadRequest();
         SetOperationRequest? input;
