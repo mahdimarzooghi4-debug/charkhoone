@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { randomUUID } from "node:crypto";
+import PersianDateField from "@/components/admin/PersianDateField";
+import { documentaryId,documentaryPage,documentaryDisplay,documentaryDate,documentaryDirection } from "@/lib/brokerageDocumentaryData";
+import { documentaryRequest } from "../documentaryApi";
+
+export async function BrokerageDocumentaryPanel({id,query}:{id:string;query:{page?:string;requestId?:string;result?:string;recordedId?:string}}){
+ const page=documentaryPage(query.page),result=await documentaryRequest(id,page);
+ const base="/partner/brokerage/"+id+"/receive-transfer";
+ if(!result||"recorded" in result)return <section className="brokerage-live-surface brokerage-section"><h2>دریافت و پرداخت</h2><p role="status">ثبت و مشاهده مستندات مالی هنوز در دسترس نیست.</p></section>;
+ const requestId=documentaryId(query.requestId)?query.requestId:randomUUID();
+ return <section className="brokerage-live-surface brokerage-section">
+  <h2>ثبت مستند دریافت و پرداخت</h2><p>رسید عملیات انجام‌شده خارج از سامانه را ثبت کنید. دریافت یا پرداخت وجه در چارخونه انجام نمی‌شود.</p>
+  {query.result==="recorded"&&result.items.some(e=>e.id===query.recordedId)?<p role="status">مستند ثبت شد؛ در انتظار بررسی و تطبیق مالی.</p>:null}
+  {query.result==="error"?<p role="alert">ثبت تأیید نشد. مجوز و شماره مرجع را بررسی کنید و دوباره تلاش کنید.</p>:null}
+  {result.grants.length>0?<form className="brokerage-live-card" method="post" encType="multipart/form-data" action={"/partner/brokerage/"+id+"/documentary-submit"} style={{display:"grid",gap:"1rem"}}>
+    <input type="hidden" name="id" value={requestId}/>
+    <label>نوع عملیات و طرف مجاز <select name="grantId" required defaultValue=""><option value="" disabled>انتخاب کنید</option>{result.grants.map(g=><option key={g.id} value={g.id}>{documentaryDirection(g.direction)} · طرف: {documentaryDisplay(g.counterpartyName)} · بانک رسید: {documentaryDisplay(g.issuerName)} · سقف {documentaryDisplay(g.maxAmountRial)} ریال</option>)}</select></label>
+    <label>شماره مرجع بانکی <input name="bankReference" required maxLength={120}/></label>
+    <label>مبلغ به ریال <input name="amountRial" required inputMode="decimal" maxLength={25}/></label>
+    <PersianDateField name="paidAtLocal" label="تاریخ و زمان دریافت یا پرداخت (شمسی، وقت تهران)" required withTime/>
+    <label>روش <select name="method" required><option value="transfer">واریز بانکی</option><option value="paya">پایا</option><option value="satna">ساتنا</option><option value="cash">نقدی با سند بانکی</option></select></label>
+    <label>مستند بانکی (PDF یا تصویر، تا ۲ مگابایت) <input name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" required/></label>
+    <label>شرح مستند <textarea name="reason" required maxLength={700}/></label>
+    <label><input type="checkbox" name="confirm" value="yes" required/> تأیید می‌کنم که مستند مربوط به عملیات واقعی خارج از سامانه است و برای بررسی مالی ثبت می‌شود.</label>
+    <button className="brokerage-live-action" type="submit">ثبت مستند</button>
+  </form>:<p role="status">مجوز ثبت مستند برای این حساب در این صفحه موجود نیست.</p>}
+  <h2>سوابق ثبت‌شده</h2>
+  {result.items.length?<div className="brokerage-table-wrap"><table style={{width:"100%",textAlign:"right"}}><thead><tr><th>نوع</th><th>طرف مقابل</th><th>بانک رسید</th><th>شماره مرجع</th><th>مبلغ (ریال)</th><th>تاریخ</th><th>وضعیت</th></tr></thead><tbody>{result.items.map(e=><tr key={e.id}><td>{documentaryDirection(e.direction)}</td><td>{documentaryDisplay(e.counterpartyName)}</td><td>{documentaryDisplay(e.issuerName)}</td><td><bdi>{documentaryDisplay(e.bankReference)}</bdi></td><td><bdi>{documentaryDisplay(e.amountRial)}</bdi></td><td>{documentaryDate(e.paidAtUtc)}</td><td>در انتظار تطبیق</td></tr>)}</tbody></table></div>:<p role="status">هنوز مستندی در این صفحه ثبت نشده است.</p>}
+  <nav aria-label="صفحات مستندات">{page>1?<Link href={base+"?page="+(page-1)}>صفحه قبل</Link>:null} <span>صفحه {page.toLocaleString("fa-IR")}</span> {result.hasMore&&page<10000?<Link href={base+"?page="+(page+1)}>صفحه بعد</Link>:null}</nav>
+ </section>;
+}

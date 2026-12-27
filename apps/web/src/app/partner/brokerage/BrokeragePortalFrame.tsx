@@ -19,7 +19,7 @@ export async function BrokeragePortalFrame({children,partner,active="own"}:{chil
     {label:"خانه",href:base,icon:"home",section:"home"},
     {label:"پرونده‌ها",href:base+"/cases",icon:"cases",section:"cases"},
     {label:"منابع و سود",href:base+"/agreements",icon:"revenue",section:"agreements"},
-    {label:"دریافت و انتقال",href:base+"/receive-transfer",icon:"payments",section:"receive-transfer"},
+    {label:"دریافت و پرداخت",href:base+"/receive-transfer",icon:"payments",section:"receive-transfer"},
     {label:"تنظیمات",href:base+"/settings",icon:"settings",section:"settings"},
   ]:[{label:"کارگزاری‌های من",href:"/partner/brokerage",icon:"home",section:"own"}];
   return <div className="brokerage-shell brokerage-live">

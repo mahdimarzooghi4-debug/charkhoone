@@ -19,6 +19,7 @@ internal static class BrokeragePortalEndpoints
         route.MapGet("/{brokerageId:guid}/overview", ReadOverviewAsync);
         route.MapGet("/{brokerageId:guid}/agreements", ReadAgreementsAsync);
         BrokerageAgreementGrantEndpoints.Map(api);
+        BrokerageDocumentaryEvidenceEndpoints.Map(api);
     }
 
     private static bool Enabled(IConfiguration config, string name) => bool.TryParse(config[name], out var enabled) && enabled;
