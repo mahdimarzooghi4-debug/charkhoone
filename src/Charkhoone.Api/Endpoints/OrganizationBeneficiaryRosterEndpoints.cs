@@ -27,8 +27,13 @@ internal static class OrganizationBeneficiaryRosterEndpoints
     {
         public Guid Id {get;set;}
         public string LastFour {get;set;}="";
+        public string? FirstName {get;set;}
+        public string? LastName {get;set;}
         public DateTimeOffset AddedAtUtc {get;set;}
     }
+
+    private static string? DisplayName(string? value) => value is { Length: >0 and <=80 } && System.Text.RegularExpressions.Regex.IsMatch(value.Trim(),@"^\p{L}[\p{L}\p{M} .‌\u200d\x27’\-]*$") ? value.Trim().Normalize() : null;
+    private sealed record NamedMember(string NationalId,string FirstName,string LastName);
 
     private static bool ValidPrincipal(ClaimsPrincipal p,out Guid subject,out string mobile)
     {
@@ -88,13 +93,13 @@ internal static class OrganizationBeneficiaryRosterEndpoints
                 !await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster_key) AS "Value" """).SingleAsync(ct));
         } finally {if(key is not null)CryptographicOperations.ZeroMemory(key);}
         var rows=await db.Database.SqlQuery<RosterRow>($"""
-            SELECT "Id","LastFour","AddedAtUtc" FROM public.organization_beneficiary_roster
+            SELECT "Id","LastFour","FirstName","LastName","AddedAtUtc" FROM public.organization_beneficiary_roster
             WHERE "OrganizationId"={partnerId} AND "RevokedAtUtc" IS NULL
             ORDER BY "AddedAtUtc" DESC,"Id" OFFSET {(number-1)*pageSize} LIMIT {pageSize+1}
             """).ToListAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,page=number,pageSize,hasMore=rows.Count>pageSize,canAdd,
-            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,addedAtUtc=x.AddedAtUtc})});
+            items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,addedAtUtc=x.AddedAtUtc})});
     }
 
     private static async Task<IResult> AddAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
@@ -105,7 +110,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
         if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >1024)return Results.BadRequest();
         if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=1024;
-        string? national=null;bool confirmed=false;
+        string? national=null,firstName=null,lastName=null;bool confirmed=false;
         try {
             using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
             if(doc.RootElement.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
@@ -113,12 +118,14 @@ internal static class OrganizationBeneficiaryRosterEndpoints
             foreach(var field in doc.RootElement.EnumerateObject()){
                 if(!seen.Add(field.Name))return Results.BadRequest();
                 if(field.Name=="nationalId"&&field.Value.ValueKind==JsonValueKind.String)national=CustomerProfileNationalId.Normalize(field.Value.GetString());
+                else if(field.Name=="firstName"&&field.Value.ValueKind==JsonValueKind.String){firstName=DisplayName(field.Value.GetString());if(firstName is null)return Results.BadRequest();}
+                else if(field.Name=="lastName"&&field.Value.ValueKind==JsonValueKind.String){lastName=DisplayName(field.Value.GetString());if(lastName is null)return Results.BadRequest();}
                 else if(field.Name=="confirm"&&field.Value.ValueKind==JsonValueKind.True)confirmed=true;
                 else return Results.BadRequest();
             }
         } catch(JsonException) {return Results.BadRequest();}
           catch(BadHttpRequestException) {return Results.BadRequest();}
-        if(national is null||!confirmed)return Results.BadRequest();
+        if(national is null||!confirmed||(firstName is null)!=(lastName is null))return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
         var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
@@ -132,8 +139,8 @@ internal static class OrganizationBeneficiaryRosterEndpoints
                 var id=Guid.NewGuid();var now=clock.GetUtcNow();var suffix=national[^4..];
                 var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO public.organization_beneficiary_roster
-                    ("Id","OrganizationId","NationalDigest","LastFour","AddedBy","AddedAtUtc")
-                    VALUES({id},{partnerId},{digest},{suffix},{actor},{now})
+                    ("Id","OrganizationId","NationalDigest","LastFour","FirstName","LastName","AddedBy","AddedAtUtc")
+                    VALUES({id},{partnerId},{digest},{suffix},{firstName},{lastName},{actor},{now})
                     ON CONFLICT ("OrganizationId","NationalDigest") WHERE "RevokedAtUtc" IS NULL DO NOTHING
                     """,ct);
                 if(inserted==1){Audit(db,id,partnerId,actor,"organization_beneficiary_added",now);await db.SaveChangesAsync(ct);}
@@ -150,9 +157,9 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
         if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
-        if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >32768)return Results.BadRequest();
-        if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=32768;
-        List<string> ids=[];bool confirmed=false;
+        if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >262144)return Results.BadRequest();
+        if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=262144;
+        List<NamedMember> members=[];bool confirmed=false;
         try{
             using var doc=await JsonDocument.ParseAsync(request.Body,cancellationToken:ct);
             if(doc.RootElement.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
@@ -160,18 +167,29 @@ internal static class OrganizationBeneficiaryRosterEndpoints
             foreach(var field in doc.RootElement.EnumerateObject()){
                 if(!fields.Add(field.Name))return Results.BadRequest();
                 if(field.Name=="confirm"&&field.Value.ValueKind==JsonValueKind.True)confirmed=true;
-                else if(field.Name=="nationalIds"&&field.Value.ValueKind==JsonValueKind.Array){
+                else if(field.Name=="members"&&field.Value.ValueKind==JsonValueKind.Array){
                     if(field.Value.GetArrayLength() is <1 or >500)return Results.BadRequest();
                     foreach(var item in field.Value.EnumerateArray()){
-                        if(item.ValueKind!=JsonValueKind.String||CustomerProfileNationalId.Normalize(item.GetString()) is not {} id)return Results.BadRequest();
-                        ids.Add(id);
+                        if(item.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
+                        var memberFields=new HashSet<string>();string? nationalId=null,first=null,last=null;
+                        foreach(var column in item.EnumerateObject()){
+                            if(!memberFields.Add(column.Name)||column.Value.ValueKind!=JsonValueKind.String)return Results.BadRequest();
+                            if(column.Name=="nationalId")nationalId=CustomerProfileNationalId.Normalize(column.Value.GetString());
+                            else if(column.Name=="firstName")first=DisplayName(column.Value.GetString());
+                            else if(column.Name=="lastName")last=DisplayName(column.Value.GetString());
+                            else return Results.BadRequest();
+                        }
+                        if(nationalId is null||first is null||last is null)return Results.BadRequest();
+                        members.Add(new(nationalId,first,last));
                     }
                 }else return Results.BadRequest();
             }
         }catch(JsonException){return Results.BadRequest();}
          catch(BadHttpRequestException){return Results.BadRequest();}
-        if(!confirmed||ids.Count==0)return Results.BadRequest();
-        var unique=ids.Distinct(StringComparer.Ordinal).ToArray();
+        if(!confirmed||members.Count==0)return Results.BadRequest();
+        var groups=members.GroupBy(m=>m.NationalId,StringComparer.Ordinal).ToArray();
+        if(groups.Any(g=>g.Distinct().Count()!=1))return Results.BadRequest();
+        var unique=groups.Select(g=>g.First()).ToArray();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
         var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
@@ -181,21 +199,21 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         try{
             if(!await OrganizationBeneficiaryEligibility.KeyMatchesAsync(db,key,true,ct))return Results.StatusCode(503);
             int added=0;var now=clock.GetUtcNow();
-            foreach(var national in unique){
-                var digest=OrganizationBeneficiaryEligibility.NationalDigest(key,national);
+            foreach(var member in unique){
+                var national=member.NationalId;var digest=OrganizationBeneficiaryEligibility.NationalDigest(key,national);
                 try{
                     var id=Guid.NewGuid();var suffix=national[^4..];
                     var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO public.organization_beneficiary_roster
-                        ("Id","OrganizationId","NationalDigest","LastFour","AddedBy","AddedAtUtc")
-                        VALUES({id},{partnerId},{digest},{suffix},{actor},{now})
+                        ("Id","OrganizationId","NationalDigest","LastFour","FirstName","LastName","AddedBy","AddedAtUtc")
+                        VALUES({id},{partnerId},{digest},{suffix},{member.FirstName},{member.LastName},{actor},{now})
                         ON CONFLICT ("OrganizationId","NationalDigest") WHERE "RevokedAtUtc" IS NULL DO NOTHING
                         """,ct);
                     if(inserted==1){added++;Audit(db,id,partnerId,actor,"organization_beneficiary_added",now);}
                 }finally{CryptographicOperations.ZeroMemory(digest);}
             }
             await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
-            return Results.Ok(new{added,existing=unique.Length-added,duplicates=ids.Count-unique.Length});
+            return Results.Ok(new{added,existing=unique.Length-added,duplicates=members.Count-unique.Length});
         }finally{CryptographicOperations.ZeroMemory(key);}
     }
     

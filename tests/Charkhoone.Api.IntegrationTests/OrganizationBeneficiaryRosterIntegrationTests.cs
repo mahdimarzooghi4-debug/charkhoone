@@ -87,11 +87,12 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         var bulkNational=FixtureNational("007123457");
         var anotherNational=FixtureNational("007123458");
         var bulkPath=basePath+"/bulk";
-        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath+"/bulk",new{nationalIds=new[]{bulkNational},confirm=true})).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{bulkNational},confirm=true})).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{anotherNational,"123"},confirm=true})).StatusCode);
+        object Member(string id,string first="مریم",string last="احمدی")=>new{nationalId=id,firstName=first,lastName=last};
+        Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(foreignPath+"/bulk",new{members=new[]{Member(bulkNational)},confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.PostAsJsonAsync(bulkPath,new{members=new[]{Member(bulkNational)},confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(anotherNational),Member("123")},confirm=true})).StatusCode);
         Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
-        using(var response=await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{national,bulkNational,bulkNational},confirm=true})){
+        using(var response=await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(national),Member(bulkNational),Member(bulkNational)},confirm=true})){
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);var raw=await response.Content.ReadAsStringAsync();
             Assert.DoesNotContain(national,raw);Assert.DoesNotContain(bulkNational,raw);
             using var json=JsonDocument.Parse(raw);
@@ -99,12 +100,16 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
             Assert.Equal(1,json.RootElement.GetProperty("existing").GetInt32());
             Assert.Equal(1,json.RootElement.GetProperty("duplicates").GetInt32());
         }
-        using(var response=await m.PostAsJsonAsync(bulkPath,new{nationalIds=new[]{national,bulkNational},confirm=true})){
+        using(var response=await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(national),Member(bulkNational)},confirm=true})){
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);var result=await response.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(0,result.GetProperty("added").GetInt32());
             Assert.Equal(2,result.GetProperty("existing").GetInt32());
         }
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
+        Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(anotherNational),Member(anotherNational,"علی")},confirm=true})).StatusCode);
+        var named=await m.GetFromJsonAsync<JsonElement>(basePath);
+        var namedRow=Assert.Single(named.GetProperty("items").EnumerateArray().Where(v=>v.GetProperty("firstName").ValueKind==JsonValueKind.String));
+        Assert.Equal("مریم",namedRow.GetProperty("firstName").GetString());Assert.Equal("احمدی",namedRow.GetProperty("lastName").GetString());
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
             ["CentralPartnerDirectory:OrganizationsEnabled"]="true",["OrganizationBeneficiaryRoster:Enabled"]="true",
             ["OrganizationBeneficiaryRoster:HmacKey"]=Convert.ToBase64String(rosterKey),
