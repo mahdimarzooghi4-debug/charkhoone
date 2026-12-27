@@ -93,7 +93,7 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
         {workspace.hasMore&&workspace.page<10000&&<Link href={path+"?preparationPage="+(workspace.page+1)}>صفحه بعد</Link>}
       </nav>
     </section>}
-    <h2>عضویت‌های محلی کارکنان</h2>
+    <div className={styles.reportActions}><h2>عضویت‌های محلی کارکنان</h2><a href={"/partner/brokerage/"+id+"/reports/brokerage-staff"} className={styles.reportLink} download>دریافت خروجی اکسل</a></div>
     <p>سمت ثبت‌شده در این فهرست، جایگزین احراز هویت یا مجوز عملیاتی نیست.</p>
     {staff.length === 0 && <p role="status">هنوز کاربری معرفی نشده است.</p>}
     <ul className={styles.people}>{staff.map(user => <li key={user.userId} className={styles.person}>

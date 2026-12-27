@@ -22,3 +22,5 @@
 .prepareForm button { justify-self: start; color: #fff; background: var(--ch-color-primary); border: 1px solid var(--ch-color-primary); min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; cursor: pointer; }
 .prepareForm :is(input,button):focus-visible { outline: 2px solid var(--ch-color-primary); outline-offset: 3px; }
 .pager { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+
+.reportActions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.reportLink{border:1px solid var(--ch-color-border);border-radius:8px;padding:8px 12px;color:var(--ch-color-primary);text-decoration:none;font-weight:700;}

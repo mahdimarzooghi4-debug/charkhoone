@@ -38,3 +38,5 @@
 .provisioningForm label:has(> input[type=checkbox]){display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;min-height:44px;grid-column:1/-1}
 .provisioningForm input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:var(--ch-color-primary)}
 .provisioningForm button{justify-self:start;grid-column:1/-1;background:var(--ch-color-primary)}
+
+.reportActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.reportLink{border:1px solid var(--ch-color-border);border-radius:8px;padding:8px 12px;color:var(--ch-color-primary);text-decoration:none;font-weight:700;}

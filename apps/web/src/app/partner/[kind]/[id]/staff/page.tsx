@@ -107,7 +107,7 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
     <nav className={styles.pagination} aria-label="صفحه‌بندی درخواست‌ها">{preparations.page>1&&<Link href={path+"?page="+page+"&lifecyclePage="+(preparations.page-1)}>صفحه قبل</Link>}<span>صفحه {preparations.page.toLocaleString("fa-IR")}</span>{preparations.hasMore&&preparations.page<10000&&<Link href={path+"?page="+page+"&lifecyclePage="+(preparations.page+1)}>صفحه بعد ←</Link>}</nav>
   </section>}
   <section className={styles.card}>
-    <div className={styles.sectionHeading}><h2>کارکنان</h2>{workspace.canList&&<span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span>}</div>
+    <div className={styles.sectionHeading}><h2>کارکنان</h2>{workspace.canList&&<div className={styles.reportActions}><span className={styles.count}>{workspace.items.length.toLocaleString("fa-IR")} نفر در این صفحه</span><a className={styles.reportLink} href={"/partner/"+kind+"/"+id+"/reports/"+(kind==="bank"?"bank-staff":"organization-staff")} download>دریافت خروجی اکسل</a></div>}</div>
     {!workspace.canList?<p role="status">شما دسترسی مشاهده کارکنان ندارید.</p>:workspace.items.length===0?<p role="status">در این صفحه معرفی فعالی ثبت نشده است.</p>:<div className={styles.tableWrap}>
       <table aria-label="کارکنان" className={styles.table}><thead><tr><th scope="col">نام ثبت‌شده در حساب</th><th scope="col">زمان معرفی</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></tr></thead>
        <tbody>{workspace.items.map(row=><tr key={row.id}><td>{row.displayName??"نام ثبت نشده"}</td><td>{new Date(row.nominatedAtUtc).toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})}</td><td><span className={styles.activePill}>معرفی شده</span></td><td>
