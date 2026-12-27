@@ -35,8 +35,8 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogo
       <div className="admin-sidebar__brand">
         <BrandLogo className="admin-sidebar__logo" />
         <div className="admin-sidebar__identity">
-          <strong>مدیریت چارخونه</strong>
-          <span>پنل مدیریت پلتفرم</span>
+          <strong>{accessMode==="staff"?"کارمند چارخونه":"مدیریت چارخونه"}</strong>
+          <span>{accessMode==="staff"?"پنل کارکنان چارخونه":"پنل مدیریت پلتفرم"}</span>
         </div>
       </div>
 

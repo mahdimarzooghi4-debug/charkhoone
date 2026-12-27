@@ -160,9 +160,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <section className="admin-users__create"><h2>کارکنان</h2>
       {staff ? <>
         {(account.scopedId === undefined || account.scopedStaff) ? nomineeForm("staff-nominate","معرفی کارمند") : null}
-        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند</th><th>عملیات</th></tr></thead>
-          <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
-            {staff.items.length === 0 ? <tr><td colSpan={2}>هنوز موردی ثبت نشده است.</td></tr> : null}</tbody>
+        <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>کارمند</th><th>عنوان معرفی‌شده</th><th>عملیات</th></tr></thead>
+          <tbody>{staff.items.map(row => <tr key={row.id}><td>{account.userId===row.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</td><td>{kind==="banks"?"کارمند بانک":"کارمند سازمان"}</td><td>{cancelForm("staff-cancel",row.id,"لغو معرفی")}</td></tr>)}
+            {staff.items.length === 0 ? <tr><td colSpan={3}>هنوز موردی ثبت نشده است.</td></tr> : null}</tbody>
         </table></div>
         <footer className="admin-users__live-footer"><span>صفحه {page.toLocaleString("fa-IR")}</span>
           {page > 1 ? <Link href={url + `&page=${page-1}`}>صفحه قبل</Link> : null}

@@ -138,7 +138,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                 {response.items.map((user) => (
                   <tr key={user.id}>
                     <td><UserIdentity user={user} staffRead={staffRead}/></td>
-                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : user.isCustomer===true ? "مشتری" : "نوع ثبت نشده"}</td> : null}
+                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : user.isCurrent ? "مدیر چارخونه" : user.isCustomer===true ? "مشتری" : "نوع ثبت نشده"}</td> : null}
                     <td>
                       <span className={`admin-users__status ${user.enabled ? "admin-users__status--active" : "admin-users__status--limited"}`}>
                         {user.enabled ? "فعال" : "غیرفعال"}

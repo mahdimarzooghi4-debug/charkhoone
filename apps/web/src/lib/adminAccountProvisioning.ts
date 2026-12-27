@@ -5,7 +5,7 @@ import type { PartnerKind } from "@/lib/adminPartnerDirectory";
 export const provisioningCategories = ["internal-staff","bank-manager","organization-manager","brokerage-manager","bank-staff","organization-staff"] as const;
 export type ProvisioningCategory = typeof provisioningCategories[number];
 export const provisioningLabels: Record<ProvisioningCategory,string> = {
-  "internal-staff":"کارکنان داخلی چارخونه","bank-manager":"مدیر بانک",
+  "internal-staff":"کارمند چارخونه","bank-manager":"مدیر بانک",
   "organization-manager":"مدیر سازمان","brokerage-manager":"مدیر کارگزاری",
   "bank-staff":"کارمند بانک","organization-staff":"کارمند سازمان",
 };
