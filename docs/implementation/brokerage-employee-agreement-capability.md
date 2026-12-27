@@ -1,0 +1,7 @@
+# Employee agreement-read capability
+
+Default-off, explicit per-employee grant by the exact verified activated current manager, intersecting the manager's existing central agreement-read grant and its live membership. A grant pins employee and manager subjects and their membership version timestamps. A revoked or changed employee membership, suspended brokerage, changed/revoked manager membership or upstream grant immediately denies future reads. New explicit grants after a stale one preserve and revoke old history. No funds, balances, receipts, settlements, accounting posting, provider transaction or manager operation is exposed to employees.
+
+Migration 20261227145000 creates capability and provider-issuance evidence tables. Apply only the reviewed narrow deploy/brokerage-employee-capabilities-grants.sql to the exact runtime role. The API uses BrokerageStaff__EmployeeAgreementReadEnabled=true in addition to prior employee workspace flags and BrokeragePortal__AgreementReadEnabled. Web uses CHARKHOONE_BROKERAGE_EMPLOYEE_AGREEMENTS_WEB_ENABLED=true. UI displays exact agreement-read permission only from scoped API; employee home/menu shows the actual link after permission is verified, and the scoped agreements page rechecks all constraints. Manager grant UI cannot submit broader capabilities, employee role or account subject.
+
+Role issuance evidence table is not a provider role write by itself. Actual issuer role delivery and ingress remain separately gated. No production deployment or real provider calls are performed by this candidate.

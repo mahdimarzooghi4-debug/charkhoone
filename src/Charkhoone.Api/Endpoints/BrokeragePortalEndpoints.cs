@@ -19,6 +19,7 @@ internal static class BrokeragePortalEndpoints
         route.MapGet("/{brokerageId:guid}/overview", ReadOverviewAsync);
         route.MapGet("/{brokerageId:guid}/agreements", ReadAgreementsAsync);
         BrokerageEmployeePortalEndpoints.Map(route);
+        BrokerageEmployeeAgreementEndpoints.Map(route);
         BrokerageAgreementGrantEndpoints.Map(api);
         BrokerageDocumentaryEvidenceEndpoints.Map(api);
     }

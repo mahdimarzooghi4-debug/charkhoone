@@ -61,3 +61,9 @@ export async function getBrokerageEmployeeOverview(id:string){
   if(process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_WEB_ENABLED!=="true"||!brokerageId(id))return null;
   return parseBrokerageEmployeeOverview(await request("/api/v1/brokerages/"+id.toLowerCase()+"/employee-overview"),id);
 }
+
+export async function getBrokerageEmployeeAgreements(id:string,page:number){
+ if(process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_WEB_ENABLED!=="true"||process.env.CHARKHOONE_BROKERAGE_EMPLOYEE_AGREEMENTS_WEB_ENABLED!=="true"||
+    !brokerageId(id)||brokeragePageNumber(String(page))===null)return null;
+ return parseBrokerageAgreementPage(await request("/api/v1/brokerages/"+id.toLowerCase()+"/employee-agreements?page="+page),id,page);
+}

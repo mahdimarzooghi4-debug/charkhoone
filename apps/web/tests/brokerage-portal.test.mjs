@@ -162,3 +162,19 @@ test("employee workspace carries only exact own scope and local employee role, n
  assert.equal(parseBrokerageEmployeeOverview({...employee,staffCount:7},own),null);
  assert.match(read("../src/app/partner/brokerage/[id]/page.tsx"),/employeeRole=\{employee.role\}/);
 });
+
+import {parseEmployeeAgreementGrants,requestEmployeeAgreementGrant} from "../src/lib/brokerageEmployeePermissions.ts";
+test("employee agreement grant transport is scope-pinned, same-origin and contains no arbitrary permission payload",async()=>{
+ const context={enabled:true,authorization:"Bearer fixture.token",apiOrigin:new URL("https://api.example.test"),browserOrigin:"https://char-khoone.ir",configuredBrowserOrigin:"https://char-khoone.ir"};
+ const fixture={brokerageId:own,canGrant:true,eligibleUserIds:[agreementId],items:[{userId:agreementId,granted:true}]};
+ assert.deepEqual(parseEmployeeAgreementGrants(fixture,own),fixture);
+ assert.equal(parseEmployeeAgreementGrants({...fixture,brokerageId:foreign},own),null);
+ assert.equal(parseEmployeeAgreementGrants({...fixture,eligibleUserIds:[]},own),null);
+ assert.equal(await requestEmployeeAgreementGrant({...context,browserOrigin:"https://other.test"},own,{type:"grant",userId:agreementId},()=>assert.fail("cross-origin")),null);
+ assert.deepEqual(await requestEmployeeAgreementGrant(context,own,{type:"grant",userId:agreementId},async(url,init)=>{
+   assert.equal(url.pathname,"/api/v1/brokerages/"+own+"/staff/"+agreementId+"/agreement-access");assert.equal(init.method,"PUT");assert.equal(init.body,undefined);
+   return new Response(null,{status:204});
+ }),{type:"grant"});
+ assert.deepEqual(await requestEmployeeAgreementGrant(context,own,{type:"list"},async()=>new Response(JSON.stringify(fixture))),{type:"list",data:fixture});
+ assert.deepEqual(parseBrokerageEmployeeOverview({brokerageId:own,name:"کارگزاری",role:"viewer",agreementReadAvailable:true},own),{brokerageId:own,name:"کارگزاری",role:"viewer",agreementReadAvailable:true});
+});

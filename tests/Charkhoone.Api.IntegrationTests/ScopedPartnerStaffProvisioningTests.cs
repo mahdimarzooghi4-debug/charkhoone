@@ -147,8 +147,10 @@ public sealed class ScopedPartnerStaffProvisioningTests
             builder.UseSetting("BrokeragePortal:Enabled","true");
             builder.UseSetting("BrokerageStaff:Enabled","true");
             builder.UseSetting("BrokerageStaff:EmployeePortalEnabled","true");
+            builder.UseSetting("BrokerageStaff:EmployeeAgreementReadEnabled","true");
+            builder.UseSetting("BrokeragePortal:AgreementReadEnabled","true");
             builder.UseSetting("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled","true");
-            builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001")));
+            builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001",subject,"09120000000")));
         });
         using var client=enabled.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Subject",employeeSubject.ToString("D"));
@@ -160,7 +162,44 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{other:D}/employee-overview")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/staff")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/overview")).StatusCode);
-        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default,actor)).Outcome);
+        using var managerClient=enabled.CreateClient();
+        managerClient.DefaultRequestHeaders.Add("X-Test-Subject",subject.ToString("D"));
+        string Agreement(Guid b)=>$"/api/v1/brokerages/{b:D}/employee-agreements";
+        string Grant(Guid b,Guid u)=>$"/api/v1/brokerages/{b:D}/staff/{u:D}/agreement-access";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Agreement(own))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.PutAsync(Grant(other,employee.UserId),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await managerClient.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO brokerage_agreement_read_grants ("BrokerageId","UserId","Subject","MembershipUpdatedAtUtc","AuthorizedBy","AuthorizedAtUtc")
+            VALUES ({own},{manager},{subject.ToString("D")},{now},{admin},{now});
+            INSERT INTO partner_revenue_agreements ("Id","BrokerageId","ContractReference","RatePercent","StartsOn","RecordedBy","RecordedAtUtc") VALUES
+                ({Guid.NewGuid()},{own},'OWN AGREEMENT',12.3,{new DateOnly(2026,1,1)},{admin},{now}),
+                ({Guid.NewGuid()},{other},'FOREIGN SECRET',9.9,{new DateOnly(2026,1,1)},{admin},{now});
+            """);
+        var rosterGrant=await managerClient.GetAsync($"/api/v1/brokerages/{own:D}/staff/employee-agreement-grants");
+        Assert.Equal(HttpStatusCode.OK,rosterGrant.StatusCode);Assert.Contains(employee.UserId.ToString("D"),await rosterGrant.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        var agreement=await client.GetAsync(Agreement(own));
+        Assert.Equal(HttpStatusCode.OK,agreement.StatusCode);Assert.True(agreement.Headers.CacheControl!.NoStore);
+        var agreementPayload=await agreement.Content.ReadAsStringAsync();
+        Assert.Contains("OWN AGREEMENT",agreementPayload);Assert.DoesNotContain("FOREIGN SECRET",agreementPayload);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Agreement(other))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(Agreement(own)+"?page=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PostAsync(Grant(own,employee.UserId)+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Agreement(own))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"operations",true,now.AddSeconds(1),default,actor)).Outcome);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Agreement(own))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await managerClient.PutAsync(Grant(own,employee.UserId),null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(Agreement(own))).StatusCode);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE brokerage_agreement_read_grants SET "RevokedAtUtc"={now.AddSeconds(2)},"RevokedBy"={admin}
+            WHERE "BrokerageId"={own} AND "UserId"={manager}
+            """);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Agreement(own))).StatusCode);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now.AddSeconds(2),default,actor)).Outcome);
         Assert.Null(await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview")).StatusCode);
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
@@ -210,12 +249,16 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Organization,own,appointment,admin,now,default));
         Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
     }
-    private sealed class EmployeeClaims(Guid subject,string mobile):IClaimsTransformation
+    private sealed class EmployeeClaims(Guid subject,string mobile,Guid manager,string managerMobile):IClaimsTransformation
     {
         public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
             if(p.Identity is ClaimsIdentity identity&&p.FindFirstValue("sub")==subject.ToString("D")&&!p.HasClaim("charkhoone_roles","brokerage-staff")){
                 identity.AddClaim(new Claim("charkhoone_roles","brokerage-staff"));
                 identity.AddClaim(new Claim("phone_number",mobile));identity.AddClaim(new Claim("phone_number_verified","true"));
+            }
+            if(p.Identity is ClaimsIdentity director&&p.FindFirstValue("sub")==manager.ToString("D")&&!p.HasClaim("charkhoone_roles","brokerage-staff-manager")){
+                director.AddClaim(new Claim("charkhoone_roles","brokerage-staff-manager"));
+                director.AddClaim(new Claim("phone_number",managerMobile));director.AddClaim(new Claim("phone_number_verified","true"));
             }
             return Task.FromResult(p);
         }

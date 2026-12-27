@@ -108,6 +108,11 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
 
     public static bool IsScopedStaff(string category) => category is "bank-staff" or "organization-staff" or "brokerage-staff";
 
+    // External scope-specific services may reuse the same partner-lock admission.
+    public Task<bool> RequireCurrentScopedBrokerageManagerAsync(Guid partner,StaffDelegationActor actor,CancellationToken ct)=>
+        db.Database.CurrentTransaction is not null
+          ?AllowsStaffProvisioningAsync("brokerage-staff",partner,actor,actor.VerifiedMobile,ct):Task.FromResult(false);
+
     // Must run under the partner lock, in the same transaction as admission.
     internal async Task<bool> AllowsStaffProvisioningAsync(string category, Guid partner, StaffDelegationActor actor,
         string? mobile, CancellationToken ct)

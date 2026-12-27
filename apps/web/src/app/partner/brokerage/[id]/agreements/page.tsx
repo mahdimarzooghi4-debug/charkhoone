@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { brokerageDisplayText } from "@/lib/brokerageDisplay";
 import { brokerageId,brokeragePageNumber } from "@/lib/brokeragePortalData";
-import { getBrokerageAgreements,getBrokerageOverview } from "../../portalApi";
+import { getBrokerageAgreements,getBrokerageOverview,getBrokerageEmployeeOverview,getBrokerageEmployeeAgreements } from "../../portalApi";
 import { BrokeragePortalFrame,PortalHeading,PortalPager,PortalEmpty } from "../../BrokeragePortalFrame";
 
 export const dynamic="force-dynamic";
@@ -10,11 +10,15 @@ const rate=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Numb
 export default async function BrokerageAgreementsPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{page?:string|string[]}>}) {
   const {id}=await params; const page=brokeragePageNumber((await searchParams).page);
   if(!brokerageId(id)||page===null)notFound();
-  const overview=await getBrokerageOverview(id);if(!overview)notFound();
-  const data=overview.agreementReadAvailable?await getBrokerageAgreements(id,page):null;
-  if(!data)return <BrokeragePortalFrame partner={overview} active="agreements"><PortalHeading title="منابع و سود" description="توافق‌های ثبت‌شده همین کارگزاری" identity={overview.name}/><section className="brokerage-live-surface"><PortalEmpty title="اطلاعات منابع و سود هنوز در دسترس نیست." icon="plans"/></section></BrokeragePortalFrame>;
-  return <BrokeragePortalFrame partner={data} agreements active="agreements">
-    <PortalHeading title="منابع و سود" description="توافق‌های ثبت‌شده برای همین کارگزاری" identity={overview.name}/>
+  const overview=await getBrokerageOverview(id);
+  const employee=overview?null:await getBrokerageEmployeeOverview(id);
+  if(!overview&&!employee)notFound();
+  if(employee&&employee.agreementReadAvailable!==true)notFound();
+  const data=employee?await getBrokerageEmployeeAgreements(id,page):overview?.agreementReadAvailable?await getBrokerageAgreements(id,page):null;
+  if(employee&&!data)notFound();
+  if(!data)return <BrokeragePortalFrame partner={overview!} active="agreements"><PortalHeading title="منابع و سود" description="توافق‌های ثبت‌شده همین کارگزاری" identity={(overview??employee)!.name}/><section className="brokerage-live-surface"><PortalEmpty title="اطلاعات منابع و سود هنوز در دسترس نیست." icon="plans"/></section></BrokeragePortalFrame>;
+  return <BrokeragePortalFrame partner={data} agreements active="agreements" employeeRole={employee?.role} employeeAgreementReadAvailable={!!employee}>
+    <PortalHeading title="منابع و سود" description="توافق‌های ثبت‌شده برای همین کارگزاری" identity={(overview??employee)!.name}/>
     <p className="brokerage-live-note" role="note">درصدها نشان‌دهنده سهم توافق‌شده‌اند، نه سود قطعی یا مبالغ پرداخت‌شده.</p>
     <section className="brokerage-live-surface brokerage-section"><h2>توافق‌های ثبت‌شده</h2>
       {data.items.length===0?<PortalEmpty title="در این صفحه توافقی ثبت نشده است." icon="plans"/>:

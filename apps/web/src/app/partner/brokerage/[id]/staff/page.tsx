@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { isId, staffRequest, brokerageStaffPreparationRequest } from "./staffApi";
+import { isId, staffRequest, brokerageStaffPreparationRequest, employeeAgreementGrantRequest } from "./staffApi";
 import { randomUUID } from "node:crypto";
 import { parseBrokerageStaffPreparationForm } from "@/lib/brokerageStaffProvisioning";
 import styles from "./staff.module.css";
@@ -27,6 +27,8 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
   const prepared=preparationPage<=10000?await brokerageStaffPreparationRequest(id,{type:"list",page:preparationPage}):null;
   const workspace=prepared?.type==="list"?prepared.data:null;
   const requestId=randomUUID();
+  const grants=await employeeAgreementGrantRequest(id,{type:"list"});
+  const agreementGrants=grants?.type==="list"?grants.data:null;
 
   async function prepare(data:FormData){
     "use server";
@@ -43,6 +45,16 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     redirect(response?.type===action?path:path+"?error=1");
   }
 
+  async function agreementAccess(data:FormData){
+    "use server";
+    const userId=data.get("userId"),action=data.get("action");
+    if(typeof userId!=="string"||!isId(userId)||(action!=="grant"&&action!=="revoke")||data.get("confirm")!=="yes")redirect(path+"?error=1");
+    const current=await employeeAgreementGrantRequest(id,{type:"list"});
+    if(current?.type!=="list"||action==="grant"&&(!current.data.canGrant||!current.data.eligibleUserIds.includes(userId))||
+       action==="revoke"&&!current.data.items.some(x=>x.userId===userId))redirect(path+"?error=1");
+    const response=await employeeAgreementGrantRequest(id,{type:action,userId});
+    redirect(response?.type===action?path:path+"?error=1");
+  }
   async function update(data: FormData) {
     "use server";
     const origin = process.env.CHARKHOONE_BROKERAGE_STAFF_WEB_ORIGIN;
@@ -109,6 +121,15 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
         <button type="submit" name="action" value="activate">{user.isActive ? "ذخیره سمت" : "فعال‌کردن عضویت"}</button>
         {user.isActive && <button type="submit" name="action" value="deactivate">غیرفعال‌کردن عضویت</button>}
       </form>}
+      {agreementGrants&&user.role!=="manager"&&<div className={styles.employeeCapability}>
+        <strong>اختیار مشاهده توافق‌های کارگزاری</strong><span>{agreementGrants.items.some(x=>x.userId===user.userId&&x.granted)?"مجاز":"غیرمجاز"}</span>
+        {agreementGrants.canGrant&&agreementGrants.eligibleUserIds.includes(user.userId)&&!agreementGrants.items.some(x=>x.userId===user.userId&&x.granted)&&<form action={agreementAccess} className={styles.controls}>
+          <input type="hidden" name="userId" value={user.userId}/><label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید اختیار مشاهده توافق‌ها</label><button name="action" value="grant" type="submit">اعطای اختیار</button>
+        </form>}
+        {agreementGrants.items.some(x=>x.userId===user.userId)&&<form action={agreementAccess} className={styles.controls}>
+          <input type="hidden" name="userId" value={user.userId}/><label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید لغو اختیار</label><button name="action" value="revoke" type="submit">لغو اختیار مشاهده</button>
+        </form>}
+      </div>}
       {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر مشخص نیست.</small>}
     </li>)}</ul>
   </section></BrokeragePortalFrame>;
