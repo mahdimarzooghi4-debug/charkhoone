@@ -39,7 +39,7 @@ public sealed class AddBankPlanBrokerageBinding : Migration
           FOREIGN KEY ("PlanVersionId","RelationshipId","BankPartnerId","BrokerageId") REFERENCES bank_loan_plan_brokerage_bindings("PlanVersionId","RelationshipId","BankPartnerId","BrokerageId") ON DELETE RESTRICT
         );
         CREATE FUNCTION validate_bank_plan_brokerage_binding() RETURNS trigger LANGUAGE plpgsql
-          AS $ BEGIN
+          AS $binding$ BEGIN
             IF NOT EXISTS(SELECT 1 FROM bank_loan_plan_versions v JOIN central_bank_directory d ON d."BankId"=v."BankId"
               JOIN central_bank_brokerage_relationships r ON r."BankPartnerId"=d."Id" AND r."Id"=NEW."RelationshipId"
               JOIN brokerage_partners p ON p."Id"=r."BrokerageId" AND p."IsActive"
@@ -47,11 +47,11 @@ public sealed class AddBankPlanBrokerageBinding : Migration
                 AND r."BrokerageId"=NEW."BrokerageId" AND r."RevokedAtUtc" IS NULL)
             THEN RAISE EXCEPTION 'Invalid bank plan brokerage destination'; END IF;
             RETURN NEW;
-          END $;
+          END; $binding$;
         CREATE TRIGGER bank_plan_brokerage_binding_exact BEFORE INSERT ON bank_loan_plan_brokerage_bindings
           FOR EACH ROW EXECUTE FUNCTION validate_bank_plan_brokerage_binding();
         CREATE FUNCTION validate_credit_application_brokerage_binding() RETURNS trigger LANGUAGE plpgsql
-          AS $ BEGIN
+          AS $binding$ BEGIN
             IF NOT EXISTS(SELECT 1 FROM credit_applications a JOIN bank_loan_plan_versions v ON v."PlanId"=a."BankLoanPlanId" AND v."Version"=a."BankLoanPlanVersion"
               JOIN bank_loan_plan_brokerage_bindings b ON b."PlanVersionId"=v."Id"
               JOIN central_bank_brokerage_relationships r ON r."Id"=b."RelationshipId" AND r."RevokedAtUtc" IS NULL
@@ -61,7 +61,7 @@ public sealed class AddBankPlanBrokerageBinding : Migration
                 AND b."BankPartnerId"=NEW."BankPartnerId" AND b."BrokerageId"=NEW."BrokerageId")
             THEN RAISE EXCEPTION 'Invalid accepted brokerage destination'; END IF;
             RETURN NEW;
-          END $;
+          END; $binding$;
         CREATE TRIGGER credit_application_brokerage_binding_exact BEFORE INSERT ON credit_application_brokerage_bindings
           FOR EACH ROW EXECUTE FUNCTION validate_credit_application_brokerage_binding();
         CREATE FUNCTION reject_bank_plan_brokerage_binding_mutation() RETURNS trigger LANGUAGE plpgsql
