@@ -37,21 +37,21 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
             INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES
                 ({issuer},{"documentary-"+issuer.ToString("D")},'Receipt bank'),({counterparty},{"documentary-"+counterparty.ToString("D")},'Counterparty bank');
             """);
-        WebApplicationFactory<Program> Setup(bool enabled)=>factory.WithWebHostBuilder(builder=>{
+        WebApplicationFactory<Program> Setup(bool enabled,bool pilot=true)=>factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("ManualPaymentEvidence:Enabled","true");
             builder.UseSetting("BrokerageStaff:Enabled","true");
             builder.UseSetting("BrokeragePortal:Enabled","true");
             builder.UseSetting("CentralBrokerageRegistry:Enabled","true");
             builder.UseSetting("BrokerageDocumentaryEvidence:Enabled",enabled.ToString());
             builder.UseSetting("BrokerageDocumentaryEvidence:GrantAdministrationEnabled","true");
-            builder.UseSetting("PilotOperations:Enabled","true");
+            builder.UseSetting("PilotOperations:Enabled",pilot.ToString());
             builder.UseSetting("PilotOperations:AllowedSubjects:0",adminSub);
             builder.ConfigureServices(s=>s.AddTransient<IClaimsTransformation,FixtureRoles>());
         });
         static HttpClient Signed(WebApplicationFactory<Program> h,string s){var c=h.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",s);return c;}
         static async Task<HttpResponseMessage> Post(HttpClient client,string path,object body){var json=JsonSerializer.Serialize(body);using var content=new StringContent(json,Encoding.UTF8,"application/json");content.Headers.ContentLength=Encoding.UTF8.GetByteCount(json);return await client.PostAsync(path,content); }
-        using var host=Setup(true);using var offHost=Setup(false);
-        using var person=Signed(host,Subject(manager));using var outsider=Signed(host,Subject(other));using var view=Signed(host,Subject(viewer));using var a=Signed(host,adminSub);using var absent=host.CreateClient();using var denied=Signed(host,roleless);using var off=Signed(offHost,Subject(manager));
+        using var host=Setup(true);using var offHost=Setup(false);using var noReviewHost=Setup(true,false);
+        using var person=Signed(host,Subject(manager));using var outsider=Signed(host,Subject(other));using var view=Signed(host,Subject(viewer));using var a=Signed(host,adminSub);using var absent=host.CreateClient();using var denied=Signed(host,roleless);using var off=Signed(offHost,Subject(manager));using var noReview=Signed(noReviewHost,Subject(manager));
         var own=$"/api/v1/brokerages/{b:D}/documentary-evidence";
         var foreignPath=$"/api/v1/brokerages/{foreign:D}/documentary-evidence";
         var central=$"/api/v1/pilot/brokerage-documentary/{b:D}/managers/{manager:D}";
@@ -69,6 +69,8 @@ public sealed class BrokerageDocumentaryEvidenceIntegrationTests(CharkhooneApiFa
         Assert.Equal(HttpStatusCode.NotFound,(await Post(person,own,Evidence(id,receiptGrant,reference))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive",Guid.NewGuid()))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(receiptGrant,"receive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await noReview.GetAsync(own)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Post(noReview,own,Evidence(id,receiptGrant,reference))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await Post(a,central+"/grants",Grant(paymentGrant,"pay"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Post(a,central+"/grants",Grant(Guid.NewGuid(),"receive"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await Post(person,own,Evidence(id,receiptGrant,reference,"2000.0001"))).StatusCode);

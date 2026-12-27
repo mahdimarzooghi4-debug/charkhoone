@@ -29,8 +29,8 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         admin.MapPost("/grants/{grantId:guid}/revoke",Revoke).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
     }
 
-    private static bool Runtime(IConfiguration c)=>c.GetValue<bool>("ManualPaymentEvidence:Enabled")&&c.GetValue<bool>("BrokerageStaff:Enabled")&&c.GetValue<bool>("BrokeragePortal:Enabled")&&c.GetValue<bool>("BrokerageDocumentaryEvidence:Enabled");
-    private static bool Administration(IConfiguration c)=>c.GetValue<bool>("ManualPaymentEvidence:Enabled")&&c.GetValue<bool>("CentralBrokerageRegistry:Enabled")&&c.GetValue<bool>("BrokerageDocumentaryEvidence:GrantAdministrationEnabled");
+    private static bool Runtime(IConfiguration c)=>c.GetValue<bool>("PilotOperations:Enabled")&&c.GetValue<bool>("ManualPaymentEvidence:Enabled")&&c.GetValue<bool>("BrokerageStaff:Enabled")&&c.GetValue<bool>("BrokeragePortal:Enabled")&&c.GetValue<bool>("BrokerageDocumentaryEvidence:Enabled");
+    private static bool Administration(IConfiguration c)=>c.GetValue<bool>("PilotOperations:Enabled")&&c.GetValue<bool>("ManualPaymentEvidence:Enabled")&&c.GetValue<bool>("CentralBrokerageRegistry:Enabled")&&c.GetValue<bool>("BrokerageDocumentaryEvidence:GrantAdministrationEnabled");
     private static void Private(HttpContext c)=>c.Response.Headers.CacheControl="private, no-store";
     private static string Sha(byte[] b)=>Convert.ToHexString(SHA256.HashData(b));
     private static string Normalize(string s)=>string.Concat(s.Trim().Select(c=>c switch { >= '۰' and <= '۹'=>(char)('0'+c-'۰'), >= '٠' and <= '٩'=>(char)('0'+c-'٠'), _=>c }));
