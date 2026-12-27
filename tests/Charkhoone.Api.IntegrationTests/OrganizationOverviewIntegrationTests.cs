@@ -94,10 +94,17 @@ public sealed class OrganizationOverviewIntegrationTests(CharkhooneApiFactory fa
         Assert.Equal(org,json.RootElement.GetProperty("organization").GetProperty("id").GetGuid());
         Assert.False(json.RootElement.GetProperty("casesAvailable").GetBoolean());
         Assert.Equal(own.Id,Assert.Single(json.RootElement.GetProperty("plans").GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        using(var export=await valid.GetAsync(Path(org)+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain(own.Id.ToString("D"),body);
+            using var report=JsonDocument.Parse(body);Assert.Equal(org,report.RootElement.GetProperty("scopeId").GetGuid());Assert.Single(report.RootElement.GetProperty("rows").EnumerateArray());
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(Path(foreign)+"/export")).StatusCode);
         using var page2=JsonDocument.Parse(await valid.GetStringAsync(Path(org)+"?page=2"));
         Assert.Empty(page2.RootElement.GetProperty("plans").GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden,(await valid.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await roleless.PostAsync(grant+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(Path(org)+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(Path(org))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await roleless.PutAsync(grant,null)).StatusCode);
         using(var absent=JsonDocument.Parse(await valid.GetStringAsync(selector)))Assert.Empty(absent.RootElement.EnumerateArray());

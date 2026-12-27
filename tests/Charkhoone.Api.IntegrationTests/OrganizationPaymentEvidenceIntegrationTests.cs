@@ -109,7 +109,14 @@ public sealed class OrganizationPaymentEvidenceIntegrationTests(CharkhooneApiFac
             Assert.Equal(2,json.RootElement.GetProperty("items").GetArrayLength());
             Assert.All(json.RootElement.GetProperty("items").EnumerateArray(),r=>Assert.Equal("PendingReconciliation",r.GetProperty("status").GetString()));
         }
+        using(var export=await valid.GetAsync(api+"/export")){
+            Assert.Equal(HttpStatusCode.OK,export.StatusCode);Assert.True(export.Headers.CacheControl!.NoStore);
+            var body=await export.Content.ReadAsStringAsync();Assert.DoesNotContain("REF-01",body);
+            using var report=JsonDocument.Parse(body);var rows=report.RootElement.GetProperty("rows");Assert.Equal(2,rows.GetArrayLength());
+            Assert.All(rows.EnumerateArray(),r=>Assert.Equal("PendingReconciliation",r[5].GetString()));
+        }
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PostAsync(grant+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(api+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await valid.GetAsync(api)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Post(valid,api,Input(Guid.NewGuid(),reference:"REF-03"))).StatusCode);
     }

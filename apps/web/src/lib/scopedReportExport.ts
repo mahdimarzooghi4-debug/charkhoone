@@ -3,8 +3,10 @@ import {applicationLabels,planLabels} from "./bankReadSummary";
 import {formatPaymentStatus,formatPaymentKind} from "./adminPaymentLabels";
 import {formatCaseStatus,formatCaseOperation} from "./adminCaseLabels";
 
-export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users"|"admin-revenue"|"admin-settlement-normal"|"admin-settlement-cancellation";
+export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users"|"admin-revenue"|"admin-settlement-normal"|"admin-settlement-cancellation"|"organization-plans"|"organization-evidence";
 const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
+ "organization-plans":{title:"طرح‌های بانکی مجاز سازمان",headers:["بانک","نام طرح","نسخه","مدت (ماه)","شرایط طرح"]},
+ "organization-evidence":{title:"مستندات پرداخت سازمان",headers:["بانک رسید","مرجع پوشیده","مبلغ (ریال)","زمان انتقال","زمان ثبت","وضعیت مستند"]},
  "bank-plans":{title:"فهرست طرح‌های بانک",headers:["نام طرح","نسخه","نوع","وضعیت","مدت (ماه)","شرایط طرح","تعداد درخواست"]},
  "bank-requests":{title:"درخواست‌های رسیده به بانک",headers:["نام طرح","نسخه","زمان ثبت","وضعیت"]},
  "bank-funding":{title:"سوابق مستند پرداخت سهم بانک",headers:["مرجع پوشیده","مبلغ (ریال)","زمان انتقال","زمان ثبت","وضعیت مستند"]},
@@ -17,7 +19,7 @@ const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "admin-settlement-normal":{title:"سوابق تسویه پایان قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","مانده مستأجر (ریال)","وضعیت مستأجر","سند مستأجر","آخرین تغییر"]},
  "admin-settlement-cancellation":{title:"سوابق تسویه ابطال قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","تسویه مالک (ریال)","وضعیت مالک","سند مالک","آخرین تغییر"]},
 };
-const inputWidths:Record<ScopedReportKind,number>={"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7,"admin-revenue":6,"admin-settlement-normal":8,"admin-settlement-cancellation":8};
+const inputWidths:Record<ScopedReportKind,number>={"organization-plans":5,"organization-evidence":6,"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7,"admin-revenue":6,"admin-settlement-normal":8,"admin-settlement-cancellation":8};
 const cap=(kind:ScopedReportKind)=>kind==="bank-plans"||kind==="admin-settlement-cancellation"?250:kind==="admin-users"?100:10000;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const faDate=(s:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
@@ -39,6 +41,8 @@ const settlementStatus:Record<string,string>={NotRequired:"نیاز نیست",Pe
 const journal=(s:string)=>s==="recorded"?"ثبت‌شده":s===""?"ثبت نشده":null;
 function map(kind:ScopedReportKind,r:string[]):(string|null)[]{
  switch(kind){
+ case "organization-plans":return [clean(r[0]),clean(r[1]),clean(r[2]),natural(r[3]),clean(r[4])];
+ case "organization-evidence":return [clean(r[0]),masked(r[1]),amount(r[2]),isoDate(r[3]),isoDate(r[4]),r[5]==="PendingReconciliation"?"در انتظار تطبیق مالی":null];
  case "bank-plans":return [clean(r[0]),clean(r[1]),r[2]==="Public"?"عمومی":r[2]==="Organizational"?"سازمانی":null,status(r[3],planLabels),natural(r[4]),clean(r[5]),natural(r[6])];
  case "bank-requests":return [clean(r[0]),clean(r[1]),isoDate(r[2]),status(r[3],applicationLabels)];
  case "bank-funding":return [masked(r[0]),amount(r[1]),isoDate(r[2]),isoDate(r[3]),r[4]==="PendingReconciliation"?"در انتظار تطبیق مالی":null];
@@ -67,7 +71,7 @@ export function parseScopedReport(raw:unknown,kind:ScopedReportKind,scopeId:stri
  }
  return {kind:kind.startsWith("admin-")?"admin":"partner",title:defs[kind].title,scope:
    kind==="brokerage-agreements"?"درصدهای توافق‌شده؛ نه سود قطعی یا مبالغ پرداخت‌شده":
-   kind==="bank-funding"||kind==="brokerage-evidence"?"مستندات مجاز؛ ثبت مستند به معنی تأیید پرداخت نیست":
+   kind==="bank-funding"||kind==="brokerage-evidence"||kind==="organization-evidence"?"مستندات مجاز؛ ثبت مستند به معنی تأیید پرداخت نیست":
    "تمام نتایج مجاز فیلتر انتخاب‌شده در زمان تهیه گزارش",headers:defs[kind].headers,rows};
 }
 export function reportError(status:number):Response{
@@ -84,7 +88,7 @@ export function reportDownload(raw:unknown,kind:ScopedReportKind,scopeId:string)
 }
 export type ReportFetchContext={enabled:boolean;authorization:string|null;base:string;allowLocalHttp:boolean;allowPrivateApi?:boolean};
 export async function fetchScopedReport(context:ReportFetchContext,kind:ScopedReportKind,id:string,fetcher:typeof fetch=fetch):Promise<Response>{
- const paths:Partial<Record<ScopedReportKind,string>>={"bank-plans":"partners/banks/ID/read-summary/export","bank-requests":"partners/banks/ID/request-references/export","bank-funding":"partners/banks/ID/funding-evidence/export","brokerage-agreements":"brokerages/ID/agreements/export","brokerage-evidence":"brokerages/ID/documentary-evidence/export"};
+ const paths:Partial<Record<ScopedReportKind,string>>={"organization-plans":"partners/organizations/ID/overview/export","organization-evidence":"partners/organizations/ID/payment-evidence/export","bank-plans":"partners/banks/ID/read-summary/export","bank-requests":"partners/banks/ID/request-references/export","bank-funding":"partners/banks/ID/funding-evidence/export","brokerage-agreements":"brokerages/ID/agreements/export","brokerage-evidence":"brokerages/ID/documentary-evidence/export"};
  const path=paths[kind];if(!path||!context.enabled||!context.authorization||!/^Bearer [A-Za-z0-9._-]+$/.test(context.authorization)||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)||id==="00000000-0000-0000-0000-000000000000")return reportError(404);
  try{
   const origin=new URL(context.base);
