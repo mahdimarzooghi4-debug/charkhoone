@@ -137,7 +137,7 @@ def review_grant_sql(sql: str) -> None:
             statement, re.I,
         ):
             raise Invalid("changed grant SQL contains a prohibited broad/mutating privilege")
-        if re.search(r"\b(?:approved_payment_execution_claims|provider_payment_account_registry_key|provider_payment_accounts|provider_payment_account_bindings)\b", statement, re.I):
+        if re.search(r"\b(?:approved_payment_execution_claims|provider_payment_account_registry_key|provider_payment_accounts|provider_payment_account_bindings|monthly_payment_leg_plans|monthly_payment_legs)\b", statement, re.I):
             raise Invalid("disabled payment execution/account tables must not receive runtime grants in this release")
         # Operational grant files address the already-reviewed runtime role, not
         # a hard-coded superuser or unknown external role.

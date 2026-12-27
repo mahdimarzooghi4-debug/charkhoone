@@ -83,7 +83,9 @@ disabled_payment(table_name) AS (
       ('approved_payment_execution_claims'),
       ('provider_payment_account_registry_key'),
       ('provider_payment_accounts'),
-      ('provider_payment_account_bindings')
+      ('provider_payment_account_bindings'),
+      ('monthly_payment_leg_plans'),
+      ('monthly_payment_legs')
 ),
 objects AS (
     SELECT name AS table_name,to_regclass(format('public.%I',name)) AS oid

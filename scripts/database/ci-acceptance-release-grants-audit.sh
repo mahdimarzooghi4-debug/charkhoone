@@ -76,13 +76,7 @@ psql_admin -c "REVOKE UPDATE (\"NationalDigest\") ON public.organization_benefic
 if [[ "$case_expected" == 1 ]]; then
     psql_admin -c "GRANT UPDATE (\"ApplicationId\") ON public.organization_case_plan_consents TO $role"
     audit "$out/case-consent-negative.tsv"
-    grep -Eq 
-verify "$out/after-fixtures.tsv"
-printf 'Acceptance grant positive and negative semantics passed on disposable CI PostgreSQL only.\n'
-^acceptance_forbidden_column_privileges\t[1-9][0-9]*
-verify "$out/after-fixtures.tsv"
-printf 'Acceptance grant positive and negative semantics passed on disposable CI PostgreSQL only.\n'
- "$out/case-consent-negative.tsv"
+    grep -Eq $'^acceptance_forbidden_column_privileges\t[1-9][0-9]*$' "$out/case-consent-negative.tsv"
     if verify "$out/case-consent-negative.tsv" >/dev/null 2>&1; then
         echo 'Case consent immutable application binding privilege unexpectedly accepted' >&2; exit 1
     fi
