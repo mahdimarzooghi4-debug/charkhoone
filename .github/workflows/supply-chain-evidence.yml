@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: supply-chain-evidence-${{ github.ref }}
@@ -26,6 +27,7 @@ jobs:
           python3 scripts/release/verify-base-image-pins.py
           python3 scripts/release/verify-node-dependency-locks.py
           python3 scripts/release/verify-supply-chain-evidence.py
+          python3 scripts/release/test_exact_container_evidence.py
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.x
@@ -42,7 +44,13 @@ jobs:
       - name: Install mobile dependencies from lockfile
         working-directory: apps/mobile
         run: npm ci --no-audit --no-fund
-      - name: Build SHA-bound application images
+      - name: Load verified exact release images from container CI
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/load-exact-container-evidence.py
+      - name: Build SHA-bound application images (non-release branch fallback)
+        if: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')) }}
         run: |
           docker build \
             --build-arg VCS_REF="${GITHUB_SHA}" \
@@ -72,6 +80,10 @@ jobs:
           CHARKHOONE_WORKER_IMAGE: charkhoone-worker:${{ github.sha }}
           CHARKHOONE_WEB_IMAGE: charkhoone-web:${{ github.sha }}
         run: bash scripts/release/capture-supply-chain-evidence.sh
+      - name: Bind scan to exact loaded container archive identities
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
+        run: |
+          python3 scripts/release/load-exact-container-evidence.py --bind-scan artifacts/supply-chain
       - name: Upload SHA-bound supply-chain evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

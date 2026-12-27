@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import {randomUUID} from "node:crypto";
-import { isPartnerStaffKind, isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
+import { isPartnerStaffKind, isStaffNominationId, staffNominationPage, isStaffReadCapability, type StaffReadCapability } from "@/lib/partnerStaffNominations";
 import { delegatedStaffRequest } from "./staffApi";
 import styles from "./staff.module.css";
 import { OrganizationPortalFrame } from "../../OrganizationPanel";
@@ -30,8 +30,9 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  const preparations=lifecycle?.type==="preparations"?lifecycle.preparations:null;
  const roleStatus=workspace.canList&&workspace.canNominate?await delegatedStaffRequest(kind,id,{type:"issuerRoles"}):null;
  const issuerRoles=roleStatus?.type==="issuerRoles"?roleStatus.roles:null;
- const accessReply=workspace.canList&&workspace.canNominate?await delegatedStaffRequest(kind,id,{type:"planAccess"}):null;
- const planAccess=accessReply?.type==="planAccess"?accessReply.access:null;
+ const capabilities:{cap:StaffReadCapability;label:string}[]=kind==="bank"?[{cap:"plans",label:"مشاهده طرح‌ها"},{cap:"requests",label:"مشاهده پرونده‌های ارجاع‌شده"}]:[{cap:"plans",label:"مشاهده طرح‌ها"},{cap:"cases",label:"مشاهده وضعیت درخواست‌ها"},{cap:"roster",label:"مشاهده فهرست افراد مشمول"},{cap:"roster-register",label:"ثبت افراد مشمول"}];
+ const accesses=workspace.canList&&workspace.canNominate?await Promise.all(capabilities.map(async ({cap,label})=>{const reply=await delegatedStaffRequest(kind,id,{type:"planAccess",capability:cap});return {cap,label,access:reply?.type==="planAccess"?reply.access:null};})):[];
+
  const identifiable=(rows:typeof workspace.items,row:typeof workspace.items[number])=>row.displayName!==null&&rows.filter(x=>x.displayName===row.displayName).length===1;
  const path="/partner/"+kind+"/"+id+"/staff";
  const back="/partner/"+kind+"/"+id+"/settings";
@@ -73,11 +74,11 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  async function changePlanAccess(data:FormData){
   "use server";
   if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
-  const nominationId=data.get("nominationId"),action=data.get("action");
-  if(!isStaffNominationId(nominationId)||(action!=="grantPlan"&&action!=="revokePlan"))redirect(path+"?error=1");
+  const nominationId=data.get("nominationId"),action=data.get("action"),capability=data.get("capability");
+  if(!isStaffNominationId(nominationId)||!isStaffReadCapability(kind,capability)||(action!=="grantPlan"&&action!=="revokePlan"))redirect(path+"?error=1");
   const current=await delegatedStaffRequest(kind,id,{type:"workspace",page});
   if(current?.type!=="workspace"||!current.workspace.canList||!current.workspace.items.some(row=>row.id===nominationId&&identifiable(current.workspace.items,row)))redirect(path+"?error=1");
-  const response=await delegatedStaffRequest(kind,id,{type:action,nominationId});
+  const response=await delegatedStaffRequest(kind,id,{type:action,nominationId,capability});
   redirect(response?.type===action?path:path+"?error=1");
  }
  async function staffLifecycle(data:FormData){
@@ -140,10 +141,11 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
           <p>{issuerRoles.items.find(x=>x.nominationId===row.id)?.state==="assigned"?"نقش ورود در صادرکننده هویت تأیید شده است":issuerRoles.items.find(x=>x.nominationId===row.id)?.state?"نقش ورود در انتظار بررسی":"نقش ورود هنوز بررسی نشده است"}</p>
           <form action={issueRole} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید نقش همین کارمند</label><button name="action" value="issue" type="submit">بررسی و آماده‌سازی نقش ورود</button></form>
         </div>}
-        {planAccess&&identifiable(workspace.items,row)&&issuerRoles?.items.some(x=>x.nominationId===row.id&&x.state==="assigned")&&<div className={styles.roleState}>
-          <p>مشاهده طرح‌های منتشرشده: {planAccess.grantedNominationIds.includes(row.id)?"مجاز":"بدون دسترسی"}</p>
-          {(planAccess.canGrant||planAccess.grantedNominationIds.includes(row.id))&&<form action={changePlanAccess} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید همین کارمند</label><button name="action" value={planAccess.grantedNominationIds.includes(row.id)?"revokePlan":"grantPlan"} type="submit">{planAccess.grantedNominationIds.includes(row.id)?"لغو مشاهده طرح‌ها":"اجازه مشاهده طرح‌ها"}</button></form>}
-        </div>}
+        {identifiable(workspace.items,row)&&issuerRoles?.items.some(x=>x.nominationId===row.id&&x.state==="assigned")&&accesses.map(({cap,label,access})=>access&&<div key={cap} className={styles.roleState}>
+          <p>{label}: {access.grantedNominationIds.includes(row.id)?"مجاز":"بدون دسترسی"}</p>
+          {(access.canGrant||access.grantedNominationIds.includes(row.id))&&<form action={changePlanAccess} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><input type="hidden" name="capability" value={cap}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید همین کارمند</label><button name="action" value={access.grantedNominationIds.includes(row.id)?"revokePlan":"grantPlan"} type="submit">{access.grantedNominationIds.includes(row.id)?"لغو ":"اجازه "}{label}</button></form>}
+        </div>)}
+
        </td></tr>)}</tbody></table>
     </div>}
     {workspace.canList&&<nav className={styles.pagination} aria-label="صفحه‌بندی کارکنان">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{workspace.hasMore&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد ←</Link>}</nav>}

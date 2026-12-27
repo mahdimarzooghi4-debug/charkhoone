@@ -22,6 +22,13 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         r.MapPost("/bulk",AddBulkAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/{memberId:guid}/complete",CompleteAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/{memberId:guid}/revoke",RevokeAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        // Ordinary employees receive only separately authorized new enrollment (single/batch).
+        // Existing manager routes, completion, cancellation and exports retain manager-only checks.
+        var e=api.MapGroup("/partners/organizations/{partnerId:guid}/employee-beneficiaries").RequireAuthorization();
+        e.MapPost("",(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)=>
+            AddOrCompleteAsync(partnerId,null,request,principal,http,config,db,clock,ct,true)).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
+        e.MapPost("/bulk",(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)=>
+            AddBulkCoreAsync(partnerId,request,principal,http,config,db,clock,ct,true)).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         OrganizationBeneficiaryGrantEndpoints.Map(api);
         OrganizationBeneficiaryAccountConsentEndpoints.Map(api);
     }
@@ -153,11 +160,13 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         AddOrCompleteAsync(partnerId,memberId,request,principal,http,config,db,clock,ct);
 
     private static async Task<IResult> AddOrCompleteAsync(Guid partnerId,Guid? memberId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
-        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct,bool employee=false)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
-        if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
+        Guid subject;string mobile;
+        if(employee?!ScopedPartnerEmployeeEndpoints.RosterEmployeeRegistrationPrincipal(principal,out subject,out mobile):!ValidPrincipal(principal,out subject,out mobile))return Results.Forbid();
+        if(employee&&memberId is not null)return Results.Forbid();
         if(partnerId==Guid.Empty||memberId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >1024)return Results.BadRequest();
         if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=1024;
         string? national=null,firstName=null,lastName=null,beneficiaryMobile=null;bool confirmed=false;
@@ -179,7 +188,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         if(national is null||!confirmed||firstName is null||lastName is null||beneficiaryMobile is null)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
-        var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
+        var actor=employee?await ScopedPartnerEmployeeEndpoints.RosterEmployeeRegistrationActor(db,config,partnerId,subject,mobile,ct):await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
         if(actor==Guid.Empty)return Results.NotFound();
         var key=OrganizationBeneficiaryEligibility.ReadKey(config);
         if(key is null)return Results.StatusCode(503);
@@ -226,12 +235,15 @@ internal static class OrganizationBeneficiaryRosterEndpoints
 
     // Atomic bounded batch, same organization lock, HMAC boundary, current manager grant
     // and active uniqueness as individual enrollment; raw IDs never reach audit or response.
-    private static async Task<IResult> AddBulkAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
-        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
+    private static Task<IResult> AddBulkAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)=>AddBulkCoreAsync(partnerId,request,principal,http,config,db,clock,ct,false);
+    private static async Task<IResult> AddBulkCoreAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct,bool employee)
     {
         http.Response.Headers.CacheControl="private, no-store";
         if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
-        if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
+        Guid subject;string mobile;
+        if(employee?!ScopedPartnerEmployeeEndpoints.RosterEmployeeRegistrationPrincipal(principal,out subject,out mobile):!ValidPrincipal(principal,out subject,out mobile))return Results.Forbid();
         if(partnerId==Guid.Empty||!request.HasJsonContentType()||request.ContentLength is >262144)return Results.BadRequest();
         if(request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)limit.MaxRequestBodySize=262144;
         List<NamedMember> members=[];bool confirmed=false;
@@ -268,7 +280,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         var unique=groups.Select(g=>g.First()).ToArray();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await LockOrganizationAsync(db,partnerId,ct))return Results.NotFound();
-        var actor=await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
+        var actor=employee?await ScopedPartnerEmployeeEndpoints.RosterEmployeeRegistrationActor(db,config,partnerId,subject,mobile,ct):await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct);
         if(actor==Guid.Empty)return Results.NotFound();
         var key=OrganizationBeneficiaryEligibility.ReadKey(config);
         if(key is null)return Results.StatusCode(503);
@@ -287,6 +299,9 @@ internal static class OrganizationBeneficiaryRosterEndpoints
                         ON CONFLICT ("OrganizationId","NationalDigest") WHERE "RevokedAtUtc" IS NULL DO NOTHING
                         """,ct);
                     if(inserted==1){added++;Audit(db,id,partnerId,actor,"organization_beneficiary_added",now);}
+                    else if(employee&&!await db.Database.SqlQuery<bool>($"""
+                        SELECT EXISTS(SELECT 1 FROM public.organization_beneficiary_roster WHERE "OrganizationId"={partnerId} AND "NationalDigest"={digest} AND "RevokedAtUtc" IS NULL AND "MobileDigest"={mobileDigest} AND "FirstName"={member.FirstName} AND "LastName"={member.LastName}) AS "Value"
+                        """).SingleAsync(ct))return Results.Conflict();
                 }finally{CryptographicOperations.ZeroMemory(digest);CryptographicOperations.ZeroMemory(mobileDigest);}
             }
             await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);

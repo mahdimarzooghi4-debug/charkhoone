@@ -9,6 +9,7 @@ public sealed class AddScopedPartnerEmployeePlanGrants : Migration
     protected override void Up(MigrationBuilder m)=>m.Sql("""
         CREATE TABLE scoped_partner_employee_plan_grants (
             "Id" uuid PRIMARY KEY,
+            "Capability" text NOT NULL CHECK ("Capability" IN ('plans','requests','cases','roster','roster-register')),
             "BankId" uuid REFERENCES central_bank_directory("Id") ON DELETE RESTRICT,
             "OrganizationId" uuid REFERENCES central_organization_directory("Id") ON DELETE RESTRICT,
             "EmployeeNominationId" uuid NOT NULL,
@@ -26,14 +27,15 @@ public sealed class AddScopedPartnerEmployeePlanGrants : Migration
             "RevokedBy" uuid REFERENCES users("Id") ON DELETE RESTRICT,
             "RevokedAtUtc" timestamptz,
             CHECK (num_nonnulls("BankId","OrganizationId")=1),
-            CHECK (("BankId" IS NULL)=("PlanAtUtc" IS NULL)),
+            CHECK ("Capability"='plans' OR ("BankId" IS NOT NULL AND "Capability"='requests') OR ("OrganizationId" IS NOT NULL AND "Capability" IN ('cases','roster','roster-register'))),
+            CHECK (("OrganizationId" IS NOT NULL AND "Capability"='plans')=("PlanAtUtc" IS NULL)),
             CHECK ("EmployeeUserId"<>"ManagerUserId" AND "EmployeeSubject"<>"ManagerSubject"),
             CHECK (("RevokedBy" IS NULL)=("RevokedAtUtc" IS NULL))
         );
         CREATE UNIQUE INDEX ux_employee_bank_plan_grant ON scoped_partner_employee_plan_grants
-            ("BankId","EmployeeNominationId") WHERE "BankId" IS NOT NULL AND "RevokedAtUtc" IS NULL;
+            ("BankId","EmployeeNominationId","Capability") WHERE "BankId" IS NOT NULL AND "RevokedAtUtc" IS NULL;
         CREATE UNIQUE INDEX ux_employee_org_plan_grant ON scoped_partner_employee_plan_grants
-            ("OrganizationId","EmployeeNominationId") WHERE "OrganizationId" IS NOT NULL AND "RevokedAtUtc" IS NULL;
+            ("OrganizationId","EmployeeNominationId","Capability") WHERE "OrganizationId" IS NOT NULL AND "RevokedAtUtc" IS NULL;
         """);
     protected override void Down(MigrationBuilder m)=>m.Sql("""
         DO $$ BEGIN IF EXISTS(SELECT 1 FROM scoped_partner_employee_plan_grants)

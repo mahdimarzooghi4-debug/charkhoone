@@ -10,14 +10,17 @@ export type ScopedStaffWorkspace = { partnerId:string; canList:boolean; canNomin
 export type ScopedStaffPreparation={id:string;staffDisplayName:string;mobileSuffix:string;state:"pending"|"created"|"conflict"|"unknown";activationState:"not_started"|"pending"|"activated"|"unknown";accountBound:boolean};
 export type ScopedStaffPreparationPage={partnerId:string;page:number;hasMore:boolean;items:ScopedStaffPreparation[]};
 export type ScopedStaffIssuerRoles={partnerId:string;items:{nominationId:string;state:"pending"|"assigned"|"unknown"|null}[]};
+export type StaffReadCapability="plans"|"requests"|"cases"|"roster"|"roster-register";
+export function isStaffReadCapability(kind:PartnerStaffKind,value:unknown):value is StaffReadCapability{return value==="plans"||(kind==="bank"&&value==="requests")||(kind==="organization"&&(value==="cases"||value==="roster"||value==="roster-register"));}
+const accessPath=(value:StaffReadCapability)=>value==="plans"?"plan":value==="requests"?"request":value==="cases"?"case":value==="roster-register"?"roster-register":"roster";
 export type ScopedStaffPlanAccess={partnerId:string;canGrant:boolean;grantedNominationIds:string[]};
 export type StaffNominationOperation =
   { type: "list"; page: number } |
   { type: "workspace"; page: number } |
   {type:"preparations";page:number}|
   {type:"issuerRoles"}|
-  {type:"planAccess"}|
-  {type:"grantPlan"|"revokePlan";nominationId:string}|
+  {type:"planAccess";capability?:StaffReadCapability}|
+  {type:"grantPlan"|"revokePlan";nominationId:string;capability?:StaffReadCapability}|
   {type:"issueRole";nominationId:string}|
   {type:"activate"|"bind";nominationId:string}|
   { type: "nominate"; nominationId: string; userId: string } |
@@ -148,7 +151,7 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
   const path = "/api/v1/partners/" + (kind === "bank" ? "banks" : "organizations") + "/" + partnerId + "/staff-nominations";
   let target: URL, method:string, body: string | undefined;
   if(operation.type==="issuerRoles"){method="GET";target=new URL(path+"/employee-role-status",base);}
-  else if(operation.type==="planAccess"){method="GET";target=new URL(path+"/employee-plan-access",base);}
+  else if(operation.type==="planAccess"){const cap=operation.capability??"plans";if(!isStaffReadCapability(kind,cap))return null;method="GET";target=new URL(path+"/employee-"+accessPath(cap)+"-access",base);}
   else if(operation.type==="preparations"){
     if(!isBoundedPage(operation.page))return null;method="GET";target=new URL(path.replace("/staff-nominations","/staff-provisioning")+"?page="+operation.page,base);
   } else if (operation.type === "list" || operation.type === "workspace") {
@@ -173,7 +176,8 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
       method="PUT";target=new URL(path.replace("/staff-nominations","/staff-provisioning")+"/"+operation.nominationId,base);
       body=JSON.stringify({category:kind==="bank"?"bank-staff":"organization-staff",partnerId,username,mobile,firstName,lastName});
     } else if(operation.type==="grantPlan"||operation.type==="revokePlan"){
-      method=operation.type==="grantPlan"?"PUT":"POST";target=new URL(path+"/"+operation.nominationId+"/plan-access"+(operation.type==="revokePlan"?"/revoke":""),base);
+      const cap=operation.capability??"plans";if(!isStaffReadCapability(kind,cap))return null;
+      method=operation.type==="grantPlan"?"PUT":"POST";target=new URL(path+"/"+operation.nominationId+"/"+accessPath(cap)+"-access"+(operation.type==="revokePlan"?"/revoke":""),base);
     } else if(operation.type==="issueRole"){
       method="POST";target=new URL(path+"/"+operation.nominationId+"/issuer-role",base);
     } else if(operation.type==="activate"||operation.type==="bind"){
