@@ -42,7 +42,7 @@ export default async function AdminSettlementsPage({searchParams}:{searchParams:
     <section className="admin-payments__controls"><nav className="admin-payments__filters" aria-label="نوع تسویه">
       <Link aria-current={kind==="normal"?"page":undefined} className={`admin-payments__filter admin-payments__filter--${kind==="normal"?"active":"neutral"}`} href="/admin/payments/settlements?kind=normal">پایان قرارداد</Link>
       <Link aria-current={kind==="cancellation"?"page":undefined} className={`admin-payments__filter admin-payments__filter--${kind==="cancellation"?"active":"neutral"}`} href="/admin/payments/settlements?kind=cancellation">ابطال قرارداد</Link>
-    </nav><p className="admin-payments__source-note">وضعیت هر مسیر مستقل است؛ ثبت تسویه مالک به معنای برگشت اصل سرمایه بانک نیست.</p></section>
+    </nav>{result&&<a className="admin-payments__action admin-payments__action--secondary" href={"/admin/reports/admin-settlement-"+kind}>خروجی اکسل</a>}<p className="admin-payments__source-note">وضعیت هر مسیر مستقل است؛ ثبت تسویه مالک به معنای برگشت اصل سرمایه بانک نیست.</p></section>
     {!result?<section className="admin-payments__table-card admin-payments__state-card" role="alert"><h2>اطلاعات تسویه در دسترس نیست</h2><p>با دسترسی معتبر دوباره تلاش کنید.</p></section>:
       <section className="admin-payments__table-card"><div className="admin-payments__table-wrap"><table className="admin-payments__real-table"><thead><tr><th>قرارداد / تسویه</th><th>اصل سرمایه بانک</th><th>{kind==="normal"?"مانده مستأجر":"تسویه مالک"}</th><th>آخرین به‌روزرسانی</th></tr></thead><tbody>
         {result.items.map(row)}{result.items.length===0?<tr><td colSpan={4} className="admin-payments__real-empty">۰ تسویه در این صفحه</td></tr>:null}</tbody></table></div>

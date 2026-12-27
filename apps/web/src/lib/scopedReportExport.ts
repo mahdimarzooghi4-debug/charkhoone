@@ -3,7 +3,7 @@ import {applicationLabels,planLabels} from "./bankReadSummary";
 import {formatPaymentStatus,formatPaymentKind} from "./adminPaymentLabels";
 import {formatCaseStatus,formatCaseOperation} from "./adminCaseLabels";
 
-export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users";
+export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users"|"admin-revenue"|"admin-settlement-normal"|"admin-settlement-cancellation";
 const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "bank-plans":{title:"فهرست طرح‌های بانک",headers:["نام طرح","نسخه","نوع","وضعیت","مدت (ماه)","شرایط طرح","تعداد درخواست"]},
  "bank-requests":{title:"درخواست‌های رسیده به بانک",headers:["نام طرح","نسخه","زمان ثبت","وضعیت"]},
@@ -13,9 +13,12 @@ const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "admin-payments":{title:"فهرست دستورهای پرداخت",headers:["مرجع پوشیده دستور","مرجع پوشیده قرارداد","نوع","ماه","مبلغ (ریال)","وضعیت","نتیجه بررسی","سررسید","آخرین تغییر"]},
  "admin-cases":{title:"فهرست پرونده‌ها",headers:["مرجع پوشیده پرونده","مرجع پوشیده قرارداد","وضعیت پرونده","وضعیت قرارداد","اعتبارسنجی","تأیید بانک","تثبیت اصل سرمایه","سهم مستأجر","اقدام پیشنهادی","آخرین تغییر"]},
  "admin-users":{title:"فهرست کاربران",headers:["نام نمایشی","شناسه پوشیده","نقش","وضعیت حساب","تاریخ ایجاد"]},
+ "admin-revenue":{title:"سوابق درآمد ثبت‌شده چارخونه",headers:["منبع درآمد","مرجع پوشیده سند","نوع سند","خالص مبلغ (ریال)","تاریخ","وضعیت"]},
+ "admin-settlement-normal":{title:"سوابق تسویه پایان قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","مانده مستأجر (ریال)","وضعیت مستأجر","سند مستأجر","آخرین تغییر"]},
+ "admin-settlement-cancellation":{title:"سوابق تسویه ابطال قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","تسویه مالک (ریال)","وضعیت مالک","سند مالک","آخرین تغییر"]},
 };
-const inputWidths:Record<ScopedReportKind,number>={"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7};
-const cap=(kind:ScopedReportKind)=>kind==="bank-plans"?250:kind==="admin-users"?100:10000;
+const inputWidths:Record<ScopedReportKind,number>={"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7,"admin-revenue":6,"admin-settlement-normal":8,"admin-settlement-cancellation":8};
+const cap=(kind:ScopedReportKind)=>kind==="bank-plans"||kind==="admin-settlement-cancellation"?250:kind==="admin-users"?100:10000;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const faDate=(s:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
 const isoDate=(s:string)=>/^\d{4}-\d{2}-\d{2}T/.test(s)&&Number.isFinite(Date.parse(s))?faDate(s):null;
@@ -31,6 +34,9 @@ const validName=(s:string)=>s.length<=160&&/^\p{L}[\p{L}\p{M} .‌'’\-]*$/u.te
 const status=(s:string,labels:Record<string,string>)=>Object.hasOwn(labels,s)?labels[s]:null;
 const roles:Record<string,string>={current:"حساب مدیر جاری",customer:"مشتری","internal-staff":"کارمند چارخونه","bank-manager":"مدیر بانک","bank-staff":"کارمند بانک","brokerage-manager":"مدیر کارگزاری","brokerage-staff":"کارمند کارگزاری","organization-manager":"مدیر سازمان","organization-staff":"کارمند سازمان"};
 const role=(s:string)=>Object.hasOwn(roles,s)?roles[s]:"نقش ثبت نشده";
+const sources:Record<string,string>={"platform-revenue-membership":"حق عضویت مستأجر","platform-revenue-owner-fee":"کارمزد مالک","platform-revenue-bank-fee":"سهم از بانک","platform-revenue-brokerage-share":"سهم از کارگزاری"};
+const settlementStatus:Record<string,string>={NotRequired:"نیاز نیست",Pending:"در انتظار",Unknown:"نامشخص",Failed:"ناموفق",Succeeded:"موفق",Completed:"تکمیل‌شده",Confirmed:"تأییدشده"};
+const journal=(s:string)=>s==="recorded"?"ثبت‌شده":s===""?"ثبت نشده":null;
 function map(kind:ScopedReportKind,r:string[]):(string|null)[]{
  switch(kind){
  case "bank-plans":return [clean(r[0]),clean(r[1]),r[2]==="Public"?"عمومی":r[2]==="Organizational"?"سازمانی":null,status(r[3],planLabels),natural(r[4]),clean(r[5]),natural(r[6])];
@@ -40,6 +46,8 @@ function map(kind:ScopedReportKind,r:string[]):(string|null)[]{
  case "brokerage-evidence":return [r[0]==="receive"?"دریافت":r[0]==="pay"?"پرداخت":null,clean(r[1]),clean(r[2]),masked(r[3]),amount(r[4]),isoDate(r[5]),r[6]==="PendingReconciliation"?"در انتظار تطبیق مالی":null];
  case "admin-payments":return [maskedGuid(r[0]),maskedGuid(r[1]),formatPaymentKind(r[2]),natural(r[3]),amount(r[4]),formatPaymentStatus(r[5]),formatPaymentStatus(r[6]),isoDate(r[7]),isoDate(r[8])];
  case "admin-cases":return [maskedGuid(r[0]),r[1]?maskedGuid(r[1]):"—",formatCaseStatus(r[2]),formatCaseStatus(r[3]),formatCaseStatus(r[4]),formatCaseStatus(r[5]),formatCaseStatus(r[6]),formatCaseStatus(r[7]),formatCaseOperation(r[8]),isoDate(r[9])];
+ case "admin-revenue":return [status(r[0],sources),maskedGuid(r[1]),r[2]==="RevenueReceiptReversal"?"برگشت درآمد":"درآمد ثبت‌شده",amount(r[3]),isoDate(r[4]),r[5]==="reversed"?"برگشت درآمد":r[5]==="recorded"?"ثبت‌شده":null];
+ case "admin-settlement-normal":case "admin-settlement-cancellation":return [maskedGuid(r[0]),r[1]?amount(r[1]):"ثبت نشده",r[2]?status(r[2],settlementStatus)??"وضعیت نامشخص":"مدرک بازگشت ثبت نشده",journal(r[3]),r[4]?amount(r[4]):"ثبت نشده",r[5]?status(r[5],settlementStatus)??"وضعیت نامشخص":"ثبت نشده",journal(r[6]),isoDate(r[7])];
  case "admin-users":{
   const issuer=[validName(r[0]),validName(r[1])].filter(Boolean).join(" ");
   const name=issuer||validName(r[2])||"نام ثبت نشده";

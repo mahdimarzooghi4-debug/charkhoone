@@ -7,7 +7,7 @@ namespace Charkhoone.Api.Endpoints;
 
 internal static class AdminRevenueEndpoints
 {
-    internal static void Map(RouteGroupBuilder settings)=>settings.MapGet("/revenue",ReadAsync);
+    internal static void Map(RouteGroupBuilder settings){settings.MapGet("/revenue",ReadAsync);settings.MapGet("/revenue/export",ExportAsync);}
 
     private static async Task<IResult> ReadAsync(CharkhooneDbContext db,int? page,string? source,CancellationToken ct)
     {
@@ -41,6 +41,29 @@ internal static class AdminRevenueEndpoints
             brokerageShareRial=Format(totals.Where(x=>x.Code==brokerage).Sum(x=>x.Net)),
             totalRial=Format(totals.Sum(x=>x.Net)),items=rows.Take(25).Select(x=>new {x.Id,x.Code,x.ContractId,x.ReferenceType,x.ReferenceId,x.JournalId,
                 x.OccurredAtUtc,x.ReversalOfJournalEntryId,detail=ReadDetail(x.ReferenceType,x.Description),amountRial=Format(x.CreditRial-x.DebitRial)})});
+    }
+
+
+    private static async Task<IResult> ExportAsync(CharkhooneDbContext db,string? source,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        string[] sourceCodes=["platform-revenue-membership","platform-revenue-owner-fee","platform-revenue-bank-fee","platform-revenue-brokerage-share"];
+        if(!string.IsNullOrEmpty(source)&&!sourceCodes.Contains(source))return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var accounts=db.LedgerAccounts.AsNoTracking().Where(a=>a.Currency=="IRR"&&sourceCodes.Contains(a.Code));
+        if(!await accounts.AnyAsync(ct))return Results.NotFound();
+        var entries=from line in db.JournalLines.AsNoTracking()
+                    join a in accounts on line.LedgerAccountId equals a.Id
+                    join journal in db.JournalEntries.AsNoTracking() on line.JournalEntryId equals journal.Id
+                    where string.IsNullOrEmpty(source)||a.Code==source
+                    orderby journal.OccurredAtUtc descending,line.Id
+                    select new {a.Code,JournalId=journal.Id,journal.ReferenceType,journal.OccurredAtUtc,journal.ReversalOfJournalEntryId,line.CreditRial,line.DebitRial};
+        var rows=await entries.Take(10001).ToListAsync(ct);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId="admin",report="admin-revenue",rows=rows.Select(r=>new[]{
+            r.Code,"••••"+r.JournalId.ToString("N")[^8..],r.ReferenceType,(r.CreditRial-r.DebitRial).ToString(CultureInfo.InvariantCulture),
+            r.OccurredAtUtc.ToString("O"),r.ReversalOfJournalEntryId is not null?"reversed":"recorded"})});
     }
 
     private static string? ReadDetail(string referenceType,string description)

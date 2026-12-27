@@ -47,5 +47,31 @@ internal static class AdminSettlementEndpoints
         }) });
     }
 
+
+    internal static async Task<IResult> ExportAsync(string? kind,CharkhooneDbContext db,ICancellationBankPrincipalSettlementService bankReturns,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(kind is not ("normal" or "cancellation"))return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var report=new List<string[]>();
+        if(kind=="cancellation"){
+            // Existing bank-return service is a separate persisted read; bound its
+            // per-contract queries and refuse a partial snapshot.
+            var rows=await db.CancellationSettlements.AsNoTracking().OrderByDescending(x=>x.UpdatedAtUtc).ThenBy(x=>x.Id).Take(251).ToListAsync(ct);
+            if(rows.Count>250)return Results.Conflict();
+            foreach(var r in rows){
+                var bank=await bankReturns.GetAsync(r.ContractId,ct);
+                report.Add(new[]{"••••"+r.ContractId.ToString("N")[^8..],bank is null?"":Text(bank.AmountRial),bank?.Status.ToString()??"",
+                    bank?.JournalEntryId is not null?"recorded":"",Text(r.AmountRial),r.Status.ToString(),r.JournalEntryId is not null?"recorded":"",r.UpdatedAtUtc.ToString("O")});
+            }
+        }else{
+            var rows=await db.NormalSettlements.AsNoTracking().OrderByDescending(x=>x.UpdatedAtUtc).ThenBy(x=>x.Id).Take(10001).ToListAsync(ct);
+            if(rows.Count>10000)return Results.Conflict();
+            report.AddRange(rows.Select(r=>new[]{"••••"+r.ContractId.ToString("N")[^8..],Text(r.BankPrincipalAmountRial),r.BankPrincipalStatus.ToString(),
+                r.BankJournalEntryId is not null?"recorded":"",Text(r.TenantResidualAmountRial),r.TenantResidualStatus.ToString(),r.TenantJournalEntryId is not null?"recorded":"",r.UpdatedAtUtc.ToString("O")}));
+        }
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId="admin",report=kind=="normal"?"admin-settlement-normal":"admin-settlement-cancellation",rows=report});
+    }
     private static string Text(decimal amount) => amount.ToString(CultureInfo.InvariantCulture);
 }

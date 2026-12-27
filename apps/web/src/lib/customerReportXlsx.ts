@@ -25,7 +25,7 @@ export function createCustomerReportXlsx(report:CustomerReport,generatedAt:strin
  const cells=content.map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>{
   const ref=`${String.fromCharCode(65+j)}${i+1}`;
   // Excel sums normal whole-rial columns without converting IDs or large/decimal values.
-  const wholeRial=i>=5&&report.headers[j].endsWith("(ریال)")&&/^(0|[1-9]\d{0,14})$/.test(v);
+  const wholeRial=i>=5&&report.headers[j].endsWith("(ریال)")&&/^-?(0|[1-9]\d{0,14})$/.test(v);
   return wholeRial?`<c r="${ref}"><v>${v}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
  }).join("")}</row>`).join("");
  return zip({

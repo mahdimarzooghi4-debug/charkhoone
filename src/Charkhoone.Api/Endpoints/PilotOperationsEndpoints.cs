@@ -28,6 +28,7 @@ public static class PilotOperationsEndpoints
         pilot.MapGet("/payments/{paymentId:guid}", GetPaymentAsync);
         pilot.MapGet("/settlements", AdminSettlementEndpoints.ListAsync)
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy);
+        pilot.MapGet("/settlements/export", AdminSettlementEndpoints.ExportAsync).RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         pilot.MapGet("/cases", ListCasesAsync);
         pilot.MapGet("/cases/export", ExportCasesAsync).RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         pilot.MapGet("/cases/{applicationId:guid}", GetCaseAsync);
