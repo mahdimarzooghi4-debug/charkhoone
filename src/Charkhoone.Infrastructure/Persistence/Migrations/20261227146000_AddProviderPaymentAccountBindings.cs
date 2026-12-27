@@ -19,7 +19,7 @@ public sealed class AddProviderPaymentAccountBindings:Migration
             "PartyId" uuid NOT NULL CHECK ("PartyId" <> '00000000-0000-0000-0000-000000000000'),
             "CreatedAtUtc" timestamptz NOT NULL,
             UNIQUE ("Provider","AccountDigest"),
-            CONSTRAINT ck_provider_payment_account_party CHECK ("PartyKind" IN ('Tenant','Organization','Bank','Brokerage','Owner','CharKhooneSettlement','CharKhooneRevenue')),
+            CONSTRAINT ck_provider_payment_account_party CHECK ("PartyKind"::text IN ('Tenant','Organization','Bank','Brokerage','Owner','CharKhooneSettlement','CharKhooneRevenue')),
             CONSTRAINT ck_provider_payment_account_provider CHECK ("Provider" ~ '^[A-Za-z0-9._-]{1,128}$' AND lower("Provider") NOT IN ('unavailable','development-mock'))
         );
         CREATE TABLE public.provider_payment_account_bindings (
@@ -34,7 +34,7 @@ public sealed class AddProviderPaymentAccountBindings:Migration
             "RecordedAtUtc" timestamptz NOT NULL,
             "RevocationDecisionId" uuid NULL UNIQUE,
             "RevokedAtUtc" timestamptz NULL,
-            CONSTRAINT ck_provider_payment_binding_use CHECK ("Use" IN ('CollectionPayer','CollectionMerchant','TransferDebit','TransferCredit')),
+            CONSTRAINT ck_provider_payment_binding_use CHECK ("Use"::text IN ('CollectionPayer','CollectionMerchant','TransferDebit','TransferCredit')),
             CONSTRAINT ck_provider_payment_binding_validity CHECK ("VerifiedAtUtc"<="RecordedAtUtc" AND "RecordedAtUtc"<"ExpiresAtUtc"),
             CONSTRAINT ck_provider_payment_binding_revocation CHECK (
                 ("RevocationDecisionId" IS NULL AND "RevokedAtUtc" IS NULL) OR
