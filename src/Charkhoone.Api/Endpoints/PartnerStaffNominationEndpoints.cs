@@ -29,9 +29,12 @@ public static class PartnerStaffNominationEndpoints
             EfPartnerStaffNominations service, IConfiguration config, CancellationToken ct) =>
             ListAsync(kind, partnerId, page, pageSize, principal, users, service, config, ct, delegated));
         if (delegated)
+        {
+            route.MapGet("/export",(Guid partnerId,ClaimsPrincipal principal,IUserIdentityLookup users,EfPartnerStaffNominations service,IConfiguration config,HttpContext http,CancellationToken ct)=>ExportAsync(kind,partnerId,principal,users,service,config,http,ct));
             route.MapGet("/workspace", (Guid partnerId, int? page, ClaimsPrincipal principal, IUserIdentityLookup users,
                 EfPartnerStaffNominations service, IConfiguration config, HttpContext http, CancellationToken ct) =>
                 WorkspaceAsync(kind, partnerId, page, principal, users, service, config, http, ct));
+        }
         route.MapPut("/{nominationId:guid}", (Guid partnerId, Guid nominationId, HttpRequest request,
             ClaimsPrincipal principal, IUserIdentityLookup users, EfPartnerStaffNominations service,
             IConfiguration config, TimeProvider time, CancellationToken ct) =>
@@ -93,6 +96,23 @@ public static class PartnerStaffNominationEndpoints
         var workspace = await service.WorkspaceAsync(kind,partner,number,25,context,ct,CentralAccountProvisioningEndpoints.PartnerStaffReady(kind,config));
         http.Response.Headers["Cache-Control"] = "no-store";
         return workspace is null ? Results.NotFound() : Results.Ok(workspace);
+    }
+
+
+    private static async Task<IResult> ExportAsync(CentralPartnerKind kind,Guid partner,ClaimsPrincipal principal,IUserIdentityLookup users,
+        EfPartnerStaffNominations service,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Enabled(kind,config)||!DelegatedEnabled(kind,config))return Results.NotFound();
+        if(await DelegatedActor(kind,principal,users,ct) is not {} actor)return Results.Forbid();
+        if(partner==Guid.Empty)return Invalid();
+        // Existing workspace enforces the exact current nomination and independent list grant
+        // inside its scoped lock. Never include discoverable candidates or full contact details.
+        var workspace=await service.WorkspaceAsync(kind,partner,1,10000,actor,ct,false);
+        if(workspace is null||!workspace.CanList)return Results.NotFound();
+        if(workspace.HasMore)return Results.Conflict();
+        return Results.Ok(new{scopeId=partner,report=kind==CentralPartnerKind.Bank?"bank-staff":"organization-staff",
+            rows=workspace.Items.Select(r=>new[]{r.DisplayName??"",r.NominatedAtUtc.ToString("O")})});
     }
 
     private static async Task<IResult> ListAsync(CentralPartnerKind kind, Guid partner, int? page, int? pageSize,

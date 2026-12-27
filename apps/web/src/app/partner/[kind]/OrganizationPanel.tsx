@@ -138,7 +138,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
  section==="bank-plans"?<>
    <Header title="طرح‌های بانکی" subtitle="طرح‌های منتشرشده و مجاز همین سازمان" name={name} managerName={managerName}/>
    <div className={styles.plansToolbar}><div><span className={styles.sectionKicker}>طرح‌های منتشرشده</span><strong>{n(plans.length)} طرح در این صفحه</strong></div><span className={styles.statusPositive}>قابل مشاهده</span></div>
-   <Surface title="طرح‌های بانک برای سازمان">{table}
+   <Surface title="طرح‌های بانک برای سازمان" action={<a className={styles.rosterSecondary} href={base+"/reports/organization-plans"}>دریافت خروجی اکسل</a>}>{table}
      <nav className={styles.pagination} aria-label="صفحه‌بندی طرح‌ها">{page>1&&<Link href={base+"/bank-plans?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{r.plans.hasMore&&page<10000&&<Link href={base+"/bank-plans?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
    </Surface>
  </>:
@@ -165,7 +165,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
         </form>
        </>}
    </Surface>
-   <Surface title="مستندات پرداخت سازمان">
+   <Surface title="مستندات پرداخت سازمان" action={evidence?<a className={styles.rosterSecondary} href={base+"/reports/organization-evidence"}>دریافت خروجی اکسل</a>:null}>
     {!evidence?<EmptyState title="سوابق پرداخت‌ها هنوز در دسترس نیست." icon="payments"/>:!evidence.items.length?<EmptyState title="هنوز مستندی در این صفحه ثبت نشده است." icon="payments"/>:<div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>مبلغ (ریال)</th><th>بانک صادرکننده</th><th>شماره مرجع بانکی</th><th>تاریخ پرداخت</th><th>وضعیت</th></tr></thead><tbody>{evidence.items.map(row=><tr key={row.id}><td>{BigInt(row.amountRial).toLocaleString("fa-IR")}</td><td>{faDisplay(row.issuerName)}</td><td><bdi>{faDisplay(row.bankReference)}</bdi></td><td>{evidenceDate(row.paidAtUtc)}</td><td>در انتظار بررسی مالی</td></tr>)}</tbody></table></div>}
     {evidence&&<nav className={styles.pagination} aria-label="صفحات مستندات">{page>1&&<Link href={paymentPageUrl(page-1,paymentBankPage)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{evidence.hasMore&&<Link href={paymentPageUrl(page+1,paymentBankPage)}>صفحه بعد <LeftArrow/></Link>}</nav>}
    </Surface>

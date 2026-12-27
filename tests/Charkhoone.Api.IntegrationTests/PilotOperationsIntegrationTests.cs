@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Charkhoone.Application.IdentityVerification;
@@ -199,6 +201,7 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
         await isolatedFactory.MigrateAsync();
         var now = DateTimeOffset.Parse("2199-09-18T23:45:00+00:00");
         var operatorSubject = $"pilot-web-operator-{Guid.NewGuid():D}";
+        var adminSubject=$"pilot-web-admin-{Guid.NewGuid():D}";
         var newestApplicantId = Guid.NewGuid();
         var olderApplicantId = Guid.NewGuid();
         var newestApplicationId = Guid.NewGuid();
@@ -246,11 +249,22 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
             {
                 builder.UseSetting("PilotOperations:Enabled", "true");
                 builder.UseSetting("PilotOperations:AllowedSubjects:0", operatorSubject);
+                builder.UseSetting("PilotOperations:AllowedSubjects:1", adminSubject);
+                builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new ReportAdminClaims(adminSubject)));
             });
 
             using var client = pilotFactory.CreateClient();
             client.DefaultRequestHeaders.Add("X-Test-Subject", operatorSubject);
 
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync("/api/v1/pilot/cases/export")).StatusCode);
+            using(var admin=pilotFactory.CreateClient()){
+                admin.DefaultRequestHeaders.Add("X-Test-Subject",adminSubject);
+                using var report=await admin.GetAsync("/api/v1/pilot/cases/export?status=IdentityPending");
+                Assert.Equal(HttpStatusCode.OK,report.StatusCode);Assert.True(report.Headers.CacheControl!.NoStore);
+                var body=await report.Content.ReadAsStringAsync();Assert.DoesNotContain(newestApplicantId.ToString("D"),body);Assert.DoesNotContain(newestApplicationId.ToString("D"),body);
+                using var document=JsonDocument.Parse(body);Assert.Equal(2,document.RootElement.GetProperty("rows").GetArrayLength());
+                Assert.Equal(HttpStatusCode.BadRequest,(await admin.GetAsync("/api/v1/pilot/cases/export?status=not-valid")).StatusCode);
+            }
             var firstPage = await client.GetAsync(
                 "/api/v1/pilot/cases?status=IdentityPending&page=1&pageSize=1");
             Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
@@ -680,6 +694,15 @@ public sealed class PilotOperationsIntegrationTests(CharkhooneApiFactory factory
                 IdentityVerificationOutcome.Verified,
                 Provider,
                 "pilot-identity-reference"));
+        }
+    }
+
+    private sealed class ReportAdminClaims(string admin):IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
+            if(p.Identity is ClaimsIdentity i&&p.FindFirstValue("sub")==admin&&!p.HasClaim(x=>x.Type=="realm_access"))
+                i.AddClaim(new Claim("realm_access","""{"roles":["platform-admin"]}"""));
+            return Task.FromResult(p);
         }
     }
 }

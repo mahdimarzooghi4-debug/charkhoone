@@ -24,6 +24,7 @@ public static class OrganizationPaymentEvidenceEndpoints
         var route=api.MapGroup("/partners/organizations/{partnerId:guid}/payment-evidence")
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         route.MapGet("",Read);
+        route.MapGet("/export",ExportHistory);
         route.MapPost("",Submit);
         var g=api.MapGroup("/admin/organizations/{partnerId:guid}/manager-nominations/{nominationId:guid}/organization-payment-evidence-grant")
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
@@ -93,6 +94,29 @@ public static class OrganizationPaymentEvidenceEndpoints
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,page=current,bankPage=bp,pageSize=PageSize,hasMore=rows.Count>PageSize,banksHaveMore=banks.Count>PageSize,
             banks=banks.Take(PageSize),items=rows.Take(PageSize).Select(x=>new{x.Id,x.BankReference,x.IssuerName,amountRial=x.AmountRial.ToString("G29",CultureInfo.InvariantCulture),x.PaidAtUtc,x.CreatedAtUtc,x.Status})});
+    }
+
+    private static async Task<IResult> ExportHistory(Guid partnerId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Runtime(config))return Results.NotFound();if(VerifiedMobile(principal) is not {} mobile)return Results.Forbid();
+        if(partnerId==Guid.Empty)return Results.BadRequest();
+        if(await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null)return Results.NotFound();
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        if(await LockOrg(db,partnerId,ct)==Guid.Empty||await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null)return Results.NotFound();
+        var rows=await db.Database.SqlQuery<EvidenceRow>($"""
+            SELECT e."Id",e."BankReference",b."Name" AS "IssuerName",e."AmountRial",e."PaidAtUtc",e."CreatedAtUtc",e."Status"
+            FROM organization_payment_evidence_submissions s
+            JOIN manual_payment_evidence e ON e."Id"=s."EvidenceId" AND e."PartnerOrganizationId"=s."OrganizationId"
+            JOIN central_bank_directory b ON b."Id"=e."IssuerBankId"
+            WHERE s."OrganizationId"={partnerId} AND e."PaymentType"='partner' AND e."CaseId" IS NULL
+            ORDER BY e."CreatedAtUtc" DESC,e."Id" DESC LIMIT 10001
+            """).ToListAsync(ct);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId=partnerId,report="organization-evidence",rows=rows.Select(x=>new[]{
+            x.IssuerName,x.BankReference.Length>4?"••••"+x.BankReference[^4..]:"••••",x.AmountRial.ToString("G29",CultureInfo.InvariantCulture),
+            x.PaidAtUtc.ToString("O"),x.CreatedAtUtc.ToString("O"),x.Status})});
     }
 
     private static bool ExactFields(JsonElement e,params string[] names)

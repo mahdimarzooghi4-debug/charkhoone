@@ -21,6 +21,7 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
     {
         var owner=api.MapGroup("/brokerages/{brokerageId:guid}/documentary-evidence").RequireAuthorization();
         owner.MapGet("",ReadOwn);
+        owner.MapGet("/export",ExportOwn).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         owner.MapPost("",Submit).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         var admin=api.MapGroup("/pilot/brokerage-documentary/{brokerageId:guid}/managers/{managerId:guid}")
             .RequireAuthorization(PlatformAdminRole.AuthorizationPolicy,PilotOperationsOptions.AuthorizationPolicy);
@@ -77,14 +78,14 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
             (g."RevokedAtUtc" IS NULL AND s."IsActive" AND s."Role"='manager' AND p."IsActive" AND s."UpdatedAtUtc"=g."MembershipUpdatedAtUtc" AND u."OidcSubject"=g."Subject"))
         ORDER BY g."AuthorizedAtUtc" DESC,g."Id" LIMIT 26 OFFSET {(page-1)*25}
         """).ToListAsync(ct);
-    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,string subject,int page,CancellationToken ct)=>db.Database.SqlQuery<EvidenceRow>($"""
+    private static Task<List<EvidenceRow>> Evidence(CharkhooneDbContext db,Guid b,Guid u,string subject,int page,CancellationToken ct,int size=25)=>db.Database.SqlQuery<EvidenceRow>($"""
         SELECT e."Id",g."Direction",i."Name" AS "IssuerName",c."Name" AS "CounterpartyName",e."BankReference",
             e."AmountRial"::text AS "AmountRial",e."PaidAtUtc",e."Status"
         FROM brokerage_documentary_evidence l JOIN brokerage_documentary_grants g ON g."Id"=l."GrantId"
         JOIN manual_payment_evidence e ON e."Id"=l."EvidenceId" AND e."PartnerBrokerageId"=g."BrokerageId" AND e."IssuerBankId"=g."IssuerBankId" AND e."ActorSubject"=g."Subject"
         JOIN central_bank_directory i ON i."Id"=g."IssuerBankId" JOIN central_bank_directory c ON c."Id"=g."CounterpartyBankId"
         WHERE g."BrokerageId"={b} AND g."UserId"={u} AND ({subject}='' OR g."Subject"={subject})
-        ORDER BY e."CreatedAtUtc" DESC,e."Id" LIMIT 26 OFFSET {(page-1)*25}
+        ORDER BY e."CreatedAtUtc" DESC,e."Id" LIMIT {size+1} OFFSET {(page-1)*size}
         """).ToListAsync(ct);
     private static async Task<IResult> ReadOwn(Guid brokerageId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
     {
@@ -95,6 +96,19 @@ internal static class BrokerageDocumentaryEvidenceEndpoints
         if(await Member(db,brokerageId,u,ct) is not {} member||member.Subject!=p.FindFirstValue("sub"))return Results.NotFound();
         var grants=await Grants(db,brokerageId,u,n,true,ct);var items=await Evidence(db,brokerageId,u,member.Subject,n,ct);
         await tx.CommitAsync(ct);return Results.Ok(new{brokerageId,page=n,hasMore=grants.Count>25||items.Count>25,grants=grants.Take(25),items=items.Take(25)});
+    }
+    private static async Task<IResult> ExportOwn(Guid brokerageId,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
+    {
+        Private(http);if(!Runtime(config))return Results.NotFound();
+        if(await BrokerageStaffEndpoints.ResolveManagerAsync(p,users,ct) is not {} u)return Results.Forbid();
+        if(brokerageId==Guid.Empty)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        if(await Member(db,brokerageId,u,ct) is not {} member||member.Subject!=p.FindFirstValue("sub"))return Results.NotFound();
+        var rows=await Evidence(db,brokerageId,u,member.Subject,1,ct,10000);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{scopeId=brokerageId,report="brokerage-evidence",rows=rows.Select(r=>new[]{
+            r.Direction,r.CounterpartyName,r.IssuerName,r.BankReference.Length>4?"••••"+r.BankReference[^4..]:"••••",r.AmountRial,r.PaidAtUtc.ToString("O"),r.Status})});
     }
     private static async Task<IResult> ReadAdmin(Guid brokerageId,Guid managerId,int? page,ClaimsPrincipal p,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,HttpContext http,CancellationToken ct)
     {

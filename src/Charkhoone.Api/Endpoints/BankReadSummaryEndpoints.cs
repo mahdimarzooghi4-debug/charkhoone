@@ -20,6 +20,8 @@ public static class BankReadSummaryEndpoints
         bank.MapGet("/accessible", ReadAccessible);
         bank.MapGet("/{partnerId:guid}/read-summary", ReadSummary);
         bank.MapGet("/{partnerId:guid}/request-references", ReadRequests);
+        bank.MapGet("/{partnerId:guid}/read-summary/export", ExportSummary);
+        bank.MapGet("/{partnerId:guid}/request-references/export", ExportRequests);
         return api;
     }
 
@@ -122,5 +124,35 @@ public static class BankReadSummaryEndpoints
         if (partnerId == Guid.Empty || number is < 1 or > 10000 || size is < 1 or > 25) return Results.BadRequest();
         var result = await service.ReadRequestsAsync(partnerId, actor.UserId, actor.Subject, actor.Phone, number, size, ct);
         return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+
+    private static async Task<IResult> ExportSummary(Guid partnerId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfBankReadSummary service, IConfiguration config, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (!Enabled(config, "RuntimeEnabled")) return Results.NotFound();
+        if (await ReadActor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (partnerId == Guid.Empty) return Results.BadRequest();
+        // One exact bank scope, one repeatable snapshot; fail closed above the cap.
+        var result = await service.ReadAsync(partnerId, actor.UserId, actor.Subject, actor.Phone, 1, 250, ct, exportSnapshot:true);
+        if (result is null) return Results.NotFound();
+        if (result.HasMore) return Results.Conflict();
+        return Results.Ok(new { scopeId=partnerId, report="bank-plans", rows=result.Items.Select(p=>new [] {
+            p.Title, p.Version, p.Scope, p.Status, p.TermMonths.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            p.InterestTerms, p.Applications.Sum(x=>x.Count).ToString(System.Globalization.CultureInfo.InvariantCulture) }) });
+    }
+
+    private static async Task<IResult> ExportRequests(Guid partnerId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfBankReadSummary service, IConfiguration config, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (!Enabled(config, "RuntimeEnabled") || !Enabled(config, "RequestReferencesRuntimeEnabled")) return Results.NotFound();
+        if (await ReadActor(principal, users, ct) is not { } actor) return Results.Forbid();
+        if (partnerId == Guid.Empty) return Results.BadRequest();
+        var result = await service.ReadRequestsAsync(partnerId, actor.UserId, actor.Subject, actor.Phone, 1, 10000, ct, exportSnapshot:true);
+        if (result is null) return Results.NotFound();
+        if (result.HasMore) return Results.Conflict();
+        return Results.Ok(new { scopeId=partnerId, report="bank-requests", rows=result.Items.Select(r=>new [] {
+            r.PlanTitle, r.Version, r.CreatedAtUtc.ToString("O"), r.Status }) });
     }
 }

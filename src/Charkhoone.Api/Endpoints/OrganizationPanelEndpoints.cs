@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Charkhoone.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Charkhoone.Api.Security;
 
 namespace Charkhoone.Api.Endpoints;
 
@@ -11,14 +12,17 @@ public static class OrganizationPanelEndpoints
     public static RouteGroupBuilder MapOrganizationPanelEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/partners/organizations/{partnerId:guid}/overview", ReadAsync).RequireAuthorization();
+        api.MapGet("/partners/organizations/{partnerId:guid}/overview/export",ExportPlansAsync).RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         api.MapGet("/partners/organizations/accessible", AccessibleAsync).RequireAuthorization();
         OrganizationPanelGrantEndpoints.Map(api);
         OrganizationBeneficiaryRosterEndpoints.Map(api);
         return api;
     }
 
-    private static async Task<IResult> ReadAsync(Guid partnerId, int? page, ClaimsPrincipal principal,
-        HttpContext http, IConfiguration config, CharkhooneDbContext db, CancellationToken ct)
+    private static Task<IResult> ReadAsync(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,CancellationToken ct)=>ReadCore(partnerId,page,principal,http,config,db,ct,false);
+    private static Task<IResult> ExportPlansAsync(Guid partnerId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,CharkhooneDbContext db,CancellationToken ct)=>ReadCore(partnerId,1,principal,http,config,db,ct,true);
+    private static async Task<IResult> ReadCore(Guid partnerId, int? page, ClaimsPrincipal principal,
+        HttpContext http, IConfiguration config, CharkhooneDbContext db, CancellationToken ct,bool export)
     {
         http.Response.Headers.CacheControl = "private, no-store";
         if (!config.GetValue<bool>("OrganizationPanel:ReadEnabled") ||
@@ -30,7 +34,7 @@ public static class OrganizationPanelEndpoints
             NormalizeMobile(principal.FindFirstValue("phone_number")) is not { } mobile)
             return Results.Forbid();
 
-        const int pageSize = 25;
+        var pageSize = export?10000:25;
         var number = page ?? 1;
         if (partnerId == Guid.Empty || number is < 1 or > 10000)
             return Results.BadRequest(new { code = "organization_panel_page_invalid" });
@@ -75,6 +79,10 @@ public static class OrganizationPanelEndpoints
         if (rows.Count == 0) return Results.NotFound();
         var profile = rows[0];
         var plans = rows.Where(x => x.PlanVersionId.HasValue).ToArray();
+        if(export){
+            if(plans.Length>pageSize)return Results.Conflict();
+            return Results.Ok(new{scopeId=partnerId,report="organization-plans",rows=plans.Select(x=>new[]{x.BankName??"",x.Title??"",x.Version??"",x.TermMonths?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"",x.InterestTerms??""})});
+        }
         return Results.Ok(new {
             organization = new { id = profile.OrganizationId, name = profile.OrganizationName, profile.PartnerCode },
             plans = new { items = plans.Take(pageSize).Select(x => new {

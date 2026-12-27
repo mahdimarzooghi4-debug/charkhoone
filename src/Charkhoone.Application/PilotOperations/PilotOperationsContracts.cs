@@ -16,13 +16,13 @@ public sealed record PilotCaseQueueQuery(
     CreditApplicationStatus? Status,
     int Page,
     int PageSize,
-    bool IncludeLookahead = false);
+    bool IncludeLookahead = false, bool ExportSnapshot = false);
 
 public sealed record PilotPaymentQueueQuery(
     Charkhoone.Domain.Payments.PaymentInstructionStatus? Status,
     int Page,
     int PageSize,
-    bool IncludeLookahead = false);
+    bool IncludeLookahead = false, bool ExportSnapshot = false);
 
 public sealed record PilotPaymentQueueItem(
     Guid PaymentInstructionId,

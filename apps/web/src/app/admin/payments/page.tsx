@@ -180,6 +180,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
             );
           })}
         </nav>
+        {!previewMode&&!staffRead&&<a className="admin-payments__action admin-payments__action--secondary" href={"/admin/reports/admin-payments"+(status?"?"+new URLSearchParams({status}).toString():"")}>خروجی اکسل</a>}
         <p className="admin-payments__source-note">
           {previewMode ? (status ? `فیلتر پیش‌نمایش: ${formatPaymentStatus(status)}` : "داده نمایشی مرحله آزمایش") : (status ? `وضعیت انتخاب‌شده: ${formatPaymentStatus(status)}` : "بدون فیلتر وضعیت")}
         </p>

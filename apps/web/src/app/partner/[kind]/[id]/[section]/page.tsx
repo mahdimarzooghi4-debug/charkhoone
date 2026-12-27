@@ -115,7 +115,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
       {section==="requests"&&<>
         {reviewAccess&&capabilityLinks("review")}
         {metrics}
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های رسیده به بانک</h2></div>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>درخواست‌های رسیده به بانک</h2>{visibleRefs&&<a href={prefix+"/reports/bank-requests"} className={styles.primaryLink}>خروجی اکسل</a>}</div>
           {referenceTable(false,visibleRefs?.items??[])}
           {visibleRefs&&<nav className={styles.pagination} aria-label="صفحه‌های درخواست">
             {requestPage>1&&<Link href={prefix+"/requests?page="+page+"&requestsPage="+(requestPage-1)}>صفحه قبل</Link>}
@@ -138,7 +138,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
           {metric("طرح‌های عمومی",plans.filter(p=>p.scope==="Public").length,"در این صفحه","home")}
           {metric("طرح‌های سازمانی",plans.filter(p=>p.scope==="Organizational").length,"در این صفحه","requests")}
         </section>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>طرح‌های بانک</h2></div>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>طرح‌های بانک</h2><a href={prefix+"/reports/bank-plans"} className={styles.primaryLink}>خروجی اکسل</a></div>
           {plans.length===0?empty("در این صفحه طرحی برای بانک ثبت نشده است.","plans"):<div className={shell.tableWrap}>
           <table className={styles.table} aria-label="نسخه‌های ثبت‌شده طرح‌های بانک"><thead><tr><th>نام طرح</th><th>نوع</th><th>مدت</th><th>نسخه</th><th>وضعیت</th><th>شرایط طرح</th></tr></thead><tbody>
             {plans.map(p=><tr key={JSON.stringify([p.planId,p.version])}><td>{display(p.title)}</td><td>{p.scope==="Public"?"عمومی":"سازمانی"}</td><td>{n(p.termMonths)} ماه</td><td>{display(p.version)}</td><td><span className={styles.statusChip+" "+(p.status==="Published"?styles.approved:p.status==="Draft"?styles.waiting:styles.neutral)}>{planLabels[p.status]}</span></td>

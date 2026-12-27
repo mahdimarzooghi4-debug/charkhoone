@@ -32,6 +32,7 @@ internal static class BankFundingEvidenceEndpoints
         var bank = api.MapGroup("/partners/banks/{partnerId:guid}/funding-evidence")
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         bank.MapGet("", Read);
+        bank.MapGet("/export", ExportHistory);
         bank.MapPost("", Submit);
     }
 
@@ -279,6 +280,30 @@ internal static class BankFundingEvidenceEndpoints
             items = history.Take(PageSize).Select(x => new { x.Id, x.BankReference,
                 amountRial = Money(x.AmountRial), x.PaidAtUtc, x.CreatedAtUtc, x.Status })
         });
+    }
+
+    private static async Task<IResult> ExportHistory(Guid partnerId, ClaimsPrincipal principal,
+        IUserIdentityLookup users, CharkhooneDbContext db, IConfiguration config, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (!Runtime(config)) return Results.NotFound();
+        if (await ReadManager(principal, users, ct) is not { } manager) return Results.Forbid();
+        if (partnerId==Guid.Empty) return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        if (await LockBank(db, partnerId, ct)==Guid.Empty || await Scope(db, partnerId, manager, ct) is not { } scope)
+            return Results.NotFound();
+        var rows=await db.Database.SqlQuery<EvidenceRow>($"""
+            SELECT e."Id", e."BankReference", e."AmountRial", e."PaidAtUtc", e."CreatedAtUtc", e."Status"
+            FROM manual_payment_evidence e JOIN funding_allocations f ON f."Id" = e."BankFundingAllocationId"
+            JOIN fund_principal_freezes z ON z."Id" = e."BankFundingFreezeId" AND z."FundingAllocationId" = f."Id"
+            WHERE e."PaymentType" = 'bank-funding' AND e."IssuerBankId" = {partnerId}
+                AND f."BankId" = {scope.BankId} AND f."CreditApplicationId" = e."CaseId"
+            ORDER BY e."CreatedAtUtc" DESC, e."Id" LIMIT 10001
+            """).ToListAsync(ct);
+        if(rows.Count>10000)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new { scopeId=partnerId, report="bank-funding", rows=rows.Select(r=>new[]{
+            r.BankReference.Length>4?"••••"+r.BankReference[^4..]:"••••", Money(r.AmountRial), r.PaidAtUtc.ToString("O"), r.CreatedAtUtc.ToString("O"), r.Status}) });
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
