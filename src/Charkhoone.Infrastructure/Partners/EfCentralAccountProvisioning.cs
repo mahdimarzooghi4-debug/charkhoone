@@ -109,6 +109,10 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
     public static bool IsScopedStaff(string category) => category is "bank-staff" or "organization-staff" or "brokerage-staff";
 
     // External scope-specific services may reuse the same partner-lock admission.
+    public Task<bool> RequireCurrentScopedPartnerManagerAsync(CentralPartnerKind kind,Guid partner,StaffDelegationActor actor,CancellationToken ct)=>
+        db.Database.CurrentTransaction is not null
+          ?AllowsStaffProvisioningAsync(ScopedCategory(kind),partner,actor,actor.VerifiedMobile,ct):Task.FromResult(false);
+
     public Task<bool> RequireCurrentScopedBrokerageManagerAsync(Guid partner,StaffDelegationActor actor,CancellationToken ct)=>
         db.Database.CurrentTransaction is not null
           ?AllowsStaffProvisioningAsync("brokerage-staff",partner,actor,actor.VerifiedMobile,ct):Task.FromResult(false);
@@ -432,6 +436,25 @@ public sealed class EfCentralAccountProvisioning(CharkhooneDbContext db)
                 AND NOT EXISTS(SELECT 1 FROM central_account_provisioning x WHERE x."Subject"=p."Subject" AND x."Id"<>p."Id")
                 AND NOT EXISTS(SELECT 1 FROM brokerage_staff x WHERE x."UserId"=u."Id" AND x."IsActive" AND x."BrokerageId"<>b."Id")
             """).SingleOrDefaultAsync(ct);
+
+    // Employee claim evidence is separate from the manager category. The current
+    // scoped nomination, exact provisioned subject and local binding are required.
+    public Task<string?> FindActivatedScopedPartnerEmployeeMobileAsync(CentralPartnerKind kind,Guid subject,CancellationToken ct)=>
+        db.Database.SqlQuery<string>(kind==CentralPartnerKind.Bank
+            ?(FormattableString)$"""
+                SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p JOIN users u ON u."OidcSubject"=p."Subject"::text
+                JOIN central_bank_staff_nominations n ON n."UserId"=u."Id" AND n."PartnerId"=p."BankId"
+                WHERE p."Subject"={subject} AND p."Category"='bank-staff' AND p."State"='created' AND p."ActivationState"='activated'
+                  AND p."OrganizationId" IS NULL AND p."BrokerageId" IS NULL AND n."CancelledAtUtc" IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM central_account_provisioning x WHERE x."Subject"=p."Subject" AND x."Id"<>p."Id")
+                """
+            :(FormattableString)$"""
+                SELECT p."ExpectedMobile" AS "Value" FROM central_account_provisioning p JOIN users u ON u."OidcSubject"=p."Subject"::text
+                JOIN central_organization_staff_nominations n ON n."UserId"=u."Id" AND n."PartnerId"=p."OrganizationId"
+                WHERE p."Subject"={subject} AND p."Category"='organization-staff' AND p."State"='created' AND p."ActivationState"='activated'
+                  AND p."BankId" IS NULL AND p."BrokerageId" IS NULL AND n."CancelledAtUtc" IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM central_account_provisioning x WHERE x."Subject"=p."Subject" AND x."Id"<>p."Id")
+                """).SingleOrDefaultAsync(ct);
 
     public Task<Guid?> FindActivatedInternalStaffSubjectAsync(string mobile, CancellationToken ct) =>
         db.Database.SqlQuery<Guid?>($"""

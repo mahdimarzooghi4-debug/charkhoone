@@ -91,7 +91,10 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Bank,same,nomination,Guid.Empty,manager,now,default,delegated,request,true)).Outcome);
         var list=await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true);
         Assert.Empty(list!.Candidates!);Assert.Equal("مریم احمدی",Assert.Single(list.Items).DisplayName);
-        Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(CentralPartnerKind.Bank,same,nomination,manager,now,default,delegated)).Outcome);
+        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Bank,same,other,subject,"09120000001",async ()=>{
+            Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(CentralPartnerKind.Bank,same,nomination,manager,now,default,delegated)).Outcome);
+        });
+        Assert.Null(await provisioning.FindActivatedScopedPartnerEmployeeMobileAsync(CentralPartnerKind.Bank,subject,default));
         Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Bank,same,approval,admin,now,default));
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),"bank-staff",same,manager,"09120000002","علی احمدی",delegated,delegated.VerifiedMobile)).Outcome);
         Assert.Null(await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true));
@@ -300,10 +303,52 @@ public sealed class ScopedPartnerStaffProvisioningTests
         var staff=new EfPartnerStaffNominations(db);
         var ready=Assert.Single((await staff.WorkspaceAsync(CentralPartnerKind.Organization,own,1,25,actor,default,true))!.Candidates!);
         Assert.Equal(request,ready.Id);
-        Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Organization,own,Guid.NewGuid(),Guid.Empty,manager,now,default,actor,request,true)).Outcome);
+        var nomination=Guid.NewGuid();
+        Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Organization,own,nomination,Guid.Empty,manager,now,default,actor,request,true)).Outcome);
+        await VerifyEmployeeLanding(isolated,CentralPartnerKind.Organization,own,other,employeeSubject,"09110000001",async ()=>{
+            Assert.Equal(StaffNominationOutcome.Existing,(await staff.CancelAsync(CentralPartnerKind.Organization,own,nomination,manager,now,default,actor)).Outcome);
+        });
+        Assert.Null(await provisioning.FindActivatedScopedPartnerEmployeeMobileAsync(CentralPartnerKind.Organization,employeeSubject,default));
         Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(employeeSubject,"organization-manager",default));
         Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Organization,own,appointment,admin,now,default));
         Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+    }
+    private static async Task VerifyEmployeeLanding(IsolatedQueueDatabase isolated,CentralPartnerKind kind,Guid own,Guid other,Guid subject,string mobile,Func<Task> revoke)
+    {
+        var route=kind==CentralPartnerKind.Bank?"banks":"organizations";
+        var role=kind==CentralPartnerKind.Bank?"bank-staff-employee":"organization-staff-employee";
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("CentralPartnerDirectory:BanksEnabled","true");
+            builder.UseSetting("CentralPartnerDirectory:OrganizationsEnabled","true");
+            builder.UseSetting("CentralPartnerDirectory:StaffNominationsEnabled","true");
+            builder.UseSetting("CentralAccountProvisioning:Enabled","true");
+            builder.UseSetting("CentralAccountProvisioning:PartnerStaffEnabled","true");
+            builder.UseSetting("PartnerStaff:"+kind+"EmployeePortalEnabled","true");
+            builder.UseSetting("IdentityOtp:"+kind+"EmployeePhoneClaimsEnabled","true");
+            builder.ConfigureServices(services=>services.AddTransient<IClaimsTransformation>(_=>new ScopedEmployeeClaims(subject,role,mobile)));
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",subject.ToString("D"));
+        var root="/api/v1/partners/"+route;
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(root+"/employee-own")).StatusCode);
+        var overview=await client.GetAsync(root+"/"+own.ToString("D")+"/employee-overview");
+        Assert.Equal(HttpStatusCode.OK,overview.StatusCode);
+        Assert.True(overview.Headers.CacheControl!.NoStore);
+        Assert.DoesNotContain(mobile,await overview.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+other.ToString("D")+"/employee-overview")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+own.ToString("D")+"/staff-nominations/employee-role-status")).StatusCode);
+        await revoke();
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+own.ToString("D")+"/employee-overview")).StatusCode);
+    }
+    private sealed class ScopedEmployeeClaims(Guid subject,string role,string mobile):IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
+            if(p.Identity is ClaimsIdentity identity&&p.FindFirstValue("sub")==subject.ToString("D")&&!p.HasClaim("charkhoone_roles",role)){
+                identity.AddClaim(new Claim("charkhoone_roles",role));
+                identity.AddClaim(new Claim("phone_number",mobile));identity.AddClaim(new Claim("phone_number_verified","true"));
+            }
+            return Task.FromResult(p);
+        }
     }
     private sealed class EmployeeClaims(Guid subject,string mobile,Guid manager,string managerMobile):IClaimsTransformation
     {

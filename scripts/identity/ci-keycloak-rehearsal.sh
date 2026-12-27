@@ -2,6 +2,7 @@
 # Disposable CI-only issuer rehearsal. No live realm, real users or credentials.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+python3 "$root/scripts/identity/verify_partner_web_client_manifest.py"
 version=26.7.3
 # Exact digest from the official GitHub release asset metadata for this version.
 digest=77657f30b7e90d70f727712ce1c967f430fd6a5e9f458d32d8c6df0635345f47

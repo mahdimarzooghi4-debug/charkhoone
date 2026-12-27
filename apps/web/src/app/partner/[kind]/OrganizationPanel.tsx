@@ -9,6 +9,7 @@ import { isStaffNominationId } from "@/lib/partnerStaffNominations";
 import { requestOrganizationOverview, requestAccessibleOrganizations } from "@/lib/organizationOverview";
 import { faDisplay, organizationIdentityName, organizationManagerDisplayName, planVersionDisplay } from "@/lib/organizationPresentation";
 import { organizationContext } from "./organizationContext";
+import {scopedEmployeeRequest} from "./scopedEmployeeApi";
 import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
 import {readBeneficiaryRoster} from "@/lib/organizationBeneficiaryRoster";
@@ -21,15 +22,15 @@ const n=(value:number)=>value.toLocaleString("fa-IR");
 function LeftArrow(){
   return <svg className={styles.arrow} viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
-export function OrganizationPortalFrame({children,id,name,managerName,section}:{children:React.ReactNode;id?:string;name:string;managerName?:string|null;section:string}){
+export function OrganizationPortalFrame({children,id,name,managerName,section,employee=false}:{children:React.ReactNode;id?:string;name:string;managerName?:string|null;section:string;employee?:boolean}){
  const base=id?`/partner/organization/${id}`:null;
  return <div dir="rtl" className={styles.frame} data-organization-product="true">
    <main className={styles.main}>{children}</main>
    <aside className={styles.sidebar} aria-label="ناوبری پنل سازمان">
      <div className={styles.brand}><BrandLogo className={styles.logo} source="landing"/>
-       <div className={styles.identity}><strong>{organizationIdentityName(name)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>{base?"مدیر سازمان":"پنل سازمانی چارخونه"}</span></div>
+       <div className={styles.identity}><strong>{organizationIdentityName(name)}</strong>{managerName&&<span className={styles.managerName}>{managerName}</span>}<span>{base?(employee?"کارمند سازمان":"مدیر سازمان"):"پنل سازمانی چارخونه"}</span></div>
      </div>
-     <nav className={styles.nav} aria-label="منوی سازمان">{base?nav.map(([key,label,icon])=><Link className={styles.navLink+(section===key?" "+styles.navActive:"")} href={base+"/"+key} key={key} aria-current={section===key?"page":undefined} data-organization-nav={key}><span>{label}</span><SidebarIcon name={icon as SidebarIconName}/></Link>):<Link href="/partner/organization" className={styles.navLink+" "+styles.navActive} aria-current="page"><span>سازمان من</span><SidebarIcon name="home"/></Link>}</nav>
+     <nav className={styles.nav} aria-label="منوی سازمان">{base?(employee?[["employee","خانه","home"]] as const:nav).map(([key,label,icon])=><Link className={styles.navLink+(section===key?" "+styles.navActive:"")} href={base+"/"+key} key={key} aria-current={section===key?"page":undefined} data-organization-nav={key}><span>{label}</span><SidebarIcon name={icon as SidebarIconName}/></Link>):<Link href="/partner/organization" className={styles.navLink+" "+styles.navActive} aria-current="page"><span>سازمان من</span><SidebarIcon name="home"/></Link>}</nav>
      {process.env.CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED==="true"&&<a href="/organization-auth/sign_out?rd=/" className={styles.logout}>خروج از حساب</a>}
    </aside>
  </div>;
@@ -51,7 +52,11 @@ function Info({label,value}:{label:string;value:string}){
 }
 export async function OrganizationSelector(){
  const context=await organizationContext();
- const rows=await requestAccessibleOrganizations(context);if(!rows)notFound();
+ const rows=await requestAccessibleOrganizations(context);
+ if(!rows){const employee=await scopedEmployeeRequest("organization",{type:"list",page:1});if(employee?.type!=="list")notFound();
+  if(!employee.data.hasMore&&employee.data.items.length===1)redirect("/partner/organization/"+employee.data.items[0].partnerId+"/employee");
+  return <OrganizationPortalFrame name="سازمان چارخونه" section="own" employee><Header title="سازمان من" subtitle="عضویت کارکنان" name="چارخونه"/><Surface title="ورود به سازمان">{employee.data.items.length===0?<EmptyState title="عضویت فعالی برای شما ثبت نشده است." icon="home"/>:employee.data.items.map(r=><Link key={r.partnerId} className={styles.quickCard+" "+styles.selectorCard} href={"/partner/organization/"+r.partnerId+"/employee"}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><strong>{organizationIdentityName(r.name)}</strong><LeftArrow/></Link>)}</Surface></OrganizationPortalFrame>;
+ }
  if(rows.length===1)redirect("/partner/organization/"+encodeURIComponent(rows[0].id)+"/overview");
  return <OrganizationPortalFrame name="سازمان چارخونه" section="own"><Header title="سازمان من" subtitle="سازمان دارای دسترسی فعال برای شما" name="چارخونه"/>
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>

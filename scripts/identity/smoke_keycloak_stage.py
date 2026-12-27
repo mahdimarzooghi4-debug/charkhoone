@@ -516,7 +516,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
 
             role_root = f'{admin}/clients/{client_id}/roles'
             roles = {r['name']: r for r in decode(call(role_root, token=token))}
-            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff'} <= roles.keys()
+            assert {'customer', 'platform-admin', 'bank-staff', 'brokerage-staff', 'brokerage-staff-manager', 'organization-staff', 'bank-staff-employee', 'organization-staff-employee'} <= roles.keys()
 
             def make_user(name, role_names):
                 password = secrets.token_urlsafe(25)
@@ -602,6 +602,7 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                 # Real independently scoped partner password presentation, without
                 # assigning any role via the form or changing the default flow.
                 partner_clients = []
+                employee_clients = []
                 for partner_kind, label, role in [('bank','بانک','bank-staff'),
                         ('organization','سازمان','organization-staff'),
                         ('brokerage','کارگزاری','brokerage-staff-manager')]:
@@ -623,8 +624,9 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert call(f'{flows}/{alias}/executions', method='PUT', token=token, body=execution).status == 204
                     cfg['authenticationFlowBindingOverrides'] = {'browser': partner_flow_id}
                     assert call(f"{admin}/clients/{cfg['id']}", method='PUT', token=token, body=cfg).status == 204
+                    employee_role = {'bank':'bank-staff-employee','organization':'organization-staff-employee','brokerage':'brokerage-staff'}[partner_kind]
                     assert call(f"{admin}/clients/{cfg['id']}/scope-mappings/clients/{client_id}",
-                        token=token, body=[roles[role]]).status == 204
+                        token=token, body=[roles[role], roles[employee_role]]).status == 204
                     pname = 'fixture-' + partner_kind + '-manager'
                     psid, ppwd, _ = make_user(pname, [role])
                     verifier = secrets.token_urlsafe(55)
@@ -638,6 +640,18 @@ def rehearsal(home: Path, work: Path, otp_session_rehearsal=False) -> None:
                     assert login(pname, ppwd, pcid, pcb, pcs) == (psid, {role})
                     assert login('ordinary', plain_password, pcid, pcb, pcs) == (plain_id, set())
                     partner_clients.append((pcid,pcb,label))
+                    ename = 'fixture-' + partner_kind + '-employee'
+                    esid, epwd, emap = make_user(ename,[employee_role])
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,{employee_role})
+                    employee_clients.append((pcid,pcb,pcs,ename,esid,epwd,emap,employee_role))
+                # Real issuer exact client isolation and removal (disposable users only).
+                for pcid,pcb,pcs,ename,esid,epwd,emap,employee_role in employee_clients:
+                    for other_cid,other_cb,other_secret,*_ in employee_clients:
+                        if other_cid != pcid:
+                            assert login(ename,epwd,other_cid,other_cb,other_secret) == (esid,set())
+                    assert call(emap,token=token,method='DELETE',body=[roles[employee_role]]).status == 204
+                    assert login(ename,epwd,pcid,pcb,pcs) == (esid,set())
+                print('PASS: real issuer exact bank/organization/brokerage employee roles; cross-client role scope and revoked role denied')
                 print('PASS: three exact partner password forms, scoped role isolation and ordinary account not granted partner role')
             if otp_session_rehearsal:
                 # The actual candidate form is the REQUIRED phone-only execution

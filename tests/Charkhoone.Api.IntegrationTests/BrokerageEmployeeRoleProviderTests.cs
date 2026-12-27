@@ -44,10 +44,39 @@ public sealed class BrokerageEmployeeRoleProviderTests(CharkhooneApiFactory fact
         Assert.Equal(KeycloakBrokerageEmployeeRoleState.Assigned,await adapter.AssignBrokerageEmployeeRoleAsync(subject.ToString("D"),hash,_=>Task.FromResult(true),default));
         Assert.Equal(1,provider.Writes);
     }
+    [Theory]
+    [InlineData(KeycloakEmployeeRoleKind.Bank,"bank-staff-employee")]
+    [InlineData(KeycloakEmployeeRoleKind.Organization,"organization-staff-employee")]
+    public async Task ScopedRoleNamesArePinnedAndManagerRoleNeverAccepted(KeycloakEmployeeRoleKind kind,string role)
+    {
+        var subject=Guid.NewGuid();var provider=new BrokerageEmployeeRoleFixture(subject,"fixture-employee",role);
+        using var host=factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("Authentication:Authority","https://identity.invalid/realms/fixture");
+            builder.UseSetting("KeycloakAdmin:BaseUrl","https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm","fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
+            builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled","true");
+            builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleClientUuid",provider.ClientId.ToString("D"));
+            builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleUuid",provider.RoleId.ToString("D"));
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordAllowedRoleIds",provider.BaselineId.ToString("D"));
+            builder.ConfigureServices(services=>services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName).ConfigurePrimaryHttpMessageHandler(()=>provider));
+        });
+        var adapter=host.Services.GetRequiredService<KeycloakAdminUsersClient>();
+        var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("fixture-employee")));
+        Assert.Equal(KeycloakBrokerageEmployeeRoleState.EligibleUnassigned,await adapter.ReadScopedPartnerEmployeeRoleAsync(kind,subject.ToString("D"),hash,default));
+        provider.ForeignRole=true;
+        Assert.Equal(KeycloakBrokerageEmployeeRoleState.Blocked,await adapter.AssignScopedPartnerEmployeeRoleAsync(kind,subject.ToString("D"),hash,_=>Task.FromResult(true),default));
+        Assert.Equal(0,provider.Writes);
+        provider.ForeignRole=false;
+        Assert.Equal(KeycloakBrokerageEmployeeRoleState.Assigned,await adapter.AssignScopedPartnerEmployeeRoleAsync(kind,subject.ToString("D"),hash,_=>Task.FromResult(true),default));
+        Assert.Equal(KeycloakBrokerageEmployeeRoleState.Assigned,await adapter.AssignScopedPartnerEmployeeRoleAsync(kind,subject.ToString("D"),hash,_=>Task.FromResult(true),default));
+        Assert.Equal(1,provider.Writes);
+    }
 }
 
 // Disposable provider contract fixture, never a production issuer or secret.
-internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username):HttpMessageHandler
+internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username,string roleName="brokerage-staff"):HttpMessageHandler
 {
     internal Guid ClientId {get;}=Guid.NewGuid();
     internal Guid RoleId {get;}=Guid.NewGuid();
@@ -57,7 +86,7 @@ internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username)
     internal bool ForeignRole {get;set;}
     internal bool DenyRead {get;set;}
     internal int Writes {get;private set;}
-    private object EmployeeRole=>new{id=RoleId.ToString("D"),name="brokerage-staff",clientRole=true,composite=false,containerId=ClientId.ToString("D")};
+    private object EmployeeRole=>new{id=RoleId.ToString("D"),name=roleName,clientRole=true,composite=false,containerId=ClientId.ToString("D")};
     private object BaselineRole=>new{id=BaselineId.ToString("D"),name="offline_access",clientRole=false,composite=false,containerId="fixture-realm"};
     private static HttpResponseMessage Json(object value)=>new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(value),Encoding.UTF8,"application/json")};
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
@@ -73,7 +102,7 @@ internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username)
             if(path==target)return Json(new{id=subject.ToString("D"),username,enabled=true,requiredActions=Array.Empty<string>()});
             if(path==target+"/groups")return Json(Array.Empty<object>());
             if(path==prefix+"clients/"+ClientId.ToString("D"))return DenyRead?new(HttpStatusCode.Forbidden):Json(new{id=ClientId.ToString("D"),clientId="charkhoone-api"});
-            if(path==prefix+"clients/"+ClientId.ToString("D")+"/roles/brokerage-staff")return Json(EmployeeRole);
+            if(path==prefix+"clients/"+ClientId.ToString("D")+"/roles/"+roleName)return Json(EmployeeRole);
             if(path==target+"/role-mappings/realm/composite")return Json(new[]{BaselineRole});
             if(path==target+"/role-mappings")return Json(new{realmMappings=new[]{BaselineRole},clientMappings=Assigned?new Dictionary<string,object>{{"charkhoone-api",new{mappings=new[]{EmployeeRole}}}}:new Dictionary<string,object>()});
             if(path==roleMap+"/composite")return Json(ForeignRole?new[]{new{id=Guid.NewGuid().ToString("D"),name="brokerage-staff-manager",clientRole=true,composite=false,containerId=ClientId.ToString("D")}}:Assigned?new[]{EmployeeRole}:Array.Empty<object>());
@@ -82,7 +111,7 @@ internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username)
             var payload=await req.Content!.ReadAsStringAsync(ct);
             using var doc=JsonDocument.Parse(payload);
             var role=Assert.Single(doc.RootElement.EnumerateArray().ToArray());
-            Assert.Equal(RoleId.ToString("D"),role.GetProperty("id").GetString());Assert.Equal("brokerage-staff",role.GetProperty("name").GetString());
+            Assert.Equal(RoleId.ToString("D"),role.GetProperty("id").GetString());Assert.Equal(roleName,role.GetProperty("name").GetString());
             Assert.Equal(ClientId.ToString("D"),role.GetProperty("containerId").GetString());Assert.True(role.GetProperty("clientRole").GetBoolean());Assert.False(role.GetProperty("composite").GetBoolean());
             Writes++;if(ConfirmAssignment)Assigned=true;
             return new(HttpStatusCode.NoContent);

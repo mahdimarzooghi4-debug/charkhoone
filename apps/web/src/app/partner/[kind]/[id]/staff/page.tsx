@@ -28,6 +28,8 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  const lifecyclePage=staffNominationPage(query.lifecyclePage);
  const lifecycle=workspace.canPrepareAccounts?await delegatedStaffRequest(kind,id,{type:"preparations",page:lifecyclePage}):null;
  const preparations=lifecycle?.type==="preparations"?lifecycle.preparations:null;
+ const roleStatus=workspace.canList&&workspace.canNominate?await delegatedStaffRequest(kind,id,{type:"issuerRoles"}):null;
+ const issuerRoles=roleStatus?.type==="issuerRoles"?roleStatus.roles:null;
  const identifiable=(rows:typeof workspace.items,row:typeof workspace.items[number])=>row.displayName!==null&&rows.filter(x=>x.displayName===row.displayName).length===1;
  const path="/partner/"+kind+"/"+id+"/staff";
  const back="/partner/"+kind+"/"+id+"/settings";
@@ -55,6 +57,16 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   if(!isStaffNominationId(requestId)||current?.type!=="workspace"||!current.workspace.canPrepareAccounts)redirect(path+"?error=1");
   const result=await delegatedStaffRequest(kind,id,{type:"prepare",nominationId:requestId,username:read("username"),mobile,firstName:read("firstName"),lastName:read("lastName")});
   redirect(path+(result?.type==="prepare"?"?prepared=1":"?error=1"));
+ }
+ async function issueRole(data:FormData){
+  "use server";
+  if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
+  const nominationId=data.get("nominationId");
+  if(!isStaffNominationId(nominationId))redirect(path+"?error=1");
+  const current=await delegatedStaffRequest(kind,id,{type:"issuerRoles"});
+  if(current?.type!=="issuerRoles"||!current.roles.items.some(x=>x.nominationId===nominationId))redirect(path+"?error=1");
+  const response=await delegatedStaffRequest(kind,id,{type:"issueRole",nominationId});
+  redirect(response?.type==="issueRole"?path:path+"?error=1");
  }
  async function staffLifecycle(data:FormData){
   "use server";
@@ -112,6 +124,10 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
       <table aria-label="کارکنان" className={styles.table}><thead><tr><th scope="col">نام ثبت‌شده در حساب</th><th scope="col">زمان معرفی</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></tr></thead>
        <tbody>{workspace.items.map(row=><tr key={row.id}><td>{row.displayName??"نام ثبت نشده"}</td><td>{new Date(row.nominatedAtUtc).toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})}</td><td><span className={styles.activePill}>معرفی شده</span></td><td>
         {workspace.canCancel&&identifiable(workspace.items,row)?<form action={cancel} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input name="confirmCancel" value="yes" type="checkbox" required/>تأیید لغو معرفی</label><button type="submit">لغو معرفی</button></form>:<span className={styles.muted}>{!identifiable(workspace.items,row)?"نام کاربر مشخص نیست":"دسترسی لغو ندارید"}</span>}
+        {issuerRoles?.items.some(x=>x.nominationId===row.id)&&<div className={styles.roleState}>
+          <p>{issuerRoles.items.find(x=>x.nominationId===row.id)?.state==="assigned"?"نقش ورود در صادرکننده هویت تأیید شده است":issuerRoles.items.find(x=>x.nominationId===row.id)?.state?"نقش ورود در انتظار بررسی":"نقش ورود هنوز بررسی نشده است"}</p>
+          <form action={issueRole} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید نقش همین کارمند</label><button name="action" value="issue" type="submit">بررسی و آماده‌سازی نقش ورود</button></form>
+        </div>}
        </td></tr>)}</tbody></table>
     </div>}
     {workspace.canList&&<nav className={styles.pagination} aria-label="صفحه‌بندی کارکنان">{page>1&&<Link href={path+"?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {page.toLocaleString("fa-IR")}</span>{workspace.hasMore&&page<10000&&<Link href={path+"?page="+(page+1)}>صفحه بعد ←</Link>}</nav>}

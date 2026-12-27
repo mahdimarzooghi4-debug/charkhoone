@@ -40,3 +40,5 @@
 .provisioningForm button{justify-self:start;grid-column:1/-1;background:var(--ch-color-primary)}
 
 .reportActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.reportLink{border:1px solid var(--ch-color-border);border-radius:8px;padding:8px 12px;color:var(--ch-color-primary);text-decoration:none;font-weight:700;}
+
+.roleState{border-top:1px solid var(--ch-color-border);padding-top:8px;margin-top:8px;display:grid;gap:6px;}
