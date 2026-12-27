@@ -14,6 +14,7 @@ on:
       - feature/customer-intake-confirmation-20261225
       - feature/android-sms-retriever-20261227
       - feature/bank-plan-structured-20261227
+      - feature/acceptance-security-remediation-20261227
 
 permissions:
   contents: read

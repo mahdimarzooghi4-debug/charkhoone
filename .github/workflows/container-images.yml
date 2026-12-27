@@ -13,6 +13,7 @@ on:
       - feature/organization-panel-operations-20261225
       - feature/customer-intake-confirmation-20261225
       - feature/bank-plan-structured-20261227
+      - feature/acceptance-security-remediation-20261227
   pull_request:
   workflow_dispatch:
 
