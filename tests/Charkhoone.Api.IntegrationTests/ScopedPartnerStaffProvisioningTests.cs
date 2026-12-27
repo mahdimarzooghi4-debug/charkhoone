@@ -1,4 +1,9 @@
 using Charkhoone.Infrastructure.Partners;
+using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
@@ -53,10 +58,25 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal("admitted",(await Admit(request,"bank-staff",same,manager,"09120000001","مریم احمدی",delegated,delegated.VerifiedMobile)).Outcome);
         Assert.Empty((await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true))!.Candidates!);
         Assert.Equal(StaffNominationOutcome.Conflict,(await staff.NominateAsync(CentralPartnerKind.Bank,same,Guid.NewGuid(),Guid.Empty,manager,now,default,delegated,request,true)).Outcome);
-        await Activate(request,subject,manager);
+        await provisioning.CompleteAsync(request,manager,"created",subject,now,default);
+        Assert.Null(await provisioning.ListScopedPartnerStaffAsync(CentralPartnerKind.Organization,same,delegated,delegated.VerifiedMobile!,1,25,default));
+        Assert.Null(await provisioning.ListScopedPartnerStaffAsync(CentralPartnerKind.Bank,other,delegated,delegated.VerifiedMobile!,1,25,default));
+        var pending=Assert.Single((await provisioning.ListScopedPartnerStaffAsync(CentralPartnerKind.Bank,same,delegated,delegated.VerifiedMobile!,1,25,default))!);
+        Assert.Equal(request,pending.Id);Assert.False(pending.AccountBound);
+        Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        Assert.False(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Organization,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        Assert.False(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Bank,same,request,subject,delegated,"09120000009",now,default));
+        // Fixture simulates verified OTP/issuer result; the scope-pinned manager is the durable activation actor.
+        Assert.True(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        Assert.False(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        await provisioning.CompleteActivationAsync(request,manager,true,now,default);
         Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(subject,"bank-manager",default));
         Assert.Empty((await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true))!.Candidates!);
-        db.Users.Add(new UserRow{Id=target,OidcSubject=subject.ToString("D"),CreatedAtUtc=now});await db.SaveChangesAsync();
+        Assert.True(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        Assert.True(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
+        target=await new EfInternalStaffRegistry(db).FindIdentityAsync(subject.ToString("D"),default);
+        Assert.NotEqual(Guid.Empty,target);
+        Assert.True(Assert.Single((await provisioning.ListScopedPartnerStaffAsync(CentralPartnerKind.Bank,same,delegated,delegated.VerifiedMobile!,1,25,default))!).AccountBound);
         var ready=Assert.Single((await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true))!.Candidates!);
         Assert.Equal(request,ready.Id);Assert.Equal("مریم احمدی",ready.DisplayName);Assert.Equal("0001",ready.MobileSuffix);
         Assert.Equal(StaffNominationOutcome.Conflict,(await staff.NominateAsync(CentralPartnerKind.Organization,same,Guid.NewGuid(),target,admin,now,default)).Outcome);
@@ -70,6 +90,8 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Bank,same,approval,admin,now,default));
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),"bank-staff",same,manager,"09120000002","علی احمدی",delegated,delegated.VerifiedMobile)).Outcome);
         Assert.Null(await staff.WorkspaceAsync(CentralPartnerKind.Bank,same,1,25,delegated,default,true));
+        Assert.Null(await provisioning.ListScopedPartnerStaffAsync(CentralPartnerKind.Bank,same,delegated,delegated.VerifiedMobile!,1,25,default));
+        Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Bank,same,request,subject,delegated,delegated.VerifiedMobile!,now,default));
     }
     [Fact]
     public async Task BrokerageManagerPreparesOnlyOwnScopedEmployeeWithoutGrantingPanelAuthority()
@@ -99,9 +121,103 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal("admitted",result.Outcome);Assert.Equal(own,result.Entry!.BrokerageId);Assert.Equal("brokerage-staff",result.Entry.Category);Assert.Equal("مریم احمدی",result.Entry.StaffDisplayName);
         var employeeSubject=Guid.NewGuid();await provisioning.CompleteAsync(request,manager,"created",employeeSubject,now,default);
         Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(employeeSubject,"brokerage-manager",default));
-        Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(other,actor,"09120000000",1,25,default));
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(own,actor,"09120000009",1,25,default));
+        var pending=Assert.Single((await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default))!);
+        Assert.Equal(request,pending.Id);Assert.Equal("مریم احمدی",pending.StaffDisplayName);Assert.Equal("0001",pending.MobileSuffix);
+        Assert.Equal("not_started",pending.ActivationState);Assert.False(pending.MembershipPrepared);
+        Assert.False(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(other,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,Guid.NewGuid(),actor,"09120000000",now,default));
+        // Fixtures simulate the endpoint's separate verified mobile/password and issuer enable evidence.
+        Assert.True(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.False(await provisioning.AdmitBrokerageStaffActivationAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        await provisioning.CompleteActivationAsync(request,manager,true,now,default);
+        Assert.True(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.True(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
+        Assert.True(Assert.Single((await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default))!).MembershipPrepared);
+        var directory=new Charkhoone.Infrastructure.Brokerages.EfBrokerageStaffDirectory(db);
+        var employee=Assert.Single((await directory.ListAsync(own,manager,default))!,x=>x.UserId!=manager);
+        Assert.Equal("مریم احمدی",employee.Name);Assert.Null(employee.Role);Assert.False(employee.IsActive);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Invalid,(await directory.UpdateAsync(own,manager,employee.UserId,"manager",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.NotFound,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default,actor)).Outcome);
+        Assert.Equal("09120000001",await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
+        using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("BrokeragePortal:Enabled","true");
+            builder.UseSetting("BrokerageStaff:Enabled","true");
+            builder.UseSetting("BrokerageStaff:EmployeePortalEnabled","true");
+            builder.UseSetting("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled","true");
+            builder.ConfigureServices(services=>services.AddSingleton<IClaimsTransformation>(new EmployeeClaims(employeeSubject,"09120000001")));
+        });
+        using var client=enabled.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Subject",employeeSubject.ToString("D"));
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/brokerages/employee-own")).StatusCode);
+        var overview=await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview");
+        Assert.Equal(HttpStatusCode.OK,overview.StatusCode);Assert.True(overview.Headers.CacheControl!.NoStore);
+        var payload=await overview.Content.ReadAsStringAsync();
+        Assert.Contains("viewer",payload);Assert.DoesNotContain("09120000001",payload);Assert.DoesNotContain("Other broker",payload);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{other:D}/employee-overview")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/staff")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/overview")).StatusCode);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default,actor)).Outcome);
+        Assert.Null(await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview")).StatusCode);
+        Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={own} AND "UserId"={manager}""");
         Assert.Equal("missing",(await Admit(Guid.NewGuid(),own,"09120000000")).Outcome);
+        Assert.Null(await provisioning.ListBrokerageStaffAsync(own,actor,"09120000000",1,25,default));
+        Assert.False(await provisioning.PrepareBrokerageStaffMembershipAsync(own,request,employeeSubject,actor,"09120000000",now,default));
     }
 
+
+    [Fact]
+    public async Task OrganizationManagerActivatesAndBindsOnlyOwnScopedEmployeeWithoutCentralNomination()
+    {
+        var connection=Environment.GetEnvironmentVariable("CHARKHOONE_INTEGRATION_POSTGRES")
+            ??"Host=localhost;Port=5432;Database=charkhoone_integration;Username=postgres;Password=postgres";
+        await using var isolated=new IsolatedQueueDatabase(connection);await isolated.Factory.MigrateAsync();
+        await using var db=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options);
+        var now=DateTimeOffset.UtcNow;var admin=Guid.NewGuid();var manager=Guid.NewGuid();var subject=Guid.NewGuid();var own=Guid.NewGuid();var other=Guid.NewGuid();
+        db.Users.AddRange(new UserRow{Id=admin,OidcSubject=admin.ToString("D"),CreatedAtUtc=now},new UserRow{Id=manager,OidcSubject=subject.ToString("D"),CreatedAtUtc=now});await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO central_organization_directory ("Id","Name") VALUES ({own},'Own organization'),({other},'Other organization');
+            INSERT INTO central_bank_directory ("Id","BankId","Name") VALUES ({own},{own.ToString("D")},'Same GUID bank');
+            """);
+        var provisioning=new EfCentralAccountProvisioning(db);var managerRequest=Guid.NewGuid();var appointment=Guid.NewGuid();
+        string Hash()=>Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        Assert.Equal("admitted",(await provisioning.AdmitAsync(managerRequest,"organization-manager",own,admin,Hash(),"fixture-manager","09110000000",now,default)).Outcome);
+        await provisioning.CompleteAsync(managerRequest,admin,"created",subject,now,default);
+        Assert.True(await provisioning.AdmitActivationAsync(managerRequest,subject,admin,now,default));
+        await provisioning.CompleteActivationAsync(managerRequest,admin,true,now,default);
+        Assert.Equal(NominationOutcome.Created,(await new EfPartnerManagerNominations(db).NominateAsync(CentralPartnerKind.Organization,own,appointment,manager,admin,now,default)).Outcome);
+        var grants=new EfPartnerStaffDelegations(db);
+        Assert.Equal(NominationOutcome.Created,await grants.AuthorizeAsync(CentralPartnerKind.Organization,own,appointment,new(true,true,true),admin,now,default));
+        var actor=new StaffDelegationActor(manager,subject.ToString("D"),"09110000000");
+        var request=Guid.NewGuid();var employeeSubject=Guid.NewGuid();
+        Assert.Equal("admitted",(await provisioning.AdmitAsync(request,"organization-staff",own,manager,Hash(),"fixture-employee","09110000001",now,default,"کارمند سازمان",actor,actor.VerifiedMobile)).Outcome);
+        await provisioning.CompleteAsync(request,manager,"created",employeeSubject,now,default);
+        Assert.False(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Bank,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+        Assert.False(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Organization,other,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+        Assert.True(await provisioning.AdmitScopedPartnerStaffActivationAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+        await provisioning.CompleteActivationAsync(request,manager,true,now,default);
+        Assert.True(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+        var staff=new EfPartnerStaffNominations(db);
+        var ready=Assert.Single((await staff.WorkspaceAsync(CentralPartnerKind.Organization,own,1,25,actor,default,true))!.Candidates!);
+        Assert.Equal(request,ready.Id);
+        Assert.Equal(StaffNominationOutcome.Created,(await staff.NominateAsync(CentralPartnerKind.Organization,own,Guid.NewGuid(),Guid.Empty,manager,now,default,actor,request,true)).Outcome);
+        Assert.Null(await provisioning.FindActivatedPartnerManagerMobileAsync(employeeSubject,"organization-manager",default));
+        Assert.Equal(NominationOutcome.Existing,await grants.RevokeAsync(CentralPartnerKind.Organization,own,appointment,admin,now,default));
+        Assert.False(await provisioning.BindScopedPartnerStaffIdentityAsync(CentralPartnerKind.Organization,own,request,employeeSubject,actor,actor.VerifiedMobile!,now,default));
+    }
+    private sealed class EmployeeClaims(Guid subject,string mobile):IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal p){
+            if(p.Identity is ClaimsIdentity identity&&p.FindFirstValue("sub")==subject.ToString("D")&&!p.HasClaim("charkhoone_roles","brokerage-staff")){
+                identity.AddClaim(new Claim("charkhoone_roles","brokerage-staff"));
+                identity.AddClaim(new Claim("phone_number",mobile));identity.AddClaim(new Claim("phone_number_verified","true"));
+            }
+            return Task.FromResult(p);
+        }
+    }
 }

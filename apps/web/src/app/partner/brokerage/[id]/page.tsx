@@ -1,13 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { brokerageId } from "@/lib/brokeragePortalData";
-import { getBrokerageOverview } from "../portalApi";
+import { getBrokerageOverview,getBrokerageEmployeeOverview } from "../portalApi";
 import { staffRequest } from "./staff/staffApi";
 import { BrokeragePortalFrame,BrokerageOperationsTable,PortalHeading,PortalMetric,PortalQuickLink,LeftArrow,SidebarIcon } from "../BrokeragePortalFrame";
 export const dynamic="force-dynamic";
 export default async function BrokerageHomePage({params}:{params:Promise<{id:string}>}) {
   const {id}=await params;if(!brokerageId(id))notFound();
-  const data=await getBrokerageOverview(id);if(!data)notFound();
+  const data=await getBrokerageOverview(id);
+  if(!data){
+    const employee=await getBrokerageEmployeeOverview(id);if(!employee)notFound();
+    return <BrokeragePortalFrame partner={employee} employeeRole={employee.role} active="home">
+      <PortalHeading title="خانه" description="میزکار کارکنان همین کارگزاری"/>
+      <section className="brokerage-workspace"><div><p className="brokerage-workspace__label">میز کار</p><h2>عضویت فعال کارگزاری</h2><p>نقش ثبت‌شده: {employee.role==="viewer"?"فقط مشاهده":"عملیات"}</p><p>در حال حاضر دسترسی مستقل به عملیات مالی یا مدیریت کاربران برای این حساب تعریف نشده است.</p></div><div className="brokerage-workspace__status"><span className="brokerage-workspace__badge"><SidebarIcon name="check"/>عضویت فعال</span></div></section>
+    </BrokeragePortalFrame>;
+  }
   const base=`/partner/brokerage/${data.brokerageId}`;
   const staffAccess=await staffRequest(id);
   return <BrokeragePortalFrame partner={data} active="home">

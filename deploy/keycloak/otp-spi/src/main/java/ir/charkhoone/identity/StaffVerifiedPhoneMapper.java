@@ -51,6 +51,7 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
                 case "bank-staff" -> "bank-manager";
                 case "organization-staff" -> "organization-manager";
                 case "brokerage-staff-manager" -> "brokerage-manager";
+                case "brokerage-staff" -> "true".equals(System.getenv("CHARKHOONE_OTP_BROKERAGE_EMPLOYEE_PHONE_CLAIMS_ENABLED")) ? "brokerage-staff" : null;
                 default -> null;
             };
             if (category == null) return;
@@ -58,7 +59,9 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
         // A bank token cannot receive organization/brokerage (or internal staff)
         // evidence, even if a different application role exists at the issuer.
         var expectedCategory = BankUsernamePasswordForm.categoryForClient(client.getClientId());
-        if (expectedCategory != null && !expectedCategory.equals(category)) return;
+        if (expectedCategory != null && !expectedCategory.equals(category) &&
+                !("brokerage-manager".equals(expectedCategory) && "brokerage-staff".equals(category))) return;
+        if ("brokerage-staff".equals(category) && !"charkhoone-brokerage-web".equals(client.getClientId())) return;
         try {
             var bridge = OtpBridgeClient.configured(realm.getName());
             var mobile = bridge == null ? null : category == null

@@ -26,11 +26,15 @@ public static class OtpStaffPhoneClaimBridge
                 http.Response.Headers["Cache-Control"] = "no-store";
                 if (request.Realm != settings.Realm || request.ClientId is null ||
                     !allowed.Contains(request.ClientId) || !settings.IsAllowedClient(request.ClientId) ||
-                    request.Category is not ("bank-manager" or "organization-manager" or "brokerage-manager") ||
-                    (StaffInitialPasswordAdmission.ExpectedPartnerCategory(request.ClientId) is { } category && category != request.Category) ||
+                    request.Category is not ("bank-manager" or "organization-manager" or "brokerage-manager" or "brokerage-staff") ||
+                    (request.Category=="brokerage-staff" && (request.ClientId!="charkhoone-brokerage-web" ||
+                      !http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("IdentityOtp:BrokerageEmployeePhoneClaimsEnabled") ||
+                      !http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("BrokerageStaff:EmployeePortalEnabled"))) ||
+                    (request.Category!="brokerage-staff" && StaffInitialPasswordAdmission.ExpectedPartnerCategory(request.ClientId) is { } category && category != request.Category) ||
                     !Guid.TryParseExact(request.Subject, "D", out var subject) || subject == Guid.Empty ||
                     request.Subject != subject.ToString("D")) return Results.StatusCode(403);
-                var mobile = await provisioning.FindActivatedPartnerManagerMobileAsync(subject, request.Category, ct);
+                var mobile = request.Category=="brokerage-staff"?await provisioning.FindActivatedBrokerageEmployeeMobileAsync(subject,ct):
+                    await provisioning.FindActivatedPartnerManagerMobileAsync(subject, request.Category, ct);
                 if (mobile is null || !await registry.HasConfirmedStaffPasswordAsync(settings.Realm, mobile, request.Subject, ct))
                     return Results.Ok(new { subject = request.Subject, mobile = (string?)null });
                 return Results.Ok(new { subject = request.Subject, mobile });
