@@ -1,5 +1,7 @@
 # Optional reviewed overlay; Docker Compose >= 2.24.4. Do not apply until the
 # exact issuer role, binding and live gateway rehearsal are independently approved.
+# This command list is ONLY for the unmodified base/disposable gateway; never
+# overwrite a reconciled runtime command containing Redis/backend logout.
 services:
   api:
     environment:
@@ -8,6 +10,7 @@ services:
     environment:
       CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED: "true"
       CHARKHOONE_ADMIN_PREVIEW_MODE: "false"
+      CHARKHOONE_ADMIN_SCOPED_NATIVE_LOGOUT_ENABLED: "false"
   admin-auth:
     command: !override
       - --provider=keycloak-oidc
