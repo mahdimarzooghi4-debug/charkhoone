@@ -63,7 +63,17 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleRelease testReleaseUnitTest --no-daemon -PreactNativeArchitectures=arm64-v8a
+          ./gradlew :app:assembleRelease :charkhoone-sms-retriever:testReleaseUnitTest --no-daemon -PreactNativeArchitectures=arm64-v8a
+          # Run our actual native parser test, not every third-party dependency's test tasks.
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("../modules/charkhoone-sms-retriever/android/build/test-results/testReleaseUnitTest")
+          matches = list(root.glob("TEST-*CharkhooneOtpMessageTest.xml"))
+          assert len(matches) == 1, "Native OTP parser test result absent"
+          suite = ET.parse(matches[0]).getroot()
+          assert int(suite.attrib["tests"]) >= 1 and int(suite.attrib["failures"]) == 0 and int(suite.attrib["errors"]) == 0 and int(suite.attrib["skipped"]) == 0
+          print("NATIVE_SMS_PARSER_TEST_PASS")
+          PY
       - name: Package candidate (not production-signed)
         run: |
           set -euo pipefail
