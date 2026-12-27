@@ -1,0 +1,6 @@
+-- No DELETE or overwrite of a beneficiary identity or its original authorization.
+GRANT SELECT, INSERT ON TABLE public.organization_beneficiary_roster_key TO :"app_role";
+GRANT SELECT, INSERT ON TABLE public.central_organization_beneficiary_grants TO :"app_role";
+GRANT UPDATE ("RevokedBy","RevokedAtUtc") ON TABLE public.central_organization_beneficiary_grants TO :"app_role";
+GRANT SELECT, INSERT ON TABLE public.organization_beneficiary_roster TO :"app_role";
+GRANT UPDATE ("RevokedBy","RevokedAtUtc") ON TABLE public.organization_beneficiary_roster TO :"app_role";

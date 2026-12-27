@@ -55,7 +55,7 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   const authoring='/partner/bank/'+id+'/plan-authoring', bankHeaders={'x-forwarded-access-token':bankToken};
   const authored=await fetch(base+authoring,{headers:bankHeaders});assert.equal(authored.status,200);const authorHtml=await authored.text();
   for(const section of ['summary','plans']){const navResponse=await fetch(base+'/partner/bank/'+id+'/'+section,{headers:bankHeaders});assert.equal(navResponse.status,200,section);const navHtml=await navResponse.text();assert(navHtml.includes('href="'+authoring+'"'),section+' contextual authoring action');assert(!navHtml.includes('data-bank-nav="plan-authoring"'),section+' duplicate sidebar action');assert(navHtml.includes('data-bank-nav="plans"'),section+' primary plans navigation');}
-  for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','انتشار طرح','ایجاد طرح عمومی'])assert(authorHtml.includes(label),label);
+  for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','انتشار طرح','ایجاد طرح تأمین مالی','نرخ سود سالانه بانک','سقف کل منابع طرح','مدت تأمین مالی','اختصاصی سازمانی','رتبه‌های اعتباری مجاز'])assert(authorHtml.includes(label),label);
   assert(!/<header[^>]*>[\s\S]*?مدیر آزمایشی[\s\S]*?<\/header>/.test(authorHtml.split('</header>')[0]+'</header>'));
   assert(!authorHtml.includes(bankToken));assert(!authorHtml.includes('/brand/bank-mark.svg'));
   assert.equal((await fetch(base+authoring,{headers:{authorization:'Bearer '+bankToken}})).status,404);
@@ -68,7 +68,7 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   const confirmed=await fetch(base+authoring+'/actions',{method:'POST',headers:{...bankHeaders,origin:'https://bank.example.invalid'},body:new URLSearchParams(postFields),redirect:'manual'});assert.equal(confirmed.status,303);assert(confirmed.headers.get('location').endsWith('?result=saved'));
   assert.deepEqual(planWrites,[{expectedTitle:'Draft plan',expectedTerms:'Exact terms',confirm:true}]);
   const settings='/partner/bank/'+id+'/settings', staff='/partner/bank/'+id+'/staff';
-  const unavailable=await fetch(base+settings,{headers:bankHeaders});assert.equal(unavailable.status,200);const unavailableHtml=await unavailable.text();assert(unavailableHtml.includes('دسترسی مدیریت کارکنان هنوز فعال نشده است.'));assert(!unavailableHtml.includes('href="'+staff+'"'));
+  const unavailable=await fetch(base+settings,{headers:bankHeaders});assert.equal(unavailable.status,200);const unavailableHtml=await unavailable.text();assert(unavailableHtml.includes('مدیریت کارکنان در حال حاضر در دسترس نیست.'));assert(!unavailableHtml.includes('href="'+staff+'"'));
   assert.equal((await fetch(base+staff,{headers:bankHeaders})).status,404);
   staffGranted=true;
   const available=await fetch(base+settings,{headers:bankHeaders});assert.equal(available.status,200);assert((await available.text()).includes('href="'+staff+'"'));

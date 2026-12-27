@@ -17,6 +17,7 @@ public enum BankLoanPlanStatus
 public sealed record BankLoanPlanVersion
 {
     public const int RequiredTermMonths = 12;
+    public const int MaximumTermMonths = 120;
 
     public BankLoanPlanVersion(
         Guid planId,
@@ -27,7 +28,8 @@ public sealed record BankLoanPlanVersion
         BankLoanPlanScope scope,
         IReadOnlySet<Guid>? allowedOrganizations,
         BankLoanPlanStatus status,
-        int termMonths = RequiredTermMonths)
+        int termMonths = RequiredTermMonths,
+        bool structuredOffer = false)
     {
         if (planId == Guid.Empty) throw new ArgumentException("Plan id is required.", nameof(planId));
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
@@ -35,9 +37,9 @@ public sealed record BankLoanPlanVersion
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentException.ThrowIfNullOrWhiteSpace(interestTerms);
 
-        if (termMonths != RequiredTermMonths)
+        if ((!structuredOffer && termMonths != RequiredTermMonths) || (structuredOffer && termMonths is < 1 or > MaximumTermMonths))
         {
-            throw new ArgumentOutOfRangeException(nameof(termMonths), termMonths, "The approved loan term is one year (12 months).");
+            throw new ArgumentOutOfRangeException(nameof(termMonths), termMonths, "Legacy plans require 12 months; structured offers require a valid term.");
         }
 
         PlanId = planId;

@@ -246,7 +246,7 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
             return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.PlanNotFound, null);
         }
 
-        if (plan.Status != BankLoanPlanStatus.Published
+        if (plan.StructuredDetailsJson is not null || plan.Status != BankLoanPlanStatus.Published
             || plan.Scope != BankLoanPlanScope.Public
             || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
         {

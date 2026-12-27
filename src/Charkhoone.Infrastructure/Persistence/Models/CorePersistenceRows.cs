@@ -22,6 +22,7 @@ public sealed class BankLoanPlanVersionRow
     public string BankId { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string InterestTerms { get; set; } = string.Empty;
+    public string? StructuredDetailsJson { get; set; }
     public BankLoanPlanScope Scope { get; set; }
     public BankLoanPlanStatus Status { get; set; }
     public int TermMonths { get; set; }

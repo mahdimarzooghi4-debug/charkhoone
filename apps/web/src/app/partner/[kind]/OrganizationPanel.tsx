@@ -8,6 +8,8 @@ import { faDisplay, organizationIdentityName, organizationManagerDisplayName, pl
 import { organizationContext } from "./organizationContext";
 import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
+import {readBeneficiaryRoster} from "@/lib/organizationBeneficiaryRoster";
+import {requestOrganizationAcceptanceAccess} from "@/lib/organizationPlanAcceptance";
 
 const nav=[['overview','خانه','home'],['personnel','پرسنل','personnel'],['bank-plans','طرح‌های بانکی','plans'],['cases','پرونده‌ها','cases'],['payments','دریافت و پرداخت','payments'],['settings','تنظیمات','settings']] as const;
 const n=(value:number)=>value.toLocaleString("fa-IR");
@@ -51,7 +53,7 @@ export async function OrganizationSelector(){
   <Surface title="ورود به سازمان">{rows.length===0?<EmptyState title="در حال حاضر دسترسی فعالی به سازمان ثبت نشده است." icon="home"/>:rows.map(r=><Link key={r.id} className={styles.quickCard+" "+styles.selectorCard} href={`/partner/organization/${r.id}/overview`}><span className={styles.quickIcon}><SidebarIcon name="home"/></span><span className={styles.quickCopy}><strong>{organizationIdentityName(r.name)}</strong><small>ورود به پنل</small></span><LeftArrow/></Link>)}</Surface>
  </Frame>;
 }
-export async function OrganizationPanel({id,section,page}:{id:string;section:string;page:number}){
+export async function OrganizationPanel({id,section,page,rosterResult}:{id:string;section:string;page:number;rosterResult?:"saved"|"error"}){
  if(!isStaffNominationId(id)||!nav.some(x=>x[0]===section))notFound();
  const context=await organizationContext();
  const r=await requestOrganizationOverview(context,id,section==="bank-plans"?page:1);if(!r)notFound();
@@ -61,6 +63,8 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
  const base=`/partner/organization/${id}`,name=r.organization.name,plans=r.plans.items;
  const staffResult=section==="settings"||section==="personnel"?await delegatedStaffRequest("organization",id,{type:"workspace",page:1}):null;
  const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
+ const acceptanceAccess=section==="bank-plans"?await requestOrganizationAcceptanceAccess(context,id):false;
+ const roster=section==="personnel"||section==="overview"||section==="settings"?await readBeneficiaryRoster(context,id,section==="personnel"?page:1):null;
  const shortcuts=[
    ['bank-plans','طرح‌های بانکی','شرایط طرح‌های مجاز سازمان','plans'],
    ['personnel','پرسنل سازمان','معرفی و وضعیت پرسنل','personnel'],
@@ -69,9 +73,9 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
  ] as const;
  const table=plans.length===0?<EmptyState title="در این صفحه طرح مجاز ثبت نشده است." icon="plans"/>:
  <div className={styles.tableWrap}><table className={styles.table} aria-label="طرح‌های بانکی منتشرشده سازمان">
-   <colgroup><col className={styles.bankCol}/><col className={styles.titleCol}/><col className={styles.versionCol}/><col className={styles.termCol}/><col className={styles.termsCol}/></colgroup>
-   <thead><tr><th scope="col">بانک</th><th scope="col">نام طرح</th><th scope="col">نسخه</th><th scope="col">مدت</th><th scope="col">شرایط سود</th></tr></thead>
-   <tbody>{plans.map((p,index)=><tr key={p.id} id={"organization-plan-"+(index+1)}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td></tr>)}</tbody>
+   <colgroup><col className={styles.bankCol}/><col className={styles.titleCol}/><col className={styles.versionCol}/><col className={styles.termCol}/><col className={styles.termsCol}/>{acceptanceAccess&&<col/>}</colgroup>
+   <thead><tr><th scope="col">بانک</th><th scope="col">نام طرح</th><th scope="col">نسخه</th><th scope="col">مدت</th><th scope="col">شرایط سود</th>{acceptanceAccess&&<th scope="col">پذیرش طرح</th>}</tr></thead>
+   <tbody>{plans.map((p,index)=><tr key={p.id} id={"organization-plan-"+(index+1)}><td>{faDisplay(p.bankName)}</td><td><strong>{faDisplay(p.title)}</strong></td><td>{planVersionDisplay(p.version)}</td><td>{n(p.termMonths)} ماه</td><td><details className={styles.terms}><summary>مشاهده شرایط</summary><p>{faDisplay(p.interestTerms)}</p></details></td>{acceptanceAccess&&<td><Link className={styles.textLink} href={base+"/plan-acceptance/"+p.id}>بررسی و پذیرش <LeftArrow/></Link></td>}</tr>)}</tbody>
  </table></div>;
  const emptyPages={
     personnel:{title:"پرسنل",subtitle:"معرفی و بررسی وضعیت پرسنل سازمان",heading:"فهرست پرسنل",icon:"personnel",empty:"اطلاعات پرسنل هنوز در دسترس نیست."},
@@ -95,7 +99,29 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
        {shortcuts.map(([route,title,note,icon])=><Link href={base+"/"+route} key={route} className={styles.actionRow} data-organization-quick={route}><span className={styles.quickIcon} aria-hidden="true"><SidebarIcon name={icon}/></span><span className={styles.quickCopy}><strong>{title}</strong><small>{note}</small></span><LeftArrow/></Link>)}
      </div></section>
    </div>
-   <Surface title="آخرین وضعیت پرونده‌ها"><div className={styles.statusList}><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="cases"/></span><div><strong>پرونده‌های سازمان</strong><small>سوابق پرونده‌های این سازمان هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="personnel"/></span><div><strong>پرسنل سازمان</strong><small>اطلاعات پرسنل هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div></div></Surface>
+   <Surface title="آخرین وضعیت پرونده‌ها"><div className={styles.statusList}><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="cases"/></span><div><strong>پرونده‌های سازمان</strong><small>سوابق پرونده‌های این سازمان هنوز در دسترس نیست.</small></div><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.statusRow}><span className={styles.quickIcon}><SidebarIcon name="personnel"/></span><div><strong>پرسنل سازمان</strong><small>{roster?"فهرست افراد مشمول قابل مدیریت است.":"اطلاعات پرسنل هنوز در دسترس نیست."}</small></div>{roster?<Link className={styles.textLink} href={base+"/personnel"}>مدیریت <LeftArrow/></Link>:<span className={styles.statusNeutral}>در دسترس نیست</span>}</div></div></Surface>
+ </>:
+ section==="personnel"&&roster?<>
+   <Header title="پرسنل" subtitle="مدیریت افراد مشمول طرح‌های اختصاصی سازمان" name={name} managerName={managerName}/>
+   {rosterResult&&<p role="status" className={rosterResult==="saved"?styles.rosterSuccess:styles.rosterError}>{rosterResult==="saved"?"تغییرات ثبت شد.":"عملیات انجام نشد. اطلاعات را بررسی کنید و دوباره تلاش کنید."}</p>}
+   <Surface title="ثبت فرد مشمول">
+      <p className={styles.note}>تنها افرادی که در فهرست ثبت شده‌اند و هویتشان در چارخونه تأیید شده است می‌توانند طرح‌های اختصاصی این سازمان را انتخاب کنند.</p>
+      {roster.canAdd?<form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}>
+        <input type="hidden" name="action" value="add"/>
+        <label>کد ملی <input name="nationalId" inputMode="numeric" autoComplete="off" maxLength={10} required dir="ltr" placeholder="کد ملی ۱۰ رقمی"/></label>
+        <label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> ثبت این فرد در فهرست افراد مشمول را تأیید می‌کنم.</label>
+        <button className={styles.rosterPrimary} type="submit">ثبت فرد</button>
+      </form>:<p className={styles.note} role="status">ثبت فرد در حال حاضر در دسترس نیست.</p>}
+   </Surface>
+   <Surface title="فهرست افراد مشمول">
+     {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
+       <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>کد ملی</th><th>تاریخ ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+       {roster.items.map(item=><tr key={item.id}><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>ثبت‌شده</span></td><td>
+        <form action={base+"/personnel/actions"} method="post" className={styles.rosterRevoke}><input type="hidden" name="action" value="revoke"/><input type="hidden" name="memberId" value={item.id}/><label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> تأیید لغو</label><button className={styles.rosterSecondary} type="submit">لغو معرفی</button></form>
+       </td></tr>)}</tbody></table></div>}
+     <nav className={styles.pagination} aria-label="صفحه‌بندی افراد مشمول">{page>1&&<Link href={base+"/personnel?page="+(page-1)}>صفحه قبل</Link>}<span>صفحه {n(page)}</span>{roster.hasMore&&page<10000&&<Link href={base+"/personnel?page="+(page+1)}>صفحه بعد <LeftArrow/></Link>}</nav>
+     <p className={styles.note}>کد ملی به‌صورت پوشیده نمایش داده می‌شود. لغو معرفی فقط بر انتخاب‌های آینده اثر دارد و قرارداد پذیرفته‌شده را تغییر نمی‌دهد.</p>
+   </Surface>
  </>:
  section==="bank-plans"?<>
    <Header title="طرح‌های بانکی" subtitle="طرح‌های منتشرشده و مجاز همین سازمان" name={name} managerName={managerName}/>
@@ -108,7 +134,7 @@ export async function OrganizationPanel({id,section,page}:{id:string;section:str
    <Header title="تنظیمات" subtitle="مشخصات و دسترسی‌های سازمان" name={name} managerName={managerName}/>
    <div className={styles.settingsGrid}>
      <Surface title="مشخصات حساب">{managerName&&<Info label="نام و نام خانوادگی" value={managerName}/>}<Info label="نام سازمان" value={organizationIdentityName(name)}/><Info label="سمت" value="مدیر سازمان"/></Surface>
-     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>پرسنل و پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>سوابق مالی</span><span className={styles.statusNeutral}>در دسترس نیست</span></div></Surface>
+     <Surface title="دسترسی‌ها"><div className={styles.permissionRow}><span>مشاهده طرح‌های مجاز</span><span className={styles.statusPositive}>مجاز</span></div><div className={styles.permissionRow}><span>مدیریت افراد مشمول</span><span className={roster?styles.statusPositive:styles.statusNeutral}>{roster?"مجاز":"در دسترس نیست"}</span></div><div className={styles.permissionRow}><span>پرونده‌ها</span><span className={styles.statusNeutral}>در دسترس نیست</span></div><div className={styles.permissionRow}><span>سوابق مالی</span><span className={styles.statusNeutral}>در دسترس نیست</span></div></Surface>
    </div>
    <Surface title="مدیریت کارکنان">{staffAccess?<><p className={styles.note}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={base+"/staff"}>مدیریت کارکنان <LeftArrow/></Link></>:<p className={styles.note} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</Surface>
  </>:

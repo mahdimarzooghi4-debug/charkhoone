@@ -11,11 +11,11 @@ namespace Charkhoone.Api.Endpoints;
 public static class BankPlanAuthoringEndpoints
 {
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record DraftInput(Guid Id,Guid? SourceVersionId,string? Title,string? InterestTerms);
+    public sealed record DraftInput(Guid Id,Guid? SourceVersionId,string? Title,string? InterestTerms,string? DetailsJson=null);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record EditInput(string? Title,string? InterestTerms,string? ExpectedTitle,string? ExpectedTerms);
+    public sealed record EditInput(string? Title,string? InterestTerms,string? ExpectedTitle,string? ExpectedTerms,string? DetailsJson=null,string? ExpectedDetailsJson=null);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record PublishInput(string? ExpectedTitle,string? ExpectedTerms,bool Confirm);
+    public sealed record PublishInput(string? ExpectedTitle,string? ExpectedTerms,bool Confirm,string? ExpectedDetailsJson=null);
 
     public static RouteGroupBuilder MapBankPlanAuthoringEndpoints(this RouteGroupBuilder api)
     {
@@ -111,7 +111,7 @@ public static class BankPlanAuthoringEndpoints
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
         var number=page??1;
         if(partnerId==Guid.Empty||number is <1 or >10000)return Results.BadRequest();
-        var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct);
+        var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"));
         return result is null?Results.NotFound():Results.Ok(result);
     }
     private static async Task<IResult> Create(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
@@ -119,32 +119,32 @@ public static class BankPlanAuthoringEndpoints
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<DraftInput>(request,["id","sourceVersionId","title","interestTerms"],ct);
+        var input=await Parse<DraftInput>(request,["id","sourceVersionId","title","interestTerms","detailsJson"],ct);
         if(input is null||partnerId==Guid.Empty||input.Id==Guid.Empty||input.SourceVersionId==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500))
             return Results.BadRequest();
         return Outcome(await service.CreateDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,input.Id,input.SourceVersionId,
-            input.Title!,input.InterestTerms!,clock.GetUtcNow(),ct));
+            input.Title!,input.InterestTerms!,clock.GetUtcNow(),ct,input.DetailsJson));
     }
     private static async Task<IResult> Edit(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<EditInput>(request,["title","interestTerms","expectedTitle","expectedTerms"],ct);
+        var input=await Parse<EditInput>(request,["title","interestTerms","expectedTitle","expectedTerms","detailsJson","expectedDetailsJson"],ct);
         if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!Valid(input.Title,120)||!Valid(input.InterestTerms,500)||
            !Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))return Results.BadRequest();
         return Outcome(await service.EditDraftAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.Title!,
-            input.InterestTerms!,input.ExpectedTitle!,input.ExpectedTerms!,clock.GetUtcNow(),ct));
+            input.InterestTerms!,input.ExpectedTitle!,input.ExpectedTerms!,clock.GetUtcNow(),ct,input.DetailsJson,input.ExpectedDetailsJson));
     }
     private static async Task<IResult> Publish(Guid partnerId,Guid id,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
         EfBankPlanAuthoring service,IConfiguration config,TimeProvider clock,CancellationToken ct)
     {
         if(!Runtime(config))return Results.NotFound();
         if(await ExactManager(principal,users,ct) is not {} manager)return Results.Forbid();
-        var input=await Parse<PublishInput>(request,["expectedTitle","expectedTerms","confirm"],ct);
+        var input=await Parse<PublishInput>(request,["expectedTitle","expectedTerms","confirm","expectedDetailsJson"],ct);
         if(input is null||partnerId==Guid.Empty||id==Guid.Empty||!input.Confirm||!Valid(input.ExpectedTitle,120)||!Valid(input.ExpectedTerms,500))
             return Results.BadRequest();
         return Outcome(await service.PublishAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.ExpectedTitle!,
-            input.ExpectedTerms!,clock.GetUtcNow(),ct));
+            input.ExpectedTerms!,clock.GetUtcNow(),ct,input.ExpectedDetailsJson,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled")));
     }
 }

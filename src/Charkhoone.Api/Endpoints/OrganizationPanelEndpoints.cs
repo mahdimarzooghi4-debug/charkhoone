@@ -13,6 +13,7 @@ public static class OrganizationPanelEndpoints
         api.MapGet("/partners/organizations/{partnerId:guid}/overview", ReadAsync).RequireAuthorization();
         api.MapGet("/partners/organizations/accessible", AccessibleAsync).RequireAuthorization();
         OrganizationPanelGrantEndpoints.Map(api);
+        OrganizationBeneficiaryRosterEndpoints.Map(api);
         return api;
     }
 

@@ -169,6 +169,9 @@ namespace Charkhoone.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("StructuredDetailsJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("TermMonths")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

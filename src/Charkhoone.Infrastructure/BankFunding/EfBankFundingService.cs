@@ -117,7 +117,7 @@ public sealed class EfBankFundingService(
                     cancellationToken)
                 ?? null!;
 
-            if (plan is null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
+            if (plan is null || plan.StructuredDetailsJson is not null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(

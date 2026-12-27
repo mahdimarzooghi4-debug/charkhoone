@@ -157,10 +157,10 @@ export default async function BankReadSummaryPage({params,searchParams}:{
             {managerName&&info("نام و نام خانوادگی",managerName)}{info("مجموعه",bankIdentityName(data.bankName))}{info("سمت","مدیر بانک")}{info("وضعیت حساب","فعال")}
           </section>
           <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>دسترسی‌ها</h2></div>
-            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("سوابق مالی","نیازمند مجوز جداگانه")}{info("مدیریت کارکنان",staffAccess?"فعال":"نیازمند مجوز")}
+            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("ایجاد و مدیریت طرح‌ها",authoring?"مجاز":"در دسترس نیست")}{info("ثبت و پیگیری رسید پرداخت",funding?"مجاز":"در دسترس نیست")}{info("سوابق مالی","در حال حاضر در دسترس نیست")}{info("مدیریت کارکنان",staffAccess?"مجاز":"در حال حاضر در دسترس نیست")}
           </section>
         </div>
-        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">دسترسی مدیریت کارکنان هنوز فعال نشده است.</p>}</section>
+        <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">مدیریت کارکنان در حال حاضر در دسترس نیست.</p>}</section>
       </>}
     </section>
     <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>

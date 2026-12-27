@@ -77,6 +77,45 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
         Assert.Equal(HttpStatusCode.NoContent,(await admin.PutAsync(grant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await wrongPhone.GetAsync(read)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync(foreignRead)).StatusCode);
+        // Structured conditions remain a durable, scoped, fully editable draft.
+        var organization=Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES({organization},'Eligible organization fixture')""");
+        string Details(Guid org,int term,string rate="17.5")=>JsonSerializer.Serialize(new{
+            scope="Organizational",termMonths=term,annualRatePercent=rate,minFinanceToman="50000000",
+            maxFinanceToman="550000000",totalResourcesToman="10000000000",startsOn="2027-01-01",endsOn="2027-06-30",
+            grades=new[]{"A1","C3"},organizationIds=new[]{org}});
+        var structuredId=Guid.NewGuid();var structuredPath=read+"/draft/"+structuredId.ToString("D");
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=structuredId,title="Organizational draft",interestTerms="Terms",detailsJson=Details(Guid.NewGuid(),18)})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=structuredId,title="Organizational draft",interestTerms="Terms",detailsJson=Details(organization,18,"101")})).StatusCode);
+        var structured=new{id=structuredId,title="Organizational draft",interestTerms="Terms",detailsJson=Details(organization,18)};
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",structured)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",structured)).StatusCode);
+        using var structuredRead=JsonDocument.Parse(await manager.GetStringAsync(read));
+        var selected=structuredRead.RootElement.GetProperty("drafts").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==structuredId);
+        var canonical=selected.GetProperty("detailsJson").GetString()!;
+        using var detailsRead=JsonDocument.Parse(canonical);
+        Assert.Equal(18,detailsRead.RootElement.GetProperty("termMonths").GetInt32());
+        Assert.Equal("17.5",detailsRead.RootElement.GetProperty("annualRatePercent").GetString());
+        Assert.Contains(structuredRead.RootElement.GetProperty("organizations").EnumerateArray(),o=>o.GetProperty("id").GetGuid()==organization);
+        var change=new{title="Revised organizational draft",interestTerms="Updated terms",detailsJson=Details(organization,24,"14"),
+            expectedTitle="Organizational draft",expectedTerms="Terms",expectedDetailsJson=canonical};
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PutAsJsonAsync(structuredPath,change)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(structuredPath,change)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(structuredPath+"/publish",new{expectedTitle="Revised organizational draft",expectedTerms="Updated terms",confirm=true})).StatusCode);
+        Assert.False(await db.BankLoanPlanVersions.AnyAsync(x=>x.Id==structuredId));
+        if(knownLender){
+            using var after=JsonDocument.Parse(await manager.GetStringAsync(read));
+            var changed=after.RootElement.GetProperty("drafts").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==structuredId);
+            var expected=changed.GetProperty("detailsJson").GetString();
+            var service=new Charkhoone.Infrastructure.Partners.EfBankPlanAuthoring(db);
+            Assert.Equal(Charkhoone.Infrastructure.Partners.NominationOutcome.Created,
+                await service.PublishAsync(partner,managerId,managerSubject,"09123334456",structuredId,
+                    "Revised organizational draft","Updated terms",now,CancellationToken.None,expected,true));
+            var published=await db.BankLoanPlanVersions.AsNoTracking().Include(p=>p.AllowedOrganizations).SingleAsync(p=>p.Id==structuredId);
+            Assert.Equal(BankLoanPlanScope.Organizational,published.Scope);Assert.Equal(24,published.TermMonths);
+            Assert.Equal(expected,published.StructuredDetailsJson);Assert.Equal(organization,Assert.Single(published.AllowedOrganizations).OrganizationId);
+            Assert.DoesNotContain(await Charkhoone.Infrastructure.CreditApplications.EfBankLoanPlanReadService.ReadPublishedPublicAsync(db),p=>p.PlanId==published.PlanId);
+        }
         var draftId=Guid.NewGuid();var draft=read+"/draft/"+draftId.ToString("D");var publish=draft+"/publish";
         Assert.Equal(HttpStatusCode.NotFound,(await manager.PostAsJsonAsync(read+"/draft",new{id=Guid.NewGuid(),sourceVersionId=foreignSource.Id,title="Foreign",interestTerms="Terms"})).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await manager.PostAsJsonAsync(read+"/draft",new{id=draftId,title="New",interestTerms="Terms",rate=12})).StatusCode);

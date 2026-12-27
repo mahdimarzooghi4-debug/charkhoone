@@ -192,6 +192,7 @@ api.MapCentralPartnerDirectoryEndpoints();
 api.MapPartnerManagerNominationEndpoints();
 api.MapPartnerStaffNominationEndpoints();
 api.MapOrganizationPanelEndpoints();
+api.MapOrganizationPlanAcceptanceEndpoints();
 api.MapPartnerStaffDelegationEndpoints();
 api.MapBankReadSummaryEndpoints();
 api.MapBankPlanAuthoringEndpoints();

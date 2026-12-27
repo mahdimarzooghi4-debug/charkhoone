@@ -124,7 +124,8 @@ public sealed class EfPropertyContractRegistrationService(
                 .AnyAsync(
                     x => x.PlanId == planId
                         && x.Version == planVersion
-                        && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths,
+                        && x.StructuredDetailsJson == null
+                    && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths,
                     cancellationToken);
 
             if (!selectedPlanExists)

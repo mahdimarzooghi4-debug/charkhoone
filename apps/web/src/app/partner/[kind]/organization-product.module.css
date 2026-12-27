@@ -30,3 +30,14 @@
 @media(min-width:1450px){.main{padding-inline:40px}.workGrid{grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr)}} 
 @media(max-width:1100px){.workGrid{grid-template-columns:1fr}.statusList{grid-template-columns:1fr;gap:0}.statusRow+.statusRow{border-right:0;border-top:1px solid #e8efeb;padding-right:0}.hero{padding:24px;gap:18px}}
 @media(max-width:760px){.brand{border-bottom:0;padding-bottom:0}.main{padding:18px 14px 30px;gap:14px}.hero{grid-template-columns:1fr;padding:20px;gap:18px}.heroContent h2{font-size:21px}.heroContent p{font-size:13px}.heroCount{grid-template-columns:34px auto minmax(0,1fr);align-items:center;justify-items:start;padding:12px 14px;gap:10px}.heroCountIcon{margin:0}.heroCount strong{font-size:29px}.heroCount small{grid-column:span 3}.surface{padding:15px 16px}.planItem{gap:9px}.versionPill{padding:2px 6px}.sectionHeading h2{font-size:16px}.statusRow .statusNeutral{white-space:normal;text-align:center}.textLink{font-size:11px}}
+
+.rosterForm{display:grid;max-width:620px;gap:14px;margin-top:16px;align-items:start}
+.rosterForm>label:first-child{display:grid;gap:7px;color:#103e37;font-size:13px;font-weight:650}
+.rosterForm input[name=nationalId]{width:100%;max-width:330px;border:1px solid #d5e4db;background:#f8faf9;padding:12px;border-radius:10px;font:inherit;color:#103e37;text-align:center;letter-spacing:1px}
+.rosterCheck{display:flex;align-items:center;gap:7px;font-size:12px;color:#52675e;line-height:1.75}
+.rosterCheck input{accent-color:#103e37;width:18px;height:18px;flex-shrink:0}
+.rosterPrimary,.rosterSecondary{width:max-content;max-width:100%;border:1px solid #103e37;background:#103e37;padding:10px 20px;color:#fff;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
+.rosterSecondary{padding:7px 12px;border-color:#cddcd4;color:#103e37;background:#fff;font-size:12px}
+.rosterRevoke{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.rosterSuccess,.rosterError{border-radius:11px;padding:12px 16px;background:#e4f2e9;color:#17583b;margin:0;font-size:13px}
+.rosterError{background:#ffefd7;color:#854c10}
