@@ -24,7 +24,7 @@ public sealed class AddBankFundingPaymentRequests : Migration
             "BankReference" varchar(37) NOT NULL REFERENCES public.bank_manual_review_references("Reference") ON DELETE RESTRICT,
             "AmountRial" numeric NOT NULL CHECK ("AmountRial">0 AND "AmountRial"=trunc("AmountRial") AND "AmountRial"::text NOT IN ('NaN','Infinity','-Infinity')),
             "RequestedAtUtc" timestamptz NOT NULL,
-            CHECK ("Id" NOT IN ("BankApprovalId","FundingAllocationId","CreditApplicationId","ContractId"))
+            CHECK ("Id" <> "BankApprovalId" AND "Id" <> "FundingAllocationId" AND "Id" <> "CreditApplicationId" AND "Id" <> "ContractId")
         );
         -- Narrow opaque detection only, not a financial or account read grant.
         CREATE VIEW public.bank_funding_legacy_overlap_evidence WITH (security_barrier=true) AS

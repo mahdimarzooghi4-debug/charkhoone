@@ -117,7 +117,7 @@ public sealed class AddBoundInitialContributionRequests:Migration
           "RequestedBy" uuid NOT NULL REFERENCES public.users("Id") ON DELETE RESTRICT,
           "RequestedAtUtc" timestamptz NOT NULL,
           UNIQUE ("FundingAllocationId","Purpose"), UNIQUE ("ContractId","Purpose"),
-          CHECK ("Id" NOT IN ("FundingAllocationId","BankApprovalId","ApplicationId","ContractId","MembershipUsageId")),
+          CHECK ("Id" <> "FundingAllocationId" AND "Id" <> "BankApprovalId" AND "Id" <> "ApplicationId" AND "Id" <> "ContractId" AND "Id" <> "MembershipUsageId"),
           CHECK (("Purpose"='TenantContribution' AND "RequestedBy"="TenantUserId" AND "CollectionRequestId" IS NULL AND "SettlementPartyId" IS NULL)
               OR ("Purpose"='BrokeragePlacement' AND "CollectionRequestId" IS NOT NULL AND "CollectionRequestId"<>"Id"
                  AND "SettlementPartyId" IS NOT NULL AND "SettlementPartyId"<>'00000000-0000-0000-0000-000000000000'))
