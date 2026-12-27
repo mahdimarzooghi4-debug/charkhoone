@@ -178,3 +178,17 @@ test("employee agreement grant transport is scope-pinned, same-origin and contai
  assert.deepEqual(await requestEmployeeAgreementGrant(context,own,{type:"list"},async()=>new Response(JSON.stringify(fixture))),{type:"list",data:fixture});
  assert.deepEqual(parseBrokerageEmployeeOverview({brokerageId:own,name:"کارگزاری",role:"viewer",agreementReadAvailable:true},own),{brokerageId:own,name:"کارگزاری",role:"viewer",agreementReadAvailable:true});
 });
+
+import {parseEmployeeIssuerRoleStatus,requestEmployeeIssuerRole} from "../src/lib/brokerageEmployeePermissions.ts";
+test("employee issuer role action sends only exact scoped employee ID and explicit confirmation path",async()=>{
+ const context={enabled:true,authorization:"Bearer fixture.token",apiOrigin:new URL("https://api.example.test"),browserOrigin:"https://char-khoone.ir",configuredBrowserOrigin:"https://char-khoone.ir"};
+ const fixture={brokerageId:own,items:[{userId:agreementId,state:"unknown"}]};
+ assert.deepEqual(parseEmployeeIssuerRoleStatus(fixture,own),fixture);
+ assert.equal(parseEmployeeIssuerRoleStatus({...fixture,items:[{userId:agreementId,state:"manager"}]},own),null);
+ assert.equal(parseEmployeeIssuerRoleStatus({...fixture,items:[{userId:agreementId,state:"assigned",subject:"private"}]},own),null);
+ assert.equal(await requestEmployeeIssuerRole({...context,browserOrigin:"https://other.test"},own,{type:"issue",userId:agreementId},()=>assert.fail("cross-origin")),null);
+ assert.deepEqual(await requestEmployeeIssuerRole(context,own,{type:"issue",userId:agreementId},async(url,init)=>{
+   assert.equal(url.pathname,"/api/v1/brokerages/"+own+"/staff/"+agreementId+"/issuer-role");assert.equal(init.method,"POST");assert.equal(init.body,undefined);
+   return new Response(null,{status:204});
+ }),{type:"issue"});
+});

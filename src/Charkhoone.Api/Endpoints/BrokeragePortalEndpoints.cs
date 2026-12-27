@@ -24,6 +24,7 @@ internal static class BrokeragePortalEndpoints
         route.MapGet("/{brokerageId:guid}/staff/export",ExportStaffAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         BrokerageEmployeePortalEndpoints.Map(route);
         BrokerageEmployeeAgreementEndpoints.Map(route);
+        BrokerageEmployeeRoleEndpoints.Map(route);
         BrokerageAgreementGrantEndpoints.Map(api);
         BrokerageDocumentaryEvidenceEndpoints.Map(api);
     }

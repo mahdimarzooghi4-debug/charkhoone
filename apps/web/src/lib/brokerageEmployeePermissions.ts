@@ -32,3 +32,33 @@ export async function requestEmployeeAgreementGrant(config:Config,brokerageId:st
   const data=parseEmployeeAgreementGrants(await response.json(),brokerageId);return data?{type:"list",data}:null;
  }catch{return null;}
 }
+
+export type EmployeeIssuerRoleStatus={brokerageId:string;items:{userId:string;state:"pending"|"assigned"|"unknown"|null}[]};
+export function parseEmployeeIssuerRoleStatus(value:unknown,brokerageId:string):EmployeeIssuerRoleStatus|null{
+ if(!id(brokerageId)||!value||typeof value!=="object")return null;
+ const v=value as Record<string,unknown>;
+ if(v.brokerageId!==brokerageId.toLowerCase()||!Array.isArray(v.items)||v.items.length>1000)return null;
+ const items:EmployeeIssuerRoleStatus["items"]=[];
+ for(const raw of v.items){
+  if(!raw||typeof raw!=="object"||Object.keys(raw).some(k=>!["userId","state"].includes(k))||!id(raw.userId)||
+    ![null,"pending","assigned","unknown"].includes(raw.state)||items.some(x=>x.userId===raw.userId))return null;
+  items.push({userId:raw.userId,state:raw.state});
+ }
+ return {brokerageId:brokerageId.toLowerCase(),items};
+}
+export type EmployeeIssuerRoleOperation={type:"list"}|{type:"issue";userId:string};
+export async function requestEmployeeIssuerRole(config:Config,brokerageId:string,operation:EmployeeIssuerRoleOperation,fetcher:typeof fetch=fetch):Promise<{type:"list";data:EmployeeIssuerRoleStatus}|{type:"issue"}|null>{
+ if(!config.enabled||!id(brokerageId)||!config.authorization||!/^Bearer [A-Za-z0-9._-]+$/.test(config.authorization)||!config.apiOrigin)return null;
+ let path="/api/v1/brokerages/"+brokerageId.toLowerCase()+"/staff",method="GET";
+ if(operation.type==="list")path+="/employee-role-status";
+ else{
+  if(!id(operation.userId)||!config.configuredBrowserOrigin||config.browserOrigin!==config.configuredBrowserOrigin)return null;
+  path+="/"+operation.userId.toLowerCase()+"/issuer-role";method="POST";
+ }
+ try{
+  const response=await fetcher(new URL(path,config.apiOrigin),{method,headers:{authorization:config.authorization,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(60000)});
+  if(operation.type==="issue")return response.status===204?{type:"issue"}:null;
+  if(!response.ok)return null;
+  const data=parseEmployeeIssuerRoleStatus(await response.json(),brokerageId);return data?{type:"list",data}:null;
+ }catch{return null;}
+}
