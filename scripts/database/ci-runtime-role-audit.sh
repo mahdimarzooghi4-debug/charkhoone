@@ -88,54 +88,7 @@ SELECT has_table_privilege('$role','public.organization_beneficiary_account_cons
        has_column_privilege('$role','public.organization_beneficiary_account_consents','RosterId','UPDATE'),
        has_table_privilege('$role','public.organization_beneficiary_account_consents','DELETE');
 SQL
-grep -qx 
-python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
-
-psql_admin <<SQL
-GRANT TRUNCATE, TRIGGER ON TABLE public.journal_entries TO $role;
-SQL
-
-privileged="$output_dir/ddl-privilege-negative.tsv"
-run_audit "$privileged"
-grep -Eq $'^application_table_truncate_privilege\t[1-9][0-9]*$' "$privileged"
-grep -Eq $'^application_table_trigger_privilege\t[1-9][0-9]*$' "$privileged"
-if python3 scripts/database/verify-runtime-role.py "$privileged" >/dev/null 2>&1; then
-  echo 'runtime role verifier unexpectedly accepted TRUNCATE/TRIGGER privileges' >&2
-  exit 1
-fi
-
-psql_admin <<SQL
-REVOKE TRUNCATE, TRIGGER ON TABLE public.journal_entries FROM $role;
-CREATE TABLE public.runtime_role_owner_fixture (id integer);
-ALTER TABLE public.runtime_role_owner_fixture OWNER TO $role;
-CREATE FUNCTION public.charkhoone_runtime_role_owner_fixture()
-RETURNS integer
-LANGUAGE sql
-AS 'SELECT 1';
-ALTER FUNCTION public.charkhoone_runtime_role_owner_fixture() OWNER TO $role;
-SQL
-
-owner="$output_dir/ownership-negative.tsv"
-run_audit "$owner"
-grep -Eq $'^application_table_owner\t[1-9][0-9]*$' "$owner"
-grep -Eq $'^application_function_owner\t[1-9][0-9]*$' "$owner"
-if python3 scripts/database/verify-runtime-role.py "$owner" >/dev/null 2>&1; then
-  echo 'runtime role verifier unexpectedly accepted application object ownership' >&2
-  exit 1
-fi
-
-cat > "$output_dir/scope.txt" <<'EOF'
-scope=disposable-ci-postgres
-restricted_role_positive_audit=passed
-financial_admin_grant_check=passed
-immutable_financial_tables_negative_privileges=passed
-truncate_trigger_negative_audit=rejected
-application_object_owner_negative_audit=rejected
-staging_production_evidence=not-claimed
-EOF
-
-printf 'Runtime role ownership and DDL bypass audit semantics passed.\n'
-t\tt\tt\tf\tf\tf\tf' "$output_dir/beneficiary-consent-privileges.tsv"
+grep -qx "$(printf 't\tt\tt\tf\tf\tf\tf')" "$output_dir/beneficiary-consent-privileges.tsv"
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 
