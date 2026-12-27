@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { directoryUserName } from "../src/lib/adminDirectoryName.ts";
-import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths } from "../src/lib/adminRoutePolicy.ts";
+import { parseAdminPanelAccess, mayEnterAdminRoute, staffPanelPaths, mayShowNativeAdminLogout } from "../src/lib/adminRoutePolicy.ts";
 
 const directory = { canReadBanks: false, canReadOrganizations: false, canReadBrokerages: false };
 const queues = { canReadCaseQueue: false, canReadPaymentQueue: false, canReadUserDirectory: false, canCreateUser: false, canReadCaseDetail: false };
@@ -517,4 +517,12 @@ test("partner grant transport admits only the exact existing read, authorize, an
   }
   for(const p of [bank+"organization-read-grant",bank+"organization-beneficiary-grant",org+"read-summary-grant",bank+"finance",bank.replace(nom,"bad")+
       "read-summary-grant",bank.replace(id,"00000000-0000-0000-0000-000000000000")+"read-summary-grant"])assert(!ok(p,"GET"));
+});
+
+test("scoped staff native logout is independently gated from admin-only and preview modes", () => {
+  assert.equal(mayShowNativeAdminLogout(false, false, true, false), true);
+  assert.equal(mayShowNativeAdminLogout(false, true, true, false), false);
+  assert.equal(mayShowNativeAdminLogout(false, true, false, true), false);
+  assert.equal(mayShowNativeAdminLogout(true, true, true, true), false);
+  assert.equal(mayShowNativeAdminLogout(false, true, true, true), true);
 });

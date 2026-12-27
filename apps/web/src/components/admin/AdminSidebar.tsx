@@ -64,12 +64,12 @@ export function AdminSidebar({ accessMode = "admin", staffPaths = [], nativeLogo
             <SidebarIcon name="logout" />
           </button>
         </form>
-      ) : (
+      ) : accessMode === "admin" ? (
         <Link href="/admin/login" className="admin-sidebar__link admin-sidebar__logout">
           <span>صفحهٔ ورود مدیران</span>
           <SidebarIcon name="logout" />
         </Link>
-      )}
+      ) : null}
     </aside>
   );
 }

@@ -44,7 +44,16 @@ public final class StaffVerifiedPhoneMapper extends AbstractOIDCProtocolMapper i
                 (!app.getId().equals(r.getContainerId()) && !roles.contains(r.getId())))) return;
         var appRoles = effective.stream().filter(r -> app.getId().equals(r.getContainerId())).toList();
         String category = null;
-        if (!appRoles.isEmpty()) {
+        if (appRoles.size() == 1 && "internal-staff".equals(appRoles.getFirst().getName())) {
+            var internalRole = appRoles.getFirst();
+            if (!"true".equals(System.getenv("CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_PHONE_CLAIMS_ENABLED")) ||
+                    !"charkhoone-admin-web".equals(client.getClientId()) ||
+                    !"charkhoone-api".equals(app.getClientId()) ||
+                    !app.getId().equals(System.getenv("CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_CLIENT_UUID")) ||
+                    !internalRole.getId().equals(System.getenv("CHARKHOONE_OTP_INTERNAL_STAFF_ROLE_UUID")) ||
+                    internalRole.isComposite()) return;
+            // Null category deliberately uses the existing exact internal provisioning bridge.
+        } else if (!appRoles.isEmpty()) {
             if (!"true".equals(System.getenv("CHARKHOONE_OTP_PARTNER_PHONE_CLAIMS_ENABLED")) ||
                     appRoles.size() != 1) return;
             category = switch (appRoles.getFirst().getName()) {

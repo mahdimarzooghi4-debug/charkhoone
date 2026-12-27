@@ -46,3 +46,9 @@ export function mayEnterAdminRoute(access: AdminPanelAccess, path: string, metho
       (access.mode === "staff" && access.operations.canReadCaseDetail && isCaseDetailPath(path)) ||
       (access.mode === "staff" && access.operations.canReadPaymentDetail===true && isPaymentDetailPath(path)));
 }
+
+// Native POST is a gateway contract, not a frontend navigation or a role grant.
+export function mayShowNativeAdminLogout(previewMode: boolean, scopedMode: boolean,
+  nativeGatewayConfirmed: boolean, scopedGatewayConfirmed: boolean) {
+  return !previewMode && nativeGatewayConfirmed && (!scopedMode || scopedGatewayConfirmed);
+}
