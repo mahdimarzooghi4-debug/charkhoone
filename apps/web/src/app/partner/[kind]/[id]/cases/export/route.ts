@@ -1,0 +1,16 @@
+import {NextResponse} from "next/server";
+import {organizationContext} from "../../../organizationContext";
+import {requestOrganizationCases} from "@/lib/organizationCases";
+import {createCustomerReportXlsx} from "@/lib/customerReportXlsx";
+import {caseId,organizationCaseStateLabel,shareLabel} from "@/lib/organizationCaseConsentData";
+export const dynamic="force-dynamic";
+export async function GET(_request:Request,{params}:{params:Promise<{kind:string;id:string}>}){
+ const {kind,id}=await params;
+ const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
+ if(kind!=="organization"||!caseId(id))return new NextResponse(null,{status:404,headers});
+ const result=await requestOrganizationCases(await organizationContext(),id,1,true);
+ if(!result)return new NextResponse(null,{status:404,headers});
+ const date=(v:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(v));
+ const body=createCustomerReportXlsx({kind:"partner",title:"درخواست‌های سازمانی",scope:"درخواست‌های ثبت‌شده با رضایت؛ سهم‌ها درصد توافق‌شده و نه مبلغ یا سند پرداخت هستند.",headers:["نام","نام خانوادگی","طرح","نسخه","بانک","سهم سازمان","سهم مستأجر","تاریخ ثبت","وضعیت"],rows:result.items.map(x=>[x.firstName??"ثبت نشده",x.lastName??"ثبت نشده",x.title,x.version,x.bankName,shareLabel(x.organizationShareBps),shareLabel(x.tenantShareBps),date(x.consentedAtUtc),organizationCaseStateLabel(x.caseState)])},date(new Date().toISOString()));
+ return new NextResponse(body,{status:200,headers:{...headers,"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":'attachment; filename="organization-cases.xlsx"'}});
+}

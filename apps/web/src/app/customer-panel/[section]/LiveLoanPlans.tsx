@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { readCustomerLoanPlans } from "@/lib/customerPanelApi";
+import { OrganizationCaseConsentForm } from "./OrganizationCaseConsentForm";
+import { readCustomerLoanPlans,readCustomerCaseConsent } from "@/lib/customerPanelApi";
 import type { CustomerLoanPlan, RegistrationApplication } from "@/lib/customerPanelData";
 import { LoanPlanSelectionForm, LoanPlanDetails } from "./LoanPlanSelectionForm";
 import styles from "@/app/user/contracts/page.module.css";
@@ -10,12 +11,13 @@ export async function LiveLoanPlans({ registration, selectedPlan }: {
 }) {
   const application = registration?.application;
   const selectableId = application?.status === "PlanSelectionPending" && !selectedPlan ? application.creditApplicationId : undefined;
-  const result = selectedPlan ? null : await readCustomerLoanPlans(selectableId);
+  const [result,organizationConsent]=await Promise.all([selectedPlan?null:readCustomerLoanPlans(selectableId),application?readCustomerCaseConsent(application.creditApplicationId):null]);
   if (result?.unauthorized) redirect("/login");
   return <>
     <div className={ui.actions}><a className={ui.secondary} href="/user/contracts/register">بازگشت به ثبت قرارداد</a>
     <a className={ui.secondary} href="/user/contracts/register/plans/membership">مشاهده طرح‌های عضویت</a></div>
-    {selectedPlan ? <section className={styles.contractCard}>
+    {organizationConsent&&<OrganizationCaseConsentForm data={organizationConsent}/>}
+    {organizationConsent?.current?null:selectedPlan ? <section className={styles.contractCard}>
       <h2>طرح ثبت‌شده در درخواست شما</h2>
       <LoanPlanDetails plan={selectedPlan} />
       <p>این انتخاب، تأیید وام یا پرداخت بانک نیست. وضعیت درخواست را در بخش ثبت قرارداد بررسی کنید.</p>

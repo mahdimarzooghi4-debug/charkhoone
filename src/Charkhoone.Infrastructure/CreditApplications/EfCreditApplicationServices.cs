@@ -236,6 +236,17 @@ public sealed class EfCreditApplicationService(CharkhooneDbContext dbContext) : 
             return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.InvalidState, null);
         }
 
+        // A pending organizational consent is a separate immutable case request,
+        // not a public plan selection. Require explicit owner withdrawal first.
+        if (await dbContext.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM public.organization_case_plan_consents
+              WHERE "ApplicationId"={application.Id} AND "WithdrawnAtUtc" IS NULL) AS "Value"
+            """).SingleAsync(cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.Conflict, null);
+        }
+
         var plan = await dbContext.BankLoanPlanVersions
             .AsNoTracking()
             .SingleOrDefaultAsync(
