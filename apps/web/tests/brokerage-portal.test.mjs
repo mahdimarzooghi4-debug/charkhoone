@@ -109,3 +109,13 @@ test("staff route uses the scoped overview and same partner frame",()=>{
  assert.match(page,/<BrokeragePortalFrame partner=\{partner\} active="settings">/);
  assert.match(page,/if \(!staff \|\| !partner\) notFound\(\)/);
 });
+
+test("a centrally approved exact pending first entry uses same-origin POST, not GET mutation",()=>{
+ const page=read("../src/app/partner/brokerage/page.tsx");
+ const client=read("../src/app/partner/brokerage/CompleteAuthorizedEntry.tsx");
+ assert.match(page,/const pending=await readOwnPendingActivation\(\)/);
+ assert.match(page,/"use server";const done=await confirmBrokerageActivation/);
+ assert.match(client,/requestSubmit\(\)/);
+ assert.match(client,/action=\{complete\}/);
+ assert.doesNotMatch(client,/fetch\(|localStorage|onClick/);
+});

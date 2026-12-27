@@ -28,6 +28,7 @@ public static class CentralBrokerageRegistryEndpoints
         route.MapPost("/{brokerageId:guid}/managers/{userId:guid}/revoke", RevokeManagerAsync);
         route.MapPost("/{brokerageId:guid}/suspend", SuspendAsync);
         route.MapPost("/{brokerageId:guid}/initial-manager/{userId:guid}/authorize-activation", AuthorizeInitialActivationAsync);
+        api.MapGet("/brokerages/initial-activation/pending", ListPendingInitialActivationAsync).RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         api.MapPost("/brokerages/{brokerageId:guid}/initial-activation/confirm", ConfirmInitialActivationAsync)
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         return api;
@@ -223,6 +224,25 @@ public static class CentralBrokerageRegistryEndpoints
             return Results.BadRequest(new { code = "brokerage_membership_input_invalid" });
         var result = await registry.AuthorizeInitialActivationAsync(brokerageId, userId, actor, time.GetUtcNow(), ct);
         return ActivationResult(result);
+    }
+
+    // Read-only lookup for the authenticated manager's own pending, centrally approved appointment.
+    // The existing POST still rechecks provider state, role, phone, exact pending record and transaction eligibility.
+    private static async Task<IResult> ListPendingInitialActivationAsync(ClaimsPrincipal principal,
+        IUserIdentityLookup users, EfCentralBrokerageRegistry registry, IConfiguration config,
+        HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        if (!InitialActivationEnabled(config)) return Results.NotFound();
+        if (principal.Identity?.IsAuthenticated != true ||
+            !principal.Claims.Any(c => c.Type == BrokerageStaffEndpoints.ApplicationRolesClaim &&
+                c.Value == BrokerageStaffEndpoints.ManagerClaim) ||
+            !string.Equals(principal.FindFirstValue("phone_number_verified"), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(principal.FindFirstValue("phone_number")) ||
+            principal.FindFirstValue("sub") is not { Length: > 0 } subject ||
+            await users.FindInternalUserIdAsync(subject, ct) is not { } target) return Results.Forbid();
+        var rows = await registry.ListPendingInitialActivationAsync(target, subject, ct);
+        return Results.Ok(new { items = rows });
     }
 
     private static async Task<IResult> ConfirmInitialActivationAsync(Guid brokerageId, HttpRequest request,

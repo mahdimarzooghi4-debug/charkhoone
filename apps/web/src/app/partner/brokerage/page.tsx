@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { brokeragePageNumber } from "@/lib/brokeragePortalData";
-import { listOwnBrokerages } from "./portalApi";
+import { listOwnBrokerages, readOwnPendingActivation, confirmBrokerageActivation } from "./portalApi";
+import { CompleteAuthorizedEntry } from "./CompleteAuthorizedEntry";
 import { BrokeragePortalFrame,PortalHeading,PortalPager,PortalEmpty,LeftArrow } from "./BrokeragePortalFrame";
 
 export const dynamic="force-dynamic";
@@ -14,6 +15,13 @@ export default async function MyBrokeragesPage({searchParams}:{searchParams:Prom
   const result=await listOwnBrokerages(page);
   if(!result)notFound();
   if(page===1&&!result.hasMore&&result.items.length===1)redirect("/partner/brokerage/"+encodeURIComponent(result.items[0].brokerageId));
+  if(page===1&&!result.hasMore&&result.items.length===0){
+    const pending=await readOwnPendingActivation();
+    if(pending){
+      async function complete(){"use server";const done=await confirmBrokerageActivation(pending!);redirect(done?`/partner/brokerage/${pending}`:`/partner/brokerage/${pending}/activate?error=1`);}
+      return <BrokeragePortalFrame><CompleteAuthorizedEntry complete={complete}/></BrokeragePortalFrame>;
+    }
+  }
   return <BrokeragePortalFrame>
     <PortalHeading title="کارگزاری‌های من" description="کارگزاری‌های مجاز برای مدیریت شما"/>
     <section className="brokerage-section">
