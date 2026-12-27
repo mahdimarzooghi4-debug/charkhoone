@@ -1,5 +1,6 @@
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
+using Charkhoone.Infrastructure.Partners;
 using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.Brokerages;
@@ -37,7 +38,7 @@ public sealed class EfBrokerageStaffDirectory(CharkhooneDbContext db)
     }
 
     public async Task<BrokerageStaffResult> UpdateAsync(Guid brokerage, Guid manager, Guid target,
-        string? role, bool active, DateTimeOffset now, CancellationToken ct)
+        string? role, bool active, DateTimeOffset now, CancellationToken ct, StaffDelegationActor? scopedActor=null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await LockAndAuthorizeAsync(brokerage, manager, ct)) return new(BrokerageStaffOutcome.NotFound);
@@ -58,6 +59,15 @@ public sealed class EfBrokerageStaffDirectory(CharkhooneDbContext db)
             """).SingleOrDefaultAsync(ct);
         // Only separately pre-cleared identities may be enrolled; no blind OIDC or tenant creation.
         if (staff is null || staff.Role == "manager") return new(BrokerageStaffOutcome.NotFound);
+        // New brokerage employee accounts cannot inherit the legacy preclear path
+        // for role writes. Require the exact currently verified manager authority.
+        var scoped=await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM central_account_provisioning p JOIN users u ON u."OidcSubject"=p."Subject"::text
+                WHERE u."Id"={target} AND p."Category"='brokerage-staff') AS "Value"
+            """).SingleAsync(ct);
+        if(scoped&&(scopedActor is null||scopedActor.UserId!=manager||
+            !await new EfCentralAccountProvisioning(db).AllowsStaffProvisioningAsync("brokerage-staff",brokerage,scopedActor,scopedActor.VerifiedMobile,ct)||
+            !await EfCentralAccountProvisioning.MatchesAppointmentScopeAsync(db,target,"brokerage-staff",brokerage,ct)))return new(BrokerageStaffOutcome.NotFound);
         var selectedRole = active ? role : staff.Role;
         if (staff.Role == selectedRole && staff.IsActive == active) return new(BrokerageStaffOutcome.Updated, staff);
 

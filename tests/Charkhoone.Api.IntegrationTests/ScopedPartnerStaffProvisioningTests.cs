@@ -123,7 +123,8 @@ public sealed class ScopedPartnerStaffProvisioningTests
         var employee=Assert.Single((await directory.ListAsync(own,manager,default))!,x=>x.UserId!=manager);
         Assert.Equal("مریم احمدی",employee.Name);Assert.Null(employee.Role);Assert.False(employee.IsActive);
         Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Invalid,(await directory.UpdateAsync(own,manager,employee.UserId,"manager",true,now,default)).Outcome);
-        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.NotFound,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,"viewer",true,now,default,actor)).Outcome);
         Assert.Equal("09120000001",await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
         using var enabled=isolated.Factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("BrokeragePortal:Enabled","true");
@@ -142,7 +143,7 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{other:D}/employee-overview")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/staff")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"/api/v1/brokerages/{own:D}/overview")).StatusCode);
-        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default)).Outcome);
+        Assert.Equal(Charkhoone.Infrastructure.Brokerages.BrokerageStaffOutcome.Updated,(await directory.UpdateAsync(own,manager,employee.UserId,null,false,now,default,actor)).Outcome);
         Assert.Null(await provisioning.FindActivatedBrokerageEmployeeMobileAsync(employeeSubject,default));
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/v1/brokerages/{own:D}/employee-overview")).StatusCode);
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM brokerage_staff WHERE "BrokerageId"={own}""").SingleAsync());
