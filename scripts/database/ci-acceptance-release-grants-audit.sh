@@ -30,6 +30,7 @@ for path in \
     deploy/brokerage-initial-activation-grants.sql \
     deploy/brokerage-employee-capabilities-grants.sql \
     deploy/scoped-partner-employee-role-issuance-grants.sql \
+    deploy/scoped-partner-employee-plan-grants.sql \
     deploy/organization-beneficiary-roster-grants.sql \
     deploy/organization-panel-read-grants.sql; do
     psql_admin -1 -v "app_role=$role" -f - < "$path" >/dev/null

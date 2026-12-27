@@ -30,6 +30,8 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
  const preparations=lifecycle?.type==="preparations"?lifecycle.preparations:null;
  const roleStatus=workspace.canList&&workspace.canNominate?await delegatedStaffRequest(kind,id,{type:"issuerRoles"}):null;
  const issuerRoles=roleStatus?.type==="issuerRoles"?roleStatus.roles:null;
+ const accessReply=workspace.canList&&workspace.canNominate?await delegatedStaffRequest(kind,id,{type:"planAccess"}):null;
+ const planAccess=accessReply?.type==="planAccess"?accessReply.access:null;
  const identifiable=(rows:typeof workspace.items,row:typeof workspace.items[number])=>row.displayName!==null&&rows.filter(x=>x.displayName===row.displayName).length===1;
  const path="/partner/"+kind+"/"+id+"/staff";
  const back="/partner/"+kind+"/"+id+"/settings";
@@ -67,6 +69,16 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
   if(current?.type!=="issuerRoles"||!current.roles.items.some(x=>x.nominationId===nominationId))redirect(path+"?error=1");
   const response=await delegatedStaffRequest(kind,id,{type:"issueRole",nominationId});
   redirect(response?.type==="issueRole"?path:path+"?error=1");
+ }
+ async function changePlanAccess(data:FormData){
+  "use server";
+  if(!isPartnerStaffKind(kind)||!isStaffNominationId(id)||data.get("confirm")!=="yes")notFound();
+  const nominationId=data.get("nominationId"),action=data.get("action");
+  if(!isStaffNominationId(nominationId)||(action!=="grantPlan"&&action!=="revokePlan"))redirect(path+"?error=1");
+  const current=await delegatedStaffRequest(kind,id,{type:"workspace",page});
+  if(current?.type!=="workspace"||!current.workspace.canList||!current.workspace.items.some(row=>row.id===nominationId&&identifiable(current.workspace.items,row)))redirect(path+"?error=1");
+  const response=await delegatedStaffRequest(kind,id,{type:action,nominationId});
+  redirect(response?.type===action?path:path+"?error=1");
  }
  async function staffLifecycle(data:FormData){
   "use server";
@@ -127,6 +139,10 @@ export default async function PartnerStaffNominationPage({params,searchParams}:{
         {issuerRoles?.items.some(x=>x.nominationId===row.id)&&<div className={styles.roleState}>
           <p>{issuerRoles.items.find(x=>x.nominationId===row.id)?.state==="assigned"?"نقش ورود در صادرکننده هویت تأیید شده است":issuerRoles.items.find(x=>x.nominationId===row.id)?.state?"نقش ورود در انتظار بررسی":"نقش ورود هنوز بررسی نشده است"}</p>
           <form action={issueRole} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید نقش همین کارمند</label><button name="action" value="issue" type="submit">بررسی و آماده‌سازی نقش ورود</button></form>
+        </div>}
+        {planAccess&&identifiable(workspace.items,row)&&issuerRoles?.items.some(x=>x.nominationId===row.id&&x.state==="assigned")&&<div className={styles.roleState}>
+          <p>مشاهده طرح‌های منتشرشده: {planAccess.grantedNominationIds.includes(row.id)?"مجاز":"بدون دسترسی"}</p>
+          {(planAccess.canGrant||planAccess.grantedNominationIds.includes(row.id))&&<form action={changePlanAccess} className={styles.cancelForm}><input type="hidden" name="nominationId" value={row.id}/><label><input type="checkbox" name="confirm" value="yes" required/>تأیید همین کارمند</label><button name="action" value={planAccess.grantedNominationIds.includes(row.id)?"revokePlan":"grantPlan"} type="submit">{planAccess.grantedNominationIds.includes(row.id)?"لغو مشاهده طرح‌ها":"اجازه مشاهده طرح‌ها"}</button></form>}
         </div>}
        </td></tr>)}</tbody></table>
     </div>}

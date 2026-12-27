@@ -13,10 +13,11 @@ namespace Charkhoone.Api.Endpoints;
 
 // Distinct signed bank/organization employee roles. Never accept manager-role
 // claims as employee authority or allow a local staff nomination to become a manager.
-internal static class ScopedPartnerEmployeeEndpoints
+internal static partial class ScopedPartnerEmployeeEndpoints
 {
     internal static void Map(RouteGroupBuilder route,CentralPartnerKind kind)
     {
+        MapPlanAccess(route,kind);
         route.MapGet("/employee-own",(int? page,HttpContext http,ClaimsPrincipal principal,CharkhooneDbContext db,IConfiguration config,CancellationToken ct)=>
             ListOwn(kind,page,http,principal,db,config,ct));
         route.MapGet("/{partnerId:guid}/employee-overview",(Guid partnerId,HttpContext http,ClaimsPrincipal principal,CharkhooneDbContext db,IConfiguration config,CancellationToken ct)=>

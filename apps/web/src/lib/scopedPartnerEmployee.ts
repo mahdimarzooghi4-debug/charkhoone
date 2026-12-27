@@ -18,8 +18,20 @@ export function parseScopedEmployeePage(v:unknown,page:number):ScopedEmployeePag
  for(const raw of x.items){const item=parseScopedEmployeePartner(raw);if(!item||items.some(y=>y.partnerId===item.partnerId))return null;items.push(item);}
  return {page,hasMore:x.hasMore,items};
 }
+export type ScopedEmployeePlanPage={partnerId:string;name:string;page:number;hasMore:boolean;items:{id:string;title:string;version:string;bankName:string;termMonths:number;interestTerms:string}[]};
+export function parseScopedEmployeePlans(v:unknown,expected:string,page:number):ScopedEmployeePlanPage|null{
+ if(!v||typeof v!=="object"||Array.isArray(v))return null;
+ const x=v as Record<string,unknown>;
+ if(Object.keys(x).some(k=>!["partnerId","name","page","hasMore","items"].includes(k))||x.partnerId!==expected.toLowerCase()||typeof x.name!=="string"||!x.name.trim()||x.name.length>150||x.page!==page||typeof x.hasMore!=="boolean"||!Array.isArray(x.items)||x.items.length>25||(x.hasMore&&x.items.length!==25))return null;
+ const items:ScopedEmployeePlanPage["items"]=[];for(const raw of x.items){
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;const p=raw as Record<string,unknown>;
+  if(Object.keys(p).some(k=>!["id","title","version","bankName","termMonths","interestTerms"].includes(k))||!id(p.id)||items.some(y=>y.id===p.id)||typeof p.title!=="string"||p.title.length>120||typeof p.version!=="string"||p.version.length>64||typeof p.bankName!=="string"||p.bankName.length>150||typeof p.termMonths!=="number"||!Number.isInteger(p.termMonths)||p.termMonths<1||p.termMonths>120||typeof p.interestTerms!=="string"||p.interestTerms.length>500)return null;
+  items.push({id:p.id,title:p.title,version:p.version,bankName:p.bankName,termMonths:p.termMonths,interestTerms:p.interestTerms});
+ }return {partnerId:expected.toLowerCase(),name:x.name,page,hasMore:x.hasMore,items};
+}
+export type ScopedEmployeeOperation={type:"list";page:number}|{type:"overview";partnerId:string}|{type:"plans";partnerId:string;page:number};
 type Context={enabled:boolean;authorization:string|null;apiBaseUrl:string;allowPrivateApi:boolean;allowLocalHttp:boolean};
-export async function requestScopedEmployee(context:Context,kind:Kind,operation:{type:"list";page:number}|{type:"overview";partnerId:string},fetcher:typeof fetch=fetch):Promise<{type:"list";data:ScopedEmployeePage}|{type:"overview";data:ScopedEmployeePartner}|null>{
+export async function requestScopedEmployee(context:Context,kind:Kind,operation:ScopedEmployeeOperation,fetcher:typeof fetch=fetch):Promise<{type:"list";data:ScopedEmployeePage}|{type:"overview";data:ScopedEmployeePartner}|{type:"plans";data:ScopedEmployeePlanPage}|null>{
  if(!context.enabled||(kind!=="bank"&&kind!=="organization")||!context.authorization||!/^Bearer [A-Za-z0-9._-]+$/.test(context.authorization))return null;
  let origin:URL;
  try{
@@ -29,12 +41,13 @@ export async function requestScopedEmployee(context:Context,kind:Kind,operation:
  }catch{return null;}
  let path="/api/v1/partners/"+(kind==="bank"?"banks":"organizations");
  if(operation.type==="list"){if(!Number.isInteger(operation.page)||operation.page<1||operation.page>10000)return null;path+="/employee-own?page="+operation.page;}
- else{if(!id(operation.partnerId))return null;path+="/"+operation.partnerId.toLowerCase()+"/employee-overview";}
+ else{if(!id(operation.partnerId))return null;path+="/"+operation.partnerId.toLowerCase();if(operation.type==="plans"){if(!Number.isInteger(operation.page)||operation.page<1||operation.page>10000)return null;path+="/employee-plans?page="+operation.page;}else path+="/employee-overview";}
  try{
   const response=await fetcher(new URL(path,origin),{method:"GET",headers:{authorization:context.authorization,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
   if(!response.ok)return null;
   const raw=await response.json();
   if(operation.type==="list"){const data=parseScopedEmployeePage(raw,operation.page);return data?{type:"list",data}:null;}
+  if(operation.type==="plans"){const data=parseScopedEmployeePlans(raw,operation.partnerId,operation.page);return data?{type:"plans",data}:null;}
   const data=parseScopedEmployeePartner(raw,operation.partnerId);return data?{type:"overview",data}:null;
  }catch{return null;}
 }

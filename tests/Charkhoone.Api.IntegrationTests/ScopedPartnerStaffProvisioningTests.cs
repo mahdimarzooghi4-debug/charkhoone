@@ -1,3 +1,4 @@
+using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Partners;
 using System.Net;
 using System.Security.Claims;
@@ -343,6 +344,10 @@ public sealed class ScopedPartnerStaffProvisioningTests
             builder.UseSetting("CentralAccountProvisioning:Enabled","true");
             builder.UseSetting("CentralAccountProvisioning:PartnerStaffEnabled","true");
             builder.UseSetting("PartnerStaff:"+kind+"EmployeePortalEnabled","true");
+            builder.UseSetting("PartnerStaff:"+kind+"EmployeePlanReadEnabled","true");
+            builder.UseSetting("BankReadSummary:RuntimeEnabled","true");
+            builder.UseSetting("BankPlanAuthoring:RuntimeEnabled","true");
+            builder.UseSetting("OrganizationPanel:ReadEnabled","true");
             builder.UseSetting("IdentityOtp:"+kind+"EmployeePhoneClaimsEnabled","true");
             foreach(var flag in new[]{"CentralPartnerDirectory:StaffDelegationsEnabled","CentralPartnerDirectory:ManagerNominationsEnabled","CentralPartnerDirectory:DelegatedStaffRuntimeEnabled","CentralAccountProvisioning:ActivationEnabled","CentralAccountProvisioning:DelegatedStaffLifecycleEnabled","IdentityOtp:StaffInitialPasswordEnabled","InternalStaffRegistry:IdentityBindingEnabled"})builder.UseSetting(flag,"true");
             builder.UseSetting("IdentityOtp:StaffInitialPasswordClients",portalClient);
@@ -373,11 +378,16 @@ public sealed class ScopedPartnerStaffProvisioningTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+other.ToString("D")+"/employee-overview")).StatusCode);
         var statusUrl=root+"/"+own.ToString("D")+"/staff-nominations/employee-role-status";
         var issueUrl=root+"/"+own.ToString("D")+"/staff-nominations/"+nomination.ToString("D")+"/issuer-role";
+        var planUrl=root+"/"+own.ToString("D")+"/employee-plans";
+        var planGrant=root+"/"+own.ToString("D")+"/staff-nominations/"+nomination.ToString("D")+"/plan-access";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(planUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PutAsync(planGrant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(statusUrl)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(issueUrl,null)).StatusCode);
         using var director=enabled.CreateClient();
         director.DefaultRequestHeaders.Add("X-Test-Subject",managerSubject.ToString("D"));
         Assert.Equal(HttpStatusCode.OK,(await director.GetAsync(statusUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await director.PutAsync(planGrant,null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await director.PostAsync(root+"/"+other.ToString("D")+"/staff-nominations/"+nomination.ToString("D")+"/issuer-role",null)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable,(await director.PostAsync(issueUrl,null)).StatusCode);
         Assert.Equal(1,provider.Writes);
@@ -386,6 +396,53 @@ public sealed class ScopedPartnerStaffProvisioningTests
         provider.Assigned=true;
         Assert.Equal(HttpStatusCode.NoContent,(await director.PostAsync(issueUrl,null)).StatusCode);
         Assert.Equal(1,provider.Writes);
+        await using(var planDb=new CharkhooneDbContext(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(isolated.Factory.ConnectionString).Options))
+        {
+            var now=DateTimeOffset.UtcNow;
+            if(kind==CentralPartnerKind.Bank)
+            {
+                await planDb.Database.ExecuteSqlInterpolatedAsync($"""
+                 INSERT INTO central_bank_read_summary_grants ("NominationId","Capability","Subject","BankId","AuthorizedBy","AuthorizedAtUtc")
+                 SELECT n."Id",'summary',u."OidcSubject",b."BankId",n."NominatedBy",{now}
+                 FROM central_bank_manager_nominations n JOIN users u ON u."Id"=n."UserId" JOIN central_bank_directory b ON b."Id"=n."PartnerId" WHERE b."Id"={own};
+                 INSERT INTO central_bank_plan_authoring_grants ("NominationId","Subject","BankId","AuthorizedBy","AuthorizedAtUtc")
+                 SELECT n."Id",u."OidcSubject",b."BankId",n."NominatedBy",{now}
+                 FROM central_bank_manager_nominations n JOIN users u ON u."Id"=n."UserId" JOIN central_bank_directory b ON b."Id"=n."PartnerId" WHERE b."Id"={own};
+                 """);
+            }
+            else await planDb.Database.ExecuteSqlInterpolatedAsync($"""
+                 INSERT INTO central_organization_read_grants ("NominationId","Subject","AuthorizedBy","AuthorizedAtUtc")
+                 SELECT n."Id",u."OidcSubject",n."NominatedBy",{now} FROM central_organization_manager_nominations n JOIN users u ON u."Id"=n."UserId" WHERE n."PartnerId"={own}
+                 """);
+            var bankKey=await planDb.Database.SqlQuery<string>($"""SELECT "BankId" AS "Value" FROM central_bank_directory WHERE "Id"={own}""").SingleAsync();
+            var foreignBank=kind==CentralPartnerKind.Bank?await planDb.Database.SqlQuery<string>($"""SELECT "BankId" AS "Value" FROM central_bank_directory WHERE "Id"={other}""").SingleAsync():bankKey;
+            BankLoanPlanVersionRow Plan(string title,string bank,Guid org,BankLoanPlanStatus state)
+            {
+                var id=Guid.NewGuid();
+                return new(){Id=id,PlanId=Guid.NewGuid(),Version="v1",BankId=bank,Title=title,InterestTerms="Fixture terms",
+                    Scope=kind==CentralPartnerKind.Bank?BankLoanPlanScope.Public:BankLoanPlanScope.Organizational,Status=state,TermMonths=12,CreatedAtUtc=now,
+                    AllowedOrganizations=kind==CentralPartnerKind.Bank?[]:[new(){PlanVersionId=id,OrganizationId=org}]};
+            }
+            planDb.BankLoanPlanVersions.AddRange(Plan("Own employee plan",bankKey,own,BankLoanPlanStatus.Published),Plan("Foreign employee plan",foreignBank,other,BankLoanPlanStatus.Published),Plan("Draft employee plan",bankKey,own,BankLoanPlanStatus.Draft));
+            await planDb.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.NoContent,(await director.PutAsync(planGrant,null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await director.PutAsync(planGrant,null)).StatusCode);
+            var allowed=await client.GetAsync(planUrl);Assert.Equal(HttpStatusCode.OK,allowed.StatusCode);Assert.True(allowed.Headers.CacheControl!.NoStore);
+            var payload=await allowed.Content.ReadAsStringAsync();
+            Assert.Contains("Own employee plan",payload);Assert.DoesNotContain("Foreign employee plan",payload);Assert.DoesNotContain("Draft employee plan",payload);
+            Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(root+"/"+other.ToString("D")+"/employee-plans")).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await director.PostAsync(planGrant+"/revoke",null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(planUrl)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await director.PutAsync(planGrant,null)).StatusCode);
+            if(kind==CentralPartnerKind.Bank)await planDb.Database.ExecuteSqlInterpolatedAsync($"""
+               UPDATE central_bank_plan_authoring_grants SET "RevokedBy"="AuthorizedBy","RevokedAtUtc"={now} WHERE "BankId"={bankKey}
+               """);
+            else await planDb.Database.ExecuteSqlInterpolatedAsync($"""
+               UPDATE central_organization_read_grants SET "RevokedBy"="AuthorizedBy","RevokedAtUtc"={now}
+               WHERE "NominationId" IN (SELECT "Id" FROM central_organization_manager_nominations WHERE "PartnerId"={own})
+               """);
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(planUrl)).StatusCode);
+        }
         await revoke();
         Assert.Equal(HttpStatusCode.NotFound,(await director.PostAsync(issueUrl,null)).StatusCode);
         Assert.Equal(1,provider.Writes);
