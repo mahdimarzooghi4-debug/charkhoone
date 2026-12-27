@@ -38,6 +38,10 @@ required_table(table_name, privilege_name) AS (
       ('scoped_partner_employee_plan_grants','INSERT'),
       ('brokerage_confirmed_resource_movements','SELECT'),('brokerage_confirmed_profit_receipts','SELECT'),
       ('shared_confirmed_admin_payments','SELECT'),('shared_confirmed_bank_payments','SELECT'),('shared_confirmed_organization_payments','SELECT'),
+      ('structured_collection_fenced_contracts','SELECT'),('structured_monthly_collection_read','SELECT'),
+      ('structured_monthly_collection_requests','SELECT'),('structured_monthly_collection_requests','INSERT'),
+      ('bank_funding_payment_requests','SELECT'),('bank_funding_payment_requests','INSERT'),
+      ('bank_funding_legacy_overlap_evidence','SELECT'),('bank_funding_payment_claim_keys','SELECT'),('bank_funding_any_approved_instruction_keys','SELECT'),
       ('brokerage_monthly_profit_reports','SELECT'),('brokerage_monthly_profit_reports','INSERT'),
       ('brokerage_monthly_profit_payment_requests','SELECT'),('brokerage_monthly_profit_payment_requests','INSERT')
     UNION ALL SELECT table_name,'SELECT' FROM case_consent
@@ -91,7 +95,9 @@ protected(table_name) AS (
       ('scoped_partner_employee_role_issuances'),('scoped_partner_employee_plan_grants'),
       ('brokerage_monthly_profit_reports'),('brokerage_monthly_profit_payment_requests'),
       ('brokerage_confirmed_resource_movements'),('brokerage_confirmed_profit_receipts'),
-      ('shared_confirmed_admin_payments'),('shared_confirmed_bank_payments'),('shared_confirmed_organization_payments')
+      ('shared_confirmed_admin_payments'),('shared_confirmed_bank_payments'),('shared_confirmed_organization_payments'),
+      ('structured_collection_fenced_contracts'),('structured_monthly_collection_read'),('structured_monthly_collection_requests'),
+      ('bank_funding_payment_requests'),('bank_funding_legacy_overlap_evidence'),('bank_funding_payment_claim_keys'),('bank_funding_any_approved_instruction_keys')
     UNION ALL SELECT table_name FROM case_consent
 ),
 disabled_payment(table_name) AS (
@@ -103,7 +109,8 @@ disabled_payment(table_name) AS (
       ('provider_payment_accounts'),
       ('provider_payment_account_bindings'),
       ('monthly_payment_leg_plans'),
-      ('monthly_payment_legs'),('brokerage_confirmed_approved_payment_evidence'),('brokerage_current_profit_resource_snapshots'),('shared_confirmed_payment_case_context'),('shared_confirmed_payment_organization_context')
+      ('monthly_payment_legs'),('brokerage_confirmed_approved_payment_evidence'),('brokerage_current_profit_resource_snapshots'),('shared_confirmed_payment_case_context'),('shared_confirmed_payment_organization_context'),
+      ('monthly_contract_route_guards'),('structured_contract_payer_terms'),('structured_contract_payer_months')
 ),
 objects AS (
     SELECT name AS table_name,to_regclass(format('public.%I',name)) AS oid
@@ -130,6 +137,11 @@ forbidden_table AS (
     UNION ALL SELECT 'shared_confirmed_admin_payments','INSERT'
     UNION ALL SELECT 'shared_confirmed_bank_payments','INSERT'
     UNION ALL SELECT 'shared_confirmed_organization_payments','INSERT'
+    UNION ALL SELECT 'structured_collection_fenced_contracts','INSERT'
+    UNION ALL SELECT 'structured_monthly_collection_read','INSERT'
+    UNION ALL SELECT 'bank_funding_legacy_overlap_evidence','INSERT'
+    UNION ALL SELECT 'bank_funding_payment_claim_keys','INSERT'
+    UNION ALL SELECT 'bank_funding_any_approved_instruction_keys','INSERT'
 ),
 forbidden_column AS (
     -- No protected table gets any UPDATE column outside its exact reviewed set.

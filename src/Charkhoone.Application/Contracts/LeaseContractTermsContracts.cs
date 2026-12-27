@@ -16,7 +16,8 @@ public sealed record CaptureLeaseContractTermsCommand(
     string OwnerBeneficiaryId,
     string BankBeneficiaryId,
     string SourceReference,
-    IReadOnlyList<LeaseContractScheduleMonthInput> ScheduleMonths);
+    IReadOnlyList<LeaseContractScheduleMonthInput> ScheduleMonths,
+    StructuredContractPayerTermsInput? StructuredPayerTerms = null);
 
 public sealed record LeaseContractScheduleMonthSnapshot(
     int ContractMonthNumber,
@@ -38,7 +39,8 @@ public sealed record LeaseContractTermsSnapshot(
     string BankBeneficiaryId,
     string SourceReference,
     DateTimeOffset CapturedAtUtc,
-    IReadOnlyList<LeaseContractScheduleMonthSnapshot> ScheduleMonths);
+    IReadOnlyList<LeaseContractScheduleMonthSnapshot> ScheduleMonths,
+    StructuredContractPayerTermsSnapshot? StructuredPayerTerms = null);
 
 public enum CaptureLeaseContractTermsOutcome
 {

@@ -64,16 +64,17 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
             """);
         var settlement=Guid.NewGuid();
         async Task<ApprovedPaymentIntent> Transfer(ApprovedPaymentPurpose purpose,PaymentPartyKind sourceKind,Guid source,
-            PaymentPartyKind destinationKind,Guid destination,decimal amount,bool confirmed=true)
+            PaymentPartyKind destinationKind,Guid destination,decimal amount,bool confirmed=true,bool authorized=true)
         {
             var intent=new ApprovedPaymentIntent(Guid.NewGuid(),Guid.NewGuid(),contract,purpose,
                 new(sourceKind,source,Guid.NewGuid()),new(destinationKind,destination,Guid.NewGuid()),amount,"IRR",
                 "fixture-profit-provider",ProviderPaymentMode.AuthorizedTransfer);
             var store=new EfApprovedPaymentExecutionStore(dbFactory,new MonthlyPaymentLegPlanningIntegrationTests.FixtureExecutionAuthority(intent),
                 new MonthlyPaymentLegPlanningIntegrationTests.FixtureAccounting(),moneyClock);
-            Assert.Equal(PaymentExecutionClaimKind.FirstSubmission,(await store.ClaimAsync(intent.InstructionId,intent.Provider,
-                new HashSet<ProviderPaymentMode>{ProviderPaymentMode.AuthorizedTransfer},default)).Kind);
-            if(confirmed)Assert.True(await store.RecordAsync(intent,new(intent.InstructionId,ApprovedPaymentRouting.IdempotencyKey(intent.InstructionId),
+            Assert.Equal(authorized?PaymentExecutionClaimKind.FirstSubmission:PaymentExecutionClaimKind.MissingOrUnauthorized,
+                (await store.ClaimAsync(intent.InstructionId,intent.Provider,
+                    new HashSet<ProviderPaymentMode>{ProviderPaymentMode.AuthorizedTransfer},default)).Kind);
+            if(confirmed&&authorized)Assert.True(await store.RecordAsync(intent,new(intent.InstructionId,ApprovedPaymentRouting.IdempotencyKey(intent.InstructionId),
                 ProviderExecutionStatus.Confirmed,intent.Provider,"fixture-"+intent.InstructionId.ToString("D")),default));
             return intent;
         }
@@ -98,13 +99,18 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
         Assert.Equal(HttpStatusCode.Conflict,(await managerClient.PostAsJsonAsync(own+"/monthly-profits",Input(reportId))).StatusCode);
         var noResources=await managerClient.GetFromJsonAsync<JsonElement>(own+"/resources");Assert.False(noResources.GetProperty("hasConfirmedResources").GetBoolean());
 
-        await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bound.BankPartnerId,PaymentPartyKind.Brokerage,bound.BrokerageId,1000);
+        // This fixture proves the resource and report API, not a signed bank review.
+        // Confirmed bank-source resources are covered by the real bound review/request
+        // fixture in BankManualReviewIntegrationTests. An arbitrary bound funding
+        // claim without that canonical request must now be rejected.
+        await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bound.BankPartnerId,PaymentPartyKind.Brokerage,bound.BrokerageId,1000,authorized:false);
+        await Transfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,settlement,PaymentPartyKind.Brokerage,bound.BrokerageId,1000);
         await Transfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,settlement,PaymentPartyKind.Brokerage,bound.BrokerageId,200);
         await Transfer(ApprovedPaymentPurpose.BrokerageReturn,PaymentPartyKind.Brokerage,bound.BrokerageId,PaymentPartyKind.CharKhooneSettlement,settlement,30);
-        await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bound.BankPartnerId,PaymentPartyKind.Brokerage,bound.BrokerageId,1234,false);
-        await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,Guid.NewGuid(),PaymentPartyKind.Brokerage,bound.BrokerageId,4567);
+        await Transfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,settlement,PaymentPartyKind.Brokerage,bound.BrokerageId,1234,false);
+        await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,Guid.NewGuid(),PaymentPartyKind.Brokerage,bound.BrokerageId,4567,authorized:false);
         var data=await managerClient.GetFromJsonAsync<JsonElement>(own+"/resources");
-        Assert.Equal("1000",data.GetProperty("bankInRial").GetString());Assert.Equal("200",data.GetProperty("settlementInRial").GetString());
+        Assert.Equal("0",data.GetProperty("bankInRial").GetString());Assert.Equal("1200",data.GetProperty("settlementInRial").GetString());
         Assert.Equal("30",data.GetProperty("recordedReturnRial").GetString());Assert.Equal("1170",data.GetProperty("netRecordedRial").GetString());
         Assert.Equal(3,data.GetProperty("items").GetArrayLength());
         Assert.All(data.GetProperty("items").EnumerateArray(),r=>{Assert.Equal(contract,r.GetProperty("contractId").GetGuid());Assert.Equal(bound.ApplicationId,r.GetProperty("caseId").GetGuid());});

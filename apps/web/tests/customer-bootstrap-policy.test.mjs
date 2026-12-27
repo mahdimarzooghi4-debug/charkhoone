@@ -44,3 +44,6 @@ test("separates valid, activation, forbidden, unavailable and malformed response
   }
   assert.equal((await requestCustomerApi(input,async()=>{throw new Error("private fixture") })).kind,"network_error");
 });
+
+// Structured monthly collection scope, status and request-body contract.
+import "./structured-collection.test.mjs";

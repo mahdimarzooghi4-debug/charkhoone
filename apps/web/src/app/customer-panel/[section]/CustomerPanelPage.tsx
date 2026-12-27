@@ -29,6 +29,8 @@ import accountStyles from "@/app/user/account/page.module.css";
 import ui from "./LivePanel.module.css";
 import { CustomerReportExport } from "./CustomerReportExport";
 import { contractReport, financialReport } from "@/lib/customerReportExport";
+import {readTenantStructuredCollections,structuredCollectionOrigin} from "@/lib/structuredCollectionApi";
+import {StructuredCollectionScheduleCard} from "@/components/partners/StructuredCollectionSchedule";
 
 const emptyMessage = "اطلاعات در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.";
 const statusLabels: Record<string, string> = {
@@ -98,6 +100,10 @@ async function FinalConfirmationCard({contractId}:{contractId:string}) {
       <p>{!state.enabled?"ثبت تأیید نهایی هنوز فعال نشده است.":state.selfConfirmed?"تأیید شما ثبت شده است.":"قرارداد هنوز آماده تأیید نهایی نیست."}</p>}
     <a href="/user/contracts">بازگشت به قراردادها</a>
   </section>;
+}
+async function CustomerStructuredCollectionCard({contractId,query}:{contractId:string;query:{collectionMonth?:string|string[];collectionResult?:string|string[]}}){
+ const schedule=await readTenantStructuredCollections(contractId);
+ return schedule?<StructuredCollectionScheduleCard schedule={schedule} scope="tenant" requestPath="/user/receive-pay/structured-collection-request" canSubmit={!!structuredCollectionOrigin()} query={query}/>:null;
 }
 async function CustomerMonthlyProgressCard({contractId}:{contractId:string}){
  const {state,unauthorized}=await readMonthlyProgress(contractId);
@@ -228,7 +234,7 @@ async function Account() {
     </section></aside>
   </div>;
 }
-export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[]; confirmation?: string | string[]; role?: string | string[]; state?: string | string[] }> }) {
+export default async function CustomerPanelPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ page?: string | string[]; plansPage?: string | string[]; contractId?: string | string[]; collectionMonth?:string|string[];collectionResult?:string|string[];confirmation?: string | string[]; role?: string | string[]; state?: string | string[] }> }) {
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true") notFound();
   const { section } = await params;
   const query = await searchParams;
@@ -256,7 +262,7 @@ export default async function CustomerPanelPage({ params, searchParams }: { para
   const title = section === "membership" ? "عضویت چارخونه" : section === "credit-verification" ? "اعتبارسنجی" : section === "plans" ? "طرح‌های تأمین مالی" : section === "register" ? "ثبت قرارداد" : section === "contracts" ? "قراردادها" : section === "receive-pay" ? "دریافت و پرداخت" : "حساب من";
   return <main className={s.page}><section className={s.mainContent}>
     <PanelHeader title={title} description={section==="contracts"?"مدیریت قراردادهای مالک و مستأجر":section==="receive-pay"?"پیگیری تعهدات و سوابق مالی قراردادها":section==="account"?"مشخصات حساب شما":section==="register"?"بررسی فایل اصلی خودنویس و پیگیری درخواست":section==="plans"?"طرح‌های منتشرشده تأمین مالی بانک‌ها":section==="membership"?"طرح‌ها و سابقه عضویت": "پیگیری اعتبارسنجی پرونده"} action={section==="contracts"?{label:"ثبت قرارداد",href:"/user/contracts/register"}:undefined}/>
-    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} intake={intakeResult?.intake??null} intakeAvailable={intakeResult?.available===true} bankSummary={bankSummary} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? (query.contractId !== undefined && !isContractFundingId(query.contractId) ? <p role="status">قرارداد انتخاب‌شده معتبر نیست. لطفاً از فهرست قراردادها انتخاب کنید.</p> : <>{isContractFundingId(query.contractId) && <><ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></>) : dashboardResult.dashboard ?
+    {section === "membership" ? (dashboardResult.dashboard ? <LiveMembership purchasePage={page} plansPage={plansPage} funding={dashboardResult.approvedFunding} /> : <p role="status">{emptyMessage}</p>) : section === "credit-verification" ? (dashboardResult.dashboard ? <LiveCreditVerification application={dashboardResult.registration?.application ?? null} /> : <p role="status">{emptyMessage}</p>) : section === "plans" ? (dashboardResult.dashboard ? <LiveLoanPlans registration={dashboardResult.registration} selectedPlan={dashboardResult.selectedPlan} /> : <p role="status">{emptyMessage}</p>) : section === "register" ? (dashboardResult.dashboard ? <LiveRegisterContract registration={dashboardResult.registration} tracking={trackingResult?.tracking ?? null} intake={intakeResult?.intake??null} intakeAvailable={intakeResult?.available===true} bankSummary={bankSummary} /> : <p role="status">{emptyMessage}</p>) : section === "account" ? <Account /> : section === "receive-pay" ? (query.contractId !== undefined && !isContractFundingId(query.contractId) ? <p role="status">قرارداد انتخاب‌شده معتبر نیست. لطفاً از فهرست قراردادها انتخاب کنید.</p> : <>{isContractFundingId(query.contractId) && <>{dashboardResult.dashboard&&<CustomerStructuredCollectionCard contractId={query.contractId} query={query}/>}<ContractFundingCard contractId={query.contractId} /><CustomerSettlementCard contractId={query.contractId}/><CustomerLifecycleCard contractId={query.contractId}/><CustomerMonthlyProgressCard contractId={query.contractId}/></>}<PayList page={page} contractId={isContractFundingId(query.contractId)?query.contractId:undefined} contribution={dashboardResult.contribution} /></>) : dashboardResult.dashboard ?
       query.confirmation !== undefined && !confirmationId(query.confirmation) ?
       <p role="status">قرارداد انتخاب‌شده برای تأیید نهایی معتبر نیست.</p> :
       <>{confirmationId(query.confirmation) && <FinalConfirmationCard contractId={query.confirmation}/>}<ContractList dashboard={dashboardResult.dashboard} roleFilter={query.role} statusFilter={query.state} /></> :

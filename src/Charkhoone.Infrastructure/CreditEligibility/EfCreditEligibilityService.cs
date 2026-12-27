@@ -5,12 +5,14 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Charkhoone.Infrastructure.Partners;
 
 namespace Charkhoone.Infrastructure.CreditEligibility;
 
 public sealed class EfCreditEligibilityService(
     CharkhooneDbContext dbContext,
-    IExternalCreditGradeAdapter adapter) : ICreditEligibilityService
+    IExternalCreditGradeAdapter adapter,IConfiguration? configuration=null) : ICreditEligibilityService
 {
     private const string AggregateType = "CreditApplication";
 
@@ -91,7 +93,7 @@ public sealed class EfCreditEligibilityService(
                     ToView(application.Status, assessment));
             }
 
-            if (IsCompleted(assessment))
+            if (IsCompleted(assessment)||IsPlanIneligible(application,assessment))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new EvaluateCreditEligibilityResult(
@@ -163,7 +165,7 @@ public sealed class EfCreditEligibilityService(
                 ToView(lockedApplication.Status, lockedAssessment));
         }
 
-        if (IsCompleted(lockedAssessment))
+        if (IsCompleted(lockedAssessment)||IsPlanIneligible(lockedApplication,lockedAssessment))
         {
             await resultTransaction.RollbackAsync(cancellationToken);
             return new EvaluateCreditEligibilityResult(
@@ -196,6 +198,19 @@ public sealed class EfCreditEligibilityService(
             return new EvaluateCreditEligibilityResult(
                 EvaluateCreditEligibilityOutcome.InvalidState,
                 ToView(lockedApplication.Status, lockedAssessment));
+        }
+
+        var selectedPlan=await dbContext.BankLoanPlanVersions.AsNoTracking().SingleAsync(p=>p.PlanId==lockedApplication.BankLoanPlanId&&p.Version==lockedApplication.BankLoanPlanVersion,cancellationToken);
+        var structured=StructuredPublicPlanPolicy.Terms(selectedPlan);
+        if(structured is not null&&(response.Provider!=adapter.Provider||!StructuredPublicPlanPolicy.TrustedProvider(response.Provider)||
+            string.IsNullOrWhiteSpace(response.ExternalReference)))
+        {
+            lockedAssessment.Status=ExternalCreditResultStatus.Invalid.ToString();
+            lockedAssessment.ReasonCode="structured_credit_grade_evidence_missing";
+            MarkIndeterminate(lockedApplication,lockedAssessment,occurredAtUtc,"Verified external grade evidence missing.");
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await resultTransaction.CommitAsync(cancellationToken);
+            return new(EvaluateCreditEligibilityOutcome.Indeterminate,ToView(lockedApplication.Status,lockedAssessment));
         }
 
         if (response.Status != ExternalCreditResultStatus.Valid)
@@ -255,19 +270,21 @@ public sealed class EfCreditEligibilityService(
                 ToView(lockedApplication.Status, lockedAssessment));
         }
 
-        var maximumEligibleLoanRial = CreditAllocationCalculator.CalculateMaximumLoan(
-            lockedAssessment.FullDepositEquivalentRial,
-            lockedAssessment.ExternalSubGrade);
+        decimal? maximumEligibleLoanRial = structured is null
+            ? CreditAllocationCalculator.CalculateMaximumLoan(lockedAssessment.FullDepositEquivalentRial,lockedAssessment.ExternalSubGrade)
+            : StructuredPublicPlanPolicy.CappedEligibilityRial(structured,lockedAssessment.FullDepositEquivalentRial,lockedAssessment.ExternalSubGrade);
+        var ineligible=structured is not null&&maximumEligibleLoanRial is null;
+        if(ineligible)lockedAssessment.ReasonCode="structured_public_plan_ineligible";
 
         lockedAssessment.LoanRatio = loanRatio;
         lockedAssessment.MaximumEligibleLoanRial = maximumEligibleLoanRial;
 
         var actorId = $"credit-grade:{lockedAssessment.Provider}";
-        const string reason =
-            "External credit grade was evaluated against the authoritative loan-ratio policy using the immutable trusted contract full-deposit equivalent.";
+        var reason = ineligible ? "Verified grade or authoritative maximum loan does not meet the exact selected public plan limits."
+            : "External credit grade was evaluated against the authoritative loan-ratio policy using the immutable trusted contract full-deposit equivalent.";
         var workflow = CreditApplicationWorkflow.Restore(lockedApplication.Status);
         var transition = workflow.MoveTo(
-            CreditApplicationStatus.DecisionReady,
+            ineligible ? CreditApplicationStatus.Rejected : CreditApplicationStatus.DecisionReady,
             actorId,
             reason,
             occurredAtUtc);
@@ -339,16 +356,15 @@ public sealed class EfCreditEligibilityService(
         var planId = application.BankLoanPlanId.Value;
         var planVersion = application.BankLoanPlanVersion.Trim();
 
-        var exactPlanExists = await dbContext.BankLoanPlanVersions
+        var exactPlan = await dbContext.BankLoanPlanVersions
             .AsNoTracking()
-            .AnyAsync(
+            .SingleOrDefaultAsync(
                 x => x.PlanId == planId
                     && x.Version == planVersion
-                    && x.StructuredDetailsJson == null
                     && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths,
                 cancellationToken);
 
-        if (!exactPlanExists)
+        if (exactPlan is null)
         {
             return null;
         }
@@ -365,6 +381,13 @@ public sealed class EfCreditEligibilityService(
             || !string.Equals(contract.BankLoanPlanVersion, planVersion, StringComparison.Ordinal))
         {
             return null;
+        }
+
+        if(exactPlan.StructuredDetailsJson is not null)
+        {
+            if(!StructuredPublicPlanPolicy.Enabled(configuration)||!StructuredPublicPlanPolicy.TrustedProvider(adapter.Provider))return null;
+            var exact=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(dbContext,exactPlan,contract,cancellationToken);
+            if(exact is null)return null;
         }
 
         var terms = await dbContext.LeaseContractTerms
@@ -481,6 +504,10 @@ public sealed class EfCreditEligibilityService(
     private static bool IsEvaluatableState(CreditApplicationStatus status) =>
         status is CreditApplicationStatus.ExternalChecksPending
             or CreditApplicationStatus.ExternalCheckIndeterminate;
+
+    private static bool IsPlanIneligible(CreditApplicationRow application,CreditEligibilityAssessmentRow assessment)=>
+        application.Status==CreditApplicationStatus.Rejected&&assessment.Status==nameof(ExternalCreditResultStatus.Valid)&&
+        assessment.ReasonCode=="structured_public_plan_ineligible"&&assessment.LoanRatio is not null&&assessment.MaximumEligibleLoanRial is null;
 
     private static bool IsCompleted(CreditEligibilityAssessmentRow assessment) =>
         assessment.Status == nameof(ExternalCreditResultStatus.Valid)

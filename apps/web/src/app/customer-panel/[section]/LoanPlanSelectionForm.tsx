@@ -13,6 +13,15 @@ export function LoanPlanDetails({ plan }: { plan: CustomerLoanPlan }) {
     <p>شناسه بانک: <bdi>{plan.bankId}</bdi></p>
     <p>نسخه طرح: <bdi>{plan.version}</bdi> · مدت: {faCount(plan.termMonths)} ماه</p>
     <p>شرایط سود: {persian(plan.interestTerms)}</p>
+    {plan.structuredPublicTerms && <>
+      <p>کارگزاری: {plan.structuredPublicTerms.brokerageName}</p>
+      <p>نرخ سالانه: {persian(plan.structuredPublicTerms.annualRatePercent)}٪</p>
+      <p>حداقل تا سقف تأمین مالی: {persian(plan.structuredPublicTerms.minFinanceToman)} تا {persian(plan.structuredPublicTerms.maxFinanceToman)} تومان</p>
+      <p>کل منابع طرح: {persian(plan.structuredPublicTerms.totalResourcesToman)} تومان</p>
+      <p>تاریخ پذیرش (میلادی): <bdi>{plan.structuredPublicTerms.startsOn} – {plan.structuredPublicTerms.endsOn}</bdi></p>
+      <p>رتبه‌های مجاز: <bdi>{plan.structuredPublicTerms.grades.join("، ")}</bdi></p>
+      <p>انتخاب مشروط است؛ قبل از بررسی اعتبار و قرارداد، مبلغی تأیید نشده است.</p>
+    </>}
   </>;
 }
 

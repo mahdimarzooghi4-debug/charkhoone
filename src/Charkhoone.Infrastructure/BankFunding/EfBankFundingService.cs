@@ -120,7 +120,7 @@ public sealed class EfBankFundingService(
                     cancellationToken)
                 ?? null!;
 
-            if (plan is null || plan.StructuredDetailsJson is not null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
+            if (plan is null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(
@@ -339,7 +339,7 @@ public sealed class EfBankFundingService(
         var contract=await dbContext.LeaseContracts.SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId&&
             x.TenantUserId==applicantUserId&&x.BankLoanPlanId==application.BankLoanPlanId&&x.BankLoanPlanVersion==application.BankLoanPlanVersion,cancellationToken);
         var eligibility=await dbContext.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId,cancellationToken);
-        if(approval is null||plan is null||plan.StructuredDetailsJson is not null||plan.Scope!=BankLoanPlanScope.Public||
+        if(approval is null||plan is null||plan.Scope!=BankLoanPlanScope.Public||
            plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths||contract is null||eligibility is null||!IsUsableEligibility(eligibility)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial||
            await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,planVersionId,cancellationToken) is null||
@@ -420,6 +420,11 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, null, null));
             }
         }
+
+        if(plan.StructuredDetailsJson is not null&&response.Status==BankApprovalDecisionStatus.Approved&&
+            (!requiresDestinationAwareFunding||bankAdapter.Provider!=EfBankManualReview.ProviderName||
+             response.ApprovedLoanRial is not >0||!await StructuredPublicPlanPolicy.ValidApprovedAmountAsync(dbContext,plan,contract,eligibility,response.ApprovedLoanRial.Value,cancellationToken)))
+            return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict,ToView(application,contract,null,null));
 
         approval.Provider = string.IsNullOrWhiteSpace(response.Provider)
             ? bankAdapter.Provider
@@ -740,6 +745,17 @@ public sealed class EfBankFundingService(
             || eligibility.MaximumEligibleLoanRial is null)
         {
             return false;
+        }
+
+        var contract=await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(c=>c.Id==contractId,cancellationToken);
+        if(contract is null)return false;
+        var plan=await dbContext.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(p=>p.PlanId==contract.BankLoanPlanId&&p.Version==contract.BankLoanPlanVersion,cancellationToken);
+        if(plan is null)return false;
+        if(plan.StructuredDetailsJson is not null)
+        {
+            if(!StructuredPublicPlanPolicy.Enabled(configuration))return false;
+            var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(dbContext,plan,contract,cancellationToken);
+            return trusted is not null&&StructuredPublicPlanPolicy.MatchesEligibility(trusted,eligibility);
         }
 
         var terms = await dbContext.LeaseContractTerms

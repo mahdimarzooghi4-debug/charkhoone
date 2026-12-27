@@ -333,6 +333,7 @@ public static class CreditApplicationEndpoints
         ClaimsPrincipal principal,
         IUserIdentityLookup userIdentityLookup,
         IBankLoanPlanReadService planReader,
+        bool? includeStructuredPublic,
         CancellationToken cancellationToken)
     {
         var identity = await ResolveUserAsync(principal, userIdentityLookup, cancellationToken);
@@ -344,7 +345,7 @@ public static class CreditApplicationEndpoints
         var result = await planReader.ListAvailableAsync(
             id,
             identity.UserId!.Value,
-            cancellationToken);
+            cancellationToken,includeStructuredPublic==true);
 
         return result.Outcome switch
         {
@@ -359,7 +360,7 @@ public static class CreditApplicationEndpoints
                             plan.BankId,
                             plan.Title,
                             plan.InterestTerms,
-                            plan.TermMonths))
+                            plan.TermMonths,plan.StructuredPublicTerms))
                         .ToArray())),
             ListBankLoanPlansOutcome.NotFound
                 => Results.Problem(
@@ -414,7 +415,7 @@ public static class CreditApplicationEndpoints
             request.PlanId,
             request.Version,
             timeProvider.GetUtcNow(),
-            cancellationToken);
+            cancellationToken,request.ConfirmStructuredPlan);
 
         return result.Outcome switch
         {
@@ -889,12 +890,14 @@ public sealed record BankLoanPlanListItemResponse(
     string BankId,
     string Title,
     string InterestTerms,
-    int TermMonths);
+    int TermMonths,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    StructuredPublicPlanTerms? StructuredPublicTerms=null);
 
 
 public sealed record SelectBankLoanPlanRequest(
     Guid PlanId,
-    string Version);
+    string Version,bool ConfirmStructuredPlan=false);
 
 public sealed record BankLoanPlanSelectionResponse(
     string Outcome,

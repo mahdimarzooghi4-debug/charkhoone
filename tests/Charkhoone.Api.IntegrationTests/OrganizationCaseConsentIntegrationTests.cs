@@ -209,6 +209,9 @@ public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory
             Assert.False(await db.CreditEligibilityAssessments.AnyAsync(z=>z.CreditApplicationId==appId));
             var own=(await m.GetFromJsonAsync<JsonElement>(cases)).GetProperty("items").EnumerateArray();
             Assert.Equal("PlanBound",Assert.Single(own.Where(z=>z.GetProperty("id").GetGuid()==freshId)).GetProperty("caseState").GetString());
+            await StructuredPropertyContractRegistrationIntegrationTests.AssertForBoundCaseAsync(host.ConnectionString,appId,tenant,admin,2500,DateTimeOffset.UtcNow);
+            var registered=(await m.GetFromJsonAsync<JsonElement>(cases)).GetProperty("items").EnumerateArray();
+            Assert.Equal("ContractLinked",Assert.Single(registered.Where(z=>z.GetProperty("id").GetGuid()==freshId)).GetProperty("caseState").GetString());
             return;
         }
         // A later manager revision, account consent revoke or roster revoke does

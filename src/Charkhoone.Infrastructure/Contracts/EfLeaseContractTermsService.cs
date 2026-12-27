@@ -6,10 +6,12 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Charkhoone.Infrastructure.Contracts;
 
-public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
+public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext,IConfiguration? configuration=null,
+    IExternalPropertyContractEvidenceAdapter? evidenceAdapter=null)
     : ILeaseContractTermsService
 {
     private const string CalendarName = "Persian";
@@ -46,17 +48,53 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
                 x.BankInterestRial))
             .ToArray();
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // A structured capture is only legal inside the owning property
+        // registration transaction, from the independently trusted adapter.
+        // Legacy standalone capture retains its own transaction boundary.
+        var ambient=dbContext.Database.CurrentTransaction;
+        if(command.StructuredPayerTerms is not null&&ambient is null||command.StructuredPayerTerms is null&&ambient is not null)
+            return new(CaptureLeaseContractTermsOutcome.InvalidState,null);
+        await using var transaction = ambient is null?await dbContext.Database.BeginTransactionAsync(cancellationToken):null;
 
         var contract = await dbContext.LeaseContracts
             .FromSqlInterpolated($"SELECT * FROM lease_contracts WHERE \"Id\" = {command.ContractId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (contract is null)
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
             return new CaptureLeaseContractTermsResult(
                 CaptureLeaseContractTermsOutcome.NotFound,
                 null);
+        }
+
+        var structured=await StructuredContractPayerStore.IsStructuredAsync(dbContext,contract,cancellationToken);
+        StructuredContractPayerTermsSnapshot? payer=null;
+        if(structured)
+        {
+            var selected=await StructuredContractPayerStore.ReadSelectionForContractAsync(dbContext,contract,cancellationToken);
+            var active=selected is not null&&evidenceAdapter is IStructuredPropertyContractEvidenceAdapter&&
+                configuration?.GetValue<bool>(selected.Scope=="Public"?"StructuredPropertyContract:PublicRegistrationEnabled":"StructuredPropertyContract:OrganizationRegistrationEnabled")==true;
+            var exact=selected is not null&&command.StructuredPayerTerms is {} supplied&&
+                supplied.Selection==selected&&supplied.EvidenceProvider==evidenceAdapter?.Provider;
+            if(!active||!exact||ambient is null||contract.Status!=LeaseContractStatus.Draft||
+                await dbContext.MonthlyObligations.AnyAsync(x=>x.ContractId==contract.Id,cancellationToken)||
+                !await dbContext.VerificationRequests.AsNoTracking().AnyAsync(x=>x.CreditApplicationId==contract.CreditApplicationId&&x.Type=="PropertyContract"&&
+                    x.Provider==command.StructuredPayerTerms!.EvidenceProvider&&x.ExternalReference==normalizedSourceReference&&x.Status=="PendingSnapshot",cancellationToken))
+            {
+                if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
+                return new(CaptureLeaseContractTermsOutcome.InvalidState,null);
+            }
+            payer=StructuredContractPayerTermsPolicy.Capture(command.StructuredPayerTerms,normalizedSchedule);
+            if(payer is null)
+            {
+                if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
+                return new(CaptureLeaseContractTermsOutcome.Conflict,null);
+            }
+        }
+        else if(command.StructuredPayerTerms is not null)
+        {
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
+            return new(CaptureLeaseContractTermsOutcome.InvalidState,null);
         }
 
         var existing = await dbContext.LeaseContractTerms
@@ -65,11 +103,11 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
         if (existing is not null)
         {
             var existingSnapshot = await LoadSnapshotAsync(contract.Id, cancellationToken);
-            await transaction.RollbackAsync(cancellationToken);
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
 
             return new CaptureLeaseContractTermsResult(
-                SnapshotMatches(
-                    existingSnapshot!,
+                existingSnapshot is not null&&StructuredContractPayerTermsPolicy.Matches(existingSnapshot.StructuredPayerTerms,payer)&&SnapshotMatches(
+                    existingSnapshot,
                     command,
                     fullDepositEquivalentRial,
                     normalizedOwnerBeneficiaryId,
@@ -86,7 +124,7 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
             or LeaseContractStatus.AwaitingFunding
             or LeaseContractStatus.AwaitingCompletion))
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
             return new CaptureLeaseContractTermsResult(
                 CaptureLeaseContractTermsOutcome.InvalidState,
                 null);
@@ -102,7 +140,7 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
             if (eligibility is not null
                 && eligibility.FullDepositEquivalentRial != fullDepositEquivalentRial)
             {
-                await transaction.RollbackAsync(cancellationToken);
+                if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
                 return new CaptureLeaseContractTermsResult(
                     CaptureLeaseContractTermsOutcome.Conflict,
                     null);
@@ -115,7 +153,7 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
         if (allocation is not null
             && allocation.FullDepositEquivalentRial != fullDepositEquivalentRial)
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
             return new CaptureLeaseContractTermsResult(
                 CaptureLeaseContractTermsOutcome.Conflict,
                 null);
@@ -169,7 +207,7 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
         {
             Id = Guid.NewGuid(),
             OccurredAtUtc = occurredAtUtc,
-            Type = "lease-contract.terms-schedule-captured.v1",
+            Type = payer is null?"lease-contract.terms-schedule-captured.v1":"lease-contract.structured-payer-schedule-captured.v1",
             PayloadJson = JsonSerializer.Serialize(new
             {
                 contractId = contract.Id,
@@ -197,11 +235,16 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
         });
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        return new CaptureLeaseContractTermsResult(
-            CaptureLeaseContractTermsOutcome.Captured,
-            await LoadSnapshotAsync(contract.Id, cancellationToken));
+        if(payer is not null)
+            await StructuredContractPayerStore.InsertAsync(dbContext,contract.Id,payer,normalizedSourceReference,occurredAtUtc,cancellationToken);
+        var captured=await LoadSnapshotAsync(contract.Id,cancellationToken);
+        if(captured is null)
+        {
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
+            return new(CaptureLeaseContractTermsOutcome.InvalidState,null);
+        }
+        if(transaction is not null)await transaction.CommitAsync(cancellationToken);
+        return new CaptureLeaseContractTermsResult(CaptureLeaseContractTermsOutcome.Captured,captured);
     }
 
     public Task<LeaseContractTermsSnapshot?> GetAsync(
@@ -239,6 +282,14 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
                 x.BankInterestRial))
             .ToListAsync(cancellationToken);
 
+        var contract=await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==contractId,cancellationToken);
+        if(contract is null)return null;
+        StructuredContractPayerTermsSnapshot? payer=null;
+        if(await StructuredContractPayerStore.IsStructuredAsync(dbContext,contract,cancellationToken))
+        {
+            payer=await StructuredContractPayerStore.ReadAsync(dbContext,contract,terms.SourceReference,terms.CapturedAtUtc,schedule,cancellationToken);
+            if(payer is null)return null;
+        }
         return new LeaseContractTermsSnapshot(
             terms.ContractId,
             terms.Calendar,
@@ -253,7 +304,7 @@ public sealed class EfLeaseContractTermsService(CharkhooneDbContext dbContext)
             terms.BankBeneficiaryId,
             terms.SourceReference,
             terms.CapturedAtUtc,
-            schedule);
+            schedule,payer);
     }
 
     private static bool SnapshotMatches(

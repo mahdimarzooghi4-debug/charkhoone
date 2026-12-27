@@ -38,3 +38,15 @@ test("whole toman portal input is exact canonical rial, no rounding",()=>{
  assert.equal(normalizeTomanToRial("۱۲٬۳۴"),null);
  assert.equal(reviewTomanDisplay("123"),"۱۲ تومان و ۳ ریال");
 });
+
+
+import {parseBankFundingPaymentCandidate} from "../src/lib/bankManualReview.ts";
+test("bank funding request is exact pending semantic state, never paid or free-form destination",()=>{
+ const brokerage="22222222-2222-4222-8222-222222222222",requestId="33333333-3333-4333-8333-333333333333";
+ const ready={approvalId:id,requestId:null,brokerageId:brokerage,brokerageName:"کارگزاری",amountRial:"90000000",state:"ReadyToRequest"};
+ assert.deepEqual(parseBankFundingPaymentCandidate(ready,id),ready);
+ const posted={...ready,requestId,state:"PaymentRequested"};
+ assert.deepEqual(parseBankFundingPaymentCandidate(posted,id),posted);
+ for(const wrong of [{...ready,approvalId:brokerage},{...ready,amountRial:"1.2"},{...ready,requestId},{...ready,state:"Paid"},{...posted,requestId:null},{...posted,accountId:id}])
+  assert.equal(parseBankFundingPaymentCandidate(wrong,id),null);
+});

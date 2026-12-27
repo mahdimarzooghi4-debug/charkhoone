@@ -82,6 +82,13 @@ class TestBankWiring(unittest.TestCase):
         data["services"]["api"]["environment"]["BankPlanAuthoring__StructuredPublicationEnabled"] = "true"
         self.assertIn("structured_publication_not_operational_release_ready", verify(data))
 
+    def test_structured_public_selection_stays_off(self):
+        for service,key in (("api","BankPlanAuthoring__StructuredPublicSelectionEnabled"),
+                            ("web","CHARKHOONE_STRUCTURED_PUBLIC_SELECTION_WEB_ENABLED")):
+            data=fixture()
+            data["services"][service]["environment"][key]="true"
+            self.assertIn("structured_public_selection_not_operational_release_ready",verify(data))
+
     def test_missing_authority_or_api_switch_denies_feature(self):
         data = fixture(True)
         data["services"]["api"]["environment"]["BankManualFundingEvidence__RuntimeEnabled"] = "false"

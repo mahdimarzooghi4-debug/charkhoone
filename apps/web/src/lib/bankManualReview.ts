@@ -43,7 +43,7 @@ export function reviewTomanDisplay(rial:string):string{
  const digits=new Intl.NumberFormat("fa-IR");
  return digits.format(toman)+" تومان"+(remainder===0n?"":" و "+digits.format(remainder)+" ریال");
 }
-export async function reviewRequest(context:BankReadContext,partner:string,suffix:string,method:"GET"|"PUT",body?:unknown){
+export async function reviewRequest(context:BankReadContext,partner:string,suffix:string,method:"GET"|"PUT"|"POST",body?:unknown){
  if(!manualReviewUiReady()||!context.enabled||!context.authorization||!/^Bearer [A-Za-z0-9._-]+$/i.test(context.authorization)||!reviewId(partner))return null;
  try{
   const base=new URL(context.apiBaseUrl);if(base.username||base.password||base.pathname!=="/"||base.hash||base.search||
@@ -65,4 +65,17 @@ export async function bankManualReviewAccess(context:BankReadContext,partner:str
  if(!manualReviewUiReady())return false;
  const r=await reviewRequest(context,partner,"?page=1&pageSize=20","GET");
  return !!r?.ok&&!!parseReviewPage(await r.json().catch(()=>null),1);
+}
+
+export type BankFundingPaymentCandidate={approvalId:string;requestId:string|null;brokerageId:string;brokerageName:string;amountRial:string;state:"ReadyToRequest"|"PaymentRequested"};
+export function parseBankFundingPaymentCandidate(v:unknown,approvalId:string):BankFundingPaymentCandidate|null{
+ if(!reviewId(approvalId)||!record(v)||Object.keys(v).some(k=>!["approvalId","requestId","brokerageId","brokerageName","amountRial","state"].includes(k))||
+  v.approvalId!==approvalId.toLowerCase()||!reviewId(v.brokerageId)||!text(v.brokerageName,120)||/[\u0000-\u001f\u007f]/.test(v.brokerageName)||
+  typeof v.amountRial!=="string"||!/^[1-9][0-9]{0,15}$/.test(v.amountRial)||!((v.state==="ReadyToRequest"&&v.requestId===null)||(v.state==="PaymentRequested"&&reviewId(v.requestId))))return null;
+ return {approvalId:v.approvalId,requestId:v.requestId as string|null,brokerageId:v.brokerageId,brokerageName:v.brokerageName,amountRial:v.amountRial,state:v.state};
+}
+export async function bankFundingPaymentCandidate(context:BankReadContext,partner:string,approvalId:string,request=false):Promise<BankFundingPaymentCandidate|null>{
+ if(!reviewId(approvalId))return null;
+ const result=await reviewRequest(context,partner,"/"+approvalId.toLowerCase()+"/funding-payment-request",request?"POST":"GET");
+ return result?.ok?parseBankFundingPaymentCandidate(await result.json().catch(()=>null),approvalId):null;
 }

@@ -357,7 +357,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         var eligibility=await db.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id,ct);
         var contract=await db.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==app.Id&&x.TenantUserId==app.ApplicantUserId&&x.BankLoanPlanId==app.BankLoanPlanId&&x.BankLoanPlanVersion==app.BankLoanPlanVersion,ct);
         var intake=await CustomerIntakeSummary.ReadAsync(db,app.Id,ct);
-        if(plan is null||plan.StructuredDetailsJson is not null||plan.Scope!=BankLoanPlanScope.Public||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
+        if(plan is null||plan.Scope!=BankLoanPlanScope.Public||plan.TermMonths!=12||contract is null||intake?.UserId!=app.ApplicantUserId||string.IsNullOrWhiteSpace(intake.BankConsentRevision)||
            eligibility is null||eligibility.Status!="Valid"||string.IsNullOrWhiteSpace(eligibility.ExternalSubGrade)||
            eligibility.MaximumEligibleLoanRial is not >0m||eligibility.MaximumEligibleLoanRial.Value!=decimal.Truncate(eligibility.MaximumEligibleLoanRial.Value)||
            approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial.Value)return null;
@@ -365,6 +365,12 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         var terms=await db.LeaseContractTerms.AsNoTracking().SingleOrDefaultAsync(x=>x.ContractId==contract.Id,ct);
         if(terms is null||terms.Calendar!="Persian"||terms.TermMonths!=12||string.IsNullOrWhiteSpace(terms.SourceReference)||
           terms.FullDepositEquivalentRial!=eligibility.FullDepositEquivalentRial||eligibility.MaximumEligibleLoanRial>terms.FullDepositEquivalentRial)return null;
+        if(plan.StructuredDetailsJson is not null)
+        {
+            if(!StructuredPublicPlanPolicy.Enabled(config))return null;
+            var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(db,plan,contract,ct);
+            if(trusted is null||!StructuredPublicPlanPolicy.MatchesEligibility(trusted,eligibility))return null;
+        }
         var revision=CustomerIntakeSummary.BankRevision(intake,app,eligibility,terms,plan);
         return revision==intake.BankConsentRevision ? new(approval,app,plan,eligibility,revision) : null;
     }
@@ -451,6 +457,12 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         if(s is null)return ManualBankDecisionOutcome.NotFound;
         now=DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds());
         if(!Bound(issued,s,scope)||!Live(issued,now))return ManualBankDecisionOutcome.Conflict;
+        if(s.Plan.StructuredDetailsJson is not null&&amount.HasValue)
+        {
+            var contract=await db.LeaseContracts.AsNoTracking().SingleAsync(c=>c.CreditApplicationId==s.App.Id,ct);
+            if(!await StructuredPublicPlanPolicy.ValidApprovedAmountAsync(db,s.Plan,contract,s.Eligibility,amount.Value,ct))
+                return ManualBankDecisionOutcome.Conflict;
+        }
         var signature=SignDecision(issued,decision,amount,now);
         if(signature is null)return ManualBankDecisionOutcome.Conflict;
         var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""

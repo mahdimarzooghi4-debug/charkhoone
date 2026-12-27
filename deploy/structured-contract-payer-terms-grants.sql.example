@@ -1,0 +1,4 @@
+-- FUTURE ACTIVATION ONLY, excluded from current grant inventory.
+-- Independent reviewed provider, structured selection/underwriting readiness
+-- and operator authorization required. No financial or general updates.
+GRANT SELECT, INSERT ON public.structured_contract_payer_terms,public.structured_contract_payer_months TO :"app_role";

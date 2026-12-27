@@ -1,4 +1,7 @@
 using Charkhoone.Application.CreditApplications;
+using Charkhoone.Application.Contracts;
+using Charkhoone.Infrastructure.Partners;
+using Microsoft.Extensions.Configuration;
 using Charkhoone.Domain.CreditApplications;
 using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
@@ -6,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Charkhoone.Infrastructure.CreditApplications;
 
-public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
+public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext,IConfiguration? configuration=null,IExternalPropertyContractEvidenceAdapter? propertyAdapter=null,TimeProvider? clock=null)
     : IBankLoanPlanReadService
 {
     private const int PlanLimit = 100;
@@ -15,6 +18,10 @@ public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
         Guid applicationId,
         Guid applicantUserId,
         CancellationToken cancellationToken = default)
+        => await ListAvailableAsync(applicationId,applicantUserId,cancellationToken,false);
+
+    public async Task<ListBankLoanPlansResult> ListAvailableAsync(Guid applicationId,Guid applicantUserId,
+        CancellationToken cancellationToken,bool includeStructuredPublic)
     {
         if (applicationId == Guid.Empty)
         {
@@ -50,7 +57,22 @@ public sealed class EfBankLoanPlanReadService(CharkhooneDbContext dbContext)
                 []);
         }
 
-        var plans = await ReadPublishedPublicAsync(dbContext, cancellationToken);
+        var plans = (await ReadPublishedPublicAsync(dbContext, cancellationToken)).ToList();
+        if(includeStructuredPublic&&StructuredPublicPlanPolicy.SelectionReady(configuration,propertyAdapter)&&
+           !await dbContext.Database.SqlQuery<bool>($"""
+             SELECT EXISTS(SELECT 1 FROM public.organization_case_plan_consents WHERE "ApplicationId"={applicationId} AND "WithdrawnAtUtc" IS NULL) AS "Value"
+             """).SingleAsync(cancellationToken))
+        {
+            var ids=await dbContext.BankLoanPlanVersions.AsNoTracking().Where(p=>p.StructuredDetailsJson!=null&&
+                p.Scope==BankLoanPlanScope.Public&&p.Status==BankLoanPlanStatus.Published&&p.TermMonths==12)
+                .OrderBy(p=>p.Title).ThenBy(p=>p.Id).Select(p=>p.Id).Take(PlanLimit).ToListAsync(cancellationToken);
+            foreach(var id in ids)
+            {
+                if(plans.Count>=PlanLimit)break;
+                var choice=await StructuredPublicPlanPolicy.ActiveChoiceAsync(dbContext,id,(clock??TimeProvider.System).GetUtcNow(),false,cancellationToken);
+                if(choice is { } c)plans.Add(new(c.Plan.PlanId,c.Plan.Version,c.Plan.BankId,c.Plan.Title,c.Plan.InterestTerms,c.Plan.TermMonths,c.Terms));
+            }
+        }
 
         return new ListBankLoanPlansResult(
             ListBankLoanPlansOutcome.Available,

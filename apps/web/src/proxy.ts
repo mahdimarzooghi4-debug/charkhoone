@@ -39,6 +39,13 @@ export async function proxy(request: NextRequest) {
   // Internal implementation components are not public routes.
   if (path === "/customer-panel" || path.startsWith("/customer-panel/"))
     return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
+  if (path === "/user/receive-pay/structured-collection-request") {
+    if (request.method !== "POST" || process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED !== "true" || process.env.CHARKHOONE_STRUCTURED_COLLECTIONS_WEB_ENABLED !== "true")
+      return new NextResponse(null, { status: 404, headers: { "cache-control": "private, no-store" } });
+    const response=NextResponse.next();
+    response.headers.set("cache-control","private, no-store");
+    return response;
+  }
   if (process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true") {
     const section = path === "/user/calculator" ? "calculator" :
       path === "/user/properties" ? "properties" :

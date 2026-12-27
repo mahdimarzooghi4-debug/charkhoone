@@ -73,9 +73,10 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
       form.get("applicationId") !== application.creditApplicationId)
     return { ok: false, message: "وضعیت درخواست تغییر کرده است. لطفاً صفحه را تازه‌سازی کنید." };
   const { plans } = await readCustomerLoanPlans(application.creditApplicationId);
-  if (!plans?.some(p => p.planId === choice.planId && p.version === choice.version))
+  const selected = plans?.find(p => p.planId === choice.planId && p.version === choice.version);
+  if (!selected)
     return { ok: false, message: "این نسخه طرح اکنون قابل انتخاب نیست." };
-  const response = await customerApi(`/api/v1/credit-applications/${application.creditApplicationId}/loan-plan`, "POST", choice);
+  const response = await customerApi(`/api/v1/credit-applications/${application.creditApplicationId}/loan-plan`, "POST", selected.structuredPublicTerms ? { ...choice, confirmStructuredPlan: true } : choice);
   const payload: unknown = await response?.json().catch(() => null);
   revalidatePath("/user/contracts/register/plans");
   revalidatePath("/customer-panel/plans");

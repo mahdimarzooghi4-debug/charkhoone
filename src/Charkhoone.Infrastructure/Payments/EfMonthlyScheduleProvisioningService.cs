@@ -41,7 +41,12 @@ public sealed class EfMonthlyScheduleProvisioningService(CharkhooneDbContext dbC
                 0);
         }
 
-        if (contract.Status != LeaseContractStatus.Active)
+        // A newly captured structured contract has its own monthly collection
+        // route. Never materialize the older direct owner/bank instructions.
+        if (contract.Status != LeaseContractStatus.Active ||
+            await dbContext.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM public.structured_collection_fenced_contracts WHERE "ContractId"={contract.Id}) AS "Value"
+                """).SingleAsync(cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
             return new ProvisionMonthlyScheduleResult(

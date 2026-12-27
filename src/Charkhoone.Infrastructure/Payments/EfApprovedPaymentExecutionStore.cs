@@ -77,7 +77,9 @@ public sealed class EfApprovedPaymentExecutionStore(
             !ApprovedPaymentRouting.IsValid(approved) || approved.Provider != configuredProvider ||
             !supportedModes.Contains(approved.Mode) || db.ChangeTracker.HasChanges())
             return Missing();
-        if (!await MatchesCanonicalProfitRequestAsync(db, approved, ct)) return Missing();
+        if (!await MatchesCanonicalProfitRequestAsync(db, approved, ct) ||
+            !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, approved, ct)) return Missing();
 
         var existing = await ReadSnapshotAsync(db, instructionId, ct);
         if (existing is not null)
@@ -102,6 +104,8 @@ public sealed class EfApprovedPaymentExecutionStore(
         // claimed payment must remain query-only even after a later reversal.
         if (approved.Purpose == ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn &&
             !await HasCurrentProfitResourceSnapshotAsync(db, approved, ct)) return Missing();
+        if (!await StructuredMonthlyCollectionExecutionBinding.IsCurrentAsync(db, approved, clock.GetUtcNow(), ct) ||
+            !await BankFundingRequestExecutionBinding.IsCurrentAsync(db, approved, ct)) return Missing();
 
         // Defensive same-id block; the authority also excludes any differently
         // keyed/aggregated older transaction for this exact financial leg.
@@ -150,7 +154,9 @@ public sealed class EfApprovedPaymentExecutionStore(
         await LockAsync(db, evidence.IdempotencyKey, ct);
         var approved = await authority.ReadAuthorizedAsync(db, expected.InstructionId, ct);
         if (approved != expected || db.ChangeTracker.HasChanges() ||
-            !await MatchesCanonicalProfitRequestAsync(db, expected, ct)) return false;
+            !await MatchesCanonicalProfitRequestAsync(db, expected, ct) ||
+            !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, expected, ct)) return false;
         var snapshot = await ReadSnapshotAsync(db, expected.InstructionId, ct);
         if (snapshot is null) return false;
         var external = await ReadExternalAsync(db, snapshot.ExternalTransactionId, ct);

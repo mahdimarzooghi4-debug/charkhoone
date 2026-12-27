@@ -187,7 +187,16 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
                 ProviderExecutionStatus.Confirmed,transfer.Provider,$"fixture-history-{transfer.InstructionId:D}"),default));
             return transfer;
         }
-        var bankTransfer=await HistoricTransfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bankId,2500000000m);
+        // This aggregate-profit fixture has a bound active contract, not a signed
+        // approved allocation or semantic bank funding request. It cannot
+        // fabricate one by issuing a generic BankFunding authorization.
+        var invalidFunding=new ApprovedPaymentIntent(Guid.NewGuid(),Guid.NewGuid(),contract,ApprovedPaymentPurpose.BankFunding,
+            new(PaymentPartyKind.Bank,bankId,Guid.NewGuid()),new(PaymentPartyKind.Brokerage,brokerageId,Guid.NewGuid()),2500000000m,"IRR",
+            "fixture-provider",ProviderPaymentMode.AuthorizedTransfer);
+        var invalidExecutor=new EfApprovedPaymentExecutionStore(dbFactory,new TestAuthority{Intent=invalidFunding},new TestFinalizer(),new FixedClock(historical));
+        Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await invalidExecutor.ClaimAsync(invalidFunding.InstructionId,invalidFunding.Provider,
+            new HashSet<ProviderPaymentMode>{ProviderPaymentMode.AuthorizedTransfer},default)).Kind);
+        var historicalPlacement=await HistoricTransfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),2500000000m);
         await HistoricTransfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),1200000000m);
         await using(var db=await dbFactory.CreateDbContextAsync())
         {
@@ -202,8 +211,8 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
                 INSERT INTO public.brokerage_monthly_profit_reports
                     ("Id","BrokerageId","PersianYear","PersianMonth","ProfitRial","BankInRial","SettlementInRial",
                      "RecordedReturnRial","ResourceEvidenceCount","ResourceFingerprint","PeriodEndUtc","ReportedBy","ReportedAtUtc")
-                VALUES ({reportId},{brokerageId},1405,9,{amount},2500000000,1200000000,0,2,{fingerprint},{cutoff},{actorId},{now}),
-                       ({staleReportId},{brokerageId},1405,8,{amount},2500000000,1200000000,0,2,{fingerprint},{staleCutoff},{actorId},{now});
+                VALUES ({reportId},{brokerageId},1405,9,{amount},0,3700000000,0,2,{fingerprint},{cutoff},{actorId},{now}),
+                       ({staleReportId},{brokerageId},1405,8,{amount},0,3700000000,0,2,{fingerprint},{staleCutoff},{actorId},{now});
                 INSERT INTO public.brokerage_monthly_profit_payment_requests("Id","ReportId","BrokerageId","RequestedBy","RequestedAtUtc")
                 VALUES ({requestId},{reportId},{brokerageId},{actorId},{now}),({staleRequestId},{staleReportId},{brokerageId},{actorId},{now});
                 """);
@@ -267,7 +276,7 @@ public sealed class ApprovedPaymentExecutionStoreIntegrationTests(CharkhooneApiF
         // claimed instruction stays query-only and remains reconcilable.
         await using(var db=await dbFactory.CreateDbContextAsync())
         {
-            var journal=await db.JournalEntries.SingleAsync(x=>x.ReferenceId==bankTransfer.InstructionId);
+            var journal=await db.JournalEntries.SingleAsync(x=>x.ReferenceId==historicalPlacement.InstructionId);
             var lines=await db.JournalLines.Where(x=>x.JournalEntryId==journal.Id).ToListAsync();
             var reversalId=Guid.NewGuid();
             db.JournalEntries.Add(new JournalEntryRow{Id=reversalId,ReferenceType="FixtureReversal",ReferenceId=journal.Id,

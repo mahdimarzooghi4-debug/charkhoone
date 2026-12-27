@@ -16,7 +16,8 @@ public sealed record ExternalPropertyContractEvidenceRequest(
     Guid ApplicantUserId,
     Guid BankLoanPlanId,
     string BankLoanPlanVersion,
-    string? VerifiedNationalId = null);
+    string? VerifiedNationalId = null,
+    StructuredPropertyContractSelection? StructuredSelection = null);
 
 public sealed record ExternalPropertyContractEvidenceResponse(
     ExternalPropertyContractEvidenceStatus Status,
@@ -32,7 +33,8 @@ public sealed record ExternalPropertyContractEvidenceResponse(
     string? BankBeneficiaryId = null,
     IReadOnlyList<LeaseContractScheduleMonthInput>? ScheduleMonths = null,
     string? ExternalReference = null,
-    string? ReasonCode = null);
+    string? ReasonCode = null,
+    StructuredPropertyContractPayerEvidence? StructuredPayerEvidence = null);
 
 public interface IExternalPropertyContractEvidenceAdapter
 {
@@ -41,6 +43,13 @@ public interface IExternalPropertyContractEvidenceAdapter
     Task<ExternalPropertyContractEvidenceResponse> CheckAsync(
         ExternalPropertyContractEvidenceRequest request,
         CancellationToken cancellationToken = default);
+}
+
+// Implement only by a reviewed authoritative adapter able to attest the exact
+// selected plan and signed contractual debtor amount for each due date.
+// Legacy development/unavailable adapters deliberately do not implement this.
+public interface IStructuredPropertyContractEvidenceAdapter : IExternalPropertyContractEvidenceAdapter
+{
 }
 
 public enum ReconcilePropertyContractOutcome

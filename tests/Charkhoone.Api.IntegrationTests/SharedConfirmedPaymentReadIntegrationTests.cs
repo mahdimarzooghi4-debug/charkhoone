@@ -87,17 +87,21 @@ public sealed class SharedConfirmedPaymentReadIntegrationTests(CharkhooneApiFact
         // provider is queried and no production authority is registered.
         var settlement=Guid.NewGuid();var revenue=Guid.NewGuid();
         async Task<ApprovedPaymentIntent> Transfer(ApprovedPaymentPurpose purpose,PaymentPartyKind fromKind,Guid from,
-            PaymentPartyKind toKind,Guid to,Guid? lease,ProviderPaymentMode mode,bool finish=true)
+            PaymentPartyKind toKind,Guid to,Guid? lease,ProviderPaymentMode mode,bool finish=true,bool authorized=true)
         {
             var i=new ApprovedPaymentIntent(Guid.NewGuid(),Guid.NewGuid(),lease,purpose,new(fromKind,from,Guid.NewGuid()),new(toKind,to,Guid.NewGuid()),120000m,"IRR","fixture-provider",mode);
             var executor=new EfApprovedPaymentExecutionStore(dbFactory,new Authority(i),new Finalizer(),new FixedClock(confirmed));
-            Assert.Equal(PaymentExecutionClaimKind.FirstSubmission,(await executor.ClaimAsync(i.InstructionId,i.Provider,new HashSet<ProviderPaymentMode>{mode},default)).Kind);
-            if(finish)Assert.True(await executor.RecordAsync(i,new(i.InstructionId,ApprovedPaymentRouting.IdempotencyKey(i.InstructionId),ProviderExecutionStatus.Confirmed,i.Provider,$"fixture-reference-{i.InstructionId:D}"),default));
+            Assert.Equal(authorized?PaymentExecutionClaimKind.FirstSubmission:PaymentExecutionClaimKind.MissingOrUnauthorized,
+                (await executor.ClaimAsync(i.InstructionId,i.Provider,new HashSet<ProviderPaymentMode>{mode},default)).Kind);
+            if(finish&&authorized)Assert.True(await executor.RecordAsync(i,new(i.InstructionId,ApprovedPaymentRouting.IdempotencyKey(i.InstructionId),ProviderExecutionStatus.Confirmed,i.Provider,$"fixture-reference-{i.InstructionId:D}"),default));
             return i;
         }
         var shared=await Transfer(ApprovedPaymentPurpose.OrganizationShare,PaymentPartyKind.Organization,org,PaymentPartyKind.CharKhooneSettlement,settlement,orgContract,ProviderPaymentMode.GatewayCollection);
         var foreign=await Transfer(ApprovedPaymentPurpose.OrganizationShare,PaymentPartyKind.Organization,foreignOrg,PaymentPartyKind.CharKhooneSettlement,settlement,orgContract,ProviderPaymentMode.GatewayCollection);
-        var funding=await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bank.BankPartnerId,PaymentPartyKind.Brokerage,bank.BrokerageId,contract,ProviderPaymentMode.AuthorizedTransfer);
+        var unrequestedFunding=await Transfer(ApprovedPaymentPurpose.BankFunding,PaymentPartyKind.Bank,bank.BankPartnerId,PaymentPartyKind.Brokerage,bank.BrokerageId,contract,ProviderPaymentMode.AuthorizedTransfer,authorized:false);
+        // Keep the accepted-plan routing proof distinct from actual bank-funding
+        // authorization, which the signed review/request fixture exercises.
+        var placement=await Transfer(ApprovedPaymentPurpose.BrokeragePlacement,PaymentPartyKind.CharKhooneSettlement,settlement,PaymentPartyKind.Brokerage,bank.BrokerageId,contract,ProviderPaymentMode.AuthorizedTransfer);
         var payout=await Transfer(ApprovedPaymentPurpose.OwnerPayout,PaymentPartyKind.CharKhooneSettlement,settlement,PaymentPartyKind.Owner,bank.OwnerUserId,contract,ProviderPaymentMode.AuthorizedTransfer);
         var monthly=await Transfer(ApprovedPaymentPurpose.TenantMonthly,PaymentPartyKind.Tenant,bank.TenantUserId,PaymentPartyKind.CharKhooneSettlement,settlement,contract,ProviderPaymentMode.GatewayCollection);
         var membership=await Transfer(ApprovedPaymentPurpose.MembershipFee,PaymentPartyKind.Tenant,tenant,PaymentPartyKind.CharKhooneRevenue,revenue,null,ProviderPaymentMode.GatewayCollection);
@@ -129,10 +133,11 @@ public sealed class SharedConfirmedPaymentReadIntegrationTests(CharkhooneApiFact
         }
         static HashSet<Guid> Ids(JsonElement v)=>v.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToHashSet();
         var bankPage=await Read(bankClient,bankPath);var orgPage=await Read(orgClient,orgPath);var adminPage=await Read(adminClient,adminPath);
-        Assert.True(new[]{shared.InstructionId,funding.InstructionId,payout.InstructionId,monthly.InstructionId}.ToHashSet().SetEquals(Ids(bankPage)));
+        Assert.True(new[]{shared.InstructionId,placement.InstructionId,payout.InstructionId,monthly.InstructionId}.ToHashSet().SetEquals(Ids(bankPage)));
         Assert.Equal(shared.InstructionId,Assert.Single(Ids(orgPage)));
-        Assert.True(new[]{shared.InstructionId,foreign.InstructionId,funding.InstructionId,payout.InstructionId,monthly.InstructionId,membership.InstructionId}.ToHashSet().SetEquals(Ids(adminPage)));
+        Assert.True(new[]{shared.InstructionId,foreign.InstructionId,placement.InstructionId,payout.InstructionId,monthly.InstructionId,membership.InstructionId}.ToHashSet().SetEquals(Ids(adminPage)));
         Assert.DoesNotContain(pending.InstructionId,Ids(adminPage));
+        Assert.DoesNotContain(unrequestedFunding.InstructionId,Ids(bankPage));Assert.DoesNotContain(unrequestedFunding.InstructionId,Ids(adminPage));
         Assert.Equal(bank.BankPartnerId,bankPage.GetProperty("scopeId").GetGuid());Assert.Equal(org,orgPage.GetProperty("scopeId").GetGuid());
         Assert.Equal(JsonValueKind.Null,adminPage.GetProperty("scopeId").ValueKind);
         var orgRow=orgPage.GetProperty("items")[0];Assert.Equal(consent,orgRow.GetProperty("caseReference").GetGuid());Assert.Equal(JsonValueKind.Null,orgRow.GetProperty("contractId").ValueKind);

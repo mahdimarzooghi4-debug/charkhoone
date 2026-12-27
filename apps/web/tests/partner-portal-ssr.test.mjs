@@ -281,3 +281,6 @@ import "./brokerage-profit-ssr.test.mjs";
 
 // Shared confirmed payment read and export entry points across bank, organization and admin.
 import "./confirmed-payments-ssr.test.mjs";
+
+// Exact tenant and organization structured collection request entry points.
+import "./structured-collection-ssr.test.mjs";

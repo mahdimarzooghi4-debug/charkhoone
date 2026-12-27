@@ -52,13 +52,16 @@ public enum ListBankLoanPlansOutcome
     InvalidState,
 }
 
+public sealed record StructuredPublicPlanTerms(string BrokerageName,string AnnualRatePercent,string MinFinanceToman,
+    string MaxFinanceToman,string TotalResourcesToman,string StartsOn,string EndsOn,IReadOnlyList<string> Grades);
+
 public sealed record BankLoanPlanListItem(
     Guid PlanId,
     string Version,
     string BankId,
     string Title,
     string InterestTerms,
-    int TermMonths);
+    int TermMonths, StructuredPublicPlanTerms? StructuredPublicTerms = null);
 
 public sealed record ListBankLoanPlansResult(
     ListBankLoanPlansOutcome Outcome,
@@ -72,6 +75,8 @@ public interface IBankLoanPlanReadService
         Guid applicationId,
         Guid applicantUserId,
         CancellationToken cancellationToken = default);
+    Task<ListBankLoanPlansResult> ListAvailableAsync(Guid applicationId,Guid applicantUserId,CancellationToken cancellationToken,bool includeStructuredPublic)
+        => ListAvailableAsync(applicationId,applicantUserId,cancellationToken);
 }
 
 public interface IUserIdentityLookup
@@ -105,4 +110,8 @@ public interface ICreditApplicationService
         string planVersion,
         DateTimeOffset occurredAtUtc,
         CancellationToken cancellationToken = default);
+    Task<SelectBankLoanPlanResult> SelectBankLoanPlanAsync(Guid applicationId,Guid applicantUserId,Guid planId,string planVersion,
+        DateTimeOffset occurredAtUtc,CancellationToken cancellationToken,bool confirmStructuredPlan)
+        => confirmStructuredPlan ? Task.FromResult(new SelectBankLoanPlanResult(SelectBankLoanPlanOutcome.PlanUnavailable,null))
+            : SelectBankLoanPlanAsync(applicationId,applicantUserId,planId,planVersion,occurredAtUtc,cancellationToken);
 }
