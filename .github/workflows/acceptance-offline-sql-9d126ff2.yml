@@ -1,0 +1,76 @@
+name: acceptance-offline-sql
+on:
+  push:
+    branches: [ops/acceptance-sql-9d126ff2]
+    paths: [".github/workflows/acceptance-offline-sql-9d126ff2.yml"]
+permissions:
+  contents: read
+jobs:
+  sql:
+    if: github.repository == 'mahdimarzooghi4-debug/charkhoone' && github.ref == 'refs/heads/ops/acceptance-sql-9d126ff2'
+    runs-on: ubuntu-latest
+    env:
+      EXACT_SHA: 9d126ff22122e4d9c6784efe6e9809af1ca9b5a9
+      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=charkhoone_packaging;Username=postgres;Password=postgres
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: charkhoone_packaging
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d charkhoone_packaging"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9d126ff22122e4d9c6784efe6e9809af1ca9b5a9
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Generate exact offline migration SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_SHA"
+          mkdir -p "$RUNNER_TEMP/acceptance-sql"
+          out="$RUNNER_TEMP/acceptance-sql"
+          python3 scripts/release/acceptance-release-manifest.py --candidate "$EXACT_SHA" > "$out/acceptance-source.json"
+          dotnet restore src/Charkhoone.Api/Charkhoone.Api.csproj
+          dotnet build src/Charkhoone.Api/Charkhoone.Api.csproj --configuration Release --no-restore
+          dotnet tool install --global dotnet-ef --version 10.0.12
+          dotnet ef migrations script --idempotent --project src/Charkhoone.Infrastructure/Charkhoone.Infrastructure.csproj --startup-project src/Charkhoone.Api/Charkhoone.Api.csproj --no-build --configuration Release --output "$out/migrations-idempotent.sql"
+          test -s "$out/migrations-idempotent.sql"
+      - name: Prove exact SQL replay on disposable PostgreSQL
+        shell: bash
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/acceptance-sql"
+          for pass in 1 2; do
+            docker exec -i "$POSTGRES_CONTAINER_ID" psql -X -v ON_ERROR_STOP=1 -U postgres -d charkhoone_packaging < "$out/migrations-idempotent.sql" > /dev/null
+            docker exec "$POSTGRES_CONTAINER_ID" psql -XAt -v ON_ERROR_STOP=1 -U postgres -d charkhoone_packaging -c 'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY "MigrationId"' > "$out/history-$pass.txt"
+          done
+          python3 - "$out" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          m=json.loads((p/'acceptance-source.json').read_text())
+          ids=m['migration_history']['candidate_ids']
+          assert len(ids)==83
+          assert (p/'history-1.txt').read_text().splitlines()==ids
+          assert (p/'history-2.txt').read_text().splitlines()==ids
+          PY
+          printf 'git_sha=%s\ndeployment=none\nreplay=passed\n' "$EXACT_SHA" > "$out/release-manifest.txt"
+          (cd "$out" && sha256sum acceptance-source.json migrations-idempotent.sql history-1.txt history-2.txt release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: acceptance-offline-sql-9d126ff22122e4d9c6784efe6e9809af1ca9b5a9
+          path: ${{ runner.temp }}/acceptance-sql/
+          if-no-files-found: error
+          retention-days: 7
