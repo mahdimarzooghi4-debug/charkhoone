@@ -84,3 +84,21 @@ export async function bulkBeneficiaryRoster(context:Context,id:string,members:Bu
   return {added:p.added,existing:p.existing,duplicates:p.duplicates};
  }catch{return null;}
 }
+
+export type RosterExportItem=Omit<RosterItem,"id">;
+export async function readBeneficiaryExport(context:Context,id:string,fetcher:typeof fetch=fetch):Promise<{items:RosterExportItem[]}|{tooLarge:true}|null>{
+ const base=baseContext(context,id);if(!base)return null;
+ try{
+  const r=await fetcher(new URL("/api/v1/partners/organizations/"+id+"/beneficiaries/export",base),{headers:{authorization:context.authorization!,accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(30000)});
+  if(r.status===409)return {tooLarge:true};if(!r.ok)return null;
+  const v:unknown=await r.json();if(!object(v)||v.organizationId!==id.toLowerCase()||!Array.isArray(v.items)||v.items.length>10000)return null;
+  const items:RosterExportItem[]=[];
+  for(const x of v.items){
+   if(!object(x)||Object.keys(x).some(k=>!["maskedNationalId","firstName","lastName","maskedMobile","addedAtUtc"].includes(k))||typeof x.maskedNationalId!=="string"||!/^••••••[0-9]{4}$/.test(x.maskedNationalId)||typeof x.addedAtUtc!=="string"||!Number.isFinite(Date.parse(x.addedAtUtc)))return null;
+   const firstName=normalizeBeneficiaryName(x.firstName),lastName=normalizeBeneficiaryName(x.lastName);
+   if((x.firstName!=null&&!firstName)||(x.lastName!=null&&!lastName)||Boolean(firstName)!==Boolean(lastName)||x.maskedMobile!=null&&(typeof x.maskedMobile!=="string"||!/^•••••••[0-9]{4}$/.test(x.maskedMobile)))return null;
+   items.push({maskedNationalId:x.maskedNationalId,firstName,lastName,maskedMobile:typeof x.maskedMobile==="string"?x.maskedMobile:null,addedAtUtc:x.addedAtUtc});
+  }
+  return {items};
+ }catch{return null;}
+}

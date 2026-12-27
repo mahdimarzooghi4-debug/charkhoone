@@ -1,4 +1,4 @@
-export type ReportKind="contracts"|"finance";
+export type ReportKind="contracts"|"finance"|"personnel";
 export type CustomerReport={kind:ReportKind;title:string;scope:string;headers:string[];rows:string[][]};
 // Values are explicit inline strings; only safe exact whole-rial amounts are numeric cells. Never formulas.
 const xml=(v:string)=>v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\"/g,"&quot;").replace(/'/g,"&apos;");
@@ -20,7 +20,7 @@ const rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 export const reportDisclaimer="گزارش اطلاعات قابل دسترسی حساب؛ سند رسمی قرارداد، رسید پرداخت یا تأیید تسویه نیست.";
 export function createCustomerReportXlsx(report:CustomerReport,generatedAt:string):Uint8Array<ArrayBuffer>{
  // The caller supplies only the rows already displayed after subject-bound server filtering.
- if(report.headers.length>26||report.rows.length>50||report.rows.some(x=>x.length!==report.headers.length))throw Error("Invalid bounded report");
+ if(report.headers.length>26||report.rows.length>(report.kind==="personnel"?10000:50)||report.rows.some(x=>x.length!==report.headers.length))throw Error("Invalid bounded report");
  const content=[[report.title],[report.scope],[`زمان تهیه: ${generatedAt}`],[reportDisclaimer],report.headers,...report.rows];
  const cells=content.map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>{
   const ref=`${String.fromCharCode(65+j)}${i+1}`;

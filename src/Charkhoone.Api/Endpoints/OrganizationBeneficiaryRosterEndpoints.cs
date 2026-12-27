@@ -17,6 +17,7 @@ internal static class OrganizationBeneficiaryRosterEndpoints
     {
         var r=api.MapGroup("/partners/organizations/{partnerId:guid}/beneficiaries").RequireAuthorization();
         r.MapGet("",ReadAsync);
+        r.MapGet("/export",ExportAsync);
         r.MapPost("",AddAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/bulk",AddBulkAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapPost("/{memberId:guid}/revoke",RevokeAsync).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
@@ -101,6 +102,31 @@ internal static class OrganizationBeneficiaryRosterEndpoints
         await tx.CommitAsync(ct);
         return Results.Ok(new{organizationId=partnerId,page=number,pageSize,hasMore=rows.Count>pageSize,canAdd,
             items=rows.Take(pageSize).Select(x=>new{id=x.Id,maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc})});
+    }
+
+    // Export one complete, locked snapshot; never silently truncate or expose
+    // raw national/mobile or roster digest, and never accept a caller-supplied list.
+    private static async Task<IResult> ExportAsync(Guid partnerId,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!OrganizationBeneficiaryEligibility.Enabled(config))return Results.NotFound();
+        if(!ValidPrincipal(principal,out var subject,out var mobile))return Results.Forbid();
+        if(partnerId==Guid.Empty)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await LockOrganizationAsync(db,partnerId,ct)||
+            await AuthorizedManagerAsync(db,partnerId,subject,mobile,ct)==Guid.Empty)return Results.NotFound();
+        const int maxRows=10000;
+        var rows=await db.Database.SqlQuery<RosterRow>($"""
+            SELECT "Id","LastFour","FirstName","LastName","MobileLastFour","AddedAtUtc" FROM public.organization_beneficiary_roster
+            WHERE "OrganizationId"={partnerId} AND "RevokedAtUtc" IS NULL
+            ORDER BY "AddedAtUtc" DESC,"Id" LIMIT {maxRows+1}
+            """).ToListAsync(ct);
+        if(rows.Count>maxRows)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{organizationId=partnerId,items=rows.Select(x=>new{
+            maskedNationalId="••••••"+x.LastFour,firstName=x.FirstName,lastName=x.LastName,
+            maskedMobile=x.MobileLastFour is null?null:"•••••••"+x.MobileLastFour,addedAtUtc=x.AddedAtUtc})});
     }
 
     private static async Task<IResult> AddAsync(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,HttpContext http,

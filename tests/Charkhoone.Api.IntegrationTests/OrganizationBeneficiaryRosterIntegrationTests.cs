@@ -108,6 +108,13 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         }
         Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM organization_beneficiary_roster WHERE "OrganizationId"={org}""").SingleAsync());
         Assert.Equal(HttpStatusCode.BadRequest,(await m.PostAsJsonAsync(bulkPath,new{members=new[]{Member(anotherNational),Member(anotherNational,"علی")},confirm=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(foreignPath+"/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsiderClient.GetAsync(basePath+"/export")).StatusCode);
+        using(var response=await m.GetAsync(basePath+"/export")){
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl!.NoStore);
+            var raw=await response.Content.ReadAsStringAsync();Assert.DoesNotContain(national,raw);Assert.DoesNotContain(tenantPhone,raw);Assert.DoesNotContain("Digest",raw);
+            using var json=JsonDocument.Parse(raw);Assert.Equal(2,json.RootElement.GetProperty("items").GetArrayLength());Assert.All(json.RootElement.GetProperty("items").EnumerateArray(),x=>Assert.False(x.TryGetProperty("id",out _)));
+        }
         var named=await m.GetFromJsonAsync<JsonElement>(basePath);
         var namedRow=Assert.Single(named.GetProperty("items").EnumerateArray().Where(v=>v.GetProperty("maskedMobile").GetString()=="•••••••4568"));
         Assert.Equal("مریم",namedRow.GetProperty("firstName").GetString());Assert.Equal("احمدی",namedRow.GetProperty("lastName").GetString());
@@ -149,6 +156,7 @@ public sealed class OrganizationBeneficiaryRosterIntegrationTests(CharkhooneApiF
         Assert.Empty(await OrganizationBeneficiaryEligibility.ReadEligibleOrganizationIdsAsync(db,config,matches,p,tenant,default));
         Assert.Equal(HttpStatusCode.NoContent,(await a.PostAsync(grant+"/revoke",null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(basePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await m.GetAsync(basePath+"/export")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(basePath,new{nationalId=national,firstName="مریم",lastName="احمدی",mobile=tenantPhone,confirm=true})).StatusCode);
     }
     private sealed class FixtureClaims(Guid admin,Guid manager,Guid outsider,string phone):IClaimsTransformation
