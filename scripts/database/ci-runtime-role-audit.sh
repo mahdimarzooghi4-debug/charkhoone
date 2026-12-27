@@ -76,6 +76,8 @@ if grep -q $'\tt$' "$output_dir/partner-delete-negative.tsv"; then
 fi
 psql_admin -1 -f - -v "app_role=$role" < deploy/brokerage-initial-activation-grants.sql > "$output_dir/brokerage-activation-grants.tsv"
 grep -qx 't' "$output_dir/brokerage-activation-grants.tsv"
+psql_admin -1 -f - -v "app_role=$role" < deploy/organization-panel-read-grants.sql > "$output_dir/organization-plan-read-grants.tsv"
+grep -qx 't' "$output_dir/organization-plan-read-grants.tsv"
 run_audit "$output_dir/financial-grants-role-audit.tsv"
 python3 scripts/database/verify-runtime-role.py "$output_dir/financial-grants-role-audit.tsv"
 
