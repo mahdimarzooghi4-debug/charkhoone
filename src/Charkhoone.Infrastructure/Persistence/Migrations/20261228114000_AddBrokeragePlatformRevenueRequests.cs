@@ -45,8 +45,8 @@ public sealed class AddBrokeragePlatformRevenueRequests:Migration
                 "SourceAccountBindingId" <> '00000000-0000-0000-0000-000000000000' AND
                 "DestinationAccountBindingId" <> '00000000-0000-0000-0000-000000000000' AND
                 "SourceAccountBindingId" <> "DestinationAccountBindingId" AND
-                (("Purpose" IN ('BrokerageMonthlyProfitReturn','BrokeragePlatformRevenue') AND "ContractId" IS NULL AND "ApprovalId" <> "InstructionId") OR
-                 ("Purpose" NOT IN ('BrokerageMonthlyProfitReturn','BrokeragePlatformRevenue') AND ("Purpose" = 'MembershipFee' OR "ContractId" IS NOT NULL)))),
+                (("Purpose"::text = ANY (ARRAY['BrokerageMonthlyProfitReturn'::text,'BrokeragePlatformRevenue'::text]) AND "ContractId" IS NULL AND "ApprovalId" <> "InstructionId") OR
+                 ("Purpose"::text <> ALL (ARRAY['BrokerageMonthlyProfitReturn'::text,'BrokeragePlatformRevenue'::text]) AND ("Purpose" = 'MembershipFee' OR "ContractId" IS NOT NULL)))),
           ADD CONSTRAINT ck_approved_payment_claim_route CHECK (
                 ("Purpose" = 'TenantContribution' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'GatewayCollection') OR
                 ("Purpose" = 'TenantMonthly' AND "SourceKind" = 'Tenant' AND "DestinationKind" = 'CharKhooneSettlement' AND "Mode" = 'GatewayCollection') OR
