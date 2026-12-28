@@ -12,8 +12,16 @@ internal static class BrokerageRevenueBinding
         var row=await db.Database.SqlQuery<Request>($"""
             SELECT "BrokerageId","AgreementId","AmountRial" FROM public.brokerage_platform_revenue_requests WHERE "Id"={i.InstructionId}
             """).SingleOrDefaultAsync(ct);
-        if(i.Purpose!=ApprovedPaymentPurpose.BrokeragePlatformRevenue)return row is null;
-        return row is not null&&i.ContractId is null&&row.BrokerageId==i.Source.PartyId&&row.AmountRial==i.AmountRial&&i.ApprovalId!=row.AgreementId&&i.ApprovalId!=i.InstructionId&&ApprovedPaymentRouting.IsValid(i);
+        var declaration=await db.Database.SqlQuery<Request>($"""
+            SELECT "BrokerageId","AgreementId","AmountRial" FROM public.brokerage_platform_revenue_declarations WHERE "Id"={i.InstructionId}
+            """).SingleOrDefaultAsync(ct);
+        if(i.Purpose!=ApprovedPaymentPurpose.BrokeragePlatformRevenue)return row is null&&declaration is null;
+        // Already-reserved historical claims may be reconciled, but cannot create
+        // new executions from old amounts chosen by a brokerage.
+        var existingClaim=declaration is null&&row is not null&&await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM public.approved_payment_execution_claims WHERE "InstructionId"={i.InstructionId} AND "Purpose"='BrokeragePlatformRevenue') AS "Value"
+            """).SingleAsync(ct);
+        return row is not null&&(existingClaim||declaration is not null&&declaration.BrokerageId==row.BrokerageId&&declaration.AgreementId==row.AgreementId&&declaration.AmountRial==row.AmountRial)&&i.ContractId is null&&row.BrokerageId==i.Source.PartyId&&row.AmountRial==i.AmountRial&&i.ApprovalId!=row.AgreementId&&i.ApprovalId!=i.InstructionId&&ApprovedPaymentRouting.IsValid(i);
     }
     internal static async Task<bool> JournalMatchesAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,Guid journal,CancellationToken ct)
     {

@@ -284,3 +284,8 @@
 .admin-shell__frame .admin-bank-access-grid h3{margin:0 0 6px}
 .admin-shell__frame .admin-people-permissions .admin-permission-grid:not(:has(.admin-bank-panel-access))>section:last-child:nth-child(odd){grid-column:1/-1}
 @media(max-width:900px){.admin-bank-access-grid{grid-template-columns:1fr}}
+
+.admin-shell__frame .admin-brokerage-contract-share .admin-revenue-agreement-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:12px;max-width:none}
+.admin-shell__frame .admin-brokerage-contract-share .admin-revenue-agreement-form>.admin-share-confirm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.admin-shell__frame .admin-brokerage-contract-share .admin-revenue-agreement-form>button{grid-column:1/-1;width:max-content}
+@media(max-width:900px){.admin-shell__frame .admin-brokerage-contract-share .admin-revenue-agreement-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.admin-shell__frame .admin-brokerage-contract-share .admin-revenue-agreement-form{grid-template-columns:1fr}}

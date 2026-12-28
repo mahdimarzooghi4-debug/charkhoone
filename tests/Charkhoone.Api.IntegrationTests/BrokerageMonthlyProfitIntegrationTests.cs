@@ -150,7 +150,7 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
             """));
         Assert.Equal("23514",immutable.SqlState);
         // A platform share is independent of the 30-rial whole-profit report.
-        // The manager declares 6 rials under their own agreement, then synthetic
+        // The administrator declares 6 rials; only the manager may request that exact amount, then synthetic
         // provider confirmation posts exactly that amount to platform revenue.
         var revenueId=Guid.NewGuid();var agreement=Guid.NewGuid();var foreignAgreement=Guid.NewGuid();
         var revenuePath=own+"/platform-revenue";
@@ -166,12 +166,33 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
         Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(revenuePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await viewerClient.GetAsync(revenuePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await off.GetAsync(revenuePath)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,foreignAgreement))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement,"30"))).StatusCode);
+        var adminRevenuePath=central+"/platform-revenue";
+        var payPath=revenuePath+$"/{revenueId:D}/payment-request";
+        Assert.Equal(HttpStatusCode.Forbidden,(await managerClient.PostAsJsonAsync(adminRevenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await adminClient.PostAsJsonAsync(adminRevenuePath,Share(revenueId,foreignAgreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.PostAsync(payPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await adminClient.PostAsJsonAsync(adminRevenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await adminClient.PostAsJsonAsync(adminRevenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await adminClient.PostAsJsonAsync(adminRevenuePath,Share(revenueId,agreement,"30"))).StatusCode);
+        var unpaid=Assert.Single((await managerClient.GetFromJsonAsync<JsonElement>(revenuePath)).GetProperty("items").EnumerateArray());
+        Assert.True(unpaid.GetProperty("declaredByAdmin").GetBoolean());Assert.False(unpaid.GetProperty("paymentRequested").GetBoolean());
+        Assert.Equal("6",unpaid.GetProperty("amountRial").GetString());
+        var changed=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""
+          UPDATE public.brokerage_platform_revenue_declarations SET "AmountRial"=30 WHERE "Id"={revenueId}
+          """));Assert.Equal("23514",changed.SqlState);
+        var tampered=await Assert.ThrowsAsync<PostgresException>(()=>db.Database.ExecuteSqlInterpolatedAsync($"""
+          INSERT INTO public.brokerage_platform_revenue_requests ("Id","BrokerageId","AgreementId","PersianYear","PersianMonth","EligibleOn","AmountRial","RequestedBy","RequestedAtUtc")
+          SELECT "Id","BrokerageId","AgreementId","PersianYear","PersianMonth","EligibleOn",30,{manager},{now}
+          FROM public.brokerage_platform_revenue_declarations WHERE "Id"={revenueId}
+          """));Assert.Equal("23514",tampered.SqlState);
+        Assert.Equal(HttpStatusCode.BadRequest,(await managerClient.PostAsJsonAsync(payPath,new{amountRial="30"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsider.PostAsync(payPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await viewerClient.PostAsync(payPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsync(payPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsync(payPath,null)).StatusCode);
         var declared=Assert.Single((await managerClient.GetFromJsonAsync<JsonElement>(revenuePath)).GetProperty("items").EnumerateArray());
-        Assert.Equal("6",declared.GetProperty("amountRial").GetString());Assert.Equal(JsonValueKind.Null,declared.GetProperty("confirmedAtUtc").ValueKind);
+        Assert.True(declared.GetProperty("paymentRequested").GetBoolean());Assert.Equal("6",declared.GetProperty("amountRial").GetString());Assert.Equal(JsonValueKind.Null,declared.GetProperty("confirmedAtUtc").ValueKind);
         Assert.Equal(beforeJournals,await db.JournalEntries.CountAsync());
         var shareIntent=new ApprovedPaymentIntent(revenueId,Guid.NewGuid(),null,ApprovedPaymentPurpose.BrokeragePlatformRevenue,
             new(PaymentPartyKind.Brokerage,bound.BrokerageId,Guid.NewGuid()),new(PaymentPartyKind.CharKhooneRevenue,Guid.NewGuid(),Guid.NewGuid()),6,"IRR","fixture-profit-provider",ProviderPaymentMode.GatewayCollection);

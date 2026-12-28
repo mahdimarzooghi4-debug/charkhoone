@@ -15,7 +15,7 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
  const bankToken='fixture.'+Buffer.from(JSON.stringify({given_name:'مدیر',family_name:'آزمایشی',preferred_username:'banktest'})).toString('base64url')+'.fixture';
  const id='11111111-1111-4111-8111-111111111111',foreign='22222222-2222-4222-8222-222222222222',reference='33333333-3333-4333-8333-333333333333';
- const planWrites=[];let staffGranted=false,brokerStaffGranted=false,orgStaffGranted=false,fundingGranted=false,fundingDuplicate=false,rosterGranted=false,shareGranted=false;
+ const planWrites=[],shareWrites=[];let staffGranted=false,brokerStaffGranted=false,orgStaffGranted=false,fundingGranted=false,fundingDuplicate=false,rosterGranted=false,shareGranted=false;
  const api=httpsServer({key:readFileSync(key),cert:readFileSync(cert)},async(req,res)=>{
   const a=req.headers.authorization,p=req.url;let body=null;
   if(a==='Bearer '+bankToken){
@@ -39,7 +39,8 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
    if(p==='/api/v1/brokerages/own?page=1')body={page:1,hasMore:false,items:[{brokerageId:id,name:'Owned Brokerage'}]};
    if(brokerStaffGranted&&p===`/api/v1/brokerages/${id}/staff`)body=[];
    if(p===`/api/v1/brokerages/${id}/overview`)body={brokerageId:id,name:'Owned Brokerage',staffCount:1,activeStaffCount:1,activeManagerCount:1,agreementReadAvailable:true};
-   if(shareGranted&&p===`/api/v1/brokerages/${id}/platform-revenue`)body={brokerageId:id,persianYear:1405,persianMonth:10,hasMore:false,agreements:[{id:reference,contractReference:'Exact recorded agreement',ratePercent:'2.5'}],items:[]};
+   if(shareGranted&&p===`/api/v1/brokerages/${id}/platform-revenue/${foreign}/payment-request`&&req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;shareWrites.push(raw);body={id:foreign};}
+   if(shareGranted&&p===`/api/v1/brokerages/${id}/platform-revenue`)body={brokerageId:id,persianYear:1405,persianMonth:10,hasMore:false,agreements:[{id:reference,contractReference:'قرارداد همکاری آزمایشی',ratePercent:'2.5'}],items:[{id:foreign,agreementId:reference,contractReference:'قرارداد همکاری آزمایشی',persianYear:1405,persianMonth:8,amountRial:'60000000',declaredByAdmin:true,paymentRequested:false,confirmedAtUtc:null}]};
    if(p===`/api/v1/brokerages/${id}/agreements?page=1`)body={brokerageId:id,name:'Owned Brokerage',page:1,hasMore:false,items:[{agreementId:reference,contractReference:'Exact recorded agreement',ratePercent:'2.5000',startsOn:'2026-12-25',endsOn:null}]};
   }else if(a==='Bearer org.none'&&p==='/api/v1/partners/organizations/accessible'){
    body=[];
@@ -140,7 +141,14 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   assert(rosterHtml.includes('بارگذاری فایل CSV'));assert(rosterHtml.includes('یا فهرست را اینجا جای‌گذاری کنید'));
   const sharePath='/partner/brokerage/'+id+'/agreements';
   const shareHtml=await (await fetch(base+sharePath,{headers:brokerHeaders})).text();
-  assert(shareHtml.includes('سهم قراردادی چارخونه'));assert(shareHtml.includes('ثبت درخواست پرداخت سهم'));
+  assert(shareHtml.includes('سهم قابل پرداخت چارخونه'));assert(shareHtml.includes('ثبت درخواست پرداخت'));assert(!shareHtml.includes('name="amountToman"'));assert(shareHtml.includes('name="declarationId"'));
+  const shareSubmit=base+'/partner/brokerage/'+id+'/platform-revenue',shareHeaders={...brokerHeaders,origin:'https://char-khoone.ir'};
+  const payShare=(values,h=shareHeaders)=>fetch(shareSubmit,{method:'POST',headers:h,body:new URLSearchParams(values),redirect:'manual'});
+  assert.equal((await payShare({declarationId:foreign,amountToman:'1'})).status,400);
+  assert.equal((await payShare({declarationId:foreign},{...shareHeaders,origin:'https://bad.invalid'})).status,403);
+  const paymentResult=await payShare({declarationId:foreign});
+  assert.equal(paymentResult.status,303);assert(paymentResult.headers.get('location').includes('shareResult=saved'));assert.deepEqual(shareWrites,['']);
+
   for(const [role,path] of [['bank',`/partner/bank/${foreign}/summary`],['broker',`/partner/brokerage/${foreign}`],['org',`/partner/organization/${foreign}/overview`]])assert.equal((await fetch(base+path,{headers:{'x-forwarded-access-token':`${role}.token`},redirect:'manual'})).status,404,path);
  }finally{child.kill();await new Promise(r=>api.close(r));rmSync(dir,{recursive:true,force:true});}
 });
@@ -150,7 +158,7 @@ test("built admin users page presents Persian digits and private credential poli
  const provisioningId = "23456789-2345-4345-8234-234567890123";
  const partnerId = "34567890-3456-4345-8345-345678901234";
  const posted = [];
- const nominationId="45678901-4567-4456-8456-456789012345", grantCalls=[]; let summaryGranted=false,manualGrantState=null,staleRevoke=false,activeAccount=false;const operationalWrites=[];
+ const nominationId="45678901-4567-4456-8456-456789012345", grantCalls=[]; let summaryGranted=false,manualGrantState=null,staleRevoke=false,activeAccount=false;const operationalWrites=[],adminShareWrites=[];
  const grantPath=`/api/v1/admin/banks/${partnerId}/manager-nominations/${nominationId}/read-summary-grant`;
  const manualPath=grantPath.replace("read-summary-grant","manual-review-grant");
  const account = {
@@ -170,6 +178,8 @@ test("built admin users page presents Persian digits and private credential poli
    if(p==="/api/v1/admin/users/directory")body={items:[activeAccount?{...account,firstName:"مدیر",lastName:"آزمایشی",enabled:true}:account,{...account,id:"22222222-2222-4222-8222-222222222222",username:"09120000001",profileName:"مشتری آزمایشی",provisioningCategory:null,provisioningId:null,isCustomer:true},{...account,id:"33333333-3333-4333-8333-333333333333",username:"09120000002",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false},{...account,id:"44444444-4444-4444-8444-444444444444",username:"legacy-admin",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false,isPlatformAdmin:true}],page:2,pageSize:25,hasMore:true};
    if(p==="/api/v1/admin/banks")body={items:[{id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001}],page:1,pageSize:25,hasMore:false};
    if(p===`/api/v1/admin/banks/${partnerId}`)body={id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001,bankId:"fixture-bank"};
+   if(p===`/api/v1/admin/brokerages/${partnerId}/platform-revenue`&&req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;adminShareWrites.push(JSON.parse(raw));body={id:JSON.parse(raw).id};}
+   if(p===`/api/v1/admin/brokerages/${partnerId}/platform-revenue`&&req.method==="GET")body={brokerageId:partnerId,persianYear:1405,persianMonth:10,hasMore:false,agreements:[{id:provisioningId,contractReference:"قرارداد همکاری آزمایشی",ratePercent:"2.5"}],items:[{id:nominationId,agreementId:provisioningId,contractReference:"قرارداد همکاری آزمایشی",persianYear:1405,persianMonth:8,amountRial:"60000000",declaredByAdmin:true,paymentRequested:false,confirmedAtUtc:null}]};
    if(p===`/api/v1/admin/banks/${partnerId}/manager-nominations/current`)body={id:nominationId,partnerId,userId:id,nominatedAtUtc:"2026-12-25T00:00:00Z",cancelledAtUtc:null};
    if(p===`/api/v1/admin/banks/${partnerId}/staff-nominations`)body={items:[],page:1,pageSize:25,hasMore:false};
    if(p===grantPath&&req.method==="GET"&&summaryGranted)body={nominationId,userId:id,bankId:"fixture-bank",capability:"summary",authorizedAtUtc:"2026-12-25T00:00:00Z",revokedAtUtc:null};
@@ -197,7 +207,7 @@ test("built admin users page presents Persian digits and private credential poli
  const probe=httpServer();probe.listen(0,"127.0.0.1");await once(probe,"listening");const port=probe.address().port;await new Promise(r=>probe.close(r));
  const base="http://127.0.0.1:"+port, origin="https://admin.example.invalid";
  const env={...process.env,NODE_ENV:"production",HOSTNAME:"127.0.0.1",PORT:String(port),CHARKHOONE_API_BASE_URL:"http://127.0.0.1:"+api.address().port,
-  CHARKHOONE_ADMIN_PREVIEW_MODE:"false",CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true",CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED:"true",CHARKHOONE_ADMIN_PARTNER_PEOPLE_ENABLED:"true",CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_MANUAL_REVIEW_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_FUNDING_EVIDENCE_GRANTS_ENABLED:"false",
+  CHARKHOONE_ADMIN_PREVIEW_MODE:"false",CHARKHOONE_ADMIN_SCOPED_ACCESS_ENABLED:"true",CHARKHOONE_ADMIN_ACCOUNT_PROVISIONING_ENABLED:"true",CHARKHOONE_BROKERAGE_PLATFORM_REVENUE_WEB_ENABLED:"true",CHARKHOONE_ADMIN_PARTNER_PEOPLE_ENABLED:"true",CHARKHOONE_ADMIN_BANK_READ_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_MANUAL_REVIEW_GRANTS_ENABLED:"true",CHARKHOONE_ADMIN_BANK_FUNDING_EVIDENCE_GRANTS_ENABLED:"false",
   CHARKHOONE_ADMIN_PARTNER_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"};
  const child=spawn(process.execPath,[".next/standalone/server.js"],{cwd:process.cwd(),env,stdio:["ignore","pipe","pipe"]});let logs="";
  child.stdout.on("data",d=>logs+=d);child.stderr.on("data",d=>logs+=d);
@@ -252,6 +262,14 @@ test("built admin users page presents Persian digits and private credential poli
   assert(scopedHtml.includes("مدیر آزمایشی"));assert(!scopedHtml.includes("legacy-admin"));assert(!scopedHtml.includes("09120000001"));
   const activeFollow=await (await fetch(base+"/admin/users?provisioningId="+provisioningId,{headers})).text();
   assert(activeFollow.includes('max="5" value="5"'));assert(activeFollow.includes("مدیریت دسترسی‌ها"));
+  const shareAdmin=await (await fetch(base+"/admin/partners/brokerage-resources?partner="+partnerId,{headers})).text();
+  assert(shareAdmin.includes("تعیین مبلغ سهم چارخونه"));assert(shareAdmin.includes('name="amountToman"'));assert(!shareAdmin.includes('name="declarationId"'));
+  const shareForm={partner:partnerId,id:nominationId,agreementId:provisioningId,year:'۱۴۰۵',month:'۸',amountToman:'۶٬۰۰۰٬۰۰۰',confirm:'yes'};
+  const declareShare=(v,h=headers)=>fetch(base+'/admin/api/partners/platform-revenue',{method:'POST',headers:{...h,origin},body:new URLSearchParams(v),redirect:'manual'});
+  assert.equal((await declareShare(shareForm,{authorization:'Bearer staff.fixture'})).status,403);
+  const declared=await declareShare(shareForm);assert.equal(declared.status,303);assert(declared.headers.get('location').includes('shareResult=saved'));
+  assert.deepEqual(adminShareWrites,[{id:nominationId,agreementId:provisioningId,persianYear:1405,persianMonth:8,amountRial:'60000000',confirm:true}]);
+
   activeAccount=false;summaryGranted=false;
   const foreignPeople=await fetch(base+"/admin/partners/people?kind=banks&partner="+id,{headers});
   assert(!(await foreignPeople.text()).includes('href="/admin/partners/bank-plan-authoring?partner='));

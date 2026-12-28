@@ -10,7 +10,7 @@ import { brokerageIdentityText } from "@/lib/brokerageDisplay";
 import { ResourceOverview,MonthlyProfitOverview } from "@/components/brokerage/ResourceAndProfit";
 
 export const dynamic="force-dynamic";
-type Query={partner?:string|string[];resourcesPage?:string|string[];profitsPage?:string|string[]};
+type Query={partner?:string|string[];resourcesPage?:string|string[];profitsPage?:string|string[];shareResult?:string|string[]};
 export default async function AdminBrokerageResources({searchParams}:{searchParams:Promise<Query>}){
   if((await readAdminPanelAccess()).mode!=="admin"||isAdminPreviewMode())return <p role="alert">دسترسی تأیید نشد.</p>;
   const query=await searchParams,id=query.partner;
@@ -48,7 +48,7 @@ export default async function AdminBrokerageResources({searchParams}:{searchPara
       </>}
       <small>این درصد به‌تنهایی مبلغ درآمد یا مبلغ پرداخت‌شده را مشخص نمی‌کند.</small>
     </section>
-    {platformShare&&<PlatformRevenueShare data={platformShare}/>}
+    {platformShare&&<PlatformRevenueShare data={platformShare} result={typeof query.shareResult==="string"?query.shareResult:undefined}/>}
     <ResourceOverview data={resources} exportHref={"/admin/partners/brokerage-resources/"+id+"/reports/brokerage-resources"} href={n=>href(n,ppage)}/>
     <MonthlyProfitOverview id={id} data={profits} exportHref={"/admin/partners/brokerage-resources/"+id+"/reports/brokerage-monthly-profits"} href={n=>href(rpage,n)}/>
   </section>;
