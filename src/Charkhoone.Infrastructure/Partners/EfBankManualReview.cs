@@ -316,7 +316,7 @@ public sealed class EfBankManualReview(CharkhooneDbContext db, IConfiguration co
         if(targets.Count!=1)return NominationOutcome.NotFound;
         var target=targets[0];
         if(target.UserId==actor || !IsMappedBank(config,target.BankId) || string.IsNullOrWhiteSpace(target.Subject) ||
-            !await db.BankLoanPlanVersions.AnyAsync(x=>x.BankId==target.BankId&&x.Status==BankLoanPlanStatus.Published,ct))
+            !await db.BankLoanPlanVersions.AnyAsync(x=>x.BankId==target.BankId&&x.Status==BankLoanPlanStatus.Published&&!x.CatalogOnly,ct))
             return NominationOutcome.Conflict;
         var existing=await ReadGrantAsync(partner,nomination,ct);
         if(existing is not null)

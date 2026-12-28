@@ -57,7 +57,7 @@ export default async function BankPlanAuthoringPage({params,searchParams}:{param
       <Link href={prefix+"/plans"} className={styles.back}>بازگشت به طرح‌ها <span dir="ltr" aria-hidden="true">‹</span></Link>
       {q.result==="saved"&&<p className={styles.success} role="status">عملیات با موفقیت ثبت شد.</p>}
       {q.result==="error"&&<p className={styles.error} role="alert">عملیات ثبت نشد. اطلاعات و وضعیت طرح را دوباره بررسی کنید.</p>}
-      {!data.canPublish&&<p className={styles.notice}>می‌توانید پیش‌نویس ثبت کنید. انتشار طرح پس از ثبت اتصال معتبر بانک امکان‌پذیر است.</p>}
+      {!data.canPublish&&<p className={styles.notice}>می‌توانید پیش‌نویس ثبت کنید؛ برای انتشار، دسترسی انتشار و کارگزاری مجاز باید فعال باشد.</p>}
       {!reviewed&&<section className={styles.card}><header className={styles.heading}><div><h2>ایجاد طرح تأمین مالی</h2><p className={styles.helper}>مشخصات طرح و شرایط مالی را وارد کنید.</p></div><span className={styles.chip}>پیش‌نویس</span></header>{draft()}</section>}
       <section className={styles.card}><header className={styles.heading}><div><h2>پیش‌نویس‌ها</h2><p className={styles.helper}>طرح‌های آماده‌سازی شده در این صفحه</p></div><span className={styles.chip}>{n(data.drafts.length)} طرح</span></header>{data.drafts.length===0?<p className={styles.empty}>پیش‌نویسی در این صفحه ثبت نشده است.</p>:(reviewed?[reviewed]:data.drafts).map(item=><article key={item.id} className={styles.item}>
         <header className={styles.heading}><h3>{bankDisplay(item.title)}</h3><span className={styles.draftChip}>پیش‌نویس</span></header>

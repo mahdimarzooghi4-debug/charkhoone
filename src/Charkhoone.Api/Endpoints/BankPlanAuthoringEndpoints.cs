@@ -150,7 +150,7 @@ public static class BankPlanAuthoringEndpoints
         var number=page??1;
         if(partnerId==Guid.Empty||number is <1 or >10000)return Results.BadRequest();
         var result=await service.ReadAsync(partnerId,manager.User,manager.Subject,manager.Phone,number,ct,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"),
-            config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled"),config.GetValue<bool>("BankPlanAuthoring:RevenueAgreementBindingEnabled"));
+            config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled"),config.GetValue<bool>("BankPlanAuthoring:RevenueAgreementBindingEnabled"),config.GetValue<bool>("BankPlanAuthoring:CatalogPublicationEnabled"));
         return result is null?Results.NotFound():Results.Ok(result);
     }
     private static async Task<IResult> Create(Guid partnerId,HttpRequest request,ClaimsPrincipal principal,IUserIdentityLookup users,
@@ -187,6 +187,6 @@ public static class BankPlanAuthoringEndpoints
             return Results.BadRequest();
         return Outcome(await service.PublishAsync(partnerId,manager.User,manager.Subject,manager.Phone,id,input.ExpectedTitle!,
             input.ExpectedTerms!,clock.GetUtcNow(),ct,input.ExpectedDetailsJson,config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled"),
-            input.ExpectedBrokerageRelationshipId,config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled"),input.ExpectedRevenueAgreementId,config.GetValue<bool>("BankPlanAuthoring:RevenueAgreementBindingEnabled")));
+            input.ExpectedBrokerageRelationshipId,config.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled"),input.ExpectedRevenueAgreementId,config.GetValue<bool>("BankPlanAuthoring:RevenueAgreementBindingEnabled"),config.GetValue<bool>("BankPlanAuthoring:CatalogPublicationEnabled")));
     }
 }

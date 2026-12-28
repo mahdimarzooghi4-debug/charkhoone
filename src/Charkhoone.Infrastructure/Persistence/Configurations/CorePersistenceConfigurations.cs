@@ -17,6 +17,7 @@ public sealed class BankLoanPlanVersionRowConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.Title).HasMaxLength(256).IsRequired();
         builder.Property(x => x.InterestTerms).HasColumnType("text").IsRequired();
         builder.Property(x => x.StructuredDetailsJson).HasColumnType("text");
+        builder.Property(x=>x.CatalogOnly).HasDefaultValue(false);
         builder.Property(x => x.Scope).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(x => x.TermMonths).HasDefaultValue(BankLoanPlanVersion.RequiredTermMonths);

@@ -15,6 +15,7 @@ import { organizationContext } from "./organizationContext";
 import {scopedEmployeeRequest} from "./scopedEmployeeApi";
 import { delegatedStaffRequest } from "./[id]/staff/staffApi";
 import styles from "./organization-product.module.css";
+import {memberPlansEnabled} from "@/lib/organizationMemberPlans";
 import {readBeneficiaryRoster,accountLinkStatusLabel} from "@/lib/organizationBeneficiaryRoster";
 import {BulkBeneficiaryForm} from "./BulkBeneficiaryForm";
 import {requestOrganizationAcceptanceSummary} from "@/lib/organizationPlanAcceptance";
@@ -131,7 +132,7 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
    {rosterResult&&<p role="status" className={rosterResult!=="error"?styles.rosterSuccess:styles.rosterError}>{rosterResult==="bulkSaved"&&bulkCounts?("ثبت گروهی: "+n(bulkCounts.added)+" جدید، "+n(bulkCounts.existing)+" قبلاً ثبت‌شده، "+n(bulkCounts.duplicates)+" تکراری در فایل."):rosterResult==="saved"||rosterResult==="bulkSaved"?"تغییرات ثبت شد.":"عملیات انجام نشد. اطلاعات را بررسی کنید و دوباره تلاش کنید."}</p>}
    <Surface title="ثبت فرد مشمول">
       <p className={styles.note}>تنها افرادی که در فهرست ثبت شده‌اند و هویتشان در چارخونه تأیید شده است می‌توانند طرح‌های اختصاصی این سازمان را انتخاب کنند.</p>
-      {roster.canAdd?<form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}>
+      {roster.canAdd?<form action={base+"/personnel/actions"} method="post" className={styles.rosterForm+" "+styles.rosterSingle}>
         <input type="hidden" name="action" value="add"/>
         <label>نام <input name="firstName" required maxLength={80}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80}/></label><label>کد ملی <input name="nationalId" inputMode="numeric" autoComplete="off" maxLength={10} required dir="ltr" placeholder="کد ملی ۱۰ رقمی"/></label><label>شماره موبایل <input name="mobile" inputMode="tel" autoComplete="off" maxLength={14} required dir="ltr" placeholder="۰۹…"/></label>
         <label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> ثبت این فرد در فهرست افراد مشمول را تأیید می‌کنم.</label>
@@ -139,11 +140,11 @@ export async function OrganizationPanel({id,section,page,rosterResult,bulkCounts
       </form>:<p className={styles.note} role="status">ثبت فرد در حال حاضر در دسترس نیست.</p>}
    </Surface>
    {roster.canAdd&&<Surface title="ثبت گروهی افراد مشمول"><BulkBeneficiaryForm action={base+"/personnel/actions"}/></Surface>}
-   <Surface title="فهرست افراد مشمول" action={<a className={styles.rosterSecondary} href={base+"/personnel/export"} download>دریافت خروجی اکسل</a>}>
+   <Surface title="فهرست افراد مشمول" action={<div className={styles.assignmentActions}>{memberPlansEnabled()&&<Link className={styles.rosterPrimary} href={base+"/personnel/member-plans"}>تخصیص طرح گروهی</Link>}<a className={styles.rosterSecondary} href={base+"/personnel/export"} download>دریافت خروجی اکسل</a></div>}>
      {roster.items.length===0?<EmptyState title="هنوز فردی در این صفحه ثبت نشده است." icon="personnel"/>:
        <div className={styles.tableWrap}><table className={styles.table} aria-label="افراد مشمول ثبت‌شده"><thead><tr><th>نام و نام خانوادگی</th><th>کد ملی</th><th>موبایل</th><th>تاریخ ثبت</th><th>وضعیت معرفی</th><th>ارتباط حساب</th><th>عملیات</th></tr></thead><tbody>
        {roster.items.map(item=><tr key={item.id}><td>{item.firstName&&item.lastName?item.firstName+" "+item.lastName:"نام ثبت نشده"}</td><td><strong dir="ltr">{faDisplay(item.maskedNationalId)}</strong></td><td dir="ltr">{item.maskedMobile?faDisplay(item.maskedMobile):"ثبت نشده"}</td><td>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(item.addedAtUtc))}</td><td><span className={styles.statusPositive}>{item.maskedMobile?"معرفی‌شده":"اطلاعات نیازمند تکمیل"}</span></td><td>{accountLinkStatusLabel(item.accountLinkStatus)}</td><td>
-        {cases&&<Link className={styles.textLink} href={base+"/cases?"+new URLSearchParams({memberId:item.id}).toString()}>مشاهده پرونده‌های فرد <LeftArrow/></Link>}
+        {memberPlansEnabled()&&<Link className={styles.textLink} href={base+"/personnel/member-plans?member="+item.id}>تخصیص طرح <LeftArrow/></Link>}{cases&&<Link className={styles.textLink} href={base+"/cases?"+new URLSearchParams({memberId:item.id}).toString()}>مشاهده پرونده‌های فرد <LeftArrow/></Link>}
         {roster.canAdd&&!item.maskedMobile&&<details className={styles.terms}><summary>تکمیل اطلاعات</summary><form action={base+"/personnel/actions"} method="post" className={styles.rosterForm}><input type="hidden" name="action" value="complete"/><input type="hidden" name="memberId" value={item.id}/><label>نام <input name="firstName" required maxLength={80} defaultValue={item.firstName??""}/></label><label>نام خانوادگی <input name="lastName" required maxLength={80} defaultValue={item.lastName??""}/></label><label>کد ملی <input name="nationalId" required inputMode="numeric" maxLength={10} dir="ltr" autoComplete="off"/></label><label>موبایل <input name="mobile" required inputMode="tel" maxLength={14} dir="ltr" autoComplete="off"/></label><label className={styles.rosterCheck}><input name="confirm" type="checkbox" value="true" required/>تکمیل اطلاعات همین فرد را تأیید می‌کنم.</label><button className={styles.rosterPrimary} type="submit">ذخیره اطلاعات</button></form></details>}
         <form action={base+"/personnel/actions"} method="post" className={styles.rosterRevoke}><input type="hidden" name="action" value="revoke"/><input type="hidden" name="memberId" value={item.id}/><label className={styles.rosterCheck}><input type="checkbox" name="confirm" value="true" required/> تأیید لغو</label><button className={styles.rosterSecondary} type="submit">لغو معرفی</button></form>
        </td></tr>)}</tbody></table></div>}

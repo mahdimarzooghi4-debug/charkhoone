@@ -18,7 +18,7 @@ public static class OrganizationPlanAcceptance
     }
 
     public static async Task<IReadOnlyList<Active>> ReadActiveAsync(CharkhooneDbContext db, Guid planVersionId,
-        Guid[] eligibleOrganizationIds, CancellationToken ct, bool lockForConsent=false)
+        Guid[] eligibleOrganizationIds, CancellationToken ct, bool lockForConsent=false,Guid? rosterId=null,Guid? exactAcceptanceId=null,bool memberOnly=false)
     {
         if(planVersionId==Guid.Empty||eligibleOrganizationIds.Length==0)return [];
         if(lockForConsent&&db.Database.CurrentTransaction is null)
@@ -33,7 +33,9 @@ public static class OrganizationPlanAcceptance
                 JOIN bank_loan_plan_organizations o ON o."OrganizationId"=a."OrganizationId" AND o."PlanVersionId"=a."PlanVersionId"
                 JOIN bank_loan_plan_versions p ON p."Id"=a."PlanVersionId"
                 WHERE a."PlanVersionId"={planVersionId} AND a."OrganizationId"=ANY({eligibleOrganizationIds})
-                  AND a."RevokedAtUtc" IS NULL AND p."Status"='Published' AND p."Scope"='Organizational' AND p."StructuredDetailsJson" IS NOT NULL
+                  AND (NOT {exactAcceptanceId.HasValue} OR a."Id"={exactAcceptanceId.GetValueOrDefault()})
+                  AND ((NOT {memberOnly} AND a."RosterId" IS NULL) OR ({rosterId.HasValue} AND a."RosterId"={rosterId.GetValueOrDefault()}))
+                  AND a."RevokedAtUtc" IS NULL AND p."Status"='Published' AND NOT p."CatalogOnly" AND p."Scope"='Organizational' AND p."StructuredDetailsJson" IS NOT NULL
                 ORDER BY a."OrganizationId" FOR SHARE OF a,p
                 """).ToListAsync(ct);
         return await db.Database.SqlQuery<Active>($"""
@@ -42,7 +44,9 @@ public static class OrganizationPlanAcceptance
             JOIN bank_loan_plan_organizations o ON o."OrganizationId"=a."OrganizationId" AND o."PlanVersionId"=a."PlanVersionId"
             JOIN bank_loan_plan_versions p ON p."Id"=a."PlanVersionId"
             WHERE a."PlanVersionId"={planVersionId} AND a."OrganizationId"=ANY({eligibleOrganizationIds})
-              AND a."RevokedAtUtc" IS NULL AND p."Status"='Published' AND p."Scope"='Organizational' AND p."StructuredDetailsJson" IS NOT NULL
+              AND (NOT {exactAcceptanceId.HasValue} OR a."Id"={exactAcceptanceId.GetValueOrDefault()})
+                  AND ((NOT {memberOnly} AND a."RosterId" IS NULL) OR ({rosterId.HasValue} AND a."RosterId"={rosterId.GetValueOrDefault()}))
+                  AND a."RevokedAtUtc" IS NULL AND p."Status"='Published' AND NOT p."CatalogOnly" AND p."Scope"='Organizational' AND p."StructuredDetailsJson" IS NOT NULL
             ORDER BY a."OrganizationId"
             """).ToListAsync(ct);
     }

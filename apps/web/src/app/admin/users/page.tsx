@@ -151,9 +151,9 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                         {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`} className="admin-user-secondary">پیگیری حساب <span dir="ltr" aria-hidden="true">‹</span></Link> : null}
                         {user.enabledAction === "onboarding" ? <small>ابتدا مراحل تعریف حساب را تکمیل کنید</small> : null}
                         {user.isCurrent ? <small>حساب شما</small> : null}
-                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary className="admin-user-secondary">{user.provisioningId?(user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"):"مدیریت حساب"} <span dir="ltr" aria-hidden="true">‹</span></summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
+                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary className={`admin-user-secondary ${user.enabledAction==="disable"?"admin-user-danger":""}`}>{user.provisioningId?(user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"):"مدیریت حساب"} <span dir="ltr" aria-hidden="true">‹</span></summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
                         <input type="hidden" name="enabled" value={user.enabledAction === "enable" ? "true" : "false"} />
-                        <button className="admin-users__toggle" type="submit">
+                        <button className={`admin-users__toggle ${user.enabledAction==="disable"?"admin-user-danger":""}`} type="submit">
                           {user.enabledAction === "disable" ? "تأیید غیرفعال‌سازی" : "تأیید فعال‌سازی"}
                         </button>
                       </form></details> : null}

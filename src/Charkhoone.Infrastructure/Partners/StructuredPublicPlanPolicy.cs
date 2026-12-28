@@ -38,7 +38,7 @@ public static class StructuredPublicPlanPolicy
 
     public static BankPlanDraftDetails? UnderwritingTerms(BankLoanPlanVersionRow? plan)
     {
-        if(plan is null||plan.Scope is not (BankLoanPlanScope.Public or BankLoanPlanScope.Organizational)||plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths)return null;
+        if(plan is null||plan.CatalogOnly||plan.Scope is not (BankLoanPlanScope.Public or BankLoanPlanScope.Organizational)||plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths)return null;
         var terms=BankPlanDraftDetails.Parse(plan.StructuredDetailsJson);
         return terms is not null&&terms.Scope==plan.Scope.ToString()&&terms.TermMonths==plan.TermMonths&&
             terms.CanonicalJson()==plan.StructuredDetailsJson?terms:null;

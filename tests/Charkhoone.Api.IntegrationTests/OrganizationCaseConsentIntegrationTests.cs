@@ -21,9 +21,10 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory factory):IClassFixture<CharkhooneApiFactory>
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExactConsentCapturesImmutableSplitAndOwnCaseWithoutAdvancingGatedFunding(bool canonicalSelectionEnabled)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public async Task ExactConsentCapturesImmutableSplitAndOwnCaseWithoutAdvancingGatedFunding(bool canonicalSelectionEnabled,bool memberAssignmentEnabled)
     {
         await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);var host=isolated.Factory;await host.MigrateAsync();
         var admin=Guid.NewGuid();var manager=Guid.NewGuid();var subject=Guid.NewGuid();var tenant=Guid.NewGuid();var outsider=Guid.NewGuid();
@@ -58,12 +59,15 @@ public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory
             grades=new[]{"A1","C3"},organizationIds=new[]{org}});
         plan.StructuredDetailsJson=Details(now.AddDays(-1),now.AddDays(30));
         expired.StructuredDetailsJson=Details(now.AddDays(-20),now.AddDays(-10));
-        db.BankLoanPlanVersions.AddRange(plan,expired,publicPlan);await db.SaveChangesAsync();
+        db.BankLoanPlanVersions.AddRange(plan,expired,publicPlan);
+        var secondPlan=Plan(org);secondPlan.StructuredDetailsJson=Details(now.AddDays(-1),now.AddDays(30));
+        if(memberAssignmentEnabled)db.BankLoanPlanVersions.Add(secondPlan);
+        await db.SaveChangesAsync();
         using var configured=host.WithWebHostBuilder(b=>{
             b.UseSetting("CentralPartnerDirectory:OrganizationsEnabled","true");b.UseSetting("OrganizationPanel:ReadEnabled","true");b.UseSetting("OrganizationPanel:GrantAdministrationEnabled","true");
             b.UseSetting("OrganizationPlanAcceptance:Enabled","true");b.UseSetting("OrganizationPlanAcceptance:GrantAdministrationEnabled","true");b.UseSetting("OrganizationPlanAcceptance:CustomerConsentEnabled","true");
             b.UseSetting("BankPlanAuthoring:StructuredPublicationEnabled","true");
-            b.UseSetting("OrganizationPlanAcceptance:CanonicalSelectionEnabled",canonicalSelectionEnabled?"true":"false");
+            b.UseSetting("OrganizationPlanAcceptance:CanonicalSelectionEnabled",canonicalSelectionEnabled?"true":"false");b.UseSetting("OrganizationPlanAcceptance:MemberAssignmentsEnabled",memberAssignmentEnabled?"true":"false");
             b.UseSetting("OrganizationBeneficiaryRoster:Enabled","true");b.UseSetting("OrganizationBeneficiaryRoster:GrantAdministrationEnabled","true");
             b.UseSetting("OrganizationBeneficiaryRoster:HmacKey",Convert.ToBase64String(rosterKey));b.UseSetting("OrganizationBeneficiaryRoster:AccountConsentEnabled","true");
             b.UseSetting("CustomerProfile:NationalIdEncryptionKey",Convert.ToBase64String(profileKey));b.UseSetting("IdentityMatch:HmacKey",evidenceKey);b.UseSetting("IdentityMatch:EvidenceValidFor","00:30:00");
@@ -117,6 +121,28 @@ public sealed class OrganizationCaseConsentIntegrationTests(CharkhooneApiFactory
         const string links="/api/v1/mobile/account/organization-links";
         Assert.Equal(HttpStatusCode.NoContent,(await t.PostAsJsonAsync(links+"/consent",new{organizationCode=code,organizationId=org,confirm=true})).StatusCode);
         Guid consentId=Assert.Single((await t.GetFromJsonAsync<JsonElement>(links)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+        if(memberAssignmentEnabled)
+        {
+            var members=$"/api/v1/partners/organizations/{org:D}/member-plans";
+            var memberRoster=Assert.Single((await m.GetFromJsonAsync<JsonElement>(person)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+            var first=Guid.NewGuid();var second=Guid.NewGuid();
+            object Assignment(Guid id,Guid member,Guid version,int bps)=>new{id,rosterId=member,planVersionId=version,organizationShareBps=bps};
+            var request=new{items=new[]{Assignment(first,memberRoster,plan.Id,2500),Assignment(second,memberRoster,secondPlan.Id,6000)},confirm=true};
+            Assert.Equal(HttpStatusCode.NotFound,(await x.GetAsync(members)).StatusCode);
+            Assert.Equal(0,(await t.GetFromJsonAsync<JsonElement>(path)).GetProperty("choices").GetArrayLength());
+            Assert.Equal(HttpStatusCode.NotFound,(await m.PostAsJsonAsync(members,new{items=new[]{Assignment(Guid.NewGuid(),Guid.NewGuid(),plan.Id,2500)},confirm=true})).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(members,request)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsJsonAsync(members,request)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await m.PostAsJsonAsync(members,new{items=new[]{Assignment(Guid.NewGuid(),memberRoster,plan.Id,1000)},confirm=true})).StatusCode);
+            var choices=(await t.GetFromJsonAsync<JsonElement>("/api/v1/customer/organization-plan-offers")).GetProperty("choices").EnumerateArray().ToArray();
+            Assert.Equal(2,choices.Length);Assert.Equal(2500,choices.Single(z=>z.GetProperty("acceptanceId").GetGuid()==first).GetProperty("organizationShareBps").GetInt32());
+            Assert.Equal(6000,choices.Single(z=>z.GetProperty("acceptanceId").GetGuid()==second).GetProperty("organizationShareBps").GetInt32());
+            Assert.Equal(HttpStatusCode.Forbidden,(await x.GetAsync("/api/v1/customer/organization-plan-offers")).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await t.PostAsJsonAsync(path,Choice(first,plan.Id,2500))).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent,(await m.PostAsync(members+"/"+second.ToString("D")+"/revoke",null)).StatusCode);
+            Assert.Single((await t.GetFromJsonAsync<JsonElement>("/api/v1/customer/organization-plan-offers")).GetProperty("choices").EnumerateArray());
+            Assert.False(await db.LeaseContracts.AnyAsync(z=>z.CreditApplicationId==appId));return;
+        }
         var available=await t.GetFromJsonAsync<JsonElement>(path);var only=Assert.Single(available.GetProperty("choices").EnumerateArray());
         Assert.Equal(plan.Id,only.GetProperty("planVersionId").GetGuid());Assert.Equal(2500,only.GetProperty("organizationShareBps").GetInt32());Assert.Equal(7500,only.GetProperty("tenantShareBps").GetInt32());
         Assert.Equal(HttpStatusCode.Conflict,(await t.PostAsJsonAsync(path,Choice(expiredAcceptance,expired.Id,0))).StatusCode);

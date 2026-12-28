@@ -24,7 +24,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const q = await searchParams;
   const kind = first(q.kind), partner = first(q.partner);
   if (!peopleWebEnabled() || !isPeopleKind(kind) || !isUuid(partner))
-    return <section className="admin-users admin-users--staff-management" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
+    return <section className="admin-users admin-users--staff-management admin-partner-people-workspace" dir="rtl"><h1>مدیریت مدیران و کارکنان</h1><Unavailable /><Link href="/admin/partners">بازگشت</Link></section>;
   const parsedPage = Number(first(q.page) ?? "1");
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1;
   let selectedPartner: PartnerEntry | undefined;
@@ -68,7 +68,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if(beneficiaryGrantVisible&&manager){try{beneficiaryGrant=await organizationAdminGrant(partner,manager.id,manager.userId,true);}catch(e){beneficiaryGrantError=!missing(e);}}
   const scopedId = first(q.provisioningId);
   const account = await readAccountSelection(first(q.search), first(q.subject), first(q.accountPage),
-    scopedId !== undefined ? {id:scopedId,kind,partner} : undefined);
+    scopedId !== undefined ? {id:scopedId,kind,partner} : undefined,{kind,partner});
   const retry = first(q.nominationId);
   const retryAction = first(q.retryAction);
   const newId = (action: PeopleAction) => retryAction === action && isUuid(retry) ? retry : randomUUID();
@@ -103,10 +103,10 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     </div>;
   };
 
-  return <section className="admin-users admin-users--staff-management" dir="rtl">
+  return <section className="admin-users admin-users--staff-management admin-partner-people-workspace" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیران و کارکنان {kind === "banks" ? "بانک" : "سازمان"}</h1>
       <p>{selectedPartner?.name ?? "مجموعه انتخاب‌شده"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(selectedPartner?.partnerCode,kind))}</bdi></p></div><Link className="admin-flow-button admin-flow-button--secondary" href={`/admin/partners?kind=${kind}`}>بازگشت به همکاران ‹</Link></header>
-    <p>کاربر را انتخاب کنید. فعال‌سازی حساب و دسترسی مالی جداگانه انجام می‌شود.</p>
+    <p>فقط حساب‌های آماده همین مجموعه نمایش داده می‌شوند.</p>
     <AccountPicker selection={account} target="people" kind={kind} partner={partner} />
     {first(q.result) === "saved" ? <p role="status" className="admin-users__notice">تغییرات ذخیره شد.</p> : null}
     {first(q.result) === "error" ? <p role="alert" className="admin-users__notice admin-users__notice--error">نتیجه تغییر مشخص نیست. وضعیت را بررسی کنید.</p> : null}
@@ -114,7 +114,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       {managerError ? <Unavailable /> : manager ? <>
         <p>{account.userId===manager.userId && account.selected ? adminUserDigits([account.selected.firstName,account.selected.lastName].filter(Boolean).join(" ") || account.selected.username) : "نام در دسترس نیست"}</p><small>سمت: مدیر مجموعه</small>
         {cancelForm("manager-cancel", manager.id, "لغو معرفی مدیر")}
-        <h3>دسترسی‌های مدیریت کارکنان</h3>
+        <div className="admin-partner-access-box"><h3>دسترسی‌های مدیریت کارکنان</h3>
         {grantError ? <Unavailable /> : grant ? <>
           <p>وضعیت مجوز: {grant.revokedAtUtc ? "لغوشده" : "ثبت‌شده"}</p>
           <p>مشاهده: {grant.canList ? "مجاز" : "غیرمجاز"} · معرفی: {grant.canNominate ? "مجاز" : "غیرمجاز"} · لغو معرفی: {grant.canCancel ? "مجاز" : "غیرمجاز"}</p>
@@ -126,7 +126,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
           <label><input type="checkbox" name="canCancel" value="true" /> لغو معرفی کارکنان</label>
           <button type="submit">ذخیره دسترسی‌ها</button>
 
-        </form>}
+        </form>}</div>
       </> : <><p>مدیر در دسترس نیست.</p>{nomineeForm("manager-nominate","معرفی مدیر")}</>}
     </section>
     <div className="admin-permission-grid" aria-label="دسترسی‌های مدیر مجموعه">{orgGrantVisible&&manager?<section className="admin-users__create"><h2>مجوز مشاهده پنل سازمان</h2><p>این دسترسی فقط برای مشاهده اطلاعات همین سازمان است.</p>{orgGrantError?<p role="alert">وضعیت دسترسی در دسترس نیست.</p>:orgGrant?.revokedAtUtc?<p>مجوز لغو شده است.</p>:<form method="post" action="/admin/api/partners/people">{hidden(orgGrant?"organization-read-revoke":"organization-read-grant",manager.id)}<label><input type="checkbox" name="confirm" value="true" required/> تغییر دسترسی را تأیید می‌کنم</label><button className="admin-users__toggle" type="submit">{orgGrant?"لغو مشاهده پنل سازمان":"اعطای مشاهده پنل سازمان"}</button></form>}</section>:null}

@@ -36,13 +36,21 @@ function ownCase(x:unknown):CustomerCaseConsent|null{
 export function parseCustomerCaseConsent(v:unknown,applicationId:string):CustomerCaseView|null{
  if(!obj(v)||v.applicationId!==applicationId.toLowerCase()||!Array.isArray(v.choices)||v.choices.length>100)return null;
  const current=v.current===null?null:ownCase(v.current);if(v.current!==null&&!current||current&&v.choices.length)return null;
+ const choices=parseChoiceList(v.choices);if(!choices)return null;
+ return {applicationId:applicationId.toLowerCase(),current,choices};
+}
+function parseChoiceList(items:unknown[]):CaseChoice[]|null{
+ if(items.length>100)return null;
  const choices:CaseChoice[]=[],seen=new Set<string>();
- for(const x of v.choices){
+ for(const x of items){
   if(!obj(x)||!validBase(x)||!caseId(x.acceptanceId)||seen.has(x.acceptanceId)||!caseId(x.organizationId)||!caseId(x.planVersionId)||!str(x.organizationName,120)||!str(x.interestTerms,10000)||typeof x.termMonths!=="number"||!Number.isInteger(x.termMonths)||x.termMonths<1||x.termMonths>120)return null;
   const details=parseOrganizationPlanTerms(x.details);if(!details)return null;seen.add(x.acceptanceId);
   choices.push({...base(x),acceptanceId:x.acceptanceId,organizationId:x.organizationId,planVersionId:x.planVersionId,organizationName:x.organizationName,interestTerms:x.interestTerms,termMonths:x.termMonths,details});
  }
- return {applicationId:applicationId.toLowerCase(),current,choices};
+ return choices;
+}
+export function parseOrganizationPlanOffers(v:unknown):CaseChoice[]|null{
+ return obj(v)&&Array.isArray(v.choices)?parseChoiceList(v.choices):null;
 }
 export type OrganizationCaseItem=PlanBase&{id:string;firstName:string|null;lastName:string|null;consentedAtUtc:string;caseState:OrganizationCaseState;contractStatus:string|null};
 export type OrganizationCases={organizationId:string;memberId?:string;page:number;pageSize:number;hasMore:boolean;items:OrganizationCaseItem[]};

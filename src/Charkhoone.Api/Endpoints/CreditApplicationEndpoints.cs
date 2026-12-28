@@ -47,6 +47,7 @@ public static class CreditApplicationEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        api.MapGet("/customer/public-plan-offers",BrowsePublicPlanOffersAsync).RequireAuthorization();
         api.MapGet("/customer/loan-plans", BrowsePublicLoanPlansAsync)
             .RequireAuthorization()
             .WithName("BrowseCustomerPublicLoanPlans")
@@ -326,6 +327,25 @@ public static class CreditApplicationEndpoints
         var plans = await EfBankLoanPlanReadService.ReadPublishedPublicAsync(dbContext, cancellationToken);
         return Results.Ok(plans.Select(plan => new BankLoanPlanListItemResponse(
             plan.PlanId, plan.Version, plan.BankId, plan.Title, plan.InterestTerms, plan.TermMonths)).ToArray());
+    }
+
+    public sealed class CatalogOfferRow {public Guid PlanId{get;set;}public string Version{get;set;}="";public string BankName{get;set;}="";public string Title{get;set;}="";public string InterestTerms{get;set;}="";public int TermMonths{get;set;}public string? StructuredDetailsJson{get;set;}}
+    private static async Task<IResult> BrowsePublicPlanOffersAsync(ClaimsPrincipal principal,IUserIdentityLookup userIdentityLookup,
+        CharkhooneDbContext db,IConfiguration config,TimeProvider clock,HttpResponse response,CancellationToken ct)
+    {
+        response.Headers.CacheControl="no-store";
+        if(!config.GetValue<bool>("BankPlanAuthoring:CatalogPublicationEnabled"))return Results.NotFound();
+        var identity=await ResolveUserAsync(principal,userIdentityLookup,ct);if(identity.Error is not null)return identity.Error;
+        var rows=await db.Database.SqlQuery<CatalogOfferRow>($"""
+            SELECT v."PlanId",v."Version",d."Name" AS "BankName",v."Title",v."InterestTerms",v."TermMonths",v."StructuredDetailsJson"
+            FROM public.bank_loan_plan_versions v JOIN public.central_bank_directory d ON d."BankId"=v."BankId"
+            WHERE v."Scope"='Public' AND v."Status"='Published' AND v."StructuredDetailsJson" IS NOT NULL
+            ORDER BY d."Name",v."Title",v."Id" LIMIT 101
+            """).ToListAsync(ct);
+        if(rows.Count>100)return Results.Conflict();
+        var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(),TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran")).DateTime).ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        return Results.Ok(rows.Where(x=>Charkhoone.Infrastructure.Partners.BankPlanDraftDetails.Parse(x.StructuredDetailsJson) is {} terms && terms.Scope=="Public"&&string.CompareOrdinal(terms.StartsOn,today)<=0&&string.CompareOrdinal(terms.EndsOn,today)>=0)
+            .Select(x=>new{x.PlanId,x.Version,x.BankName,x.Title,x.InterestTerms,x.TermMonths}));
     }
 
     private static async Task<IResult> ListBankLoanPlansAsync(

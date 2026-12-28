@@ -128,6 +128,19 @@ export function parsePublicLoanPlans(v: unknown): CustomerLoanPlan[] | null {
   }
   return plans;
 }
+// Catalogue offers are intentionally not selectable loan-plan DTOs.
+export type CatalogPublicOffer={planId:string;version:string;bankName:string;title:string;interestTerms:string;termMonths:number};
+export function parseCatalogPublicOffers(v:unknown):CatalogPublicOffer[]|null {
+  if(!Array.isArray(v)||v.length>100)return null;
+  const rows:CatalogPublicOffer[]=[],seen=new Set<string>();
+  for(const x of v){
+    if(!record(x)||!isId(x.planId)||!planText(x.version,120)||!planText(x.bankName,256)||!planText(x.title,256)||!planText(x.interestTerms,10000)||!isInt(x.termMonths)||x.termMonths<1||x.termMonths>120)return null;
+    const key=planChoice({planId:x.planId,version:x.version});
+    if(seen.has(key))return null;seen.add(key);
+    rows.push({planId:x.planId,version:x.version,bankName:x.bankName,title:x.title,interestTerms:x.interestTerms,termMonths:x.termMonths});
+  }
+  return rows;
+}
 export function parseAvailableLoanPlans(v: unknown, applicationId: string): CustomerLoanPlan[] | null {
   if (!record(v) || !isId(applicationId) || v.creditApplicationId !== applicationId ||
       v.applicationStatus !== "PlanSelectionPending") return null;

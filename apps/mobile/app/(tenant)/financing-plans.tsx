@@ -12,6 +12,8 @@ import {
   getMobileBootstrap,
 } from "@/api/mobileApi";
 import { exactAvailablePlans, getCustomerPublicPlans, planMode, type PlanMode } from "@/api/customerBrowse";
+import {parseCatalogPublicOffers,type CatalogPublicOffer} from "../../../web/src/lib/customerPanelData";
+import {parseOrganizationPlanOffers,parseCustomerCaseConsent,type CaseChoice,type CustomerCaseView} from "../../../web/src/lib/organizationCaseConsentData";
 import { colors, fonts, radii } from "@/theme";
 
 function PlanCard({
@@ -54,6 +56,12 @@ export default function FinancingPlansScreen() {
   const router = useRouter();
   const { status, apiRequest } = useMobileAuth();
   const [plans, setPlans] = useState<MobileFinancingPlan[] | null>(null);
+  const [publicOffers,setPublicOffers]=useState<CatalogPublicOffer[]>([]);
+  const [orgOffers,setOrgOffers]=useState<CaseChoice[]>([]);
+  const [orgCase,setOrgCase]=useState<CustomerCaseView|null>(null);
+  const [confirmChoice,setConfirmChoice]=useState<string|null>(null);
+  const [submitting,setSubmitting]=useState(false);
+  const [message,setMessage]=useState("");
   const [mode, setMode] = useState<PlanMode | null>(null);
   const [plansError, setPlansError] = useState(false);
   const [plansLoading, setPlansLoading] = useState(true);
@@ -63,7 +71,7 @@ export default function FinancingPlansScreen() {
   // Only PlanSelectionPending grants selection (checked by planMode).
   // No state or route parameter substitutes for the current application's policy.
   useFocusEffect(useCallback(() => {
-    setPlans(null); setMode(null); setPlansError(false); setPlansLoading(true);
+    setPlans(null);setPublicOffers([]);setOrgOffers([]);setOrgCase(null);setConfirmChoice(null);setMessage(""); setMode(null); setPlansError(false); setPlansLoading(true);
     if (status === "unauthenticated" || status === "config-error") {
       router.replace("/(auth)/login"); return;
     }
@@ -73,10 +81,14 @@ export default function FinancingPlansScreen() {
       await activateMobileAccount(apiRequest);
       const bootstrap = await getMobileBootstrap(apiRequest, controller.signal);
       const current = planMode(bootstrap);
-      const rows = current.kind === "selected" ? [current.plan] :
-        current.kind === "select" ? exactAvailablePlans(await getMobileFinancingPlans(apiRequest, current.applicationId), current.applicationId) :
-          await getCustomerPublicPlans(apiRequest, controller.signal);
-      if (!controller.signal.aborted) { setMode(current); setPlans(rows); }
+      if (!controller.signal.aborted) setMode(current);
+      const catalogTask=apiRequest<unknown>("/api/v1/customer/public-plan-offers",{cache:"no-store",signal:controller.signal}).then(parseCatalogPublicOffers).catch(()=>null);
+      const plansTask=(async()=>current.kind==="selected"?[current.plan]:current.kind==="select"?exactAvailablePlans(await getMobileFinancingPlans(apiRequest,current.applicationId),current.applicationId):await getCustomerPublicPlans(apiRequest,controller.signal))().catch(()=>null);
+      const orgTask=apiRequest<unknown>("/api/v1/customer/organization-plan-offers",{cache:"no-store",signal:controller.signal}).then(parseOrganizationPlanOffers).catch(()=>null);
+      const caseTask=current.kind==="select"?apiRequest<unknown>(`/api/v1/credit-applications/${current.applicationId}/organization-plan-consent`,{cache:"no-store",signal:controller.signal}).then(v=>parseCustomerCaseConsent(v,current.applicationId)).catch(()=>null):Promise.resolve(null);
+      const [rows,catalog,org,caseView]=await Promise.all([plansTask,catalogTask,orgTask,caseTask]);
+      if(!controller.signal.aborted){setPlans(rows);setPlansError(rows===null&&catalog===null);setPublicOffers(catalog??[]);setOrgOffers(org??[]);setOrgCase(caseView);}
+
     }
     void load().catch(() => { if (!controller.signal.aborted) setPlansError(true); })
       .finally(() => { if (!controller.signal.aborted) setPlansLoading(false); });
@@ -90,7 +102,32 @@ export default function FinancingPlansScreen() {
       params: { applicationId: mode.applicationId, planId: plan.planId, version: plan.version },
     });
   };
+  async function capture(choice:CaseChoice){
+    if(submitting||mode?.kind!=="select"||orgCase?.applicationId!==mode.applicationId||!orgCase.choices.some(c=>c.acceptanceId===choice.acceptanceId)||confirmChoice!==choice.acceptanceId)return;
+    setSubmitting(true);setMessage("");
+    try{
+      const path=`/api/v1/credit-applications/${mode.applicationId}/organization-plan-consent`;
+      await apiRequest(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acceptanceId:choice.acceptanceId,organizationId:choice.organizationId,planVersionId:choice.planVersionId,organizationShareBps:choice.organizationShareBps,confirm:true})});
+      const result=parseCustomerCaseConsent(await apiRequest(path,{cache:"no-store"}),mode.applicationId);
+      if(result?.current?.acceptanceId!==choice.acceptanceId)throw new Error("unverified");
+      setOrgCase(result);setConfirmChoice(null);setMessage("درخواست طرح سازمانی ثبت شد.");
+    }catch{setMessage("ثبت درخواست تأیید نشد. وضعیت درخواست را دوباره بررسی کنید.");}finally{setSubmitting(false);}
+  }
+  async function bindOrganization(){
+    const current=orgCase?.current;
+    if(submitting||mode?.kind!=="select"||orgCase?.applicationId!==mode.applicationId||!current?.canBind||confirmChoice!==current.id)return;
+    setSubmitting(true);setMessage("");
+    try{
+      const path=`/api/v1/credit-applications/${mode.applicationId}/organization-plan-consent`;
+      await apiRequest(path+"/"+current.id+"/bind",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
+      const result=parseCustomerCaseConsent(await apiRequest(path,{cache:"no-store"}),mode.applicationId);
+      if(result?.current?.id!==current.id||result.current.caseState!=="PlanBound"&&result.current.caseState!=="ContractLinked")throw new Error("unverified");
+      setOrgCase(result);setConfirmChoice(null);setMessage("طرح سازمانی در پرونده ثبت شد.");
+    }catch{setMessage("ثبت نهایی طرح تأیید نشد. وضعیت درخواست را دوباره بررسی کنید.");}finally{setSubmitting(false);}
+  }
   if (status !== "authenticated") return null;
+  const displayOrg=[...(orgCase?.choices??[]),...orgOffers.filter(p=>!orgCase?.choices.some(q=>q.acceptanceId===p.acceptanceId)&&orgCase?.current?.acceptanceId!==p.acceptanceId)];
+  const catalog=publicOffers.filter(p=>!plans?.some(q=>q.planId===p.planId&&q.version===p.version));
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -107,9 +144,15 @@ export default function FinancingPlansScreen() {
         </View>
         {plansLoading ? <Text style={styles.stateText}>در حال دریافت طرح‌ها...</Text> : null}
         {plansError && <View style={styles.card}><Text style={styles.description}>دریافت طرح‌ها ناموفق بود.</Text><Pressable accessibilityRole="button" onPress={()=>setRetry(n=>n+1)}><Text style={styles.selectText}>دوباره تلاش کنید</Text></Pressable></View>}
-        {!plansLoading && !plansError && plans?.length === 0 && <View style={styles.card}><Text style={styles.title}>هنوز طرحی منتشر نشده است</Text><Text style={styles.description}>طرح‌های بانکی پس از انتشار در این بخش قرار می‌گیرند.</Text></View>}
+        {!plansLoading && !plansError && plans?.length === 0 && catalog.length===0 && displayOrg.length===0 && !orgCase?.current && <View style={styles.card}><Text style={styles.title}>هنوز طرحی منتشر نشده است</Text><Text style={styles.description}>طرح‌های بانکی پس از انتشار در این بخش قرار می‌گیرند.</Text></View>}
         {!plansLoading && !plansError && plans?.map(plan => <PlanCard key={JSON.stringify([plan.planId,plan.version])}
           plan={plan} onPress={mode?.kind === "select" ? () => openConfirmation(plan) : undefined} />)}
+        {displayOrg.length>0&&<Text style={styles.title}>طرح‌های اختصاصی شما</Text>}
+        {displayOrg.map(p=><View key={p.acceptanceId} style={styles.planCard}><Text style={styles.planTitle}>{p.title}</Text><Text style={styles.description}>{p.organizationName} · {p.bankName}</Text><Text style={styles.description}>سهم سازمان: {(p.organizationShareBps/100).toLocaleString("fa-IR")}٪ · سهم شما: {(p.tenantShareBps/100).toLocaleString("fa-IR")}٪</Text><Text style={styles.termsText}>{p.interestTerms}</Text>{orgCase?.choices.some(q=>q.acceptanceId===p.acceptanceId)&&!orgCase.current&&(confirmChoice===p.acceptanceId?<><Text style={styles.description}>شرایط و سهم پرداخت را می‌پذیرم و اجازه می‌دهم سازمان وضعیت این درخواست را مشاهده کند.</Text><Pressable disabled={submitting} onPress={()=>void capture(p)}><Text style={styles.selectText}>تأیید و ثبت درخواست</Text></Pressable><Pressable disabled={submitting} onPress={()=>setConfirmChoice(null)}><Text style={styles.description}>انصراف</Text></Pressable></>:<Pressable disabled={submitting} onPress={()=>setConfirmChoice(p.acceptanceId)}><Text style={styles.selectText}>انتخاب طرح</Text></Pressable>)}</View>)}
+        {orgCase?.current&&<View style={styles.planCard}><Text style={styles.planTitle}>درخواست طرح سازمانی ثبت‌شده</Text><Text style={styles.description}>{orgCase.current.title} · {orgCase.current.organizationName}</Text>{orgCase.current.canBind&&(confirmChoice===orgCase.current.id?<><Text style={styles.description}>ثبت نهایی همین طرح در پرونده را تأیید می‌کنم.</Text><Pressable disabled={submitting} onPress={()=>void bindOrganization()}><Text style={styles.selectText}>تأیید نهایی</Text></Pressable><Pressable disabled={submitting} onPress={()=>setConfirmChoice(null)}><Text style={styles.description}>انصراف</Text></Pressable></>:<Pressable disabled={submitting} onPress={()=>setConfirmChoice(orgCase.current!.id)}><Text style={styles.selectText}>ثبت نهایی طرح در پرونده</Text></Pressable>)}</View>}
+        {!!message&&<Text style={styles.stateText}>{message}</Text>}
+        {catalog.length>0&&<Text style={styles.title}>طرح‌های عمومی بانک‌ها</Text>}
+        {catalog.map(p=><View key={JSON.stringify([p.planId,p.version])} style={styles.planCard}><Text style={styles.planTitle}>{p.title}</Text><Text style={styles.description}>{p.bankName} · {p.termMonths.toLocaleString("fa-IR")} ماه</Text><Text style={styles.termsText}>{p.interestTerms}</Text><Text style={styles.description}>قابل مشاهده؛ ثبت درخواست هنوز فعال نیست.</Text></View>)}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.back()}

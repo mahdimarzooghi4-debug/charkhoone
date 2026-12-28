@@ -209,6 +209,7 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             builder.UseSetting("BankPlanAuthoring:RuntimeEnabled","true");
             builder.UseSetting("BankPlanAuthoring:BrokerageBindingEnabled","true");
             builder.UseSetting("BankPlanAuthoring:RevenueAgreementBindingEnabled","true");
+            builder.UseSetting("BankPlanAuthoring:CatalogPublicationEnabled","true");
             builder.UseSetting("BankPlanAuthoring:BrokerageRelationshipAdministrationEnabled","true");
             builder.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject)));
         });
@@ -234,6 +235,32 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             var agreements=listed.RootElement.GetProperty("revenueAgreements").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
             Assert.Contains(agreement,agreements);Assert.Contains(secondAgreement,agreements);Assert.DoesNotContain(foreignAgreement,agreements);
         }
+        var catalogId=Guid.NewGuid();var catalogPath=read+"/draft/"+catalogId.ToString("D");
+        var details=JsonSerializer.Serialize(new{scope="Public",termMonths=12,annualRatePercent="17.5",
+            minFinanceToman="50000000",maxFinanceToman="550000000",totalResourcesToman="10000000000",
+            startsOn=now.AddDays(-2).ToString("yyyy-MM-dd"),endsOn=now.AddDays(2).ToString("yyyy-MM-dd"),
+            grades=new[]{"A1","C3"},organizationIds=Array.Empty<Guid>()});
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=catalogId,title="Public catalogue fixture",interestTerms="Terms",detailsJson=details,brokerageRelationshipId=relation,revenueAgreementId=agreement})).StatusCode);
+        using var catalogRead=JsonDocument.Parse(await manager.GetStringAsync(read));
+        var exactDetails=catalogRead.RootElement.GetProperty("drafts").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==catalogId).GetProperty("detailsJson").GetString();
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(catalogPath+"/publish",new{expectedTitle="Public catalogue fixture",expectedTerms="Terms",expectedDetailsJson=exactDetails,expectedBrokerageRelationshipId=relation,expectedRevenueAgreementId=agreement,confirm=true})).StatusCode);
+        var catalog=await db.BankLoanPlanVersions.AsNoTracking().SingleAsync(p=>p.Id==catalogId);
+        Assert.True(catalog.CatalogOnly);
+        var organization=Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO central_organization_directory ("Id","Name") VALUES({organization},'Restricted fixture')""");
+        var restricted=Guid.NewGuid();
+        var restrictedDetails=JsonSerializer.Serialize(new{scope="Organizational",termMonths=12,annualRatePercent="17.5",
+            minFinanceToman="50000000",maxFinanceToman="550000000",totalResourcesToman="10000000000",
+            startsOn=now.AddDays(-2).ToString("yyyy-MM-dd"),endsOn=now.AddDays(2).ToString("yyyy-MM-dd"),
+            grades=new[]{"A1","C3"},organizationIds=new[]{organization}});
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=restricted,title="Restricted catalogue fixture",interestTerms="Terms",detailsJson=restrictedDetails,brokerageRelationshipId=relation,revenueAgreementId=agreement})).StatusCode);
+        using var restrictedRead=JsonDocument.Parse(await manager.GetStringAsync(read));
+        var exactRestricted=restrictedRead.RootElement.GetProperty("drafts").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==restricted).GetProperty("detailsJson").GetString();
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft/"+restricted+"/publish",new{expectedTitle="Restricted catalogue fixture",expectedTerms="Terms",expectedDetailsJson=exactRestricted,expectedBrokerageRelationshipId=relation,expectedRevenueAgreementId=agreement,confirm=true})).StatusCode);
+        using var publicBrowse=JsonDocument.Parse(await customer.GetStringAsync("/api/v1/customer/public-plan-offers"));
+        Assert.Contains(publicBrowse.RootElement.EnumerateArray(),p=>p.GetProperty("planId").GetGuid()==catalog.PlanId);
+        Assert.DoesNotContain(publicBrowse.RootElement.EnumerateArray(),p=>p.GetProperty("title").GetString()=="Restricted catalogue fixture");
+        Assert.DoesNotContain(await Charkhoone.Infrastructure.CreditApplications.EfBankLoanPlanReadService.ReadPublishedPublicAsync(db),p=>p.PlanId==catalog.PlanId);
         // A missing relationship may still be saved as an unfinished draft,
         // but must not publish in the explicitly enabled one-brokerage mode.
         var missingDestination=Guid.NewGuid();
@@ -257,6 +284,10 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
         var app=Guid.NewGuid();
         db.CreditApplications.Add(new CreditApplicationRow{Id=app,ApplicantUserId=tenant,Status=CreditApplicationStatus.PlanSelectionPending,CreatedAtUtc=now,UpdatedAtUtc=now});
         await db.SaveChangesAsync();
+        Assert.NotEqual(HttpStatusCode.OK,(await customer.PostAsJsonAsync($"/api/v1/credit-applications/{app:D}/loan-plan",new{planId=catalog.PlanId,version=catalog.Version})).StatusCode);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>{await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE credit_applications SET "BankLoanPlanId"={catalog.PlanId},"BankLoanPlanVersion"={catalog.Version} WHERE "Id"={app}
+            """);});
         Assert.Equal(HttpStatusCode.OK,(await customer.PostAsJsonAsync($"/api/v1/credit-applications/{app:D}/loan-plan",new{planId=first.PlanId,version=first.Version})).StatusCode);
         var contract=Guid.NewGuid();var allocation=Guid.NewGuid();
         db.LeaseContracts.Add(new LeaseContractRow{Id=contract,TenantUserId=tenant,OwnerUserId=owner,PropertyId=Guid.NewGuid(),CreditApplicationId=app,

@@ -28,6 +28,7 @@ internal static class OrganizationCaseConsentEndpoints
     private static bool CanonicalSelectionEnabled(IConfiguration config)=>config.GetValue<bool>("OrganizationPlanAcceptance:CanonicalSelectionEnabled")&&CaptureEnabled(config);
     internal static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/customer/organization-plan-offers",ReadOffers).RequireAuthorization();
         var customer=api.MapGroup("/credit-applications/{applicationId:guid}/organization-plan-consent").RequireAuthorization();
         customer.MapGet("",ReadCustomer);
         customer.MapPost("",Capture).RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
@@ -103,7 +104,7 @@ internal static class OrganizationCaseConsentEndpoints
            !DateOnly.TryParseExact(details.EndsOn,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var ends)||today<starts||today>ends)return null;
         return details;
     }
-    private static async Task<List<ChoiceRow>> Choices(CharkhooneDbContext db,Guid[] ids,CancellationToken ct)=>
+    private static async Task<List<ChoiceRow>> Choices(CharkhooneDbContext db,Guid[] ids,Guid[] rosterIds,bool memberOnly,CancellationToken ct,bool includeCatalog=false)=>
         ids.Length==0?[]:await db.Database.SqlQuery<ChoiceRow>($"""
             SELECT a."Id" AS "AcceptanceId",a."OrganizationId",a."PlanVersionId",a."OrganizationShareBps",
                 o."Name" AS "OrganizationName",p."Title",p."Version",b."Name" AS "BankName",p."InterestTerms",p."TermMonths",p."StructuredDetailsJson"
@@ -112,7 +113,8 @@ internal static class OrganizationCaseConsentEndpoints
             JOIN public.bank_loan_plan_organizations po ON po."OrganizationId"=a."OrganizationId" AND po."PlanVersionId"=a."PlanVersionId"
             JOIN public.bank_loan_plan_versions p ON p."Id"=a."PlanVersionId"
             JOIN public.central_bank_directory b ON b."BankId"=p."BankId"
-            WHERE a."OrganizationId"=ANY({ids}) AND a."RevokedAtUtc" IS NULL AND p."Status"='Published'
+            WHERE a."OrganizationId"=ANY({ids}) AND a."RevokedAtUtc" IS NULL AND p."Status"='Published' AND ({includeCatalog} OR NOT p."CatalogOnly")
+                AND ((NOT {memberOnly} AND a."RosterId" IS NULL) OR a."RosterId"=ANY({rosterIds}))
                 AND p."Scope"='Organizational' AND p."StructuredDetailsJson" IS NOT NULL
             ORDER BY o."Name",p."Title",a."Id" LIMIT 101
             """).ToListAsync(ct);
@@ -144,6 +146,25 @@ internal static class OrganizationCaseConsentEndpoints
     private static object CustomerCase(CaseRow s,bool canBind=false)=>new{s.Id,s.AcceptanceId,s.OrganizationId,s.PlanVersionId,s.OrganizationName,s.Title,s.Version,s.BankName,
         s.OrganizationShareBps,s.TenantShareBps,s.ConsentedAtUtc,s.CaseState,s.ContractStatus,s.CanWithdraw,canBind};
 
+    private static async Task<IResult> ReadOffers(ClaimsPrincipal principal,HttpContext http,IConfiguration config,
+        CharkhooneDbContext db,IPhoneNationalMatchService matches,TimeProvider clock,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Customer(principal,out var subject))return Results.Forbid();
+        if(!ReadEnabled(config)||!OrganizationBeneficiaryAccountConsentEndpoints.Enabled(config)||!OrganizationMemberPlanAssignmentEndpoints.Enabled(config)||
+           (!config.GetValue<bool>("BankPlanAuthoring:StructuredPublicationEnabled")&&!config.GetValue<bool>("BankPlanAuthoring:CatalogPublicationEnabled")))return Results.NotFound();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var user=await db.Users.AsNoTracking().Where(u=>u.OidcSubject==subject).Select(u=>u.Id).SingleOrDefaultAsync(ct);
+        if(user==Guid.Empty)return Results.Forbid();
+        var now=clock.GetUtcNow();var links=await Links(db,config,matches,principal,user,now,ct);
+        var choices=await Choices(db,links.Select(x=>x.OrganizationId).Distinct().ToArray(),links.Select(x=>x.RosterId).Distinct().ToArray(),true,ct,includeCatalog:true);
+        if(choices.Count>100)return Results.Conflict();
+        var view=choices.Select(x=>(row:x,terms:Terms(x,now))).Where(x=>x.terms is not null).Select(x=>new{
+          x.row.AcceptanceId,x.row.OrganizationId,x.row.PlanVersionId,x.row.OrganizationName,x.row.Title,x.row.Version,x.row.BankName,
+          x.row.InterestTerms,x.row.TermMonths,x.row.OrganizationShareBps,tenantShareBps=10000-x.row.OrganizationShareBps,details=x.terms}).ToArray();
+        await tx.CommitAsync(ct);return Results.Ok(new{choices=view});
+    }
+
     private static async Task<IResult> ReadCustomer(Guid applicationId,ClaimsPrincipal principal,HttpContext http,IConfiguration config,
         CharkhooneDbContext db,IPhoneNationalMatchService matches,TimeProvider clock,CancellationToken ct)
     {
@@ -159,7 +180,7 @@ internal static class OrganizationCaseConsentEndpoints
         if(!CaptureEnabled(config))return Results.NotFound();
         if(!Pending(application)){await tx.CommitAsync(ct);return Results.Ok(new{applicationId,current=(object?)null,choices=Array.Empty<object>()});}
         var now=clock.GetUtcNow();var links=await Links(db,config,matches,principal,application.ApplicantUserId,now,ct);
-        var choices=await Choices(db,links.Select(x=>x.OrganizationId).Distinct().ToArray(),ct);
+        var choices=await Choices(db,links.Select(x=>x.OrganizationId).Distinct().ToArray(),OrganizationMemberPlanAssignmentEndpoints.Enabled(config)?links.Select(x=>x.RosterId).Distinct().ToArray():Array.Empty<Guid>(),OrganizationMemberPlanAssignmentEndpoints.Enabled(config),ct);
         if(choices.Count>100)return Results.Conflict();
         var view=choices.Select(x=>(row:x,terms:Terms(x,now))).Where(x=>x.terms is not null).Select(x=>new{
             x.row.AcceptanceId,x.row.OrganizationId,x.row.PlanVersionId,x.row.OrganizationName,x.row.Title,x.row.Version,x.row.BankName,
@@ -205,7 +226,7 @@ internal static class OrganizationCaseConsentEndpoints
         var link=links.SingleOrDefault(x=>x.OrganizationId==input.OrganizationId);if(link is null)return Results.NotFound();
         // Exact published assigned version + accepted split under the existing
         // locking helper; no amount or payer split accepted from browser alone.
-        var active=await OrganizationPlanAcceptance.ReadActiveAsync(db,input.PlanVersionId,[input.OrganizationId],ct,lockForConsent:true);
+        var active=await OrganizationPlanAcceptance.ReadActiveAsync(db,input.PlanVersionId,[input.OrganizationId],ct,lockForConsent:true,rosterId:OrganizationMemberPlanAssignmentEndpoints.Enabled(config)?link.RosterId:null,exactAcceptanceId:input.AcceptanceId,memberOnly:OrganizationMemberPlanAssignmentEndpoints.Enabled(config));
         if(active.Count!=1||active[0].Id!=input.AcceptanceId||active[0].OrganizationShareBps!=input.OrganizationShareBps)return Results.Conflict();
         // Read this exact locked acceptance/version, not an arbitrary bounded
         // options page. Structured terms are valid only for the verified org.
@@ -314,7 +335,7 @@ internal static class OrganizationCaseConsentEndpoints
             WHERE b."PlanVersionId"={consent.PlanVersionId} AND b."BankPartnerId"={bank} FOR SHARE OF p
             """).SingleOrDefaultAsync(ct);
         if(brokerage==Guid.Empty)return Results.Conflict();
-        var active=await OrganizationPlanAcceptance.ReadActiveAsync(db,consent.PlanVersionId,[consent.OrganizationId],ct,lockForConsent:true);
+        var active=await OrganizationPlanAcceptance.ReadActiveAsync(db,consent.PlanVersionId,[consent.OrganizationId],ct,lockForConsent:true,rosterId:consent.RosterId,exactAcceptanceId:consent.AcceptanceId);
         if(active.Count!=1||active[0].Id!=consent.AcceptanceId||active[0].OrganizationShareBps!=consent.OrganizationShareBps)
             return Results.Conflict();
 
@@ -329,7 +350,7 @@ internal static class OrganizationCaseConsentEndpoints
             return Results.Conflict();
 
         var plan=await db.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==consent.PlanVersionId,ct);
-        if(plan is null||plan.Scope!=BankLoanPlanScope.Organizational||plan.Status!=BankLoanPlanStatus.Published||
+        if(plan is null||plan.CatalogOnly||plan.Scope!=BankLoanPlanScope.Organizational||plan.Status!=BankLoanPlanStatus.Published||
             Terms(new ChoiceRow{OrganizationId=consent.OrganizationId,PlanVersionId=plan.Id,Title=plan.Title,Version=plan.Version,
                 InterestTerms=plan.InterestTerms,TermMonths=plan.TermMonths,StructuredDetailsJson=plan.StructuredDetailsJson},now) is null)
             return Results.Conflict();
