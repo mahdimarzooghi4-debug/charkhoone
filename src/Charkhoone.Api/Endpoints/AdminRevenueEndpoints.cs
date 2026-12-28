@@ -70,7 +70,7 @@ internal static class AdminRevenueEndpoints
     {
         string? field=referenceType switch
         {
-            "PartnerRevenueReceipt"=>"ContractReference",
+            "PartnerRevenueReceipt" or "BankInterestRetention"=>"ContractReference",
             "MembershipRevenueReceipt"=>"Name",
             "OwnerRevenueReceipt"=>"ContractId",
             "RevenueReceiptReversal"=>"OriginalDetail",

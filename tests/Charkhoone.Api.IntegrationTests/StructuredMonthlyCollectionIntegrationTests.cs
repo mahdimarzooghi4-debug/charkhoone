@@ -24,9 +24,10 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFactory factory):IClassFixture<CharkhooneApiFactory>
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExactOwnDueShareCreatesOnlyStableRequestAndFencesLegacy(bool organizational)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public async Task ExactOwnDueShareCreatesOnlyStableRequestAndFencesLegacy(bool organizational,bool netBankInterest)
     {
         await using var isolated=new IsolatedQueueDatabase(factory.ConnectionString);var host=isolated.Factory;await host.MigrateAsync();
         var dbFactory=new TestDbFactory(host.ConnectionString);var now=DateTimeOffset.UtcNow;var past=now.AddMonths(-2).AddDays(-3);
@@ -55,6 +56,18 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
                 INSERT INTO public.bank_loan_plan_brokerage_bindings ("PlanVersionId","RelationshipId","BankPartnerId","BrokerageId","BoundAtUtc") VALUES({version},{relation},{bank},{brokerage},{past});
                 INSERT INTO public.credit_application_brokerage_bindings ("ApplicationId","PlanVersionId","RelationshipId","BankPartnerId","BrokerageId","AcceptedAtUtc") VALUES({app},{version},{relation},{bank},{brokerage},{past});
                 """);
+            if(netBankInterest)
+            {
+                var agreement=Guid.NewGuid();var starts=DateOnly.FromDateTime(past.UtcDateTime).AddDays(-10);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                  INSERT INTO public.partner_revenue_agreements ("Id","BankDirectoryId","ContractReference","RatePercent","StartsOn","RecordedBy","RecordedAtUtc")
+                  VALUES({agreement},{bank},'Fixture interest agreement',2,{starts},{owner},{past});
+                  INSERT INTO public.central_bank_plan_drafts ("Id","PartnerId","BankId","PlanId","Version","Title","InterestTerms","CreatedBy","CreatedAtUtc","PublishedBy","PublishedAtUtc","RevenueAgreementId")
+                  VALUES({version},{bank},{bankId},{planId},'v1','Fixture terms','Fixture conditions',{owner},{past},{owner},{past},{agreement});
+                  INSERT INTO public.bank_plan_revenue_agreement_bindings ("PlanVersionId","AgreementId","BankPartnerId","BoundAtUtc")
+                  VALUES({version},{agreement},{bank},{past});
+                  """);
+            }
             if(organizational)
             {
                 var hash=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
@@ -104,6 +117,7 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
         WebApplicationFactory<Program> Setup(bool enabled)=>host.WithWebHostBuilder(b=>{
             b.UseSetting("StructuredMonthlyCollections:ReadEnabled",enabled?"true":"false");
             b.UseSetting("StructuredMonthlyPayouts:ReadEnabled",enabled?"true":"false");
+            b.UseSetting("StructuredMonthlyPayouts:NetBankInterestRequestsEnabled",enabled&&netBankInterest?"true":"false");
             foreach(var key in new[]{"CentralPartnerDirectory:OrganizationsEnabled","OrganizationPanel:ReadEnabled","OrganizationPlanAcceptance:Enabled"})b.UseSetting(key,"true");
             b.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new Roles(tenant,outsider,manager,owner,phone)));
         });
@@ -171,7 +185,8 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
                 """));
             Assert.Equal("23514",raw.SqlState);
         }
-        Assert.Equal(bankDue.ToString("0",CultureInfo.InvariantCulture),payouts[0].GetProperty("amountRial").GetString());
+        var expectedFee=netBankInterest?decimal.Floor(bankDue*0.02m):0m;
+        Assert.Equal((bankDue-expectedFee).ToString("0",CultureInfo.InvariantCulture),payouts[0].GetProperty("amountRial").GetString());
         Assert.Equal(ownerDue.ToString("0",CultureInfo.InvariantCulture),payouts[1].GetProperty("amountRial").GetString());
         Assert.True(payouts[0].GetProperty("canRequest").GetBoolean());Assert.True(payouts[1].GetProperty("canRequest").GetBoolean());
         Assert.Equal(HttpStatusCode.BadRequest,(await admin.PostAsJsonAsync(payoutRoute+"/1/OwnerPayout/request",new{amountRial="1"})).StatusCode);
@@ -196,6 +211,45 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
                 Assert.False(await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db,bad,default));
             Assert.False(await db.ExternalTransactions.AnyAsync());Assert.False(await db.JournalEntries.AnyAsync());
         }
+        if(netBankInterest)
+        {
+            // Independent, balanced fixture interest liability. No principal or real payment.
+            var net=bankDue-expectedFee;
+            var bankIntent=new ApprovedPaymentIntent(bankRequest,Guid.NewGuid(),contract,ApprovedPaymentPurpose.BankRemittance,
+                new(PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),Guid.NewGuid()),new(PaymentPartyKind.Bank,bank,Guid.NewGuid()),net,"IRR","fixture-provider",ProviderPaymentMode.AuthorizedTransfer);
+            var modesNet=new HashSet<ProviderPaymentMode>{ProviderPaymentMode.AuthorizedTransfer};
+            var exec=new EfApprovedPaymentExecutionStore(dbFactory,new Authority(bankIntent),new Finalizer(contract),TimeProvider.System);
+            Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await exec.ClaimAsync(bankRequest,bankIntent.Provider,modesNet,default)).Kind);
+            var grossIntent=bankIntent with{AmountRial=bankDue};
+            var grossExec=new EfApprovedPaymentExecutionStore(dbFactory,new Authority(grossIntent),new Finalizer(contract),TimeProvider.System);
+            Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await grossExec.ClaimAsync(bankRequest,grossIntent.Provider,modesNet,default)).Kind);
+            await using(var db=await dbFactory.CreateDbContextAsync())
+            {
+                var payable=Guid.NewGuid();var cash=Guid.NewGuid();var principal=Guid.NewGuid();var j=Guid.NewGuid();
+                db.LedgerAccounts.AddRange(new LedgerAccountRow{Id=payable,Code=$"contract:{contract:D}:bank-interest-payable",Name="Fixture interest payable",ContractId=contract,CreatedAtUtc=now},
+                    new LedgerAccountRow{Id=cash,Code=$"contract:{contract:D}:bank-interest-settlement-cash",Name="Fixture interest cash",ContractId=contract,CreatedAtUtc=now},
+                    new LedgerAccountRow{Id=principal,Code=$"contract:{contract:D}:bank-principal-payable",Name="Fixture principal",ContractId=contract,CreatedAtUtc=now});
+                db.JournalEntries.Add(new JournalEntryRow{Id=j,ReferenceType="Fixture",ReferenceId=Guid.NewGuid(),IdempotencyKey=Guid.NewGuid().ToString(),Description="Fixture isolated interest",OccurredAtUtc=now,PostedAtUtc=now});
+                db.JournalLines.AddRange(new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=j,LedgerAccountId=cash,DebitRial=bankDue},new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=j,LedgerAccountId=payable,CreditRial=bankDue});
+                await db.SaveChangesAsync();
+            }
+            Assert.Equal(PaymentExecutionClaimKind.FirstSubmission,(await exec.ClaimAsync(bankRequest,bankIntent.Provider,modesNet,default)).Kind);
+            Assert.Equal(PaymentExecutionClaimKind.QueryExisting,(await exec.ClaimAsync(bankRequest,bankIntent.Provider,modesNet,default)).Kind);
+            Assert.Equal("0",(await PayoutRows())[0].GetProperty("paidRial").GetString());
+            var ev=new PaymentExecutionEvidence(bankRequest,ApprovedPaymentRouting.IdempotencyKey(bankRequest),ProviderExecutionStatus.Confirmed,bankIntent.Provider,"fixture-net-confirmation");
+            Assert.True(await exec.RecordAsync(bankIntent,ev,default));Assert.True(await exec.RecordAsync(bankIntent,ev,default));
+            Assert.Equal(net.ToString("0",CultureInfo.InvariantCulture),(await PayoutRows())[0].GetProperty("paidRial").GetString());
+            Assert.Equal(bankRequest,await RequestPayout("BankRemittance"));
+            await using(var db=await dbFactory.CreateDbContextAsync())
+            {
+                Assert.Equal(1,await db.JournalEntries.CountAsync(x=>x.ReferenceType=="BankInterestRetention"&&x.ReferenceId==bankRequest));
+                var feeAccount=await db.LedgerAccounts.SingleAsync(x=>x.Code=="platform-revenue-bank-fee");
+                Assert.Equal(expectedFee,await db.JournalLines.Where(x=>x.LedgerAccountId==feeAccount.Id).SumAsync(x=>x.CreditRial-x.DebitRial));
+                var principal=await db.LedgerAccounts.SingleAsync(x=>x.Code==$"contract:{contract:D}:bank-principal-payable");
+                Assert.False(await db.JournalLines.AnyAsync(x=>x.LedgerAccountId==principal.Id));
+            }
+            return;
+        }
         var intent=new ApprovedPaymentIntent(requestId,Guid.NewGuid(),contract,ApprovedPaymentPurpose.TenantMonthly,
             new(PaymentPartyKind.Tenant,tenant,Guid.NewGuid()),new(PaymentPartyKind.CharKhooneSettlement,Guid.NewGuid(),Guid.NewGuid()),tenantAmount,"IRR","fixture-provider",ProviderPaymentMode.GatewayCollection);
         var modes=new HashSet<ProviderPaymentMode>{ProviderPaymentMode.GatewayCollection};
@@ -219,15 +273,16 @@ public sealed class StructuredMonthlyCollectionIntegrationTests(CharkhooneApiFac
      public Task<CharkhooneDbContext> CreateDbContextAsync(CancellationToken cancellationToken=default)=>Task.FromResult(CreateDbContext());}
     private sealed class Authority(ApprovedPaymentIntent i):IEfApprovedPaymentAuthority
     {public Task<ApprovedPaymentIntent?> ReadAuthorizedAsync(CharkhooneDbContext db,Guid id,CancellationToken ct)=>Task.FromResult<ApprovedPaymentIntent?>(id==i.InstructionId?i:null);}
-    private sealed class Finalizer:IEfApprovedPaymentFinalizer
+    private sealed class Finalizer(Guid? netContract=null):IEfApprovedPaymentFinalizer
     {
-        public Task<ApprovedPaymentFinalization> FinalizeAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,PaymentExecutionEvidence evidence,DateTimeOffset now,CancellationToken ct)
+        public async Task<ApprovedPaymentFinalization> FinalizeAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,PaymentExecutionEvidence evidence,DateTimeOffset now,CancellationToken ct)
         {
             var debit=Guid.NewGuid();var credit=Guid.NewGuid();var journal=Guid.NewGuid();
-            db.LedgerAccounts.AddRange(new LedgerAccountRow{Id=debit,Code=$"fixture-debit-{i.InstructionId:D}",Name="Fixture debit",Currency="IRR",CreatedAtUtc=now},new LedgerAccountRow{Id=credit,Code=$"fixture-credit-{i.InstructionId:D}",Name="Fixture credit",Currency="IRR",CreatedAtUtc=now});
+            if(netContract is Guid c){debit=await db.LedgerAccounts.Where(x=>x.Code==$"contract:{c:D}:bank-interest-payable").Select(x=>x.Id).SingleAsync(ct);credit=await db.LedgerAccounts.Where(x=>x.Code==$"contract:{c:D}:bank-interest-settlement-cash").Select(x=>x.Id).SingleAsync(ct);}
+            else db.LedgerAccounts.AddRange(new LedgerAccountRow{Id=debit,Code=$"fixture-debit-{i.InstructionId:D}",Name="Fixture debit",Currency="IRR",CreatedAtUtc=now},new LedgerAccountRow{Id=credit,Code=$"fixture-credit-{i.InstructionId:D}",Name="Fixture credit",Currency="IRR",CreatedAtUtc=now});
             db.JournalEntries.Add(new JournalEntryRow{Id=journal,ReferenceType="ApprovedPaymentIntent",ReferenceId=i.InstructionId,IdempotencyKey=EfApprovedPaymentExecutionStore.JournalKey(i.InstructionId),Description="Fixture only",OccurredAtUtc=now,PostedAtUtc=now});
             db.JournalLines.AddRange(new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=journal,LedgerAccountId=debit,DebitRial=i.AmountRial},new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=journal,LedgerAccountId=credit,CreditRial=i.AmountRial});
-            return Task.FromResult(new ApprovedPaymentFinalization(true,journal));
+            return new ApprovedPaymentFinalization(true,journal);
         }
     }
     private sealed class Roles(Guid tenant,Guid outsider,Guid manager,Guid admin,string phone):IClaimsTransformation

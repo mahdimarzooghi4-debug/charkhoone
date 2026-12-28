@@ -66,14 +66,13 @@ internal static class StructuredMonthlyPayoutEndpoints
         var items=new List<object>();
         foreach(var x in rows)
         {
-            var pendingShare=bound&&x.Purpose=="BankRemittance";
-            var quote=pendingShare?await BankInterestRevenueQuote.ReadForContractAsync(db,contractId,x.ContractMonthNumber,ct):null;
-            // Do not turn a calculation into authorization; the verified net
-            // provider flow and retained-share journal must be connected first.
-            if(quote is not null&&quote.GrossInterestRial!=x.AmountRial)quote=null;
+            var binding=bound&&x.Purpose=="BankRemittance";
+            var quote=binding?await BankInterestRevenueQuote.ReadForContractAsync(db,contractId,x.ContractMonthNumber,ct):null;
+            if(quote is not null&&(quote.NetBankInterestRial!=x.AmountRial||quote.BankPartnerId!=x.PayeePartyId))quote=null;
+            var pendingShare=binding&&(quote is null||!config.GetValue<bool>("StructuredMonthlyPayouts:NetBankInterestRequestsEnabled")||x.AmountRial==0);
             items.Add(new{x.ContractMonthNumber,x.DueAtUtc,x.Purpose,amountRial=Money(x.AmountRial),x.RequestId,paidRial=Money(x.PaidRial??0),x.ConfirmedAtUtc,
               canRequest=!pendingShare&&CanRequest(x,now),bankSharePending=pendingShare,
-              bankShare=quote is null?null:new{agreementReference=quote.ContractReference,ratePercent=quote.RatePercent.ToString("0.####",CultureInfo.InvariantCulture),shareRial=Money(quote.CharKhooneShareRial),netRial=Money(quote.NetBankInterestRial)}});
+              bankShare=quote is null?null:new{agreementReference=quote.ContractReference,ratePercent=quote.RatePercent.ToString("0.####",CultureInfo.InvariantCulture),grossRial=Money(quote.GrossInterestRial),shareRial=Money(quote.CharKhooneShareRial),netRial=Money(quote.NetBankInterestRial)}});
         }
         return Results.Ok(new{scopeId=contractId,items});
     }
@@ -94,7 +93,13 @@ internal static class StructuredMonthlyPayoutEndpoints
         var row=rows.Single(x=>x.ContractMonthNumber==month&&x.Purpose==purpose);
         var id=RequestId(contractId,month,purpose);var now=clock.GetUtcNow();
         if(row.RequestId is {} existing)return existing==id?Results.Ok(new{id}):Results.Conflict();
-        if(row.Purpose=="BankRemittance"&&await BankInterestRevenueQuote.HasBindingAsync(db,contractId,ct))return Results.Conflict(new{code="bank_interest_net_payment_unavailable"});
+        if(row.Purpose=="BankRemittance"&&await BankInterestRevenueQuote.HasBindingAsync(db,contractId,ct))
+        {
+            var quote=await BankInterestRevenueQuote.ReadForContractAsync(db,contractId,month,ct);
+            if(!config.GetValue<bool>("StructuredMonthlyPayouts:NetBankInterestRequestsEnabled")||quote is null||
+                quote.BankPartnerId!=row.PayeePartyId||quote.NetBankInterestRial!=row.AmountRial||row.AmountRial<=0)
+                return Results.Conflict(new{code="bank_interest_net_payment_unavailable"});
+        }
         if(!CanRequest(row,now))return Results.Conflict(new{code="structured_payout_unavailable"});
         var affected=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.structured_monthly_payout_requests("Id","ContractId","ContractMonthNumber","Purpose","PayeePartyId","AmountRial","RequestedBy","RequestedAtUtc")

@@ -23,13 +23,14 @@ public static class StructuredMonthlyPayoutExecutionBinding
         var row=await db.Database.SqlQuery<RequestRow>($"""
             SELECT "Id","ContractId","Purpose","PayeePartyId","AmountRial" FROM public.structured_monthly_payout_requests WHERE "Id"={i.InstructionId}
             """).SingleOrDefaultAsync(ct);
+        if(await BankInterestRetention.IsBoundAsync(db,i,ct)&&await BankInterestRetention.QuoteAsync(db,i,ct) is null)return false;
         var structured=Payout(i.Purpose)&&i.ContractId is {} contract&&await IsStructuredAsync(db,contract,ct);
         return row is null?!structured:structured&&ApprovedPaymentRouting.IsValid(i)&&row.Id==i.InstructionId&&row.ContractId==i.ContractId&&
             row.Purpose==i.Purpose.ToString()&&row.PayeePartyId==i.Destination.PartyId&&row.AmountRial==i.AmountRial&&i.ApprovalId!=row.Id;
     }
     public static async Task<bool> IsCurrentAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,DateTimeOffset now,CancellationToken ct)
     {
-        if(i.Purpose==ApprovedPaymentPurpose.BankRemittance&&i.ContractId is Guid bankContract&&await BankInterestRevenueQuote.HasBindingAsync(db,bankContract,ct))return false;
+        if(await BankInterestRetention.IsBoundAsync(db,i,ct)&&!await BankInterestRetention.CanClaimAsync(db,i,ct))return false;
         if(!Payout(i.Purpose)||i.ContractId is not {} contract||!await IsStructuredAsync(db,contract,ct))return true;
         return await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM public.structured_monthly_payout_read WHERE "ContractId"={contract} AND "RequestId"={i.InstructionId}

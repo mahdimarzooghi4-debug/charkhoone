@@ -20,6 +20,7 @@ services:
       ManualPaymentEvidence__Enabled: ${CHARKHOONE_MANUAL_PAYMENT_EVIDENCE_ENABLED:-false}
       SharedConfirmedPayments__ReadEnabled: ${CHARKHOONE_SHARED_CONFIRMED_PAYMENTS_READ_ENABLED:-false}
       BoundInitialContribution__Enabled: ${CHARKHOONE_BOUND_INITIAL_CONTRIBUTION_API_ENABLED:-false}
+      StructuredMonthlyPayouts__NetBankInterestRequestsEnabled: ${CHARKHOONE_NET_BANK_INTEREST_REQUESTS_ENABLED:-false}
       StructuredMonthlyPayouts__ReadEnabled: ${CHARKHOONE_STRUCTURED_MONTHLY_PAYOUTS_API_ENABLED:-false}
       StructuredMonthlyCollections__ReadEnabled: ${CHARKHOONE_STRUCTURED_COLLECTIONS_API_ENABLED:-false}
       StructuredPropertyContract__PublicRegistrationEnabled: ${CHARKHOONE_STRUCTURED_PUBLIC_REGISTRATION_ENABLED:-false}

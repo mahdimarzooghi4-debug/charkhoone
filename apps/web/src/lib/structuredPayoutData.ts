@@ -2,7 +2,7 @@ const structuredCollectionId=(v:unknown):v is string=>typeof v==="string"&&/^[0-
 const structuredMonth=(v:unknown):number|null=>typeof v==="string"&&/^(?:[1-9]|1[0-2])$/.test(v)?Number(v):null;
 export const payoutPurposes=["BankRemittance","OwnerPayout"] as const;
 export type PayoutPurpose=typeof payoutPurposes[number];
-export type PayoutRow={contractMonthNumber:number;purpose:PayoutPurpose;dueAtUtc:string;amountRial:string;requestId:string|null;paidRial:string;confirmedAtUtc:string|null;canRequest:boolean;bankSharePending?:boolean;bankShare?:{agreementReference:string;ratePercent:string;shareRial:string;netRial:string}|null};
+export type PayoutRow={contractMonthNumber:number;purpose:PayoutPurpose;dueAtUtc:string;amountRial:string;requestId:string|null;paidRial:string;confirmedAtUtc:string|null;canRequest:boolean;bankSharePending?:boolean;bankShare?:{agreementReference:string;ratePercent:string;grossRial:string;shareRial:string;netRial:string}|null};
 export type PayoutSchedule={scopeId:string;items:PayoutRow[]};
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const money=(v:unknown):v is string=>typeof v==="string"&&/^(?:0|[1-9][0-9]{0,27})$/.test(v);
@@ -27,10 +27,10 @@ export function parsePayoutSchedule(v:unknown,contractId:string):PayoutSchedule|
   let bankShare:PayoutRow["bankShare"]=null;
   if(row.bankShare!=null){
     const q=row.bankShare;
-    if(!bankSharePending||!obj(q)||typeof q.agreementReference!=="string"||q.agreementReference.length<1||q.agreementReference.length>120||typeof q.ratePercent!=="string"||!/^\d{1,3}(?:\.\d{1,4})?$/.test(q.ratePercent)||Number(q.ratePercent)>100||!money(q.shareRial)||!money(q.netRial)||BigInt(q.shareRial)+BigInt(q.netRial)!==amount)return null;
-    bankShare={agreementReference:q.agreementReference,ratePercent:q.ratePercent,shareRial:q.shareRial,netRial:q.netRial};
+    if(purpose!=="BankRemittance"||!obj(q)||typeof q.agreementReference!=="string"||q.agreementReference.length<1||q.agreementReference.length>120||typeof q.ratePercent!=="string"||!/^\d{1,3}(?:\.\d{1,4})?$/.test(q.ratePercent)||Number(q.ratePercent)>100||!money(q.shareRial)||!money(q.netRial)||!money(q.grossRial)||BigInt(q.shareRial)+BigInt(q.netRial)!==BigInt(q.grossRial)||BigInt(q.netRial)!==amount)return null;
+    bankShare={agreementReference:q.agreementReference,ratePercent:q.ratePercent,grossRial:q.grossRial,shareRial:q.shareRial,netRial:q.netRial};
   }
-  items.push({contractMonthNumber:month,purpose,dueAtUtc:row.dueAtUtc,amountRial:row.amountRial,paidRial:row.paidRial,requestId:row.requestId?.toLowerCase()??null,confirmedAtUtc:row.confirmedAtUtc,canRequest:row.canRequest,...(bankSharePending?{bankSharePending,bankShare}:{})});
+  items.push({contractMonthNumber:month,purpose,dueAtUtc:row.dueAtUtc,amountRial:row.amountRial,paidRial:row.paidRial,requestId:row.requestId?.toLowerCase()??null,confirmedAtUtc:row.confirmedAtUtc,canRequest:row.canRequest,...(bankSharePending||bankShare?{bankSharePending,bankShare}:{})});
  }
  return {scopeId:contractId.toLowerCase(),items};
 }
@@ -50,10 +50,10 @@ export function parsePayoutForm(form:FormData){
  return structuredCollectionId(contractId)&&month!==null&&payoutPurpose(purpose)?{contractId:contractId.toLowerCase(),month,purpose}:null;
 }
 export function payoutStatus(row:PayoutRow){
+ if(row.bankSharePending)return "در انتظار آماده‌سازی پرداخت خالص بانک";
  if(row.amountRial==="0")return "تعهد پرداخت ندارد";
  if(row.confirmedAtUtc)return "پرداخت تأییدشده";
  if(row.requestId)return "درخواست ثبت‌شده؛ در انتظار پرداخت";
- if(row.bankSharePending)return "در انتظار آماده‌سازی پرداخت خالص بانک";
  if(row.canRequest)return "آماده ثبت درخواست پرداخت";
  return "در انتظار فراهم شدن شرایط پرداخت";
 }

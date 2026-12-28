@@ -216,7 +216,8 @@ public sealed class EfApprovedPaymentExecutionStore(
             external.ExternalReference!=previousReference || !Matches(snapshot,expected,external,evidence.IdempotencyKey))
             return false;
         await db.SaveChangesAsync(ct);
-        if (confirmed && !await JournalMatchesAsync(db, expected, posted.JournalEntryId!.Value, ct))
+        if (confirmed && (!await JournalMatchesAsync(db, expected, posted.JournalEntryId!.Value, ct)||
+            !await BankInterestRetention.PostAsync(db,expected,posted.JournalEntryId!.Value,now,ct)))
             return false;
 
         var eventId = Guid.NewGuid();
@@ -329,7 +330,8 @@ public sealed class EfApprovedPaymentExecutionStore(
         var failed = snapshot.FinalizedOutcome == "Failed";
         if (!confirmed && !failed) return null;
         if (confirmed && (external.Status != ExternalTransactionStatus.Succeeded || snapshot.JournalEntryId is null ||
-                !await JournalMatchesAsync(db, intent, snapshot.JournalEntryId.Value, ct))) return null;
+                !await JournalMatchesAsync(db, intent, snapshot.JournalEntryId.Value, ct)||
+            !await BankInterestRetention.MatchesTerminalAsync(db,intent,snapshot.JournalEntryId.Value,ct))) return null;
         if (failed && (external.Status != ExternalTransactionStatus.Failed || snapshot.JournalEntryId is not null)) return null;
         var outbox = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(x => x.Id == snapshot.OutboxMessageId.Value, ct);
         if (outbox is null || outbox.Type != (confirmed ? ReconciledEvent : FailedEvent)) return null;
