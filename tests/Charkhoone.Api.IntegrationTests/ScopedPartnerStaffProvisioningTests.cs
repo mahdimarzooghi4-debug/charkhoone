@@ -192,6 +192,8 @@ public sealed class ScopedPartnerStaffProvisioningTests
             builder.UseSetting("KeycloakAdmin:Realm","fixture");
             builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
             builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientId","fixture-employee-role-issuer");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientSecret","fixture-isolated-role-credential");
             builder.UseSetting("KeycloakAdmin:BrokerageEmployeeRoleIssuanceEnabled","true");
             builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleClientUuid",providerFixture.ClientId.ToString("D"));
             builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleUuid",providerFixture.RoleId.ToString("D"));
@@ -368,6 +370,8 @@ public sealed class ScopedPartnerStaffProvisioningTests
             builder.UseSetting("KeycloakAdmin:Realm","fixture");
             builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
             builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientId","fixture-employee-role-issuer");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientSecret","fixture-isolated-role-credential");
             builder.UseSetting("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled","true");
             builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleClientUuid",provider.ClientId.ToString("D"));
             builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleUuid",provider.RoleId.ToString("D"));

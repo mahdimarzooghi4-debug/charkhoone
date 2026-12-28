@@ -15,6 +15,8 @@ services:
       KeycloakAdmin__Realm: ${CHARKHOONE_KEYCLOAK_ADMIN_REALM:-charkhoone}
       KeycloakAdmin__ClientId: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_ID:-}
       KeycloakAdmin__ClientSecret: ${CHARKHOONE_KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      KeycloakAdmin__EmployeeRoleClientId: ${CHARKHOONE_KEYCLOAK_EMPLOYEE_ROLE_CLIENT_ID:-}
+      KeycloakAdmin__EmployeeRoleClientSecret: ${CHARKHOONE_KEYCLOAK_EMPLOYEE_ROLE_CLIENT_SECRET:-}
       ManualPaymentEvidence__Enabled: ${CHARKHOONE_MANUAL_PAYMENT_EVIDENCE_ENABLED:-false}
       SharedConfirmedPayments__ReadEnabled: ${CHARKHOONE_SHARED_CONFIRMED_PAYMENTS_READ_ENABLED:-false}
       BoundInitialContribution__Enabled: ${CHARKHOONE_BOUND_INITIAL_CONTRIBUTION_API_ENABLED:-false}

@@ -489,7 +489,7 @@ public sealed class KeycloakAdminUsersClient(
     {
         if(!Guid.TryParseExact(subject,"D",out var id)||id==Guid.Empty||id.ToString("D")!=subject||
             expectedUsernameHash.Length!=64||expectedUsernameHash.Any(c=>!char.IsAsciiHexDigit(c)))return KeycloakBrokerageEmployeeRoleState.Blocked;
-        var binding=EmployeeRoleSettings(kind);var settings=ReadSettings();
+        var binding=EmployeeRoleSettings(kind);var settings=ReadSettings(employeeRoleIssuer:true);
         if(binding is null||settings is null)return KeycloakBrokerageEmployeeRoleState.Unavailable;
         try{
             var client=httpClientFactory.CreateClient(EmployeeRoleHttpClientName);
@@ -736,12 +736,19 @@ public sealed class KeycloakAdminUsersClient(
             : null;
     }
 
-    private AdminClientSettings? ReadSettings()
+    private AdminClientSettings? ReadSettings(bool employeeRoleIssuer = false)
     {
         var baseUrlText = configuration["KeycloakAdmin:BaseUrl"]?.Trim();
         var realm = configuration["KeycloakAdmin:Realm"]?.Trim();
-        var clientId = configuration["KeycloakAdmin:ClientId"]?.Trim();
-        var clientSecret = configuration["KeycloakAdmin:ClientSecret"];
+        var provisioningClientId = configuration["KeycloakAdmin:ClientId"]?.Trim();
+        var provisioningClientSecret = configuration["KeycloakAdmin:ClientSecret"];
+        var clientId = employeeRoleIssuer ? configuration["KeycloakAdmin:EmployeeRoleClientId"]?.Trim() : provisioningClientId;
+        var clientSecret = employeeRoleIssuer ? configuration["KeycloakAdmin:EmployeeRoleClientSecret"] : provisioningClientSecret;
+        // Never fall back to the existing provisioning service, whose user-management
+        // role can bypass fine-grained role mapping policies at the identity provider.
+        if (employeeRoleIssuer && (string.IsNullOrWhiteSpace(provisioningClientId) || string.IsNullOrWhiteSpace(provisioningClientSecret) ||
+            string.Equals(clientId, provisioningClientId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(clientSecret, provisioningClientSecret, StringComparison.Ordinal))) return null;
         var authorityText = configuration["Authentication:Authority"]?.Trim();
         Uri? publicBaseUrl = null;
         if (Uri.TryCreate(authorityText, UriKind.Absolute, out var authorityUri)
