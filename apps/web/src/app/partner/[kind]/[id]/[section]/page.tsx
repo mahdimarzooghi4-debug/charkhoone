@@ -102,7 +102,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
     {data.hasMore&&page<10000&&<Link href={prefix+"/"+section+"?page="+(page+1)}>صفحه بعد</Link>}
   </nav>;
   const info=(label:string,value:string)=><div className={styles.infoRow}><span>{label}</span><strong>{value}</strong></div>;
-  const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><Icon name={a.icon}/><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
+  const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><span className={styles.capabilityIcon}><Icon name={a.icon}/></span><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
   return <BankPortalFrame id={id} bankName={data.bankName} managerName={managerName} section={section} allowLogout={context.allowInternalApiHttp} funding={!!funding}>
       <header className={shell.header+" "+styles.productHeader}>
 

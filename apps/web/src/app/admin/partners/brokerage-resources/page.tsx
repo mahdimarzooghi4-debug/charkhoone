@@ -37,9 +37,9 @@ export default async function AdminBrokerageResources({searchParams}:{searchPara
   const agreementHref="/admin/partners/revenue-agreements?kind=brokerages&partner="+id;
   const date=(v:string)=>new Date(v+"T00:00:00Z").toLocaleDateString("fa-IR-u-ca-persian",{timeZone:"UTC"});
   return <section className="admin-users admin-users--staff-management admin-brokerage-resources" dir="rtl">
-    <header className="admin-users__header"><div className="admin-users__heading"><h1>منابع و سود کارگزاری</h1><p>{name?brokerageIdentityText(name,"کارگزاری"):"اطلاعات مجموعه در دسترس نیست."}</p></div><Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/partners/brokerage-people?partner="+id}>بازگشت به مدیریت کارگزاری ‹</Link></header>
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>منابع و سود کارگزاری</h1><p>{name?brokerageIdentityText(name,"کارگزاری"):"اطلاعات مجموعه در دسترس نیست."}</p></div><Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/partners/brokerage-people?partner="+id}>بازگشت به مدیریت کارگزاری <span dir="ltr" aria-hidden="true">‹</span></Link></header>
     <section className="admin-users__create admin-brokerage-contract-share">
-      <div className="admin-partner-card-heading"><h2>سهم قراردادی چارخونه</h2><Link className="admin-flow-button admin-flow-button--secondary" href={agreementHref}>قراردادهای مالی کارگزاری ‹</Link></div>
+      <div className="admin-partner-card-heading"><h2>سهم قراردادی چارخونه</h2><Link className="admin-flow-button admin-flow-button--secondary" href={agreementHref}>قراردادهای مالی کارگزاری <span dir="ltr" aria-hidden="true">‹</span></Link></div>
       <p>درصد سهم از درآمد مشمول هر قرارداد؛ جدا از سود واقعی منابع.</p>
       {!agreementPage?<p role="status">اطلاعات قراردادها در دسترس نیست.</p>:agreementPage.items.length===0?<p role="status">هنوز درصد سهم چارخونه در قراردادی ثبت نشده است.</p>:<>
         <div className="admin-users__table-wrap"><table className="admin-users__live-table"><thead><tr><th>مرجع قرارداد</th><th>درصد سهم چارخونه</th><th>شروع</th><th>پایان</th></tr></thead><tbody>

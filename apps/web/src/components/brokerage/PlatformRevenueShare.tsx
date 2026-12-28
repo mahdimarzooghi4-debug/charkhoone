@@ -6,6 +6,7 @@ export function PlatformRevenueShare({data,manager=false,result}:{data:PlatformR
  return <section className={manager?"brokerage-live-surface brokerage-section":"admin-users__create admin-brokerage-contract-share"} dir="rtl"><h2>سهم قراردادی چارخونه</h2>
   <p className="brokerage-live-note">مبلغ سهم هر توافق را جدا از سود کل منابع وارد کنید. درخواست به معنای پرداخت نیست.</p>
   {result==="saved"?<p role="status">درخواست پرداخت سهم ثبت شد.</p>:result==="error"?<p role="alert">درخواست ثبت نشد؛ توافق، دوره و مبلغ را بررسی کنید.</p>:null}
+  {manager&&data.agreements.length===0&&<p role="status">هنوز قرارداد مالی برای این کارگزاری ثبت نشده است. پس از ثبت قرارداد در پنل مدیریت، می‌توانید سهم توافق‌شده را ثبت کنید.</p>}
   {manager&&data.agreements.length>0&&<form className="brokerage-documentary-form" method="post" action={"/partner/brokerage/"+data.brokerageId+"/platform-revenue"}>
    <input type="hidden" name="id" value={randomUUID()}/>
    <label>توافق مالی<select name="agreementId" required defaultValue=""><option value="" disabled>انتخاب توافق</option>{data.agreements.map(a=><option key={a.id} value={a.id}>{a.contractReference} ({Number(a.ratePercent).toLocaleString("fa-IR")}٪)</option>)}</select></label>

@@ -15,7 +15,7 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
  const bankToken='fixture.'+Buffer.from(JSON.stringify({given_name:'مدیر',family_name:'آزمایشی',preferred_username:'banktest'})).toString('base64url')+'.fixture';
  const id='11111111-1111-4111-8111-111111111111',foreign='22222222-2222-4222-8222-222222222222',reference='33333333-3333-4333-8333-333333333333';
- const planWrites=[];let staffGranted=false,brokerStaffGranted=false,orgStaffGranted=false,fundingGranted=false,fundingDuplicate=false;
+ const planWrites=[];let staffGranted=false,brokerStaffGranted=false,orgStaffGranted=false,fundingGranted=false,fundingDuplicate=false,rosterGranted=false,shareGranted=false;
  const api=httpsServer({key:readFileSync(key),cert:readFileSync(cert)},async(req,res)=>{
   const a=req.headers.authorization,p=req.url;let body=null;
   if(a==='Bearer '+bankToken){
@@ -39,19 +39,21 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
    if(p==='/api/v1/brokerages/own?page=1')body={page:1,hasMore:false,items:[{brokerageId:id,name:'Owned Brokerage'}]};
    if(brokerStaffGranted&&p===`/api/v1/brokerages/${id}/staff`)body=[];
    if(p===`/api/v1/brokerages/${id}/overview`)body={brokerageId:id,name:'Owned Brokerage',staffCount:1,activeStaffCount:1,activeManagerCount:1,agreementReadAvailable:true};
+   if(shareGranted&&p===`/api/v1/brokerages/${id}/platform-revenue`)body={brokerageId:id,persianYear:1405,persianMonth:10,hasMore:false,agreements:[{id:reference,contractReference:'Exact recorded agreement',ratePercent:'2.5'}],items:[]};
    if(p===`/api/v1/brokerages/${id}/agreements?page=1`)body={brokerageId:id,name:'Owned Brokerage',page:1,hasMore:false,items:[{agreementId:reference,contractReference:'Exact recorded agreement',ratePercent:'2.5000',startsOn:'2026-12-25',endsOn:null}]};
   }else if(a==='Bearer org.none'&&p==='/api/v1/partners/organizations/accessible'){
    body=[];
   }else if(a==='Bearer org.token'){
    if(p==='/api/v1/partners/organizations/accessible')body=[{id,name:'Owned Organization',partnerCode:3000001}];
    if(orgStaffGranted&&p===`/api/v1/partners/organizations/${id}/staff-nominations/workspace?page=1`)body={partnerId:id,canList:true,canNominate:false,canCancel:false,items:[],page:1,pageSize:25,hasMore:false,nominationCandidatesAvailable:false};
+   if(rosterGranted&&p===`/api/v1/partners/organizations/${id}/beneficiaries?page=1`)body={organizationId:id,page:1,pageSize:25,hasMore:false,canAdd:true,items:[]};
    if(p===`/api/v1/partners/organizations/${id}/overview?page=1`)body={organization:{id,name:'Owned Organization',partnerCode:3000001},plans:{items:[{id:reference,bankName:'Owned Bank',title:'Exact organization plan',version:'v1',termMonths:12,interestTerms:'Terms'}],page:1,pageSize:25,hasMore:false},casesAvailable:false};
   }
   res.writeHead(body===null?404:200,{'content-type':'application/json'});res.end(JSON.stringify(body??{}));
  });
  api.listen(0,'127.0.0.1');await once(api,'listening');
  const probe=httpServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));const base='http://127.0.0.1:'+port;
- const env={...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),NODE_EXTRA_CA_CERTS:cert,CHARKHOONE_API_BASE_URL:'https://127.0.0.1:'+api.address().port,CHARKHOONE_BANK_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BANK_READ_WEB_ENABLED:'true',CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED:'true',CHARKHOONE_DELEGATED_STAFF_WEB_ORIGIN:'https://bank.example.invalid',CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:'true',CHARKHOONE_BANK_PLAN_AUTHORING_ORIGIN:'https://bank.example.invalid',CHARKHOONE_BANK_FUNDING_EVIDENCE_WEB_ENABLED:'true',CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_AGREEMENTS_WEB_ENABLED:'true',CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED:'true',CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:'true',NEXT_TELEMETRY_DISABLED:'1'};
+ const env={...process.env,NODE_ENV:'production',HOSTNAME:'127.0.0.1',PORT:String(port),NODE_EXTRA_CA_CERTS:cert,CHARKHOONE_API_BASE_URL:'https://127.0.0.1:'+api.address().port,CHARKHOONE_BANK_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BANK_READ_WEB_ENABLED:'true',CHARKHOONE_DELEGATED_STAFF_WEB_ENABLED:'true',CHARKHOONE_DELEGATED_STAFF_WEB_ORIGIN:'https://bank.example.invalid',CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:'true',CHARKHOONE_BANK_PLAN_AUTHORING_ORIGIN:'https://bank.example.invalid',CHARKHOONE_BANK_FUNDING_EVIDENCE_WEB_ENABLED:'true',CHARKHOONE_BANK_REQUEST_REFERENCES_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_WEB_INGRESS_ENABLED:'true',CHARKHOONE_BROKERAGE_PORTAL_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_STAFF_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_AGREEMENTS_WEB_ENABLED:'true',CHARKHOONE_ORGANIZATION_WEB_INGRESS_ENABLED:'true',CHARKHOONE_ORGANIZATION_PANEL_WEB_ENABLED:'true',CHARKHOONE_ORGANIZATION_BENEFICIARY_WEB_ENABLED:'true',CHARKHOONE_BROKERAGE_PLATFORM_REVENUE_WEB_ENABLED:'true',NEXT_TELEMETRY_DISABLED:'1'};
  const child=spawn(process.execPath,['.next/standalone/server.js'],{cwd:process.cwd(),env,stdio:['ignore','pipe','pipe']});let logs='';child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
  try{
   let ready=false;for(let i=0;i<60;i++){try{const r=await fetch(base+'/login',{signal:AbortSignal.timeout(1500)});if(r.ok){ready=true;break}}catch{}await sleep(500)}assert(ready,logs.slice(-2000));
@@ -129,6 +131,16 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
    if(role==='broker'&&path===`/partner/brokerage/${id}`){assert(!html.includes('brokerage-operator__avatar--generic'));assert(!html.includes('/brand/dashboard-avatar.png'));}
    if(role==='org'&&path.endsWith('/overview')){assert(html.includes('سوابق پرونده‌های این سازمان هنوز در دسترس نیست.'));assert(html.includes('اطلاعات پرسنل هنوز در دسترس نیست.'));}
    const forged=await fetch(base+path,{headers:{authorization:`Bearer ${role}.token`},redirect:'manual'});assert.equal(forged.status,404,path+' spoof');}
+  const bankPlanPath='/partner/bank/'+id+'/plans';
+  const bankPlanHtml=await (await fetch(base+bankPlanPath,{headers:bankHeaders})).text();
+  assert(bankPlanHtml.includes('خروجی اکسل'));assert(bankPlanHtml.includes('ایجاد و مدیریت طرح‌ها'));
+  rosterGranted=true;shareGranted=true;
+  const rosterPath='/partner/organization/'+id+'/personnel';
+  const rosterHtml=await (await fetch(base+rosterPath,{headers:orgHeaders})).text();
+  assert(rosterHtml.includes('بارگذاری فایل CSV'));assert(rosterHtml.includes('یا فهرست را اینجا جای‌گذاری کنید'));
+  const sharePath='/partner/brokerage/'+id+'/agreements';
+  const shareHtml=await (await fetch(base+sharePath,{headers:brokerHeaders})).text();
+  assert(shareHtml.includes('سهم قراردادی چارخونه'));assert(shareHtml.includes('ثبت درخواست پرداخت سهم'));
   for(const [role,path] of [['bank',`/partner/bank/${foreign}/summary`],['broker',`/partner/brokerage/${foreign}`],['org',`/partner/organization/${foreign}/overview`]])assert.equal((await fetch(base+path,{headers:{'x-forwarded-access-token':`${role}.token`},redirect:'manual'})).status,404,path);
  }finally{child.kill();await new Promise(r=>api.close(r));rmSync(dir,{recursive:true,force:true});}
 });
@@ -138,7 +150,7 @@ test("built admin users page presents Persian digits and private credential poli
  const provisioningId = "23456789-2345-4345-8234-234567890123";
  const partnerId = "34567890-3456-4345-8345-345678901234";
  const posted = [];
- const nominationId="45678901-4567-4456-8456-456789012345", grantCalls=[]; let summaryGranted=false,manualGrantState=null,staleRevoke=false;const operationalWrites=[];
+ const nominationId="45678901-4567-4456-8456-456789012345", grantCalls=[]; let summaryGranted=false,manualGrantState=null,staleRevoke=false,activeAccount=false;const operationalWrites=[];
  const grantPath=`/api/v1/admin/banks/${partnerId}/manager-nominations/${nominationId}/read-summary-grant`;
  const manualPath=grantPath.replace("read-summary-grant","manual-review-grant");
  const account = {
@@ -155,7 +167,7 @@ test("built admin users page presents Persian digits and private credential poli
   const a=req.headers.authorization,p=new URL(req.url,"http://local").pathname;let body=null,status=404;
   if(a==="Bearer admin.fixture") {
    if(p==="/api/v1/internal-staff/directories/panel-access")body={mode:"admin"};
-   if(p==="/api/v1/admin/users/directory")body={items:[account,{...account,id:"22222222-2222-4222-8222-222222222222",username:"09120000001",profileName:"مشتری آزمایشی",provisioningCategory:null,provisioningId:null,isCustomer:true},{...account,id:"33333333-3333-4333-8333-333333333333",username:"09120000002",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false},{...account,id:"44444444-4444-4444-8444-444444444444",username:"legacy-admin",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false,isPlatformAdmin:true}],page:2,pageSize:25,hasMore:true};
+   if(p==="/api/v1/admin/users/directory")body={items:[activeAccount?{...account,firstName:"مدیر",lastName:"آزمایشی",enabled:true}:account,{...account,id:"22222222-2222-4222-8222-222222222222",username:"09120000001",profileName:"مشتری آزمایشی",provisioningCategory:null,provisioningId:null,isCustomer:true},{...account,id:"33333333-3333-4333-8333-333333333333",username:"09120000002",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false},{...account,id:"44444444-4444-4444-8444-444444444444",username:"legacy-admin",profileName:null,provisioningCategory:null,provisioningId:null,isCustomer:false,isPlatformAdmin:true}],page:2,pageSize:25,hasMore:true};
    if(p==="/api/v1/admin/banks")body={items:[{id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001}],page:1,pageSize:25,hasMore:false};
    if(p===`/api/v1/admin/banks/${partnerId}`)body={id:partnerId,name:"بانک آزمایشی 2",partnerCode:1000001,bankId:"fixture-bank"};
    if(p===`/api/v1/admin/banks/${partnerId}/manager-nominations/current`)body={id:nominationId,partnerId,userId:id,nominatedAtUtc:"2026-12-25T00:00:00Z",cancelledAtUtc:null};
@@ -169,7 +181,7 @@ test("built admin users page presents Persian digits and private credential poli
     res.writeHead(204);res.end();return;
    }
    if(p==="/api/v1/admin/users/provisioning")body={items:[{id:provisioningId,category:"bank-manager",state:"created",subject:id,activationState:"not_started",partnerName:"بانک آزمایشی 2",requestedAtUtc:"2026-12-25T00:00:00Z"}],page:1,hasMore:false};
-   if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="GET")body=registration;
+   if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="GET")body=activeAccount?{...registration,activationState:"activated",accountState:"enabled",internalUserId:id}:registration;
    if(p===`/api/v1/admin/users/provisioning/${provisioningId}` && req.method==="PUT"){
     let raw="";for await(const chunk of req)raw+=chunk;posted.push(JSON.parse(raw));body=registration;
    }
@@ -235,6 +247,12 @@ test("built admin users page presents Persian digits and private credential poli
   const people=await fetch(base+peoplePath,{headers});assert.equal(people.status,200);
   const peopleHtml=await people.text();assert(peopleHtml.includes('value="bank-summary-grant"'));assert(peopleHtml.includes("فعال‌کردن دسترسی مشاهده"));
   assert(peopleHtml.includes('href="/admin/partners/bank-plan-authoring?partner='+partnerId+'"'));
+  activeAccount=true;summaryGranted=true;
+  const scopedHtml=await (await fetch(base+peoplePath+"&provisioningId="+provisioningId,{headers})).text();
+  assert(scopedHtml.includes("مدیر آزمایشی"));assert(!scopedHtml.includes("legacy-admin"));assert(!scopedHtml.includes("09120000001"));
+  const activeFollow=await (await fetch(base+"/admin/users?provisioningId="+provisioningId,{headers})).text();
+  assert(activeFollow.includes('max="5" value="5"'));assert(activeFollow.includes("مدیریت دسترسی‌ها"));
+  activeAccount=false;summaryGranted=false;
   const foreignPeople=await fetch(base+"/admin/partners/people?kind=banks&partner="+id,{headers});
   assert(!(await foreignPeople.text()).includes('href="/admin/partners/bank-plan-authoring?partner='));
   const ops={partner:partnerId,nominationId,capability:"manual-review",operation:"grant",confirm:"true"};

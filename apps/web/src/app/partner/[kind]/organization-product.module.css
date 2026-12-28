@@ -76,3 +76,25 @@
 @media(min-width:1181px){.frame{grid-template-columns:minmax(0,1fr) 224px}}
 @media(max-width:760px){.sidebar{padding:16px}.brand{padding:0 0 12px;border:0}.logo{width:110px!important;height:44px!important}.nav{padding-top:4px}}
 .rosterSingle{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:none}.rosterSingle>label:not(.rosterCheck){display:grid;gap:7px}.rosterSingle input:not([type=hidden]):not([type=checkbox]){width:100%;box-sizing:border-box;min-height:44px;background:#f8faf9;border:1px solid #dce5e1;border-radius:10px;padding:10px 12px;font:inherit}.rosterSingle .rosterCheck{grid-column:1/-1}.rosterSingle>button{width:max-content}.assignmentActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.assignmentForm{display:grid;gap:16px}.assignmentColumns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:18px}.assignmentCard{padding:18px;background:#f8faf9;border:1px solid #dce5e1;border-radius:13px;min-width:0}.assignmentCard h3{margin:0 0 12px;font-size:15px}.assignmentList{display:grid;gap:8px;max-height:420px;overflow:auto}.assignmentList label{display:flex;align-items:center;gap:10px;padding:9px 10px;background:white;border:1px solid #dce5e1;border-radius:9px}.assignmentList input[type=checkbox]{accent-color:#174c3e}.assignmentPlan{display:grid;gap:6px}.assignmentPlan label>span{display:grid;gap:3px}.assignmentPlan small{font-size:11px;color:#526e66}.assignmentPlan input[type=text]{width:80px;padding:8px;border:1px solid #dce5e1;border-radius:8px;font:inherit}.assignmentForm button:disabled{opacity:.55;cursor:not-allowed}@media(max-width:900px){.rosterSingle{grid-template-columns:repeat(2,minmax(0,1fr))}.assignmentColumns{grid-template-columns:1fr}}@media(max-width:560px){.rosterSingle{grid-template-columns:1fr}}
+
+/* Compact personnel import, using the same product field and action styles. */
+.bulkRosterForm{display:grid;gap:14px;min-width:0;margin-top:8px}
+.bulkRosterForm p{margin:0}
+.bulkInputGrid{display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2fr);gap:16px;align-items:stretch}
+.bulkUpload,.bulkText{display:flex;flex-direction:column;gap:8px;min-width:0;font-size:13px;font-weight:650;color:#103e37}
+.bulkUpload{display:grid;justify-items:center;align-content:center;text-align:center;background:#f7faf8;border:1px dashed #c4d9ce;border-radius:12px;padding:14px;min-height:145px}
+.bulkUploadIcon{display:grid;place-items:center;background:#e6f0eb;border-radius:10px;width:36px;height:36px;color:#17684e;font-size:21px}
+.bulkUpload small{color:#657c77;font-weight:400;font-size:12px;line-height:1.7}
+.bulkUpload input{max-width:100%;font:inherit;font-size:12px}
+.bulkUpload input::file-selector-button{border:1px solid #cddcd4;border-radius:8px;background:#fff;color:#103e37;padding:7px 10px;font:inherit;cursor:pointer}
+.bulkText textarea{width:100%;min-height:110px;box-sizing:border-box;resize:vertical;border:1px solid #d5e4db;background:#f8faf9;border-radius:10px;padding:12px;font:inherit;line-height:1.8}
+.bulkFooter{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+.bulkStatus{display:flex;gap:10px;flex-wrap:wrap;color:#52675e;font-size:12px}
+.bulkStatus span{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;background:#edf4f0;border-radius:8px}
+.bulkStatus strong{color:#103e37;font-size:14px}
+.bulkFooter button{white-space:nowrap}.bulkFooter button:disabled{opacity:.5;cursor:not-allowed}
+.rosterSingle input[name=nationalId]{max-width:none;text-align:right;letter-spacing:normal}
+@media(max-width:760px){.bulkInputGrid{grid-template-columns:1fr}.bulkFooter{align-items:flex-start;flex-direction:column}.bulkFooter .rosterPrimary{align-self:flex-end}}
+
+.bulkUpload{position:relative;cursor:pointer}.bulkUpload input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.bulkUpload:focus-within{outline:2px solid #ed8b00;outline-offset:2px}.bulkFileButton{display:inline-flex;padding:7px 12px;border:1px solid #cddcd4;border-radius:8px;background:white;color:#103e37}.bulkFileName{font-weight:400;font-size:11px;color:#52675e;max-width:100%;overflow-wrap:anywhere}

@@ -62,7 +62,7 @@
 .infoRow { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid #e8eee9; padding:12px 0; font-size:13px; overflow-wrap:anywhere; }
 .infoRow span { color:#647d73; }
 .infoRow strong { text-align:left; font-size:13px; color:var(--ch-color-primary); }
-.primaryLink { align-self:flex-start; border-radius:9px; background:var(--ch-color-primary); color:#fff; padding:10px 20px; font-size:13px; font-weight:600; text-decoration:none; }
+.primaryLink { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; align-self:center; width:max-content; max-width:100%; min-height:36px; box-sizing:border-box; border:1px solid #d5e4dc; border-radius:9px; background:#edf4f0; color:#103e37; padding:7px 12px; font-size:12px; font-weight:700; line-height:1.4; white-space:nowrap; text-decoration:none; }
 @media(max-width:1040px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.settingsGrid{grid-template-columns:1fr;}}
 @media(max-width:560px){.productMain{padding:18px 16px;}.productHeader h1{font-size:23px;}.metrics{grid-template-columns:1fr;gap:12px;}.metricCard{min-height:100px;}.surface{padding:15px;}.sectionHeading{flex-wrap:wrap;}.table{min-width:580px;}}
 
@@ -97,7 +97,9 @@
 .activePill { width:fit-content; color:#246548; background:#e6f4eb; border-radius:30px; padding:5px 12px; font-size:11px; font-weight:700; }
 .capabilityLinks { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:13px; }
 .capabilityLink { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #e1e9e5; border-radius:13px; min-height:80px; padding:15px; color:#103e37; text-decoration:none; }
-.capabilityLink > img { width:39px; height:39px; padding:10px; background:#e8f1ed; border-radius:10px; }
+.capabilityLink > img { width:21px; height:21px; flex:0 0 21px; padding:0; filter:brightness(0) saturate(100%) invert(19%) sepia(24%) saturate(1184%) hue-rotate(117deg); }
+.capabilityLink > .capabilityIcon { display:grid; place-items:center; flex:0 0 39px; height:39px; background:#e8f1ed; border-radius:10px; }
+.capabilityIcon > img { width:21px; height:21px; filter:brightness(0) saturate(100%) invert(19%) sepia(24%) saturate(1184%) hue-rotate(117deg); }
 .capabilityLink > span { display:grid; gap:5px; flex:1; }
 .capabilityLink strong { font-size:13px; font-weight:700; }
 .capabilityLink small { font-size:11px; color:#647d73; }

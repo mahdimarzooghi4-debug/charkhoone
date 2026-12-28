@@ -233,3 +233,54 @@
 .admin-shell__frame .admin-partner-account-search{display:grid;grid-template-columns:minmax(0,480px) auto;justify-content:start;align-items:end;gap:12px}.admin-partner-account-search label input{width:100%}.admin-partner-account-search button{min-width:100px;width:auto}
 .admin-partner-access-box{background:#f2f7f4;padding:18px;border:1px solid #dce8df;border-radius:12px;display:grid;gap:9px}.admin-partner-access-box p,.admin-partner-access-box h3{margin:0}
 @media(max-width:700px){.admin-shell__frame .admin-partner-people-workspace .admin-users__header{flex-wrap:wrap}.admin-shell__frame .admin-partner-account-search{grid-template-columns:1fr}.admin-account-progress .admin-users__steps{grid-template-columns:repeat(2,1fr)}}
+
+/* Compact scope-specific manager and permission cards. */
+.admin-shell__frame .admin-partner-people-workspace{gap:14px}
+.admin-shell__frame .admin-partner-people-workspace .admin-users__create{padding:16px 20px}
+.admin-shell__frame .admin-people-note{margin:0;color:#526a68;font-size:12px}
+.admin-shell__frame .admin-scoped-account{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.admin-shell__frame .admin-scoped-account h2,.admin-shell__frame .admin-scoped-account p{margin:0}
+.admin-shell__frame .admin-manager-summary{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:6px 0 12px}
+.admin-manager-identity{display:flex;align-items:center;gap:12px}.admin-manager-identity>div{display:grid;gap:4px}.admin-manager-identity small{font-size:12px;color:#526a68}
+.admin-manager-avatar{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:12px;background:#e5f1eb;color:#17684e;font-weight:800}
+.admin-shell__frame .admin-people-manager .admin-partner-access-box{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:12px 14px}
+.admin-shell__frame .admin-people-manager .admin-partner-access-box h3{margin:0;white-space:nowrap}
+.admin-permission-chips{display:flex;gap:7px;flex-wrap:wrap}
+.admin-permission-chips span{background:#edf1ef;padding:5px 9px;border-radius:20px;font-size:12px;color:#64766f;white-space:nowrap}.admin-permission-chips span[data-allowed=true]{background:#e5f3e9;color:#17684e}
+.admin-people-permissions{display:grid;gap:10px}.admin-people-permissions>h2{font-size:16px;color:#123b39;margin:0}
+.admin-shell__frame .admin-people-permissions .admin-permission-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.admin-shell__frame .admin-people-permissions .admin-permission-grid>section{height:auto;min-width:0}
+.admin-shell__frame .admin-people-permissions .admin-users__create-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.admin-shell__frame .admin-people-permissions .admin-users__create-form button{width:auto;min-width:0;white-space:nowrap}
+.admin-shell__frame .admin-people-permissions .admin-users__create p{margin:4px 0 8px;line-height:1.75;font-size:12px}
+.admin-shell__frame .admin-people-permissions .admin-users__create h3{margin:10px 0 5px}
+@media(max-width:900px){.admin-shell__frame .admin-people-permissions .admin-permission-grid{grid-template-columns:1fr}}
+
+.admin-shell__frame .admin-users--staff-management .admin-users__header{direction:rtl;justify-content:space-between;width:100%;align-items:center}
+.admin-shell__frame .admin-users--staff-management .admin-users__header>.admin-flow-button{margin-inline-start:auto;flex-shrink:0;white-space:nowrap}
+.admin-shell__frame .admin-users--staff-management .admin-users__header .admin-users__heading{width:auto;min-width:0;align-items:flex-start}
+.admin-shell__frame .admin-brokerage-people-workspace .admin-users__live-table td:last-child{min-width:240px}
+
+/* Consistent header alignment for all real admin route families. Order only
+   presentation; do not move, remove or relax any permission controls. */
+.admin-shell__frame .admin-users__header{direction:rtl;justify-content:space-between;width:100%;align-items:center}
+.admin-shell__frame .admin-users__header>.admin-users__heading{order:-1;flex:1 1 270px;width:auto;min-width:0;align-items:flex-start}
+.admin-shell__frame .admin-users__header>a{flex:0 0 auto;margin-inline-start:auto;white-space:nowrap}
+.admin-shell__frame :is(.admin-cases__header,.admin-payments__header){direction:rtl;justify-content:space-between}
+.admin-shell__frame :is(.admin-cases__heading,.admin-payments__heading){order:-1;align-items:flex-start;flex:1}
+.admin-shell__frame :is(.admin-case-detail__header,.admin-payment-detail__header,.admin-user-detail__header,.admin-manual-payment__header,.admin-partner-manage__header,.admin-partner-form__header){display:flex;direction:rtl;flex-direction:row;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.admin-shell__frame :is(.admin-case-detail__heading,.admin-payment-detail__heading,.admin-user-detail__heading,.admin-manual-payment__heading,.admin-partner-manage__heading,.admin-partner-form__heading){order:-1;flex:1 1 260px;width:auto;align-items:flex-start;min-width:0}
+.admin-shell__frame :is(.admin-case-detail__header,.admin-payment-detail__header,.admin-user-detail__header,.admin-manual-payment__header,.admin-partner-manage__header,.admin-partner-form__header)>a{order:1;margin-inline-start:auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;width:max-content;max-width:100%;padding:7px 12px;border:1px solid #dce5e2;border-radius:9px;background:white;color:#123b39;font-size:12px;line-height:1.55;white-space:nowrap;text-decoration:none}
+.admin-shell__frame :is(.admin-case-detail__header,.admin-payment-detail__header,.admin-user-detail__header,.admin-manual-payment__header,.admin-partner-manage__header,.admin-partner-form__header)>a::after{content:"";width:6px;height:6px;border-left:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);display:inline-block}
+.admin-shell__frame :is(.admin-users__export,.admin-cases__export,.admin-payments__export,.admin-revenue__button){min-height:36px;height:auto;min-width:0;width:max-content;padding:7px 12px;font-size:12px;line-height:1.4;white-space:nowrap;flex:0 0 auto}
+.admin-shell__frame .admin-revenue-agreement-workspace .admin-revenue-agreement-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:none;align-items:end}
+.admin-shell__frame .admin-revenue-agreement-form>button{width:max-content;min-width:0;padding:9px 16px;justify-self:start;grid-column:1/-1}
+.admin-shell__frame .admin-revenue-agreement-form label,.admin-shell__frame .admin-revenue-agreement-form input{width:100%;min-width:0}
+@media(max-width:760px){.admin-shell__frame .admin-users__header{flex-wrap:wrap}.admin-shell__frame .admin-users__header>.admin-users__heading{flex-basis:100%}.admin-shell__frame .admin-revenue-agreement-workspace .admin-revenue-agreement-form{grid-template-columns:1fr}}
+
+.admin-shell__frame .admin-people-permissions .admin-bank-panel-access{grid-column:1/-1}
+.admin-bank-access-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.admin-bank-access-grid>div{border:1px solid #dce5e2;border-radius:10px;padding:12px;background:#f8faf9;min-width:0}
+.admin-shell__frame .admin-bank-access-grid h3{margin:0 0 6px}
+.admin-shell__frame .admin-people-permissions .admin-permission-grid:not(:has(.admin-bank-panel-access))>section:last-child:nth-child(odd){grid-column:1/-1}
+@media(max-width:900px){.admin-bank-access-grid{grid-template-columns:1fr}}
