@@ -1,3 +1,5 @@
+import {PlatformRevenueShare} from "@/components/brokerage/PlatformRevenueShare";
+import {readPlatformRevenue} from "../../platformRevenueApi";
 import { notFound } from "next/navigation";
 import { brokerageDisplayText } from "@/lib/brokerageDisplay";
 import { brokerageId,brokeragePageNumber } from "@/lib/brokeragePortalData";
@@ -11,7 +13,7 @@ import Link from "next/link";
 export const dynamic="force-dynamic";
 const date=(value:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeZone:"UTC"}).format(new Date(value+"T00:00:00Z"));
 const rate=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]).replace(".","٫")+"٪";
-type Query={page?:string|string[];resourcesPage?:string|string[];profitsPage?:string|string[];result?:string|string[];requestId?:string|string[];reportId?:string|string[]};
+type Query={shareResult?:string|string[];page?:string|string[];resourcesPage?:string|string[];profitsPage?:string|string[];result?:string|string[];requestId?:string|string[];reportId?:string|string[]};
 export default async function BrokerageAgreementsPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<Query>}) {
   const {id}=await params; const query=await searchParams;
   const page=brokeragePageNumber(query.page),resourcesPage=brokeragePageNumber(query.resourcesPage),profitsPage=brokeragePageNumber(query.profitsPage);
@@ -33,6 +35,7 @@ export default async function BrokerageAgreementsPage({params,searchParams}:{par
     readProfit?readMonthlyProfit(id,profitsPage):null,
   ]);
   if(employee&&!profitAccess&&!data)notFound();
+  const platformShare=overview?await readPlatformRevenue(id):null;
   const partner=overview??employee!;
   const base="/partner/brokerage/"+id.toLowerCase()+"/agreements";
   const href=(r:number,p:number,a:number)=>base+"?"+new URLSearchParams({resourcesPage:String(r),profitsPage:String(p),page:String(a)});
@@ -45,6 +48,7 @@ export default async function BrokerageAgreementsPage({params,searchParams}:{par
     <PortalHeading title={employee&&!profitAccess?"توافق‌ها":"منابع و سود"} description={employee&&!profitAccess?"توافق‌های ثبت‌شده همین کارگزاری":"گردش تأییدشده منابع و عملکرد واقعی ماهانه"} identity={partner.name}/>
     {readResource&&<ResourceOverview data={resources} exportHref={overview?"/partner/brokerage/"+id+"/reports/brokerage-resources":undefined} href={n=>href(n,profitsPage,page)}/>}
     {readProfit&&<MonthlyProfitOverview id={id} data={profits} exportHref={overview?"/partner/brokerage/"+id+"/reports/brokerage-monthly-profits":undefined} canSubmitReport={canSubmitReport} canRequestPayment={canRequestPayment} canReport={canReport} query={query} href={n=>href(resourcesPage,n,page)}/>}
+    {platformShare&&<PlatformRevenueShare data={platformShare} manager result={typeof query.shareResult==="string"?query.shareResult:undefined}/>}
     {data?<section className="brokerage-live-surface brokerage-section"><h2>توافق‌های ثبت‌شده</h2>{overview&&<a href={`/partner/brokerage/${data.brokerageId}/reports/brokerage-agreements`} className="brokerage-live-action">خروجی اکسل</a>}
       <p className="brokerage-live-note" role="note">درصدها نشان‌دهنده سهم توافق‌شده‌اند، نه سود قطعی یا مبالغ پرداخت‌شده.</p>
       {data.items.length===0?<PortalEmpty title="در این صفحه توافقی ثبت نشده است." icon="plans"/>:

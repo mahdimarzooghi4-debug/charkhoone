@@ -29,6 +29,7 @@ internal static class BrokeragePortalEndpoints
         BrokerageAgreementGrantEndpoints.Map(api);
         BrokerageDocumentaryEvidenceEndpoints.Map(api);
         BrokerageMonthlyProfitEndpoints.Map(api);
+        BrokeragePlatformRevenueEndpoints.Map(api);
     }
 
     private static bool Enabled(IConfiguration config, string name) => bool.TryParse(config[name], out var enabled) && enabled;

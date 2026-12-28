@@ -10,7 +10,7 @@ public enum ApprovedPaymentPurpose
 {
     TenantContribution, TenantMonthly, OrganizationShare, BankFunding,
     OwnerPayout, BankRemittance, BrokeragePlacement, BrokerageReturn, MembershipFee,
-    BrokerageMonthlyProfitReturn,
+    BrokerageMonthlyProfitReturn, BrokeragePlatformRevenue,
 }
 public enum ProviderPaymentMode { GatewayCollection, AuthorizedTransfer }
 public sealed record PaymentPartyBinding(PaymentPartyKind Kind, Guid PartyId, Guid VerifiedAccountBindingId);
@@ -30,7 +30,7 @@ public static class ApprovedPaymentRouting
             string.IsNullOrWhiteSpace(i.Provider)||i.Provider.Length>128||
             string.Equals(i.Provider,"unavailable",StringComparison.OrdinalIgnoreCase)||
             string.Equals(i.Provider,"development-mock",StringComparison.OrdinalIgnoreCase)||
-            (i.Purpose==ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn
+            (i.Purpose is ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn or ApprovedPaymentPurpose.BrokeragePlatformRevenue
                 ?i.ContractId is not null||i.ApprovalId==i.InstructionId
                 :i.Purpose!=ApprovedPaymentPurpose.MembershipFee&&(i.ContractId is null||i.ContractId==Guid.Empty)))return false;
         var route=(i.Source.Kind,i.Destination.Kind,i.Mode);
@@ -50,6 +50,8 @@ public static class ApprovedPaymentRouting
                 route==(PaymentPartyKind.CharKhooneSettlement,PaymentPartyKind.Brokerage,ProviderPaymentMode.AuthorizedTransfer),
             ApprovedPaymentPurpose.BrokerageReturn or ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn =>
                 route==(PaymentPartyKind.Brokerage,PaymentPartyKind.CharKhooneSettlement,ProviderPaymentMode.AuthorizedTransfer),
+            ApprovedPaymentPurpose.BrokeragePlatformRevenue =>
+                route==(PaymentPartyKind.Brokerage,PaymentPartyKind.CharKhooneRevenue,ProviderPaymentMode.GatewayCollection),
             ApprovedPaymentPurpose.MembershipFee =>
                 route==(PaymentPartyKind.Tenant,PaymentPartyKind.CharKhooneRevenue,ProviderPaymentMode.GatewayCollection),
             _=>false,

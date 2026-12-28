@@ -29,3 +29,11 @@ test("payout form and exact API transport reject arbitrary amount, purpose, scop
  assert.equal(adminStructuredPayoutAllowed(new URL(structuredPayoutPath(contract,null,null),"https://example.test"),{}),true);
  }finally{if(previous===undefined)delete process.env.CHARKHOONE_STRUCTURED_PAYOUTS_WEB_ENABLED;else process.env.CHARKHOONE_STRUCTURED_PAYOUTS_WEB_ENABLED=previous;}
 });
+test("bank interest displays exact gross, retained share and net without calling a request paid",()=>{
+ const q={agreementReference:"Fixture",ratePercent:"2",grossRial:"50000000",shareRial:"1000000",netRial:"49000000"};
+ const valid=edit(0,{amountRial:q.netRial,bankShare:q,bankSharePending:false,canRequest:true});
+ assert.equal(parsePayoutSchedule(valid,contract).items[0].bankShare.netRial,"49000000");
+ assert.equal(parsePayoutSchedule(edit(0,{amountRial:q.grossRial,bankShare:q}),contract),null);
+ assert.equal(parsePayoutSchedule(edit(0,{amountRial:q.netRial,bankShare:{...q,shareRial:"1"}}),contract),null);
+ const queued=edit(0,{amountRial:q.netRial,bankShare:q,requestId,canRequest:false});assert.match(payoutStatus(parsePayoutSchedule(queued,contract).items[0]),/در انتظار پرداخت/);
+});

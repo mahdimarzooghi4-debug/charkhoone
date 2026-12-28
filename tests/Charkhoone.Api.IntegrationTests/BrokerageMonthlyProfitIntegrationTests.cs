@@ -80,7 +80,7 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
         }
         WebApplicationFactory<Program> Setup(bool enabled)=>isolated.Factory.WithWebHostBuilder(builder=>{
             builder.UseSetting("BrokerageStaff:Enabled","true");builder.UseSetting("BrokeragePortal:Enabled","true");
-            builder.UseSetting("BrokerageMonthlyProfit:Enabled",enabled.ToString());
+            builder.UseSetting("BrokerageMonthlyProfit:Enabled",enabled.ToString());builder.UseSetting("BrokeragePlatformRevenue:Enabled",enabled.ToString());
             builder.ConfigureServices(s=>{s.AddTransient<IClaimsTransformation,FixtureRoles>();s.AddSingleton<TimeProvider>(apiClock);});
         });
         static HttpClient Signed(WebApplicationFactory<Program> h,string subject){var c=h.CreateClient();c.DefaultRequestHeaders.Add("X-Test-Subject",subject);return c;}
@@ -149,9 +149,62 @@ public sealed class BrokerageMonthlyProfitIntegrationTests(CharkhooneApiFactory 
             UPDATE public.brokerage_monthly_profit_reports SET "ProfitRial"=31 WHERE "Id"={reportId}
             """));
         Assert.Equal("23514",immutable.SqlState);
+        // A platform share is independent of the 30-rial whole-profit report.
+        // The manager declares 6 rials under their own agreement, then synthetic
+        // provider confirmation posts exactly that amount to platform revenue.
+        var revenueId=Guid.NewGuid();var agreement=Guid.NewGuid();var foreignAgreement=Guid.NewGuid();
+        var revenuePath=own+"/platform-revenue";
+        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.GetAsync(revenuePath)).StatusCode);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+          INSERT INTO public.brokerage_agreement_read_grants ("BrokerageId","UserId","Subject","MembershipUpdatedAtUtc","AuthorizedBy","AuthorizedAtUtc")
+          VALUES({bound.BrokerageId},{manager},{ManagerSubject(manager)},{historical},{admin},{historical});
+          INSERT INTO public.partner_revenue_agreements ("Id","BrokerageId","ContractReference","RatePercent","StartsOn","RecordedBy","RecordedAtUtc")
+          VALUES({agreement},{bound.BrokerageId},'Fixture share',20,{new DateOnly(2026,1,1)},{admin},{historical}),
+                ({foreignAgreement},{foreign},'Foreign share',20,{new DateOnly(2026,1,1)},{admin},{historical});
+          """);
+        object Share(Guid id,Guid ag,string value="6")=>new{id,agreementId=ag,persianYear=1405,persianMonth=8,amountRial=value,confirm=true};
+        Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(revenuePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await viewerClient.GetAsync(revenuePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await off.GetAsync(revenuePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,foreignAgreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await managerClient.PostAsJsonAsync(revenuePath,Share(revenueId,agreement,"30"))).StatusCode);
+        var declared=Assert.Single((await managerClient.GetFromJsonAsync<JsonElement>(revenuePath)).GetProperty("items").EnumerateArray());
+        Assert.Equal("6",declared.GetProperty("amountRial").GetString());Assert.Equal(JsonValueKind.Null,declared.GetProperty("confirmedAtUtc").ValueKind);
+        Assert.Equal(beforeJournals,await db.JournalEntries.CountAsync());
+        var shareIntent=new ApprovedPaymentIntent(revenueId,Guid.NewGuid(),null,ApprovedPaymentPurpose.BrokeragePlatformRevenue,
+            new(PaymentPartyKind.Brokerage,bound.BrokerageId,Guid.NewGuid()),new(PaymentPartyKind.CharKhooneRevenue,Guid.NewGuid(),Guid.NewGuid()),6,"IRR","fixture-profit-provider",ProviderPaymentMode.GatewayCollection);
+        var gatewayModes=new HashSet<ProviderPaymentMode>{ProviderPaymentMode.GatewayCollection};
+        var wrong=shareIntent with{AmountRial=30};
+        var wrongExec=new EfApprovedPaymentExecutionStore(dbFactory,new MonthlyPaymentLegPlanningIntegrationTests.FixtureExecutionAuthority(wrong),new RevenueAccounting(),apiClock);
+        Assert.Equal(PaymentExecutionClaimKind.MissingOrUnauthorized,(await wrongExec.ClaimAsync(revenueId,wrong.Provider,gatewayModes,default)).Kind);
+        var shareExec=new EfApprovedPaymentExecutionStore(dbFactory,new MonthlyPaymentLegPlanningIntegrationTests.FixtureExecutionAuthority(shareIntent),new RevenueAccounting(),apiClock);
+        Assert.Equal(PaymentExecutionClaimKind.FirstSubmission,(await shareExec.ClaimAsync(revenueId,shareIntent.Provider,gatewayModes,default)).Kind);
+        Assert.Equal(PaymentExecutionClaimKind.QueryExisting,(await shareExec.ClaimAsync(revenueId,shareIntent.Provider,gatewayModes,default)).Kind);
+        var shareEvidence=new PaymentExecutionEvidence(revenueId,ApprovedPaymentRouting.IdempotencyKey(revenueId),ProviderExecutionStatus.Confirmed,shareIntent.Provider,"fixture-share-confirmation");
+        Assert.True(await shareExec.RecordAsync(shareIntent,shareEvidence,default));Assert.True(await shareExec.RecordAsync(shareIntent,shareEvidence,default));
+        var paidShare=Assert.Single((await adminClient.GetFromJsonAsync<JsonElement>(central+"/platform-revenue")).GetProperty("items").EnumerateArray());
+        Assert.Equal("6",paidShare.GetProperty("amountRial").GetString());Assert.NotEqual(JsonValueKind.Null,paidShare.GetProperty("confirmedAtUtc").ValueKind);
+        var revAccount=await db.LedgerAccounts.SingleAsync(x=>x.Code=="platform-revenue-brokerage-share");
+        Assert.Equal(6m,await db.JournalLines.Where(x=>x.LedgerAccountId==revAccount.Id).SumAsync(x=>x.CreditRial-x.DebitRial));
+        Assert.Equal("0",Assert.Single((await managerClient.GetFromJsonAsync<JsonElement>(own+"/monthly-profits")).GetProperty("items").EnumerateArray()).GetProperty("paidRial").GetString());
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE public.brokerage_staff SET "IsActive"=false WHERE "BrokerageId"={bound.BrokerageId} AND "UserId"={manager}
             """);
         Assert.Equal(HttpStatusCode.NotFound,(await managerClient.GetAsync(own+"/monthly-profits")).StatusCode);
+    }
+    private sealed class RevenueAccounting:IEfApprovedPaymentFinalizer
+    {
+        public Task<ApprovedPaymentFinalization> FinalizeAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,PaymentExecutionEvidence evidence,DateTimeOffset now,CancellationToken ct)
+        {
+            var clearing=Guid.NewGuid();var revenue=Guid.NewGuid();var journal=Guid.NewGuid();
+            db.LedgerAccounts.AddRange(new LedgerAccountRow{Id=clearing,Code="platform-revenue-receipts-clearing",Name="Fixture clearing",CreatedAtUtc=now},
+               new LedgerAccountRow{Id=revenue,Code="platform-revenue-brokerage-share",Name="Fixture brokerage share",CreatedAtUtc=now});
+            db.JournalEntries.Add(new JournalEntryRow{Id=journal,ReferenceType="ApprovedPaymentIntent",ReferenceId=i.InstructionId,IdempotencyKey=EfApprovedPaymentExecutionStore.JournalKey(i.InstructionId),Description="Fixture only",OccurredAtUtc=now,PostedAtUtc=now});
+            db.JournalLines.AddRange(new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=journal,LedgerAccountId=clearing,DebitRial=i.AmountRial},
+               new JournalLineRow{Id=Guid.NewGuid(),JournalEntryId=journal,LedgerAccountId=revenue,CreditRial=i.AmountRial});
+            return Task.FromResult(new ApprovedPaymentFinalization(true,journal));
+        }
     }
 }

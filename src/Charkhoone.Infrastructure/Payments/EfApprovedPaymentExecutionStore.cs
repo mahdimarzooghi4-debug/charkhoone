@@ -77,7 +77,7 @@ public sealed class EfApprovedPaymentExecutionStore(
             !ApprovedPaymentRouting.IsValid(approved) || approved.Provider != configuredProvider ||
             !supportedModes.Contains(approved.Mode) || db.ChangeTracker.HasChanges())
             return Missing();
-        if (!await MatchesCanonicalProfitRequestAsync(db, approved, ct) ||
+        if (!await BrokerageRevenueBinding.MatchesAsync(db,approved,ct)||!await MatchesCanonicalProfitRequestAsync(db, approved, ct) ||
             !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, approved, ct) ||
             !await BankFundingRequestExecutionBinding.MatchesAsync(db, approved, ct) ||
             !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, approved, ct) ||
@@ -158,7 +158,7 @@ public sealed class EfApprovedPaymentExecutionStore(
         await LockAsync(db, evidence.IdempotencyKey, ct);
         var approved = await authority.ReadAuthorizedAsync(db, expected.InstructionId, ct);
         if (approved != expected || db.ChangeTracker.HasChanges() ||
-            !await MatchesCanonicalProfitRequestAsync(db, expected, ct) ||
+            !await BrokerageRevenueBinding.MatchesAsync(db,expected,ct)||!await MatchesCanonicalProfitRequestAsync(db, expected, ct) ||
             !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, expected, ct) ||
             !await BankFundingRequestExecutionBinding.MatchesAsync(db, expected, ct) ||
             !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, expected, ct) ||
@@ -357,7 +357,8 @@ public sealed class EfApprovedPaymentExecutionStore(
         // A route-specific finalizer maps each ledger account and funding source;
         // this check verifies the accounting total, currency, and identity only.
         var ids = lines.Select(x => x.LedgerAccountId).Distinct().ToArray();
-        return await db.LedgerAccounts.AsNoTracking().CountAsync(x => ids.Contains(x.Id) && x.Currency == intent.Currency, ct) == ids.Length;
+        return await db.LedgerAccounts.AsNoTracking().CountAsync(x => ids.Contains(x.Id) && x.Currency == intent.Currency, ct) == ids.Length
+            &&await BrokerageRevenueBinding.JournalMatchesAsync(db,intent,journalId,ct);
     }
 
     public sealed class ExecutionSnapshot

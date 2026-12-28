@@ -1,3 +1,5 @@
+import {PlatformRevenueShare} from "@/components/brokerage/PlatformRevenueShare";
+import {parsePlatformRevenue,platformRevenueWebEnabled} from "@/lib/brokeragePlatformRevenue";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
@@ -30,6 +32,7 @@ export default async function AdminBrokerageResources({searchParams}:{searchPara
     }).catch(()=>null),
   ]);
   const href=(r:number,p:number)=>"/admin/partners/brokerage-resources?"+new URLSearchParams({partner:id,resourcesPage:String(r),profitsPage:String(p)});
+  const platformShare=platformRevenueWebEnabled()?await pilotApiRequest<unknown>(root+"/platform-revenue").then(x=>parsePlatformRevenue(x,id)).catch(()=>null):null;
   const name=resources?.name??profits?.name??agreementPage?.name;
   const agreementHref="/admin/partners/revenue-agreements?kind=brokerages&partner="+id;
   const date=(v:string)=>new Date(v+"T00:00:00Z").toLocaleDateString("fa-IR-u-ca-persian",{timeZone:"UTC"});
@@ -45,6 +48,7 @@ export default async function AdminBrokerageResources({searchParams}:{searchPara
       </>}
       <small>این درصد به‌تنهایی مبلغ درآمد یا مبلغ پرداخت‌شده را مشخص نمی‌کند.</small>
     </section>
+    {platformShare&&<PlatformRevenueShare data={platformShare}/>}
     <ResourceOverview data={resources} exportHref={"/admin/partners/brokerage-resources/"+id+"/reports/brokerage-resources"} href={n=>href(n,ppage)}/>
     <MonthlyProfitOverview id={id} data={profits} exportHref={"/admin/partners/brokerage-resources/"+id+"/reports/brokerage-monthly-profits"} href={n=>href(rpage,n)}/>
   </section>;
