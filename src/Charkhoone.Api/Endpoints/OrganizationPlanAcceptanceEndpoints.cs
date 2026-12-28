@@ -17,6 +17,7 @@ public static class OrganizationPlanAcceptanceEndpoints
             .RequireAuthorization().RequireRateLimiting(ApiRateLimitPolicies.SensitiveMutation);
         r.MapGet("",Read);
         api.MapGet("/partners/organizations/{partnerId:guid}/plan-acceptance-access",Access).RequireAuthorization();
+        api.MapGet("/partners/organizations/{partnerId:guid}/plan-acceptance-summary",ReadSummary).RequireAuthorization();
 
         r.MapPost("",Accept);
         r.MapPost("/{acceptanceId:guid}/revoke",Revoke);
@@ -28,6 +29,7 @@ public static class OrganizationPlanAcceptanceEndpoints
         g.MapPost("/revoke",(Guid partnerId,Guid nominationId,HttpRequest req,ClaimsPrincipal principal,IUserIdentityLookup users,CharkhooneDbContext db,IConfiguration config,TimeProvider time,CancellationToken ct)=>
             ChangeGrant(partnerId,nominationId,req,principal,users,db,config,time,true,ct));
         OrganizationCaseConsentEndpoints.Map(api);
+        OrganizationMemberPlanAssignmentEndpoints.Map(api);
         return api;
     }
     private static bool Runtime(IConfiguration c)=>c.GetValue<bool>("CentralPartnerDirectory:OrganizationsEnabled")&&c.GetValue<bool>("OrganizationPanel:ReadEnabled")&&c.GetValue<bool>("OrganizationPlanAcceptance:Enabled");
@@ -107,7 +109,7 @@ public static class OrganizationPlanAcceptanceEndpoints
     internal sealed class AcceptanceRow {public Guid Id{get;set;}public int OrganizationShareBps{get;set;}public DateTimeOffset AcceptedAtUtc{get;set;}public DateTimeOffset? RevokedAtUtc{get;set;}}
     private static Task<AcceptanceRow?> Acceptance(CharkhooneDbContext db,Guid org,Guid version,Guid id,CancellationToken ct)=>db.Database.SqlQuery<AcceptanceRow>($"""
         SELECT "Id","OrganizationShareBps","AcceptedAtUtc","RevokedAtUtc" FROM organization_plan_acceptances
-        WHERE "Id"={id} AND "OrganizationId"={org} AND "PlanVersionId"={version}
+        WHERE "Id"={id} AND "OrganizationId"={org} AND "PlanVersionId"={version} AND "RosterId" IS NULL
         """).SingleOrDefaultAsync(ct);
     private static async Task<JsonDocument?> RequestBody(HttpRequest req,CancellationToken ct)
     {
@@ -129,6 +131,37 @@ public static class OrganizationPlanAcceptanceEndpoints
         if(partnerId==Guid.Empty)return Results.BadRequest();
         return await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null?Results.NotFound():Results.NoContent();
     }
+    // One scoped page of real accepted payer shares, not a financial approval.
+    // The existing independent manager grant is checked on every read.
+    public sealed class SummaryRow
+    {
+        public Guid PlanVersionId { get; set; }
+        public int? OrganizationShareBps { get; set; }
+    }
+    private static async Task<IResult> ReadSummary(Guid partnerId,int? page,ClaimsPrincipal principal,HttpContext http,
+        IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="private, no-store";
+        if(!Runtime(config))return Results.NotFound();
+        if(principal.HasClaim("charkhoone_roles","customer")||VerifiedMobile(principal) is not {} mobile)return Results.Forbid();
+        var number=page??1;
+        if(partnerId==Guid.Empty||number is <1 or >10000)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await LockOrg(db,partnerId,ct)==Guid.Empty||
+            await Manager(db,partnerId,principal.FindFirstValue("sub")!,mobile,ct) is null)return Results.NotFound();
+        var rows=await db.Database.SqlQuery<SummaryRow>($"""
+            SELECT p."Id" AS "PlanVersionId", a."OrganizationShareBps"
+            FROM public.bank_loan_plan_versions p
+            JOIN public.bank_loan_plan_organizations o ON o."PlanVersionId"=p."Id" AND o."OrganizationId"={partnerId}
+            JOIN public.central_bank_directory b ON b."BankId"=p."BankId"
+            LEFT JOIN public.organization_plan_acceptances a ON a."OrganizationId"=o."OrganizationId"
+                AND a."PlanVersionId"=p."Id" AND a."RevokedAtUtc" IS NULL AND a."RosterId" IS NULL
+            WHERE p."Scope"='Organizational' AND p."Status"='Published'
+            ORDER BY p."Id" OFFSET {(number-1)*25} LIMIT 26
+            """).ToListAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{organizationId=partnerId,page=number,pageSize=25,hasMore=rows.Count>25,items=rows.Take(25)});
+    }
     private static async Task<IResult> Read(Guid partnerId,Guid planVersionId,ClaimsPrincipal principal,HttpContext http,
         IConfiguration config,CharkhooneDbContext db,CancellationToken ct)
     {
@@ -141,7 +174,7 @@ public static class OrganizationPlanAcceptanceEndpoints
         var plan=await Plan(db,partnerId,planVersionId,ct);if(plan is null)return Results.NotFound();
         var rows=await db.Database.SqlQuery<AcceptanceRow>($"""
             SELECT "Id","OrganizationShareBps","AcceptedAtUtc","RevokedAtUtc" FROM organization_plan_acceptances
-            WHERE "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId}
+            WHERE "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId} AND "RosterId" IS NULL
             ORDER BY ("RevokedAtUtc" IS NULL) DESC,"AcceptedAtUtc" DESC,"Id" LIMIT 22
             """).ToListAsync(ct);
         await tx.CommitAsync(ct);
@@ -179,7 +212,7 @@ public static class OrganizationPlanAcceptanceEndpoints
         var prior=await Acceptance(db,partnerId,planVersionId,id,ct);
         if(prior is not null)return prior.RevokedAtUtc is null&&prior.OrganizationShareBps==bps?Results.NoContent():Results.Conflict();
         var active=await db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS(SELECT 1 FROM organization_plan_acceptances WHERE "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId} AND "RevokedAtUtc" IS NULL) AS "Value"
+            SELECT EXISTS(SELECT 1 FROM organization_plan_acceptances WHERE "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId} AND "RevokedAtUtc" IS NULL AND "RosterId" IS NULL) AS "Value"
             """).SingleAsync(ct);
         if(active)return Results.Conflict();
         var now=time.GetUtcNow();
@@ -205,7 +238,7 @@ public static class OrganizationPlanAcceptanceEndpoints
         var now=time.GetUtcNow();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE organization_plan_acceptances SET "RevokedBy"={manager.UserId},"RevokedAtUtc"={now}
-            WHERE "Id"={acceptanceId} AND "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId} AND "RevokedAtUtc" IS NULL
+            WHERE "Id"={acceptanceId} AND "OrganizationId"={partnerId} AND "PlanVersionId"={planVersionId} AND "RevokedAtUtc" IS NULL AND "RosterId" IS NULL
             """,ct);
         Audit(db,acceptanceId,manager.UserId,"organization_plan_acceptance_revoked",$"organization:{partnerId:D}:plan-version:{planVersionId:D}",now);
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Results.NoContent();

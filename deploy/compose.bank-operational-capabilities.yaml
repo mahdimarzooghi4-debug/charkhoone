@@ -1,0 +1,39 @@
+# Candidate configuration for the existing signed manual review and documentary
+# receipt capabilities. All switches intentionally default off. No external
+# transfer execution, provider credential or worker creation is enabled here.
+x-bank-manual-review: &bank-manual-review
+  CentralPartnerDirectory__BanksEnabled: "${CHARKHOONE_CENTRAL_PARTNER_DIRECTORY_ENABLED:-false}"
+  CentralPartnerDirectory__ManagerNominationsEnabled: "${CHARKHOONE_CENTRAL_PARTNER_PEOPLE_ENABLED:-false}"
+  BankManualReview__Enabled: "${CHARKHOONE_BANK_MANUAL_REVIEW_ENABLED:-false}"
+  BankManualReview__CorrelationEnabled: "${CHARKHOONE_BANK_MANUAL_REVIEW_CORRELATION_ENABLED:-false}"
+  BankManualReview__BoundPlanReviewEnabled: "${CHARKHOONE_BANK_BOUND_MANUAL_REVIEW_ENABLED:-false}"
+  BankManualReview__CorrelationKey: "${CHARKHOONE_BANK_MANUAL_REVIEW_CORRELATION_KEY:-}"
+  BankManualReview__BankIds__0: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_0:-}"
+  BankManualReview__BankIds__1: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_1:-}"
+  BankManualReview__BankIds__2: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_2:-}"
+  BankManualReview__BankIds__3: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_3:-}"
+  BankManualReview__BankIds__4: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_4:-}"
+  BankManualReview__BankIds__5: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_5:-}"
+  BankManualReview__BankIds__6: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_6:-}"
+  BankManualReview__BankIds__7: "${CHARKHOONE_BANK_MANUAL_REVIEW_BANK_ID_7:-}"
+services:
+  api:
+    environment:
+      <<: *bank-manual-review
+      BankFundingRequests__Enabled: "${CHARKHOONE_BANK_FUNDING_REQUESTS_ENABLED:-false}"
+      BankManualReview__GrantAdministrationEnabled: "${CHARKHOONE_BANK_MANUAL_REVIEW_GRANT_ADMIN_ENABLED:-false}"
+      BankManualFundingEvidence__GrantAdministrationEnabled: "${CHARKHOONE_BANK_FUNDING_EVIDENCE_GRANT_ADMIN_ENABLED:-false}"
+      BankManualFundingEvidence__RuntimeEnabled: "${CHARKHOONE_BANK_FUNDING_EVIDENCE_RUNTIME_ENABLED:-false}"
+  # This is identical configuration for a worker if separately approved and
+  # already deployed; never create a worker merely by mounting this overlay.
+  worker:
+    environment:
+      <<: *bank-manual-review
+  web:
+    environment:
+      CHARKHOONE_ADMIN_BANK_MANUAL_REVIEW_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_BANK_MANUAL_REVIEW_GRANTS_ENABLED:-false}"
+      CHARKHOONE_ADMIN_BANK_FUNDING_EVIDENCE_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_BANK_FUNDING_EVIDENCE_GRANTS_ENABLED:-false}"
+      CHARKHOONE_BANK_MANUAL_REVIEW_WEB_ENABLED: "${CHARKHOONE_BANK_MANUAL_REVIEW_WEB_ENABLED:-false}"
+      CHARKHOONE_BANK_MANUAL_REVIEW_ORIGIN: "${CHARKHOONE_BANK_MANUAL_REVIEW_ORIGIN:-}"
+      CHARKHOONE_BANK_FUNDING_EVIDENCE_WEB_ENABLED: "${CHARKHOONE_BANK_FUNDING_EVIDENCE_WEB_ENABLED:-false}"
+      CHARKHOONE_BANK_FUNDING_EVIDENCE_ORIGIN: "${CHARKHOONE_BANK_FUNDING_EVIDENCE_ORIGIN:-}"

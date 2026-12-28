@@ -217,9 +217,11 @@ public sealed class FinancialReconciliationWorker(
                 () => leaseFundingService.AdvanceAsync(contractId, occurredAtUtc, cancellationToken));
         }
 
+        var structuredFence=dbContext.Database.SqlQuery<Guid>($"""SELECT "ContractId" AS "Value" FROM public.structured_collection_fenced_contracts""");
         var scheduleProvisioningCandidates = await dbContext.LeaseContracts
             .AsNoTracking()
             .Where(x => x.Status == LeaseContractStatus.Active)
+            .Where(x => !structuredFence.Contains(x.Id))
             .Where(x => dbContext.LeaseContractTerms.Any(terms =>
                 terms.ContractId == x.Id))
             .Where(x => !dbContext.AuditEvents.Any(audit =>

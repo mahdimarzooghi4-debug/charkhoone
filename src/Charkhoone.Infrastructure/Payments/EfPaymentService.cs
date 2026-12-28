@@ -33,7 +33,10 @@ public sealed class EfPaymentService(
             return new EnsureMonthlyObligationResult(EnsureMonthlyObligationOutcome.ContractNotFound, null);
         }
 
-        if (contract.Status != LeaseContractStatus.Active)
+        if (contract.Status != LeaseContractStatus.Active ||
+            await dbContext.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM public.structured_collection_fenced_contracts WHERE "ContractId"={contract.Id}) AS "Value"
+                """).SingleAsync(cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
             return new EnsureMonthlyObligationResult(EnsureMonthlyObligationOutcome.InvalidContractState, null);

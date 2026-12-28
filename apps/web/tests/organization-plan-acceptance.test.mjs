@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseOrganizationAcceptanceForm,parseOrganizationPlanAcceptance} from '../src/lib/organizationPlanAcceptance.ts';
+import {parseOrganizationAcceptanceForm,parseOrganizationPlanAcceptance,parseOrganizationAcceptanceSummary} from '../src/lib/organizationPlanAcceptance.ts';
 const id='11111111-1111-4111-8111-111111111111',org='22222222-2222-4222-8222-222222222222';
 function form(entries){const f=new FormData();for(const [k,v] of Object.entries(entries))f.append(k,v);return f;}
 test('exact explicit modes admit shares only as whole basis points',()=>{
@@ -29,4 +29,12 @@ test('admin acceptance grant transport permits only exact organization grant pat
  assert.equal(isPartnerGrantRoute(new URL(target.href.replace("/organizations/","/banks/")),{method:"PUT"}),false);
  assert.equal(isPartnerGrantRoute(new URL(target.href+"/revoke"),{method:"POST"}),true);
  assert.equal(isPartnerGrantRoute(new URL(target.href+"/revoke"),{method:"PUT"}),false);
+});
+
+test("accepted plan summary binds exact organization, page, and displayed versions; zero share is accepted",()=>{
+ const second="33333333-3333-4333-8333-333333333333";
+ const v={organizationId:org,page:1,pageSize:25,hasMore:false,items:[{planVersionId:id,organizationShareBps:0},{planVersionId:second,organizationShareBps:null}]};
+ assert.deepEqual([...parseOrganizationAcceptanceSummary(v,org,1,[id,second])],[[id,0],[second,null]]);
+ for(const bad of [{...v,organizationId:id},{...v,page:2},{...v,items:[v.items[0],v.items[0]]},{...v,items:[{...v.items[0],organizationShareBps:10001},v.items[1]]},{...v,items:[v.items[0]]}])
+   assert.equal(parseOrganizationAcceptanceSummary(bad,org,1,[id,second]),null);
 });

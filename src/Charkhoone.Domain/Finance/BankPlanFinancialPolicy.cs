@@ -27,6 +27,18 @@ public static class BankPlanFinancialPolicy
         if(annualRatePercent is <0 or >100)throw new ArgumentOutOfRangeException(nameof(annualRatePercent));
         return RialAmountPolicy.FloorToWholeRial(loanRial*annualRatePercent/100m/12m);
     }
+    // Bank principal is deliberately excluded. The customer's contractual
+    // gross monthly interest is unchanged; only the bank remittance is netted.
+    public sealed record BankInterestShare(decimal GrossInterestRial,decimal CharKhooneShareRial,decimal BankNetInterestRial);
+    public static BankInterestShare SplitBankInterest(decimal grossInterestRial,decimal contractualSharePercent)
+    {
+        RialAmountPolicy.RequireWholeNonNegative(grossInterestRial,nameof(grossInterestRial));
+        if(grossInterestRial>1_000_000_000_000_000m)throw new ArgumentOutOfRangeException(nameof(grossInterestRial));
+        if(contractualSharePercent is <0 or >100||decimal.Round(contractualSharePercent,4)!=contractualSharePercent)
+            throw new ArgumentOutOfRangeException(nameof(contractualSharePercent));
+        var share=RialAmountPolicy.FloorToWholeRial(grossInterestRial*contractualSharePercent/100m);
+        return new(grossInterestRial,share,grossInterestRial-share);
+    }
     public static (decimal OrganizationRial,decimal TenantRial) SplitMonthlyPayment(decimal totalMonthlyRial,int organizationShareBps)
     {
         RialAmountPolicy.RequireWholeNonNegative(totalMonthlyRial,nameof(totalMonthlyRial));

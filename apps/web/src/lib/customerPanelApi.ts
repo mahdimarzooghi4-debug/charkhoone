@@ -1,4 +1,4 @@
-import {parseCustomerCaseConsent,caseId} from "./organizationCaseConsentData";
+import {parseCustomerCaseConsent,parseOrganizationPlanOffers,caseId} from "./organizationCaseConsentData";
 import {parseIntake,parseIntakeBankSummary,intakeId} from "./customerIntakeData";
 import { parseMonthlyProgress } from "./monthlyProgressData";
 import { parseFinancialLifecycle } from "./financialLifecycleData";
@@ -9,18 +9,18 @@ import { isContractFundingId, parseContractFundingStatus } from "./contractFundi
 import { headers } from "next/headers";
 import { parseCustomerProperties } from "./customerPropertyData";
 import { requestCustomerApi, bootstrapState, bootstrapDiagnostic } from "./customerBootstrapPolicy";
-import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseCustomerContribution, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, record } from "./customerPanelData";
+import { parseCustomerDashboard, parseFinancialActivity, parseRegistrationState, parseApprovedFunding, parseCustomerContribution, parseSelectedLoanPlan, parseCreditVerificationStatus, parseAvailableLoanPlans, parsePublicLoanPlans, parseCatalogPublicOffers, record } from "./customerPanelData";
 import { parseMembershipPlans, parseMembershipPurchases } from "./membershipData";
 export { faCount, faDate, toman } from "./customerPanelData";
 export type { CustomerDashboard } from "./customerPanelData";
 
-type CustomerEndpoint = "/api/v1/mobile/membership/purchases/prepare" | "/api/v1/customer/contract-intake" | `/api/v1/customer/contract-intake/${string}/next` | `/api/v1/customer/contract-intake/${string}/bank-summary` | `/api/v1/customer/contract-intake/${string}/bank-confirm` | `/api/v1/customer/properties?page=${number}` | "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
+type CustomerEndpoint = `/api/v1/credit-applications/${string}/bound-membership-readiness` | `/api/v1/credit-applications/${string}/tenant-contribution-payment-request` | "/api/v1/mobile/membership/purchases/prepare" | "/api/v1/customer/contract-intake" | `/api/v1/customer/contract-intake/${string}/next` | `/api/v1/customer/contract-intake/${string}/bank-summary` | `/api/v1/customer/contract-intake/${string}/bank-confirm` | `/api/v1/customer/properties?page=${number}` | "/api/v1/customer/contract-registration" | "/api/v1/customer/contract-registration/draft" | "/api/v1/mobile/bootstrap" | "/api/v1/mobile/account" |
   "/api/v1/mobile/account/activate" | "/api/v1/mobile/account/name" | "/api/v1/mobile/account/photo" | "/api/v1/mobile/account/national-id" |
-  "/api/v1/mobile/account/organization-links" | "/api/v1/mobile/account/organization-links/preview" | "/api/v1/mobile/account/organization-links/consent" | `/api/v1/mobile/account/organization-links/${string}/revoke` | "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" |
-  `/api/v1/credit-applications/${string}/organization-plan-consent` | `/api/v1/credit-applications/${string}/organization-plan-consent/${string}/withdraw` | `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}${string}` |
+  "/api/v1/mobile/account/organization-links" | "/api/v1/mobile/account/organization-links/preview" | "/api/v1/mobile/account/organization-links/consent" | `/api/v1/mobile/account/organization-links/${string}/revoke` | "/api/v1/mobile/account/identity-status" | "/api/v1/credit-applications" | "/api/v1/customer/loan-plans" | "/api/v1/customer/public-plan-offers" | "/api/v1/customer/organization-plan-offers" |
+  `/api/v1/credit-applications/${string}/organization-plan-consent` | `/api/v1/credit-applications/${string}/organization-plan-consent/${string}/withdraw` | `/api/v1/credit-applications/${string}/organization-plan-consent/${string}/bind` | `/api/v1/credit-applications/${string}/loan-plans` | `/api/v1/credit-applications/${string}/loan-plans?includeStructuredPublic=true` | `/api/v1/credit-applications/${string}/loan-plan` | `/api/v1/credit-applications/${string}/credit-verification/status` | `/api/v1/customer/financial-activity?page=${number}${string}` |
   `/api/v1/customer/contracts/${string}/funding-status` | `/api/v1/customer/contracts/${string}/normal-settlement-status` | `/api/v1/customer/contracts/${string}/financial-lifecycle` | `/api/v1/customer/contracts/${string}/monthly-progress` | `/api/v1/customer/contracts/${string}/final-confirmation` |
   `/api/v1/mobile/membership/plans?page=${number}` | `/api/v1/mobile/membership/purchases?page=${number}` |
-  `/api/v1/mobile/membership/purchases/${string}/use`;
+  `/api/v1/mobile/membership/purchases/${string}/use` | `/api/v1/contracts/${string}/structured-collections` | `/api/v1/contracts/${string}/structured-collections/${number}/request`;
 
 async function customerApiOutcome(path: CustomerEndpoint, method = "GET", body?: unknown) {
   const enabled = process.env.CHARKHOONE_CUSTOMER_WEB_OTP_ENABLED === "true";
@@ -69,7 +69,9 @@ export async function readCustomerLoanPlans(applicationId?: string) {
   if (applicationId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(applicationId))
     return { plans: null, unauthorized: false };
   const response = await customerApi(applicationId === undefined ? "/api/v1/customer/loan-plans" :
-    `/api/v1/credit-applications/${applicationId}/loan-plans`);
+    process.env.CHARKHOONE_STRUCTURED_PUBLIC_SELECTION_WEB_ENABLED === "true"
+      ? `/api/v1/credit-applications/${applicationId}/loan-plans?includeStructuredPublic=true`
+      : `/api/v1/credit-applications/${applicationId}/loan-plans`);
   const payload: unknown = await response?.json().catch(() => null);
   return { plans: response?.ok ? (applicationId === undefined ? parsePublicLoanPlans(payload) :
       parseAvailableLoanPlans(payload, applicationId)) : null, unauthorized: response?.status === 401 };
@@ -146,4 +148,14 @@ export async function readCustomerCaseConsent(applicationId:string){
  if(!caseId(applicationId))return null;
  const response=await customerApi(`/api/v1/credit-applications/${applicationId}/organization-plan-consent`);
  return response?.ok?parseCustomerCaseConsent(await response.json().catch(()=>null),applicationId):null;
+}
+
+export async function readCustomerPublicOffers(){
+  const response=await customerApi("/api/v1/customer/public-plan-offers");
+  return response?.ok?parseCatalogPublicOffers(await response.json().catch(()=>null)):null;
+}
+
+export async function readCustomerOrganizationOffers(){
+ const response=await customerApi("/api/v1/customer/organization-plan-offers");
+ return response?.ok?parseOrganizationPlanOffers(await response.json().catch(()=>null)):null;
 }

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { adminUserDigits } from "@/lib/adminUserDisplay";
 import ProvisioningMobileField from "./ProvisioningMobileField";
-import { isUuid } from "@/lib/adminPartnerPeople";
+import { isUuid, currentManager, bankAdminGrant, organizationAdminGrant } from "@/lib/adminPartnerPeople";
+import { readBrokeragePeople } from "@/lib/adminBrokeragePeople";
 import { formatPartnerCode, listPartners, type PartnerPage } from "@/lib/adminPartnerDirectory";
 import { isProvisioningCategory, provisioningCategories, provisioningLabels, provisioningPartnerKind, readProvisioning, listProvisioning, provisioningStatus, scopedStaffProvisioningEnabled, type ProvisioningResult } from "@/lib/adminAccountProvisioning";
 
@@ -18,34 +19,46 @@ export default async function AccountProvisioning({query}:{query:Query}) {
       : record?.state === "conflict" ? "این حساب با اطلاعات واردشده قابل ایجاد نیست."
       : "نتیجه درخواست هنوز مشخص نیست. وضعیت را دوباره بررسی کنید.";
     const kind = record && provisioningPartnerKind(record.category);
-    return <section className="admin-users__create admin-users__provisioning">
+    let appointmentReady=false;
+    // Do not infer appointment from account activation. Read only the exact
+    // currently appointed manager and his/her independently recorded access.
+    if(record?.activationState==="activated"&&record.accountState==="enabled"&&isUuid(record.internalUserId)&&isUuid(record.partnerId)){
+      const partner=record.partnerId,target=record.internalUserId;
+      try{
+        if(record.category==="bank-manager"||record.category==="organization-manager"){
+          const nomination=await currentManager(record.category==="bank-manager"?"banks":"organizations",partner);
+          if(nomination.partnerId===partner&&nomination.userId===target&&nomination.cancelledAtUtc===null){
+            const access=record.category==="bank-manager"?await bankAdminGrant(partner,nomination.id,target,"summary"):await organizationAdminGrant(partner,nomination.id,target);
+            appointmentReady=access.revokedAtUtc===null;
+          }
+        }else if(record.category==="brokerage-manager"){
+          const people=await readBrokeragePeople(partner,1);
+          appointmentReady=people.partner.id===partner&&people.partner.isActive&&people.items.some(x=>x.userId===target&&x.role==="manager"&&x.isActive);
+        }
+      }catch{/* Unknown or missing authority is never marked complete. */}
+    }
+    const steps=record?[{title:"ایجاد حساب",done:record.state==="created"},{title:"تأیید موبایل و رمز",done:record.passwordConfirmed===true},{title:"فعال‌سازی حساب",done:record.activationState==="activated"&&record.accountState==="enabled"},{title:"اتصال به چارخونه",done:isUuid(record.internalUserId)},{title:"تعیین سمت و دسترسی",done:appointmentReady}]:[];
+    const nextStep=steps.findIndex(s=>!s.done);
+    const completed=nextStep<0?steps.length:nextStep;
+    return <section className="admin-users__create admin-users__provisioning admin-account-progress">
       <h2>مراحل راه‌اندازی</h2>
       {record ? <p>{provisioningLabels[record.category]}{record.staffDisplayName?" — "+record.staffDisplayName:null}</p> : null}
-      {record ? <ol className="admin-users__steps" aria-label="مراحل تعریف حساب">
-        <li data-done={record.state==="created"}>ایجاد حساب</li>
-        <li data-done={record.passwordConfirmed===true}>تأیید موبایل و ثبت رمز توسط صاحب حساب</li>
-        <li data-done={record.activationState==="activated" && record.accountState==="enabled"}>فعال‌سازی حساب</li>
-        <li data-done={isUuid(record.internalUserId)}>اتصال حساب به چارخونه</li>
-        <li>تعیین سمت و دسترسی</li>
-      </ol> : null}
-      <h3>وضعیت درخواست</h3><p role="status">{label}</p>
-      {record?.state === "created" && record.mobileRegistered === true && record.mobileVerified === false ? <p>شماره موبایل ثبت شده ولی هنوز توسط صاحب حساب تأیید نشده است.</p>:null}
-      {record?.state === "created" && record.passwordConfirmed === true ? <p>ثبت رمز شخصی توسط صاحب حساب تأیید شده است.</p>:null}
-      {record?.state === "created" ? <p>{record.activationState === "activated" ? "فعال‌سازی حساب به معنای انتصاب یا فعال‌کردن دسترسی نیست." : "حساب هنوز برای ورود فعال نشده و اختیارات مدیریتی اعطا نشده است."}</p>:null}
+      {record&&<><div className="admin-progress-heading"><strong>پیشرفت راه‌اندازی</strong><span>{adminUserDigits(String(Math.max(0,completed)))} از ۵ مرحله</span></div><progress max={5} value={Math.max(0,completed)} aria-label="پیشرفت راه‌اندازی حساب"/><ol className="admin-users__steps" aria-label="مراحل تعریف حساب">{steps.map((step,i)=><li key={step.title} data-done={step.done} data-current={i===nextStep}><span>{step.done?"✓":adminUserDigits(String(i+1))}</span>{step.title}</li>)}</ol></>}
+      <div className="admin-progress-status"><strong>وضعیت فعلی</strong><p role="status">{label}</p>{record?.passwordConfirmed===true&&<small>ثبت رمز شخصی توسط صاحب حساب تأیید شده است</small>}{record?.activationState==="activated"&&<small>حساب {record.accountState==="enabled"?"فعال":"غیرفعال"} · {isUuid(record.internalUserId)?"متصل به چارخونه":"در انتظار اتصال"}</small>}</div>
       {record?.activationAvailable === true && record.activationState === "not_started" ? <form action="/admin/api/users/provisioning" method="post">
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="activate"/>
         <button className="admin-flow-button admin-flow-button--primary" type="submit">فعال‌سازی حساب تأییدشده</button>
       </form>:null}
-      {record?.activationState === "activated" ? <p>وضعیت فعلی حساب: {record.accountState === "enabled" ? "فعال" : record.accountState === "disabled" ? "غیرفعال" : "نامشخص"}</p>:null}
+
       {record?.bindingAvailable === true ? <form action="/admin/api/users/provisioning" method="post">
         <input type="hidden" name="id" value={requested}/><input type="hidden" name="action" value="bind"/>
         <button className="admin-flow-button admin-flow-button--primary" type="submit">اتصال همین حساب به چارخونه</button>
       </form>:null}
-      {isUuid(record?.internalUserId) ? <p>اتصال حساب تأیید شد.</p>:null}
+
       <div className="admin-flow-actions"><Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/users?provisioningId="+requested}>بررسی دوباره وضعیت</Link>
-      {record?.category!=="brokerage-staff" && record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":"تعیین مدیر مجموعه"}</Link>:null}
+      {record?.category!=="brokerage-staff" && record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && kind && isUuid(record.partnerId) ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/partners/${kind==="brokerages"?"brokerage-people":"people"}?kind=${kind}&partner=${record.partnerId}&provisioningId=${requested}`}>{record.category==="bank-staff"||record.category==="organization-staff"?"معرفی کارمند مجموعه":appointmentReady?"مدیریت دسترسی‌ها":"تعیین مدیر مجموعه"}</Link>:null}
       {record?.activationState === "activated" && record.accountState === "enabled" && isUuid(record.internalUserId) && !kind ? <Link className="admin-flow-button admin-flow-button--primary" href={`/admin/users/internal-staff?provisioningId=${requested}`}>تعیین سمت و دسترسی کارمند</Link>:null}
-      <Link className="admin-flow-button admin-flow-button--secondary" href="/admin/users?view=requests">بازگشت به درخواست‌ها ‹</Link></div>
+      <Link className="admin-flow-button admin-flow-button--secondary" href="/admin/users?view=requests">بازگشت به درخواست‌ها <span dir="ltr" aria-hidden="true">‹</span></Link></div>
     </section>;
   }
   const raw = first(query.category);

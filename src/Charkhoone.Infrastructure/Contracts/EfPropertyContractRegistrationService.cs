@@ -7,13 +7,14 @@ using Charkhoone.Domain.Finance;
 using Charkhoone.Infrastructure.Persistence;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Charkhoone.Infrastructure.Contracts;
 
 public sealed class EfPropertyContractRegistrationService(
     CharkhooneDbContext dbContext,
     IExternalPropertyContractEvidenceAdapter evidenceAdapter,
-    ILeaseContractTermsService termsService)
+    ILeaseContractTermsService termsService,IConfiguration? configuration=null)
     : IPropertyContractRegistrationService
 {
     private const string AggregateType = "CreditApplication";
@@ -43,6 +44,7 @@ public sealed class EfPropertyContractRegistrationService(
         VerificationRequestRow verificationRequest;
         Guid planId;
         string planVersion;
+        StructuredPropertyContractSelection? structuredSelection=null;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -64,8 +66,10 @@ public sealed class EfPropertyContractRegistrationService(
                 .AsNoTracking()
                 .SingleOrDefaultAsync(x => x.CreditApplicationId == applicationId, cancellationToken);
 
+            var recoverStructuredCapture=verificationRequest?.Status==PendingSnapshotStatus&&existingContract is not null&&
+                await StructuredContractPayerStore.IsStructuredAsync(dbContext,existingContract,cancellationToken);
             if (verificationRequest is not null
-                && verificationRequest.Status == nameof(ExternalPropertyContractEvidenceStatus.Confirmed)
+                && (verificationRequest.Status == nameof(ExternalPropertyContractEvidenceStatus.Confirmed)||recoverStructuredCapture)
                 && existingContract is not null)
             {
                 if (!HasValidContractBinding(application, existingContract))
@@ -78,6 +82,7 @@ public sealed class EfPropertyContractRegistrationService(
 
                 var snapshot = await termsService.GetAsync(existingContract.Id, cancellationToken);
                 if (snapshot is null
+                    || recoverStructuredCapture&&(snapshot.StructuredPayerTerms is null||application.Status!=CreditApplicationStatus.PropertyContractPending)
                     || !string.Equals(
                         snapshot.SourceReference,
                         verificationRequest.ExternalReference?.Trim(),
@@ -119,19 +124,22 @@ public sealed class EfPropertyContractRegistrationService(
             planId = application.BankLoanPlanId.Value;
             planVersion = application.BankLoanPlanVersion.Trim();
 
-            var selectedPlanExists = await dbContext.BankLoanPlanVersions
-                .AsNoTracking()
-                .AnyAsync(
-                    x => x.PlanId == planId
-                        && x.Version == planVersion
-                        && x.StructuredDetailsJson == null
-                    && x.TermMonths == BankLoanPlanVersion.RequiredTermMonths,
-                    cancellationToken);
-
-            if (!selectedPlanExists)
+            var selectedPlan = await dbContext.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(
+                x=>x.PlanId==planId&&x.Version==planVersion,cancellationToken);
+            if(selectedPlan is null||selectedPlan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return Empty(ReconcilePropertyContractOutcome.InvalidState);
+            }
+            if(selectedPlan.StructuredDetailsJson is not null)
+            {
+                structuredSelection=await StructuredContractPayerStore.ReadSelectionAsync(dbContext,application.Id,cancellationToken);
+                if(structuredSelection is null||!StructuredRegistrationEnabled(structuredSelection)||
+                    verificationRequest is not null&&verificationRequest.Provider!=evidenceAdapter.Provider)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return Empty(ReconcilePropertyContractOutcome.InvalidState);
+                }
             }
 
             verificationRequest ??= new VerificationRequestRow
@@ -162,9 +170,16 @@ public sealed class EfPropertyContractRegistrationService(
                 applicantUserId,
                 planId,
                 planVersion,
-                verifiedNationalId),
+                verifiedNationalId,structuredSelection),
             cancellationToken);
 
+        if(structuredSelection is not null&&response.Provider!=evidenceAdapter.Provider)
+        {
+            // A structured adapter response cannot reinterpret the exact source
+            // provider of this verifier reservation.
+            response=response with{Status=ExternalPropertyContractEvidenceStatus.Indeterminate,
+                Provider=evidenceAdapter.Provider,ReasonCode="structured_contract_provider_mismatch"};
+        }
         if (response.Status == ExternalPropertyContractEvidenceStatus.Indeterminate)
         {
             return await ApplyIndeterminateAsync(
@@ -202,7 +217,24 @@ public sealed class EfPropertyContractRegistrationService(
                 cancellationToken);
         }
 
+        StructuredContractPayerTermsInput? payerInput=null;
+        if(structuredSelection is not null)
+        {
+            if(response.StructuredPayerEvidence is {} provided&&provided.Selection==structuredSelection)
+                payerInput=new(structuredSelection,provided.PayerTermsReference,evidenceAdapter.Provider,provided.TenantMonthlyPayments);
+            if(payerInput is null||evidence.ExternalReference.Length>256||evidence.ExternalReference.Any(char.IsControl)||
+                StructuredContractPayerTermsPolicy.Capture(payerInput,evidence.ScheduleMonths) is null)
+                return await ApplyIndeterminateAsync(applicationId,applicantUserId,verificationRequest.Id,
+                    response with{Status=ExternalPropertyContractEvidenceStatus.Indeterminate,ReasonCode="structured_contract_authoritative_payer_schedule_missing_or_invalid"},
+                    occurredAtUtc,cancellationToken);
+        }
+        else if(response.StructuredPayerEvidence is not null)
+            return await ApplyIndeterminateAsync(applicationId,applicantUserId,verificationRequest.Id,
+                response with{Status=ExternalPropertyContractEvidenceStatus.Indeterminate,ReasonCode="legacy_contract_unexpected_structured_payer_evidence"},
+                occurredAtUtc,cancellationToken);
+
         Guid contractId;
+        CaptureLeaseContractTermsResult? structuredCapture=null;
 
         await using (var resultTransaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -227,6 +259,15 @@ public sealed class EfPropertyContractRegistrationService(
             var lockedRequest = await dbContext.VerificationRequests
                 .FromSqlInterpolated($"SELECT * FROM verification_requests WHERE \"Id\" = {verificationRequest.Id} FOR UPDATE")
                 .SingleAsync(cancellationToken);
+
+            if(structuredSelection is not null&&(!StructuredRegistrationEnabled(structuredSelection)||
+                await StructuredContractPayerStore.ReadSelectionAsync(dbContext,application.Id,cancellationToken)!=structuredSelection||
+                lockedRequest.Provider!=evidenceAdapter.Provider||
+                lockedRequest.Status==PendingSnapshotStatus&&lockedRequest.ExternalReference!=evidence.ExternalReference))
+            {
+                await resultTransaction.RollbackAsync(cancellationToken);
+                return Empty(ReconcilePropertyContractOutcome.Conflict);
+            }
 
             var ownerExists = await dbContext.Users
                 .AsNoTracking()
@@ -295,11 +336,27 @@ public sealed class EfPropertyContractRegistrationService(
             lockedRequest.UpdatedAtUtc = occurredAtUtc;
 
             await dbContext.SaveChangesAsync(cancellationToken);
-            await resultTransaction.CommitAsync(cancellationToken);
             contractId = contract.Id;
+            if(payerInput is not null)
+            {
+                // Structured draft + exact base schedule + exact payer split
+                // are committed together; no partially registered org terms.
+                structuredCapture=await termsService.CaptureAsync(new CaptureLeaseContractTermsCommand(
+                    contractId,evidence.PersianStartYear,evidence.PersianStartMonth,evidence.PersianStartDay,evidence.CashDepositRial,
+                    evidence.MonthlyRentRial,evidence.OwnerBeneficiaryId,evidence.BankBeneficiaryId,evidence.ExternalReference,
+                    evidence.ScheduleMonths,payerInput),occurredAtUtc,cancellationToken);
+                if(structuredCapture.Outcome is not (CaptureLeaseContractTermsOutcome.Captured or CaptureLeaseContractTermsOutcome.Existing)||
+                    structuredCapture.Snapshot?.StructuredPayerTerms is null)
+                {
+                    await resultTransaction.RollbackAsync(cancellationToken);
+                    return Empty(structuredCapture.Outcome==CaptureLeaseContractTermsOutcome.Conflict?
+                        ReconcilePropertyContractOutcome.Conflict:ReconcilePropertyContractOutcome.InvalidState);
+                }
+            }
+            await resultTransaction.CommitAsync(cancellationToken);
         }
 
-        var capture = await termsService.CaptureAsync(
+        var capture = structuredCapture??await termsService.CaptureAsync(
             new CaptureLeaseContractTermsCommand(
                 contractId,
                 evidence.PersianStartYear,
@@ -501,6 +558,22 @@ public sealed class EfPropertyContractRegistrationService(
             return Empty(ReconcilePropertyContractOutcome.InvalidState);
         }
 
+        if(await StructuredContractPayerStore.IsStructuredAsync(dbContext,contract,cancellationToken))
+        {
+            var selected=await StructuredContractPayerStore.ReadSelectionForContractAsync(dbContext,contract,cancellationToken);
+            if(selected is null||snapshot.StructuredPayerTerms?.Selection!=selected||
+                snapshot.StructuredPayerTerms.EvidenceProvider!=request.Provider)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return Empty(ReconcilePropertyContractOutcome.InvalidState);
+            }
+        }
+        else if(snapshot.StructuredPayerTerms is not null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return Empty(ReconcilePropertyContractOutcome.InvalidState);
+        }
+
         if (application.Status != CreditApplicationStatus.PropertyContractPending)
         {
             if (request.Status != nameof(ExternalPropertyContractEvidenceStatus.Confirmed))
@@ -533,7 +606,7 @@ public sealed class EfPropertyContractRegistrationService(
 
         AddWorkflowTransition(application.Id, transition);
         AddAudit(application.Id, actorId, "property_contract_registered", reason, occurredAtUtc);
-        AddOutbox("credit-application.property-contract-registered.v1", occurredAtUtc, new
+        AddOutbox(snapshot.StructuredPayerTerms is null?"credit-application.property-contract-registered.v1":"credit-application.structured-property-contract-registered.v1", occurredAtUtc, new
         {
             applicationId = application.Id,
             verificationRequestId = request.Id,
@@ -733,6 +806,14 @@ public sealed class EfPropertyContractRegistrationService(
             snapshot.FullDepositEquivalentRial,
             snapshot.SourceReference,
             application.UpdatedAtUtc);
+
+    private bool StructuredRegistrationEnabled(StructuredPropertyContractSelection selected)=>
+        evidenceAdapter is IStructuredPropertyContractEvidenceAdapter&&
+        evidenceAdapter.Provider is {Length:>0 and <=128}&&!string.IsNullOrWhiteSpace(evidenceAdapter.Provider)&&
+        evidenceAdapter.Provider==evidenceAdapter.Provider.Trim()&&!evidenceAdapter.Provider.Any(char.IsControl)&&
+        !string.Equals(evidenceAdapter.Provider,"unavailable",StringComparison.OrdinalIgnoreCase)&&
+        !string.Equals(evidenceAdapter.Provider,"development-mock",StringComparison.OrdinalIgnoreCase)&&
+        configuration?.GetValue<bool>(selected.Scope=="Public"?"StructuredPropertyContract:PublicRegistrationEnabled":"StructuredPropertyContract:OrganizationRegistrationEnabled")==true;
 
     private string NormalizeProvider(string? provider) =>
         string.IsNullOrWhiteSpace(provider)

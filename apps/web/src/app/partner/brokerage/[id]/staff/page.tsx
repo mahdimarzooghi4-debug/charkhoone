@@ -1,15 +1,17 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { isId, staffRequest, brokerageStaffPreparationRequest, employeeAgreementGrantRequest, employeeIssuerRoleRequest } from "./staffApi";
+import { isId, staffRequest, brokerageStaffPreparationRequest, employeeAgreementGrantRequest, employeeIssuerRoleRequest, employeeProfitGrantRequest } from "./staffApi";
 import { randomUUID } from "node:crypto";
 import { parseBrokerageStaffPreparationForm } from "@/lib/brokerageStaffProvisioning";
 import styles from "./staff.module.css";
 import Link from "next/link";
 import { LeftArrow, BrokeragePortalFrame, PortalHeading } from "../../BrokeragePortalFrame";
 import { getBrokerageOverview } from "../../portalApi";
+import { profitCapabilities, isProfitCapability } from "@/lib/brokerageEmployeeProfitPermissions";
 import { brokerageHumanName, identifyBrokerageStaff } from "@/lib/brokerageDisplay";
 
 export const dynamic = "force-dynamic";
+const profitLabels={"resources.read":"مشاهده منابع و گردش مالی","profits.report":"ثبت سود واقعی ماهانه","profits.request":"ثبت درخواست پرداخت سود"};
 const roles = { manager: "مدیر کارگزاری", viewer: "فقط مشاهده", operations: "عملیات" };
 
 export default async function BrokerageStaffPage({ params, searchParams }: {
@@ -29,6 +31,8 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
   const requestId=randomUUID();
   const grants=await employeeAgreementGrantRequest(id,{type:"list"});
   const agreementGrants=grants?.type==="list"?grants.data:null;
+  const profitResult=await employeeProfitGrantRequest(id,{type:"list"});
+  const profitGrants=profitResult?.type==="list"?profitResult.data:null;
   const rolesStatus=await employeeIssuerRoleRequest(id,{type:"list"});
   const issuerRoles=rolesStatus?.type==="list"?rolesStatus.data:null;
 
@@ -64,6 +68,16 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
     if(current?.type!=="list"||action==="grant"&&(!current.data.canGrant||!current.data.eligibleUserIds.includes(userId))||
        action==="revoke"&&!current.data.items.some(x=>x.userId===userId))redirect(path+"?error=1");
     const response=await employeeAgreementGrantRequest(id,{type:action,userId});
+    redirect(response?.type===action?path:path+"?error=1");
+  }
+  async function profitAccess(data:FormData){
+    "use server";
+    const userId=data.get("userId"),capability=data.get("capability"),action=data.get("action");
+    if(typeof userId!=="string"||!isId(userId)||!isProfitCapability(capability)||(action!=="grant"&&action!=="revoke")||data.get("confirm")!=="yes")redirect(path+"?error=1");
+    const current=await employeeProfitGrantRequest(id,{type:"list"});
+    if(current?.type!=="list"||action==="grant"&&(!current.data.canGrant||!current.data.eligibleUserIds.includes(userId))||
+       action==="revoke"&&!current.data.items.some(x=>x.userId===userId&&x.capability===capability))redirect(path+"?error=1");
+    const response=await employeeProfitGrantRequest(id,{type:action,userId,capability});
     redirect(response?.type===action?path:path+"?error=1");
   }
   async function update(data: FormData) {
@@ -145,6 +159,24 @@ export default async function BrokerageStaffPage({ params, searchParams }: {
         {agreementGrants.items.some(x=>x.userId===user.userId)&&<form action={agreementAccess} className={styles.controls}>
           <input type="hidden" name="userId" value={user.userId}/><label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید لغو اختیار</label><button name="action" value="revoke" type="submit">لغو اختیار مشاهده</button>
         </form>}
+      </div>}
+      {profitGrants&&user.role!=="manager"&&<div className={styles.employeeCapability}>
+        <strong>اختیارات منابع و سود</strong>
+        <p>اختیار ثبت درخواست پرداخت، مجوز برداشت وجه نیست.</p>
+        {profitCapabilities.map(capability=>{
+          const grant=profitGrants.items.find(x=>x.userId===user.userId&&x.capability===capability);
+          return <div key={capability}>
+            <strong>{profitLabels[capability]}</strong><span>{grant?.granted?"مجاز":"غیرمجاز"}</span>
+            {profitGrants.canGrant&&profitGrants.eligibleUserIds.includes(user.userId)&&!grant?.granted&&<form action={profitAccess} className={styles.controls}>
+              <input type="hidden" name="userId" value={user.userId}/><input type="hidden" name="capability" value={capability}/>
+              <label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید اعطای اختیار</label><button name="action" value="grant" type="submit">اعطای اختیار</button>
+            </form>}
+            {grant&&<form action={profitAccess} className={styles.controls}>
+              <input type="hidden" name="userId" value={user.userId}/><input type="hidden" name="capability" value={capability}/>
+              <label className={styles.check}><input name="confirm" value="yes" type="checkbox" required/>تأیید لغو اختیار</label><button name="action" value="revoke" type="submit">لغو اختیار</button>
+            </form>}
+          </div>;
+        })}
       </div>}
       {user.role!=="manager"&&!identifyBrokerageStaff(staff,user.userId)&&<small>نام کاربر مشخص نیست.</small>}
     </li>)}</ul>

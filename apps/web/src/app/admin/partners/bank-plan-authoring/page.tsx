@@ -30,7 +30,7 @@ export default async function BankPlanGrantPage({searchParams}:{searchParams:Pro
   const relationshipUrl="/admin/partners/bank-plan-authoring?partner="+partner;
   return <section className="admin-users admin-users--staff-management" dir="rtl">
     <header className="admin-users__header"><div className="admin-users__heading"><h1>دسترسی مدیریت طرح‌ها</h1>{bank&&<p>{bank}</p>}</div>
-      <Link href={"/admin/partners/people?kind=banks&partner="+partner}>← بازگشت به مدیران بانک</Link></header>
+      <Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/partners/people?kind=banks&partner="+partner}>بازگشت به مدیران بانک <span dir="ltr" aria-hidden="true">‹</span></Link></header>
     {result==="saved"&&<p role="status" className="admin-users__notice">دسترسی ذخیره شد.</p>}
     {result==="error"&&<p role="alert" className="admin-users__notice admin-users__notice--error">نتیجه تغییر دسترسی مشخص نیست. وضعیت را بررسی کنید.</p>}
     <section className="admin-users__create"><h2>ایجاد و انتشار طرح‌های عمومی بانک</h2>

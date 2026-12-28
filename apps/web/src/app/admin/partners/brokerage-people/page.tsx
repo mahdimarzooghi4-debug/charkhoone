@@ -15,14 +15,14 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
   const parsed=Number(first(q.page)??"1"); const page=Number.isSafeInteger(parsed)&&parsed>=1&&parsed<=10000?parsed:1;
   let data:BrokeragePeople|undefined; try{data=await readBrokeragePeople(partner,page);}catch{}
   const scopedId=first(q.provisioningId);
-  const account=data?await readAccountSelection(first(q.search),first(q.subject),first(q.accountPage),scopedId!==undefined?{id:scopedId,kind:"brokerages",partner}:undefined):undefined;
+  const account=data?await readAccountSelection(first(q.search),first(q.subject),first(q.accountPage),scopedId!==undefined?{id:scopedId,kind:"brokerages",partner}:undefined,{kind:"brokerages",partner}):undefined;
   const href=`/admin/partners/brokerage-people?partner=${partner}`;
   const activationReady=process.env.CHARKHOONE_BROKERAGE_ACTIVATION_WEB_ENABLED==="true";
   const prepared=data?.items.some(row=>row.role==="manager");
   const managerRow=data?.items.find(row=>row.role==="manager"&&!row.isActive);
   const form=(action:BrokerageAction,label:string,user?:string,disabled=false)=> <form className="admin-permission-action" action="/admin/api/partners/brokerage-people" method="post">
     <input type="hidden" name="partner" value={partner}/><input type="hidden" name="action" value={action}/>
-    {user?<input type="hidden" name="userId" value={user}/>:null}{(action==="agreement-grant"||action==="agreement-revoke")&&<label><input type="checkbox" required name="confirm" value="true"/> تغییر دسترسی مشاهده توافق‌ها را تأیید می‌کنم</label>}<button className={action==="revoke"||action==="suspend"||action==="agreement-revoke"?"admin-flow-button admin-flow-button--secondary":"admin-flow-button admin-flow-button--primary"} type="submit" disabled={disabled}>{label}</button></form>;
+    {user?<input type="hidden" name="userId" value={user}/>:null}{(action==="agreement-grant"||action==="agreement-revoke")&&<label><input type="checkbox" required name="confirm" value="true"/> تغییر دسترسی مشاهده توافق‌ها را تأیید می‌کنم</label>}<button className={action==="revoke"||action==="suspend"||action==="agreement-revoke"?"admin-flow-button admin-flow-button--secondary admin-user-danger":"admin-flow-button admin-flow-button--primary"} type="submit" disabled={disabled}>{label}</button></form>;
   const checks=await Promise.all((data?.items??[]).map(async row=>{
     if(row.role!=="manager"||row.isActive||data?.partner.isActive)return null;
     const [account,role]=await Promise.all([readManagerPreflight(partner,row.userId,"account-state").catch(()=>null),readManagerPreflight(partner,row.userId,"role-state").catch(()=>null)]);
@@ -32,18 +32,19 @@ export default async function BrokeragePeoplePage({searchParams}:{searchParams:P
     if(row.role!=="manager"||!row.isActive||!brokerageAgreementGrantEnabled())return null;
     try{return {userId:row.userId,grant:await readBrokerageAgreementGrant(partner,row.userId),error:false};}catch(e){return {userId:row.userId,grant:null,error:!(e instanceof PilotApiError&&e.status===404)};}
   }));
-  return <section className="admin-users admin-users--staff-management" dir="rtl">
-    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(data?.partner.partnerCode,"brokerages"))}</bdi></p></div><Link className="admin-flow-button admin-flow-button--secondary" href="/admin/partners?kind=brokerages">بازگشت به همکاران ‹</Link></header>
+  return <section className="admin-users admin-users--staff-management admin-partner-people-workspace admin-brokerage-people-workspace" dir="rtl">
+    <header className="admin-users__header"><div className="admin-users__heading"><h1>مدیریت کارگزاری</h1><p>{data?.partner.name??"اطلاعات مجموعه در دسترس نیست"} · کد همکاری: <bdi>{adminUserDigits(formatPartnerCode(data?.partner.partnerCode,"brokerages"))}</bdi></p></div><Link className="admin-flow-button admin-flow-button--secondary" href="/admin/partners?kind=brokerages">بازگشت به همکاران <span dir="ltr" aria-hidden="true">‹</span></Link></header>
     {first(q.result)==="saved"?<p className="admin-flow-notice" role="status">عملیات با موفقیت ثبت شد.</p>:null}
     {first(q.result)==="error"?<p role="alert">درخواست تأیید نشد.</p>:null}
     {data?<><section className="admin-users__create admin-flow-card"><div className="admin-flow-card__heading"><div><h2>راه‌اندازی کارگزاری</h2><p>وضعیت مجموعه و اقدام بعدی</p></div><span className={"admin-users__status "+(data.partner.isActive?"admin-users__status--active":"admin-users__status--pending")}>{data.partner.isActive?"فعال":"در انتظار راه‌اندازی"}</span></div>
       <ol className="admin-users__steps" aria-label="مراحل فعال‌سازی کارگزاری"><li data-done={true}>ثبت مجموعه</li><li data-done={!!prepared}>معرفی مدیر</li><li data-done={data.activationState==="pending"||data.activationState==="consumed"}>صدور مجوز اولیه</li><li data-done={data.partner.isActive}>فعال‌سازی توسط مدیر</li></ol>
       <div className="admin-flow-actions">
-        {data.activationState==="pending"&&activationReady?<Link className="admin-flow-button admin-flow-button--primary" href={`/partner/brokerage/${partner}/activate`}>صفحه فعال‌سازی مدیر ‹</Link>:null}
+        {data.activationState==="pending"&&activationReady?<Link className="admin-flow-button admin-flow-button--primary" href={`/partner/brokerage/${partner}/activate`}>صفحه فعال‌سازی مدیر <span dir="ltr" aria-hidden="true">‹</span></Link>:null}
         {data.activationState==="pending"&&!activationReady?<p>صفحه فعال‌سازی مدیر هنوز در دسترس نیست.</p>:null}
         {!data.partner.isActive&&!data.activationState&&managerRow?form("authorize","صدور مجوز اولیه",managerRow.userId,!activationReady||!checks.some(c=>c?.userId===managerRow.userId&&c.account==="enabled"&&c.role==="assigned")):null}
         {data.partner.isActive||data.activationState==="pending"?form("suspend","تعلیق کارگزاری"):null}
         <Link className="admin-flow-button admin-flow-button--secondary" href={href}>بررسی دوباره وضعیت</Link>
+        <Link className="admin-flow-button admin-flow-button--secondary" href={"/admin/partners/brokerage-resources?partner="+partner}>مشاهده منابع و سود</Link>
       </div>
       {!data.partner.isActive&&!data.activationState&&managerRow&&!checks.some(c=>c?.userId===managerRow.userId&&c.account==="enabled"&&c.role==="assigned")?<p className="admin-flow-muted">برای صدور مجوز اولیه، ابتدا حساب مدیر و سمت او باید تأیید شده باشد.</p>:null}
       {data.activationState==="pending"?<p className="admin-flow-muted">مدیر مجموعه باید از حساب شخصی خود وارد شود و فعال‌سازی را تأیید کند.</p>:null}</section>

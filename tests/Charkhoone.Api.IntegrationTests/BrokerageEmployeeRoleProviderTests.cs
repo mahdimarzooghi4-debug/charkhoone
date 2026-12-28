@@ -13,7 +13,7 @@ namespace Charkhoone.Api.IntegrationTests;
 public sealed class BrokerageEmployeeRoleProviderTests(CharkhooneApiFactory factory):IClassFixture<CharkhooneApiFactory>
 {
     [Fact]
-    public async Task ExistingAdminContractMapsOnlyPinnedOrdinaryEmployeeRoleAfterExactReadAndRechecks()
+    public async Task DedicatedIssuerMapsOnlyPinnedOrdinaryEmployeeRoleAfterExactReadAndRechecks()
     {
         var subject=Guid.NewGuid();var provider=new BrokerageEmployeeRoleFixture(subject,"fixture-employee");
         using var host=factory.WithWebHostBuilder(builder=>{
@@ -22,6 +22,8 @@ public sealed class BrokerageEmployeeRoleProviderTests(CharkhooneApiFactory fact
             builder.UseSetting("KeycloakAdmin:Realm","fixture");
             builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
             builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientId","fixture-employee-role-issuer");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientSecret","fixture-isolated-role-credential");
             builder.UseSetting("KeycloakAdmin:BrokerageEmployeeRoleIssuanceEnabled","true");
             builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleClientUuid",provider.ClientId.ToString("D"));
             builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleUuid",provider.RoleId.ToString("D"));
@@ -45,6 +47,33 @@ public sealed class BrokerageEmployeeRoleProviderTests(CharkhooneApiFactory fact
         Assert.Equal(1,provider.Writes);
     }
     [Theory]
+    [InlineData(null,"fixture-isolated-role-credential")]
+    [InlineData("fixture-employee-role-issuer",null)]
+    [InlineData("fixture-admin","fixture-isolated-role-credential")]
+    [InlineData("fixture-employee-role-issuer","fixture-not-a-real-credential")]
+    public async Task EmployeeRoleIssuanceNeverFallsBackToProvisioningCredentials(string? issuerId,string? issuerSecret)
+    {
+        var subject=Guid.NewGuid();var provider=new BrokerageEmployeeRoleFixture(subject,"fixture-employee");
+        using var host=factory.WithWebHostBuilder(builder=>{
+            builder.UseSetting("Authentication:Authority","https://identity.invalid/realms/fixture");
+            builder.UseSetting("KeycloakAdmin:BaseUrl","https://identity.invalid/");
+            builder.UseSetting("KeycloakAdmin:Realm","fixture");
+            builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
+            builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientId",issuerId??"");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientSecret",issuerSecret??"");
+            builder.UseSetting("KeycloakAdmin:BrokerageEmployeeRoleIssuanceEnabled","true");
+            builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleClientUuid",provider.ClientId.ToString("D"));
+            builder.UseSetting("IdentityOtp:BrokerageEmployeeRoleUuid",provider.RoleId.ToString("D"));
+            builder.UseSetting("IdentityOtp:StaffInitialPasswordAllowedRoleIds",provider.BaselineId.ToString("D"));
+            builder.ConfigureServices(services=>services.AddHttpClient(KeycloakAdminUsersClient.EmployeeRoleHttpClientName).ConfigurePrimaryHttpMessageHandler(()=>provider));
+        });
+        var adapter=host.Services.GetRequiredService<KeycloakAdminUsersClient>();
+        var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("fixture-employee")));
+        Assert.Equal(KeycloakBrokerageEmployeeRoleState.Unavailable,await adapter.AssignBrokerageEmployeeRoleAsync(subject.ToString("D"),hash,_=>Task.FromResult(true),default));
+        Assert.Equal(0,provider.TokenRequests);Assert.Equal(0,provider.Writes);
+    }
+    [Theory]
     [InlineData(KeycloakEmployeeRoleKind.Bank,"bank-staff-employee")]
     [InlineData(KeycloakEmployeeRoleKind.Organization,"organization-staff-employee")]
     public async Task ScopedRoleNamesArePinnedAndManagerRoleNeverAccepted(KeycloakEmployeeRoleKind kind,string role)
@@ -56,6 +85,8 @@ public sealed class BrokerageEmployeeRoleProviderTests(CharkhooneApiFactory fact
             builder.UseSetting("KeycloakAdmin:Realm","fixture");
             builder.UseSetting("KeycloakAdmin:ClientId","fixture-admin");
             builder.UseSetting("KeycloakAdmin:ClientSecret","fixture-not-a-real-credential");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientId","fixture-employee-role-issuer");
+            builder.UseSetting("KeycloakAdmin:EmployeeRoleClientSecret","fixture-isolated-role-credential");
             builder.UseSetting("KeycloakAdmin:"+kind+"EmployeeRoleIssuanceEnabled","true");
             builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleClientUuid",provider.ClientId.ToString("D"));
             builder.UseSetting("IdentityOtp:"+kind+"EmployeeRoleUuid",provider.RoleId.ToString("D"));
@@ -86,13 +117,22 @@ internal sealed class BrokerageEmployeeRoleFixture(Guid subject,string username,
     internal bool ForeignRole {get;set;}
     internal bool DenyRead {get;set;}
     internal int Writes {get;private set;}
+    internal int TokenRequests {get;private set;}
     private object EmployeeRole=>new{id=RoleId.ToString("D"),name=roleName,clientRole=true,composite=false,containerId=ClientId.ToString("D")};
     private object BaselineRole=>new{id=BaselineId.ToString("D"),name="offline_access",clientRole=false,composite=false,containerId="fixture-realm"};
     private static HttpResponseMessage Json(object value)=>new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(value),Encoding.UTF8,"application/json")};
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
     {
         var path=req.RequestUri!.AbsolutePath;
-        if(path=="/realms/fixture/protocol/openid-connect/token"&&req.Method==HttpMethod.Post)return Json(new{access_token="fixture-token"});
+        if(path=="/realms/fixture/protocol/openid-connect/token"&&req.Method==HttpMethod.Post)
+        {
+            var tokenBody=await req.Content!.ReadAsStringAsync(ct);
+            Assert.Contains("client_id=fixture-employee-role-issuer",tokenBody);
+            Assert.Contains("client_secret=fixture-isolated-role-credential",tokenBody);
+            Assert.DoesNotContain("client_id=fixture-admin",tokenBody);
+            TokenRequests++;
+            return Json(new{access_token="fixture-token"});
+        }
         Assert.Equal("Bearer",req.Headers.Authorization?.Scheme);Assert.Equal("fixture-token",req.Headers.Authorization?.Parameter);
         const string prefix="/admin/realms/fixture/";
         Assert.StartsWith(prefix,path);

@@ -2,8 +2,9 @@ import {createCustomerReportXlsx,type CustomerReport} from "./customerReportXlsx
 import {applicationLabels,planLabels} from "./bankReadSummary";
 import {formatPaymentStatus,formatPaymentKind} from "./adminPaymentLabels";
 import {formatCaseStatus,formatCaseOperation} from "./adminCaseLabels";
+import {mapBrokerageProfitReportRow} from "./brokerageProfitData";
 
-export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users"|"admin-revenue"|"admin-settlement-normal"|"admin-settlement-cancellation"|"organization-plans"|"organization-evidence"|"bank-staff"|"organization-staff"|"brokerage-staff";
+export type ScopedReportKind="bank-plans"|"bank-requests"|"bank-funding"|"brokerage-agreements"|"brokerage-evidence"|"admin-payments"|"admin-cases"|"admin-users"|"admin-revenue"|"admin-settlement-normal"|"admin-settlement-cancellation"|"organization-plans"|"organization-evidence"|"bank-staff"|"organization-staff"|"brokerage-staff"|"brokerage-resources"|"brokerage-monthly-profits";
 const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "bank-staff":{title:"فهرست کارکنان معرفی‌شده بانک",headers:["نام","نوع عضویت","زمان معرفی"]},
  "organization-staff":{title:"فهرست کارکنان معرفی‌شده سازمان",headers:["نام","نوع عضویت","زمان معرفی"]},
@@ -14,6 +15,8 @@ const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "bank-requests":{title:"درخواست‌های رسیده به بانک",headers:["نام طرح","نسخه","زمان ثبت","وضعیت"]},
  "bank-funding":{title:"سوابق مستند پرداخت سهم بانک",headers:["مرجع پوشیده","مبلغ (ریال)","زمان انتقال","زمان ثبت","وضعیت مستند"]},
  "brokerage-agreements":{title:"توافق‌های منابع و سود کارگزاری",headers:["مرجع پوشیده","درصد توافق","تاریخ شروع","تاریخ پایان"]},
+ "brokerage-resources":{title:"گردش تأییدشده منابع کارگزاری",headers:["شناسه پرونده","شناسه قرارداد","نوع گردش","مبدأ","مقصد","مبلغ به ریال","زمان تأیید"]},
+ "brokerage-monthly-profits":{title:"عملکرد و پرداخت سود ماهانه کارگزاری",headers:["سال شمسی","ماه شمسی","سود یا زیان به ریال","بازده اعلام‌شده (درصد)","ورود منابع ثبت‌شده به ریال","بازگشت ثبت‌شده به ریال","خالص گردش ثبت‌شده به ریال","زمان گزارش","وضعیت درخواست پرداخت","سود پرداخت‌شده تأییدشده به ریال"]},
  "brokerage-evidence":{title:"مستندات دریافت و پرداخت کارگزاری",headers:["نوع","طرف مقابل","بانک رسید","مرجع پوشیده","مبلغ (ریال)","زمان عملیات","وضعیت مستند"]},
  "admin-payments":{title:"فهرست دستورهای پرداخت",headers:["مرجع پوشیده دستور","مرجع پوشیده قرارداد","نوع","ماه","مبلغ (ریال)","وضعیت","نتیجه بررسی","سررسید","آخرین تغییر"]},
  "admin-cases":{title:"فهرست پرونده‌ها",headers:["مرجع پوشیده پرونده","مرجع پوشیده قرارداد","وضعیت پرونده","وضعیت قرارداد","اعتبارسنجی","تأیید بانک","تثبیت اصل سرمایه","سهم مستأجر","اقدام پیشنهادی","آخرین تغییر"]},
@@ -22,7 +25,7 @@ const defs:Record<ScopedReportKind,{title:string;headers:string[]}>={
  "admin-settlement-normal":{title:"سوابق تسویه پایان قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","مانده مستأجر (ریال)","وضعیت مستأجر","سند مستأجر","آخرین تغییر"]},
  "admin-settlement-cancellation":{title:"سوابق تسویه ابطال قرارداد",headers:["مرجع پوشیده قرارداد","اصل سرمایه بانک (ریال)","وضعیت بانک","سند بانک","تسویه مالک (ریال)","وضعیت مالک","سند مالک","آخرین تغییر"]},
 };
-const inputWidths:Record<ScopedReportKind,number>={"bank-staff":2,"organization-staff":2,"brokerage-staff":3,"organization-plans":5,"organization-evidence":6,"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7,"admin-revenue":6,"admin-settlement-normal":8,"admin-settlement-cancellation":8};
+const inputWidths:Record<ScopedReportKind,number>={"brokerage-resources":7,"brokerage-monthly-profits":10,"bank-staff":2,"organization-staff":2,"brokerage-staff":3,"organization-plans":5,"organization-evidence":6,"bank-plans":7,"bank-requests":4,"bank-funding":5,"brokerage-agreements":4,"brokerage-evidence":7,"admin-payments":9,"admin-cases":10,"admin-users":7,"admin-revenue":6,"admin-settlement-normal":8,"admin-settlement-cancellation":8};
 const cap=(kind:ScopedReportKind)=>kind==="bank-plans"||kind==="admin-settlement-cancellation"?250:kind==="admin-users"?100:10000;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const faDate=(s:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
@@ -37,13 +40,14 @@ const maskedGuid=(s:string)=>/^••••[0-9a-f]{8}$/i.test(s)?s:null;
 const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g," ").replace(/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/gi,"••••").replace(/\b[a-f0-9]{32,64}\b/gi,"••••").replace(/[^\s@]+@[^\s@]+/g,"••••").replace(/(?:[0-9۰-۹٠-٩][ ()+-]*){10,}/gu,"••••").trim()||"—";
 const validName=(s:string)=>s.length<=160&&/^\p{L}[\p{L}\p{M} .‌'’\-]*$/u.test(s.trim())?s.trim():null;
 const status=(s:string,labels:Record<string,string>)=>Object.hasOwn(labels,s)?labels[s]:null;
-const roles:Record<string,string>={current:"حساب مدیر جاری",customer:"مشتری","internal-staff":"کارمند چارخونه","bank-manager":"مدیر بانک","bank-staff":"کارمند بانک","brokerage-manager":"مدیر کارگزاری","brokerage-staff":"کارمند کارگزاری","organization-manager":"مدیر سازمان","organization-staff":"کارمند سازمان"};
-const role=(s:string)=>Object.hasOwn(roles,s)?roles[s]:"نقش ثبت نشده";
+const roles:Record<string,string>={current:"حساب مدیر جاری","platform-admin":"مدیر چارخونه",customer:"مشتری","internal-staff":"کارمند چارخونه","bank-manager":"مدیر بانک","bank-staff":"کارمند بانک","brokerage-manager":"مدیر کارگزاری","brokerage-staff":"کارمند کارگزاری","organization-manager":"مدیر سازمان","organization-staff":"کارمند سازمان"};
+const role=(s:string)=>Object.hasOwn(roles,s)?roles[s]:"نقش تأیید نشده";
 const sources:Record<string,string>={"platform-revenue-membership":"حق عضویت مستأجر","platform-revenue-owner-fee":"کارمزد مالک","platform-revenue-bank-fee":"سهم از بانک","platform-revenue-brokerage-share":"سهم از کارگزاری"};
 const settlementStatus:Record<string,string>={NotRequired:"نیاز نیست",Pending:"در انتظار",Unknown:"نامشخص",Failed:"ناموفق",Succeeded:"موفق",Completed:"تکمیل‌شده",Confirmed:"تأییدشده"};
 const journal=(s:string)=>s==="recorded"?"ثبت‌شده":s===""?"ثبت نشده":null;
 function map(kind:ScopedReportKind,r:string[]):(string|null)[]{
  switch(kind){
+ case "brokerage-resources":case "brokerage-monthly-profits":return mapBrokerageProfitReportRow(kind,r)??[];
  case "bank-staff":case "organization-staff":return [validName(r[0])??"نام ثبت نشده",kind==="bank-staff"?"کارمند معرفی‌شده بانک":"کارمند معرفی‌شده سازمان",isoDate(r[1])];
  case "brokerage-staff":return[validName(r[0])??"نام ثبت نشده",r[1]==="manager"?"مدیر":r[1]==="viewer"?"مشاهده":r[1]==="operations"?"عملیات":r[1]===""?"نقش ثبت نشده":null,r[2]==="active"?"فعال":r[2]==="inactive"?"غیرفعال":null];
  case "organization-plans":return [clean(r[0]),clean(r[1]),clean(r[2]),natural(r[3]),clean(r[4])];
@@ -75,6 +79,8 @@ export function parseScopedReport(raw:unknown,kind:ScopedReportKind,scopeId:stri
   rows.push(row as string[]);
  }
  return {kind:kind.startsWith("admin-")?"admin":"partner",title:defs[kind].title,scope:
+   kind==="brokerage-resources"?"گردش تأییدشده منابع؛ نه مانده واقعی حساب بانکی":
+   kind==="brokerage-monthly-profits"?"عملکرد واقعی گزارش‌شده جدا از سود پرداخت‌شده و تأییدشده":
    kind==="brokerage-agreements"?"درصدهای توافق‌شده؛ نه سود قطعی یا مبالغ پرداخت‌شده":
    kind==="bank-funding"||kind==="brokerage-evidence"||kind==="organization-evidence"?"مستندات مجاز؛ ثبت مستند به معنی تأیید پرداخت نیست":
    "تمام نتایج مجاز فیلتر انتخاب‌شده در زمان تهیه گزارش",headers:defs[kind].headers,rows};
@@ -93,7 +99,7 @@ export function reportDownload(raw:unknown,kind:ScopedReportKind,scopeId:string)
 }
 export type ReportFetchContext={enabled:boolean;authorization:string|null;base:string;allowLocalHttp:boolean;allowPrivateApi?:boolean};
 export async function fetchScopedReport(context:ReportFetchContext,kind:ScopedReportKind,id:string,fetcher:typeof fetch=fetch):Promise<Response>{
- const paths:Partial<Record<ScopedReportKind,string>>={"bank-staff":"partners/banks/ID/staff-nominations/export","organization-staff":"partners/organizations/ID/staff-nominations/export","brokerage-staff":"brokerages/ID/staff/export","organization-plans":"partners/organizations/ID/overview/export","organization-evidence":"partners/organizations/ID/payment-evidence/export","bank-plans":"partners/banks/ID/read-summary/export","bank-requests":"partners/banks/ID/request-references/export","bank-funding":"partners/banks/ID/funding-evidence/export","brokerage-agreements":"brokerages/ID/agreements/export","brokerage-evidence":"brokerages/ID/documentary-evidence/export"};
+ const paths:Partial<Record<ScopedReportKind,string>>={"brokerage-resources":"brokerages/ID/resources/export","brokerage-monthly-profits":"brokerages/ID/monthly-profits/export","bank-staff":"partners/banks/ID/staff-nominations/export","organization-staff":"partners/organizations/ID/staff-nominations/export","brokerage-staff":"brokerages/ID/staff/export","organization-plans":"partners/organizations/ID/overview/export","organization-evidence":"partners/organizations/ID/payment-evidence/export","bank-plans":"partners/banks/ID/read-summary/export","bank-requests":"partners/banks/ID/request-references/export","bank-funding":"partners/banks/ID/funding-evidence/export","brokerage-agreements":"brokerages/ID/agreements/export","brokerage-evidence":"brokerages/ID/documentary-evidence/export"};
  const path=paths[kind];if(!path||!context.enabled||!context.authorization||!/^Bearer [A-Za-z0-9._-]+$/.test(context.authorization)||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)||id==="00000000-0000-0000-0000-000000000000")return reportError(404);
  try{
   const origin=new URL(context.base);

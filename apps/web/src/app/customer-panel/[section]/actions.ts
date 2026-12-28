@@ -1,8 +1,9 @@
 "use server";
 import { confirmationId, confirmationRevision, confirmedResult } from "@/lib/finalConfirmationData";
 import { parseCreatedDraft, parsePlanChoice, matchesPlanSelection } from "@/lib/customerPanelData";
-import { membershipId, canUseMembership, parseMembershipUsage } from "@/lib/membershipData";
+import { membershipId, canUseMembership, canUseBoundMembership, parseMembershipUsage } from "@/lib/membershipData";
 import { customerApi, readCustomerDashboard, readCustomerLoanPlans, readMembershipPurchases, readFinalConfirmation } from "@/lib/customerPanelApi";
+import { readBoundMembershipReadiness } from "@/lib/boundContributionApi";
 import { completeSummary, parseIntake, sameSummary, intakeId } from "@/lib/customerIntakeData";
 import { revalidatePath } from "next/cache";
 import { normalizeCustomerNationalId,parseCustomerNationalId } from "@/lib/customerNationalIdData";
@@ -73,9 +74,10 @@ export async function selectCustomerLoanPlan(_previous: { message: string; ok: b
       form.get("applicationId") !== application.creditApplicationId)
     return { ok: false, message: "وضعیت درخواست تغییر کرده است. لطفاً صفحه را تازه‌سازی کنید." };
   const { plans } = await readCustomerLoanPlans(application.creditApplicationId);
-  if (!plans?.some(p => p.planId === choice.planId && p.version === choice.version))
+  const selected = plans?.find(p => p.planId === choice.planId && p.version === choice.version);
+  if (!selected)
     return { ok: false, message: "این نسخه طرح اکنون قابل انتخاب نیست." };
-  const response = await customerApi(`/api/v1/credit-applications/${application.creditApplicationId}/loan-plan`, "POST", choice);
+  const response = await customerApi(`/api/v1/credit-applications/${application.creditApplicationId}/loan-plan`, "POST", selected.structuredPublicTerms ? { ...choice, confirmStructuredPlan: true } : choice);
   const payload: unknown = await response?.json().catch(() => null);
   revalidatePath("/user/contracts/register/plans");
   revalidatePath("/customer-panel/plans");
@@ -93,10 +95,11 @@ export async function useCustomerMembership(_previous: { message: string; ok: bo
     return { ok: false, message: "درخواست استفاده معتبر نیست." };
   const page = Number(rawPage);
   const [dashboard, purchases] = await Promise.all([readCustomerDashboard(), readMembershipPurchases(page)]);
-  const funding = dashboard.approvedFunding;
+  const bound=dashboard.dashboard&&dashboard.registration?.application?.status==="FundingPending"&&dashboard.registration.application.creditApplicationId===applicationId?await readBoundMembershipReadiness(applicationId):null;
+  const funding = bound??dashboard.approvedFunding;
   const item = purchases.data?.items.find(p => p.id === purchaseId);
   if (!funding || funding.applicationId !== applicationId || !item || !purchases.data ||
-      !canUseMembership(item, purchases.data.usageEnabled, dashboard.registration?.application?.status, funding.approvedLoanRial))
+      !(bound?canUseBoundMembership(item,purchases.data.usageEnabled,funding.approvedLoanRial):canUseMembership(item, purchases.data.usageEnabled, dashboard.registration?.application?.status, funding.approvedLoanRial)))
     return { ok: false, message: "شرایط پرونده یا اعتبار عضویت تغییر کرده است. اطلاعات را دوباره بررسی کنید." };
   const response = await customerApi(`/api/v1/mobile/membership/purchases/${purchaseId}/use`, "POST", { applicationId });
   const result = response?.ok ? parseMembershipUsage(await response.json().catch(() => null)) : null;
@@ -149,6 +152,12 @@ export async function confirmCustomerBankSummary(_previous:{message:string;ok:bo
 export async function prepareCustomerMembership(_previous:{message:string;ok:boolean},form:FormData){
  const applicationId=form.get("applicationId"),planId=form.get("planId"),revision=Number(form.get("revision"));
  if(!intakeId(applicationId)||!intakeId(planId)||!Number.isSafeInteger(revision)||revision<1||form.get("confirm")!=="yes")return {ok:false,message:"انتخاب طرح را تأیید کنید."};
+ const dashboard=await readCustomerDashboard();
+ const app=dashboard.registration?.application;
+ if(!dashboard.dashboard||app?.creditApplicationId!==applicationId)return {ok:false,message:"وضعیت پرونده تغییر کرده است."};
+ if(app.status==="FundingPending"){
+   if(!await readBoundMembershipReadiness(applicationId))return {ok:false,message:"شرایط پرونده برای انتخاب عضویت تأیید نشد."};
+ }else if(dashboard.approvedFunding?.applicationId!==applicationId)return {ok:false,message:"شرایط پرونده برای انتخاب عضویت تأیید نشد."};
  const r=await customerApi("/api/v1/mobile/membership/purchases/prepare","POST",{applicationId,planId,revision,confirm:true});
  const result=await r?.json().catch(()=>null);
  revalidatePath("/user/contracts/register/plans/membership");revalidatePath("/customer-panel/membership");

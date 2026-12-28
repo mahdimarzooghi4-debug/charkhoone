@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { readMembershipPlans, readMembershipPurchases } from "@/lib/customerPanelApi";
 import { faCount, faDate, toman } from "@/lib/customerPanelData";
-import { canUseMembership, type MembershipPlan, type MembershipPurchase } from "@/lib/membershipData";
+import { canUseBoundMembership, canUseMembership, type MembershipPlan, type MembershipPurchase } from "@/lib/membershipData";
 import { MembershipPrepareForm } from "./MembershipPrepareForm";
 import { MembershipUseForm } from "./MembershipUseForm";
 import styles from "@/app/user/contracts/page.module.css";
@@ -23,8 +23,8 @@ function Paginator({ page, hasMore, other, kind }: { page: number; hasMore: bool
   </nav>;
 }
 
-export async function LiveMembership({ purchasePage, plansPage, funding }: {
-  purchasePage: number; plansPage: number; funding: { applicationId: string; approvedLoanRial: string } | null;
+export async function LiveMembership({ purchasePage, plansPage, funding, bound=false }: {
+  purchasePage: number; plansPage: number; bound?:boolean; funding: { applicationId: string; approvedLoanRial: string } | null;
 }) {
   const [purchases, plans] = await Promise.all([readMembershipPurchases(purchasePage), readMembershipPlans(plansPage)]);
   if (purchases.unauthorized || plans.unauthorized) redirect("/login");
@@ -32,7 +32,7 @@ export async function LiveMembership({ purchasePage, plansPage, funding }: {
   return <>
     <div className={ui.actions}><a className={ui.secondary} href="/user/contracts/register">بازگشت به ثبت قرارداد</a><a className={ui.secondary} href="/user/contracts/register/plans">طرح‌های تأمین مالی</a></div>
     <section className={styles.contractList}>
-      <h2 className={ui.title}>عضویت‌های من</h2>
+      <h2 className={ui.title}>عضویت‌های من</h2>{bound&&<p><a className={ui.secondary} href="/user/receive-pay">مشاهده وضعیت پرداخت آورده</a></p>}
       {!history ? <p role="status">سوابق عضویت در دسترس نیست.</p> : <>
         {history.items.length === 0 && <article className={ui.empty}><img src="/brand/dashboard-nav-card.svg" alt=""/><div className={ui.emptyBody}><strong>سابقه خرید عضویتی ثبت نشده است.</strong><p>پس از خرید و تأیید پرداخت، اطلاعات عضویت در اینجا نمایش داده می‌شود.</p></div></article>}
         {history.items.map((item: MembershipPurchase) => <article key={item.id} className={styles.contractCard}>
@@ -42,7 +42,7 @@ export async function LiveMembership({ purchasePage, plansPage, funding }: {
           <p>دفعات مصرف‌شده: {faCount(item.usedCount)} · باقی‌مانده: {faCount(item.remainingUses)}</p>
           <p>تاریخ ثبت خرید: {faDate(item.capturedAtUtc)}</p>
           {item.paidAtUtc && <p>تاریخ ثبت پرداخت: {faDate(item.paidAtUtc)}</p>}
-          {funding && canUseMembership(item, history.usageEnabled, "ApprovedFunded", funding.approvedLoanRial) &&
+          {funding && (bound?canUseBoundMembership(item,history.usageEnabled,funding.approvedLoanRial):canUseMembership(item, history.usageEnabled, "ApprovedFunded", funding.approvedLoanRial)) &&
             <MembershipUseForm key={item.id + ":" + funding.applicationId + ":" + item.usedCount} purchaseId={item.id}
               applicationId={funding.applicationId} purchasePage={purchasePage} approvedLoanRial={funding.approvedLoanRial} />}
         </article>)}

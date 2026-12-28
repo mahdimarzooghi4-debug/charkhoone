@@ -90,12 +90,27 @@ export function parseCreatedDraft(v: unknown): RegistrationApplication | null {
   return parseRegistrationApplication({ creditApplicationId: v.id, status: v.status, updatedAtUtc: v.updatedAtUtc });
 }
 
-export type CustomerLoanPlan = { planId: string; version: string; bankId: string; title: string; interestTerms: string; termMonths: number };
+export type StructuredPublicTerms = { brokerageName: string; annualRatePercent: string; minFinanceToman: string;
+  maxFinanceToman: string; totalResourcesToman: string; startsOn: string; endsOn: string; grades: string[] };
+export type CustomerLoanPlan = { planId: string; version: string; bankId: string; title: string; interestTerms: string; termMonths: number; structuredPublicTerms?: StructuredPublicTerms };
 const planText = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
 export function parseLoanPlan(v: unknown): CustomerLoanPlan | null {
   if (!record(v) || !isId(v.planId) || !planText(v.version, 120) || !planText(v.bankId, 256) ||
       !planText(v.title, 256) || !planText(v.interestTerms, 4000) || v.termMonths !== 12) return null;
-  return { planId: v.planId, version: v.version, bankId: v.bankId, title: v.title, interestTerms: v.interestTerms, termMonths: v.termMonths };
+  let structuredPublicTerms: StructuredPublicTerms | undefined;
+  if (v.structuredPublicTerms !== undefined && v.structuredPublicTerms !== null) {
+    const t = v.structuredPublicTerms;
+    const whole = (x: unknown): x is string => typeof x === "string" && /^[0-9]{1,18}$/.test(x);
+    const date = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    if (!record(t) || !planText(t.brokerageName, 256) || typeof t.annualRatePercent !== "string" ||
+        !/^\d{1,3}(?:\.\d{1,6})?$/.test(t.annualRatePercent) || !whole(t.minFinanceToman) || !whole(t.maxFinanceToman) ||
+        !whole(t.totalResourcesToman) || !date(t.startsOn) || !date(t.endsOn) || !Array.isArray(t.grades) ||
+        t.grades.length < 1 || t.grades.length > 15 || !t.grades.every(g => typeof g === "string" && /^[A-E][1-3]$/.test(g))) return null;
+    structuredPublicTerms = { brokerageName:t.brokerageName, annualRatePercent:t.annualRatePercent, minFinanceToman:t.minFinanceToman,
+      maxFinanceToman:t.maxFinanceToman, totalResourcesToman:t.totalResourcesToman, startsOn:t.startsOn, endsOn:t.endsOn, grades:t.grades };
+  }
+  return { planId: v.planId, version: v.version, bankId: v.bankId, title: v.title, interestTerms: v.interestTerms, termMonths: v.termMonths,
+    ...(structuredPublicTerms ? { structuredPublicTerms } : {}) };
 }
 export function planChoice(plan: Pick<CustomerLoanPlan, "planId" | "version">): string {
   return JSON.stringify([plan.planId, plan.version]);
@@ -112,6 +127,19 @@ export function parsePublicLoanPlans(v: unknown): CustomerLoanPlan[] | null {
     seen.add(key); plans.push(plan);
   }
   return plans;
+}
+// Catalogue offers are intentionally not selectable loan-plan DTOs.
+export type CatalogPublicOffer={planId:string;version:string;bankName:string;title:string;interestTerms:string;termMonths:number};
+export function parseCatalogPublicOffers(v:unknown):CatalogPublicOffer[]|null {
+  if(!Array.isArray(v)||v.length>100)return null;
+  const rows:CatalogPublicOffer[]=[],seen=new Set<string>();
+  for(const x of v){
+    if(!record(x)||!isId(x.planId)||!planText(x.version,120)||!planText(x.bankName,256)||!planText(x.title,256)||!planText(x.interestTerms,10000)||!isInt(x.termMonths)||x.termMonths<1||x.termMonths>120)return null;
+    const key=planChoice({planId:x.planId,version:x.version});
+    if(seen.has(key))return null;seen.add(key);
+    rows.push({planId:x.planId,version:x.version,bankName:x.bankName,title:x.title,interestTerms:x.interestTerms,termMonths:x.termMonths});
+  }
+  return rows;
 }
 export function parseAvailableLoanPlans(v: unknown, applicationId: string): CustomerLoanPlan[] | null {
   if (!record(v) || !isId(applicationId) || v.creditApplicationId !== applicationId ||

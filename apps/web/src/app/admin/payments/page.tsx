@@ -3,6 +3,8 @@ import PaymentSectionNav from "./PaymentSectionNav";
 import { paymentStatusFilters as statusFilters, formatPaymentStatus, formatPaymentKind, paymentStatusTone as statusTone } from "@/lib/adminPaymentLabels";
 import { readAdminPanelAccess } from "@/lib/adminPanelAccess";
 import { pilotApiRequest } from "@/lib/pilotOperations";
+import {confirmedPaymentPageNumber,parseConfirmedPaymentPage} from "@/lib/confirmedPaymentData";
+import {ConfirmedPaymentHistory} from "@/components/partners/ConfirmedPaymentHistory";
 import {
   getPilotPayments,
   isAdminPreviewMode,
@@ -101,6 +103,13 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
   const previewMode = isAdminPreviewMode();
   const page = parsePage(firstValue(query.page));
   const status = parseStatus(firstValue(query.status));
+  const historyPage=confirmedPaymentPageNumber(query.confirmedPage);
+  const canReadConfirmed=!previewMode&&!staffRead&&access.mode==="admin";
+  const confirmed=canReadConfirmed&&historyPage!==null?await pilotApiRequest<unknown>("/api/v1/admin/confirmed-payments?page="+historyPage,{signal:AbortSignal.timeout(8000)})
+    .then(x=>parseConfirmedPaymentPage(x,"admin",null,historyPage)).catch(()=>null):null;
+  const confirmedHref=(p:number)=>"/admin/payments?"+new URLSearchParams({confirmedPage:String(p),page:String(page),...(status?{status}:{})});
+  const confirmedHistory=canReadConfirmed?<ConfirmedPaymentHistory data={confirmed} scope="admin" href={confirmedHref} exportHref="/admin/payments/confirmed-export"/>:null;
+
 
   let response: Awaited<ReturnType<typeof getPilotPayments>>;
   try {
@@ -117,6 +126,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
             <p>{previewMode ? "پیش‌نمایش آزمایشی پرداخت‌ها" : "مشاهده وضعیت پرداخت‌ها و سوابق بررسی تراکنش‌ها"}</p>
           </div>
         </header>
+        {confirmedHistory}
         <FailureState error={error} />
       </section>
     );
@@ -141,6 +151,7 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
       </header>
 
       {!staffRead ? <PaymentSectionNav active="payments"/> : null}
+      {confirmedHistory}
       <section className="admin-payments__metrics" aria-label="آمار صفحه جاری">
         <article className="admin-payments__metric">
           <span>پرداخت‌های این صفحه</span>

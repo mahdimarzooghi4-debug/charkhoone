@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
+using Charkhoone.Application.BankFunding;
 using Charkhoone.Infrastructure.Partners;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -106,7 +107,7 @@ public static class BankManualReviewEndpoints
         return result is null?Results.NotFound():Results.Ok(result);
     }
     private static async Task<IResult> Decide(Guid partnerId,Guid approvalId,HttpRequest request,ClaimsPrincipal p,IUserIdentityLookup users,
-      EfBankManualReview review,IConfiguration cfg,TimeProvider clock,HttpContext http,CancellationToken ct)
+      EfBankManualReview review,IBankFundingService funding,IConfiguration cfg,TimeProvider clock,HttpContext http,CancellationToken ct)
     {
         NoStore(http);if(!review.OperationalDecisionsReady()||!EfBankManualReview.Enabled(cfg))return Results.NotFound();
         if(await ReadManager(p,users,ct) is not {} m)return Results.Forbid();
@@ -114,7 +115,7 @@ public static class BankManualReviewEndpoints
         if(partnerId==Guid.Empty||approvalId==Guid.Empty||input is null||!input.Confirm||input.Revision is null||input.Decision is null||input.DecisionReference is null)
             return Results.BadRequest();
         var result=await review.DecideAsync(partnerId,m.UserId,m.Subject,m.Phone,approvalId,input.Revision,input.Decision,
-            input.ApprovedLoanRial,input.DecisionReference,clock.GetUtcNow(),ct);
+            input.ApprovedLoanRial,input.DecisionReference,clock.GetUtcNow(),ct,funding);
         return result switch{ManualBankDecisionOutcome.Recorded or ManualBankDecisionOutcome.Existing=>Results.Ok(new {state="DecisionRecorded"}),
           ManualBankDecisionOutcome.NotFound=>Results.NotFound(),ManualBankDecisionOutcome.Invalid=>Results.BadRequest(),_=>Results.Conflict()};
     }

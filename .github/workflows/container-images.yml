@@ -13,6 +13,7 @@ on:
       - feature/organization-panel-operations-20261225
       - feature/customer-intake-confirmation-20261225
       - feature/bank-plan-structured-20261227
+      - feature/acceptance-security-remediation-20261227
   pull_request:
   workflow_dispatch:
 
@@ -68,6 +69,8 @@ jobs:
           docker compose -f deploy/compose.release.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.bank-read-capabilities.yaml config --quiet
+          docker compose -f deploy/compose.release.yaml -f deploy/compose.central-partner-management.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.bank-read-capabilities.yaml -f deploy/compose.bank-plan-authoring.yaml -f deploy/compose.bank-operational-capabilities.yaml config --format json | python3 scripts/release/verify-bank-runtime-wiring.py
+          python3 scripts/release/test_bank_runtime_wiring.py
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.brokerage-web-ingress.yaml -f deploy/compose.brokerage-read-capabilities.yaml config --quiet
           docker compose -f deploy/compose.release.yaml -f deploy/compose.bank-web-ingress.yaml -f deploy/compose.brokerage-web-ingress.yaml -f deploy/compose.organization-web-ingress.yaml -f deploy/compose.organization-read-capabilities.yaml config --quiet
 
@@ -123,7 +126,7 @@ jobs:
           grep -i -F "X-Charkhoone-Release-Sha: ${GITHUB_SHA}" /tmp/charkhoone-api-headers
 
       - name: Package exact customer OTP candidate API image (manual release only)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/customer-otp-api"
@@ -137,7 +140,7 @@ jobs:
             "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
           (cd "$out" && sha256sum charkhoone-api.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Upload candidate API image only
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-otp-production-compatible-20261224' || github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: charkhoone-customer-otp-api-${{ github.sha }}
@@ -202,7 +205,7 @@ jobs:
           grep -F '"status":"live"' /tmp/charkhoone-worker-body
 
       - name: Package exact unified candidate Worker image (manual release only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/bank-plan-structured-20261227'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/unified-candidate-worker"
@@ -215,7 +218,7 @@ jobs:
             "$GITHUB_SHA" "$image" "$(docker image inspect "$image" --format '{{.Id}}')" > "$out/release-manifest.txt"
           (cd "$out" && sha256sum charkhoone-worker.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Upload candidate Worker image only
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/bank-plan-structured-20261227'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: charkhoone-unified-worker-${{ github.sha }}
@@ -230,11 +233,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build Web image
         run: |
-          docker build \
-            --build-arg VCS_REF="${GITHUB_SHA}" \
-            --file apps/web/Dockerfile \
-            --tag "charkhoone-web:${GITHUB_SHA}" \
-            apps/web
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if docker build \
+              --build-arg VCS_REF="${GITHUB_SHA}" \
+              --file apps/web/Dockerfile \
+              --tag "charkhoone-web:${GITHUB_SHA}" \
+              apps/web 2>&1 | tee "$log"; then
+              break
+            fi
+            # Retry only temporary rate limiting of the exact pinned official
+            # image registry. Never retry a compile/test failure or change the digest.
+            if [[ "$attempt" -ge 3 ]] || ! grep -Eq '(registry-1\.docker\.io|auth\.docker\.io|docker\.io).*(429 Too Many Requests|toomanyrequests)' "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
       - name: Verify Web image contract and HTTP startup
         run: |
           set -euo pipefail
@@ -306,7 +322,7 @@ jobs:
           if grep -Fq 'action="/admin/api/users/self-identity"' /tmp/admin-runtime.html; then exit 1; fi
 
       - name: Package exact customer session candidate Web image (manual release only)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/customer-session-web"
@@ -320,7 +336,7 @@ jobs:
             "$GITHUB_SHA" "$image" "$image_id" "$(git rev-parse HEAD:apps/web)" > "$out/release-manifest.txt"
           (cd "$out" && sha256sum charkhoone-web.tar.gz release-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Upload candidate Web image only
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/customer-session-repair-20261224' || github.ref == 'refs/heads/feature/customer-live-dashboard-20261224' || github.ref == 'refs/heads/feature/customer-ux-polish-20261225' || github.ref == 'refs/heads/feature/organization-panel-operations-20261225' || github.ref == 'refs/heads/feature/customer-intake-confirmation-20261225' || github.ref == 'refs/heads/feature/bank-plan-structured-20261227' || github.ref == 'refs/heads/feature/acceptance-security-remediation-20261227')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: charkhoone-customer-session-web-${{ github.sha }}

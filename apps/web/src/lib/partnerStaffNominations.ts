@@ -10,11 +10,17 @@ export type ScopedStaffWorkspace = { partnerId:string; canList:boolean; canNomin
 export type ScopedStaffPreparation={id:string;staffDisplayName:string;mobileSuffix:string;state:"pending"|"created"|"conflict"|"unknown";activationState:"not_started"|"pending"|"activated"|"unknown";accountBound:boolean};
 export type ScopedStaffPreparationPage={partnerId:string;page:number;hasMore:boolean;items:ScopedStaffPreparation[]};
 export type ScopedStaffIssuerRoles={partnerId:string;items:{nominationId:string;state:"pending"|"assigned"|"unknown"|null}[]};
+export type StaffReadCapability="plans"|"requests"|"cases"|"roster"|"roster-register";
+export function isStaffReadCapability(kind:PartnerStaffKind,value:unknown):value is StaffReadCapability{return value==="plans"||(kind==="bank"&&value==="requests")||(kind==="organization"&&(value==="cases"||value==="roster"||value==="roster-register"));}
+const accessPath=(value:StaffReadCapability)=>value==="plans"?"plan":value==="requests"?"request":value==="cases"?"case":value==="roster-register"?"roster-register":"roster";
+export type ScopedStaffPlanAccess={partnerId:string;canGrant:boolean;grantedNominationIds:string[]};
 export type StaffNominationOperation =
   { type: "list"; page: number } |
   { type: "workspace"; page: number } |
   {type:"preparations";page:number}|
   {type:"issuerRoles"}|
+  {type:"planAccess";capability?:StaffReadCapability}|
+  {type:"grantPlan"|"revokePlan";nominationId:string;capability?:StaffReadCapability}|
   {type:"issueRole";nominationId:string}|
   {type:"activate"|"bind";nominationId:string}|
   { type: "nominate"; nominationId: string; userId: string } |
@@ -27,7 +33,7 @@ export type StaffNominationContext = {
   allowPrivateBankApi?: boolean;
   allowPrivateOrganizationApi?: boolean;
 };
-export type StaffNominationResult = {type:"issuerRoles";roles:ScopedStaffIssuerRoles}|{type:"issueRole";id:string}|{type:"preparations";preparations:ScopedStaffPreparationPage}|{type:"activate"|"bind";id:string}|{ type: "workspace"; workspace:ScopedStaffWorkspace } | { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination } | {type:"nominateCandidate";id:string}|{type:"prepare";id:string};
+export type StaffNominationResult = {type:"planAccess";access:ScopedStaffPlanAccess}|{type:"grantPlan"|"revokePlan";id:string}|{type:"issuerRoles";roles:ScopedStaffIssuerRoles}|{type:"issueRole";id:string}|{type:"preparations";preparations:ScopedStaffPreparationPage}|{type:"activate"|"bind";id:string}|{ type: "workspace"; workspace:ScopedStaffWorkspace } | { type: "list"; page: StaffNominationPage } | { type: "nominate" | "cancel"; entry: StaffNomination } | {type:"nominateCandidate";id:string}|{type:"prepare";id:string};
 
 const record = (v: unknown): v is Record<string,unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export function isPartnerStaffKind(value: unknown): value is PartnerStaffKind {
@@ -145,6 +151,7 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
   const path = "/api/v1/partners/" + (kind === "bank" ? "banks" : "organizations") + "/" + partnerId + "/staff-nominations";
   let target: URL, method:string, body: string | undefined;
   if(operation.type==="issuerRoles"){method="GET";target=new URL(path+"/employee-role-status",base);}
+  else if(operation.type==="planAccess"){const cap=operation.capability??"plans";if(!isStaffReadCapability(kind,cap))return null;method="GET";target=new URL(path+"/employee-"+accessPath(cap)+"-access",base);}
   else if(operation.type==="preparations"){
     if(!isBoundedPage(operation.page))return null;method="GET";target=new URL(path.replace("/staff-nominations","/staff-provisioning")+"?page="+operation.page,base);
   } else if (operation.type === "list" || operation.type === "workspace") {
@@ -168,6 +175,9 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
         !firstName||!lastName||firstName.length>100||lastName.length>100||!/^\p{L}[\p{L}\p{M} .‌'-]{1,119}$/u.test(firstName+" "+lastName))return null;
       method="PUT";target=new URL(path.replace("/staff-nominations","/staff-provisioning")+"/"+operation.nominationId,base);
       body=JSON.stringify({category:kind==="bank"?"bank-staff":"organization-staff",partnerId,username,mobile,firstName,lastName});
+    } else if(operation.type==="grantPlan"||operation.type==="revokePlan"){
+      const cap=operation.capability??"plans";if(!isStaffReadCapability(kind,cap))return null;
+      method=operation.type==="grantPlan"?"PUT":"POST";target=new URL(path+"/"+operation.nominationId+"/"+accessPath(cap)+"-access"+(operation.type==="revokePlan"?"/revoke":""),base);
     } else if(operation.type==="issueRole"){
       method="POST";target=new URL(path+"/"+operation.nominationId+"/issuer-role",base);
     } else if(operation.type==="activate"||operation.type==="bind"){
@@ -180,10 +190,15 @@ export async function requestPartnerStaffNominations(context:StaffNominationCont
     const response = await fetcher(target, { method, headers:{authorization:context.authorization,accept:"application/json",
       ...(body !== undefined ? {"content-type":"application/json"} : {})}, body, cache:"no-store", redirect:"error",
       signal:AbortSignal.timeout(8000) });
+    if(operation.type==="grantPlan"||operation.type==="revokePlan")return response.status===204?{type:operation.type,id:operation.nominationId}:null;
     if(operation.type==="bind")return response.status===204?{type:"bind",id:operation.nominationId}:null;
     if(operation.type==="issueRole")return response.status===204?{type:"issueRole",id:operation.nominationId}:null;
     if (!response.ok) return null;
     const value:unknown = await response.json();
+    if(operation.type==="planAccess"){
+      if(!record(value)||Object.keys(value).some(k=>!["partnerId","canGrant","grantedNominationIds"].includes(k))||value.partnerId!==partnerId.toLowerCase()||typeof value.canGrant!=="boolean"||!Array.isArray(value.grantedNominationIds)||value.grantedNominationIds.length>1000||!value.grantedNominationIds.every(isStaffNominationId)||new Set(value.grantedNominationIds).size!==value.grantedNominationIds.length)return null;
+      return {type:"planAccess",access:{partnerId:value.partnerId,canGrant:value.canGrant,grantedNominationIds:value.grantedNominationIds}};
+    }
     if(operation.type==="issuerRoles"){const roles=parseScopedStaffIssuerRoles(value,partnerId);return roles?{type:"issuerRoles",roles}:null;}
     if(operation.type==="preparations"){const preparations=parseScopedStaffPreparationPage(value,partnerId,operation.page);return preparations?{type:"preparations",preparations}:null;}
     if(operation.type==="activate")return record(value)&&value.id===operation.nominationId&&value.partnerId===partnerId&&value.state==="created"&&value.activationState==="activated"&&value.mobileVerified===true&&value.passwordConfirmed===true?{type:"activate",id:operation.nominationId}:null;

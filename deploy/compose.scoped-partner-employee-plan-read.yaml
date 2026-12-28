@@ -1,0 +1,15 @@
+# Candidate only; apply after exact issuer and RBAC acceptance. All flags default off.
+services:
+  api:
+    environment:
+      PartnerStaff__BankEmployeePlanReadEnabled: ${CHARKHOONE_BANK_EMPLOYEE_PLAN_READ_ENABLED:-false}
+      PartnerStaff__BankEmployeeRequestReadEnabled: ${CHARKHOONE_BANK_EMPLOYEE_REQUEST_READ_ENABLED:-false}
+      PartnerStaff__OrganizationEmployeeCaseReadEnabled: ${CHARKHOONE_ORGANIZATION_EMPLOYEE_CASE_READ_ENABLED:-false}
+      PartnerStaff__OrganizationEmployeeRosterRegisterEnabled: ${CHARKHOONE_ORGANIZATION_EMPLOYEE_ROSTER_REGISTER_ENABLED:-false}
+      PartnerStaff__OrganizationEmployeeRosterReadEnabled: ${CHARKHOONE_ORGANIZATION_EMPLOYEE_ROSTER_READ_ENABLED:-false}
+      PartnerStaff__OrganizationEmployeePlanReadEnabled: ${CHARKHOONE_ORGANIZATION_EMPLOYEE_PLAN_READ_ENABLED:-false}
+  web:
+    environment:
+      CHARKHOONE_DELEGATED_STAFF_PLAN_ACCESS_WEB_ENABLED: ${CHARKHOONE_DELEGATED_STAFF_PLAN_ACCESS_WEB_ENABLED:-false}
+      CHARKHOONE_EMPLOYEE_ROSTER_REGISTER_WEB_ENABLED: ${CHARKHOONE_EMPLOYEE_ROSTER_REGISTER_WEB_ENABLED:-false}
+      CHARKHOONE_EMPLOYEE_PLAN_READ_WEB_ENABLED: ${CHARKHOONE_EMPLOYEE_PLAN_READ_WEB_ENABLED:-false}

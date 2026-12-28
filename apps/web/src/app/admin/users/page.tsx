@@ -112,6 +112,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
       {directoryOpen?<>
 
       <section className="admin-product__directory"><div className="admin-product__directory-heading"><h2 className="admin-users__section-title">فهرست کاربران</h2>{response&&!staffRead&&<a className="admin-user-secondary" href={"/admin/reports/admin-users"+(search?"?"+new URLSearchParams({search}).toString():"")}>خروجی اکسل</a>}{response?<p>{adminUserDigits(response.items.length.toLocaleString("fa-IR"))} حساب در این صفحه</p>:<p>حساب‌های ثبت‌شده و وضعیت دسترسی</p>}</div>
+      {response&&!staffRead&&<p className="admin-users__report-note">خروجی شامل همه نتایج جست‌وجو تا سقف ۱۰۰ حساب است؛ در صورت بیشتر بودن، جست‌وجو را محدود کنید. خروجی ناقص یا شماره کامل ارسال نمی‌شود.</p>}
       {canRead ? <form className="admin-users__search-form" action="/admin/users" method="get">
         <label className="admin-user-visually-hidden" htmlFor="user-search">جست‌وجو در کاربران</label>
         <input id="user-search" name="search" defaultValue={search} maxLength={120} placeholder="جست‌وجو با نام، نام کاربری یا ایمیل" />
@@ -138,7 +139,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                 {response.items.map((user) => (
                   <tr key={user.id}>
                     <td><UserIdentity user={user} staffRead={staffRead}/></td>
-                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : user.isCurrent ? "مدیر چارخونه" : user.isCustomer===true ? "مشتری" : "نوع ثبت نشده"}</td> : null}
+                    {!staffRead ? <td>{isProvisioningCategory(user.provisioningCategory) ? provisioningLabels[user.provisioningCategory] : user.isCurrent || user.isPlatformAdmin===true ? "مدیر چارخونه" : user.isCustomer===true ? "مشتری" : "نقش تأیید نشده"}</td> : null}
                     <td>
                       <span className={`admin-users__status ${user.enabled ? "admin-users__status--active" : "admin-users__status--limited"}`}>
                         {user.enabled ? "فعال" : "غیرفعال"}
@@ -150,9 +151,9 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                         {user.provisioningId && provisioningEnabled() ? <Link href={`/admin/users?provisioningId=${encodeURIComponent(user.provisioningId)}`} className="admin-user-secondary">پیگیری حساب <span dir="ltr" aria-hidden="true">‹</span></Link> : null}
                         {user.enabledAction === "onboarding" ? <small>ابتدا مراحل تعریف حساب را تکمیل کنید</small> : null}
                         {user.isCurrent ? <small>حساب شما</small> : null}
-                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary className="admin-user-secondary">{user.provisioningId?(user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"):"مدیریت حساب"} <span dir="ltr" aria-hidden="true">‹</span></summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
+                        {user.enabledAction === "enable" || user.enabledAction === "disable" ? <details className="admin-users__action-confirm"><summary className={`admin-user-secondary ${user.enabledAction==="disable"?"admin-user-danger":""}`}>{user.provisioningId?(user.enabledAction === "disable" ? "غیرفعال‌کردن" : "فعال‌کردن"):"مدیریت حساب"} <span dir="ltr" aria-hidden="true">‹</span></summary><form action={`/admin/api/users/${encodeURIComponent(user.id)}/enabled`} method="post">
                         <input type="hidden" name="enabled" value={user.enabledAction === "enable" ? "true" : "false"} />
-                        <button className="admin-users__toggle" type="submit">
+                        <button className={`admin-users__toggle ${user.enabledAction==="disable"?"admin-user-danger":""}`} type="submit">
                           {user.enabledAction === "disable" ? "تأیید غیرفعال‌سازی" : "تأیید فعال‌سازی"}
                         </button>
                       </form></details> : null}

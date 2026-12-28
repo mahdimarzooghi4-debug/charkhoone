@@ -192,3 +192,9 @@ test("employee issuer role action sends only exact scoped employee ID and explic
    return new Response(null,{status:204});
  }),{type:"issue"});
 });
+
+// Execute the aggregate resources and realized profit parser/transport contract in the existing CI suite.
+import "./brokerage-profit.test.mjs";
+
+// Shared provider-confirmed payment history and workbook contracts.
+import "./confirmed-payments.test.mjs";

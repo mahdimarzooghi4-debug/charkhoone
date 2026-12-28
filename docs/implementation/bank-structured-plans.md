@@ -11,8 +11,26 @@ Authoritative product requirements, approved 2026-12-27:
 Structured offers now have a separate, default-off publication gate and exact
 immutable catalog version, with organization assignments persisted and protected.
 Organization acceptance and beneficiary roster are separate scoped capabilities.
-Legacy customer selection, eligibility and funding explicitly reject structured
-offers until the operational pipeline is ready; this does not enable customer
-selection or bank payment. The quote policy uses annual rate / 12 for monthly
+Public 12-month plans have a separate, default-off conditional canonical
+selection candidate. The existing public/mobile catalog stays legacy-only.
+Case-specific web users must explicitly confirm an exact current published
+version within its Tehran acceptance dates and immutable eligible brokerage
+relationship. Selection requires the authoritative structured property adapter
+marker and its separate registration gate; no existing unavailable or
+development adapter supports it. A selected plan is not a credit or payment
+approval. After exact trusted contractual evidence, actual verified grade is
+checked against plan grades and loan minimum/maximum. Signed manual bank
+approval must satisfy the exact grade cap, every contractual monthly interest
+amount, and the aggregate committed allocation capacity across all historical
+versions of that plan. No capacity release is presumed. Approval and allocation
+are not payment execution; the separate destination-aware funding workflow
+remains gated. Organizational 12-month underwriting is a separate default-off candidate. It
+requires the distinct enabled canonical organization selection and authoritative
+structured property registration, exact immutable consent/acceptance/version/
+brokerage and payer-share evidence, and the same verified grade/capacity/interest
+checks. Existing public catalog selection cannot expose these organizational
+offers. No new organization funding or financial authority is inferred. Operational production preflight still refuses the
+structured selection and publication gates until actual provider and release
+acceptance. The quote policy uses annual rate / 12 for monthly
 interest, selected duration for cumulative interest, the grade ceiling and
 configured maximum, and exact whole-rial payer splits.

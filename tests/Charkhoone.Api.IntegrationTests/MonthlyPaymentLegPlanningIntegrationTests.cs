@@ -190,7 +190,7 @@ public sealed class MonthlyPaymentLegPlanningIntegrationTests(CharkhooneApiFacto
             p.Legs.Where(x=>x.Mode==ProviderPaymentMode.GatewayCollection).Select(x=>x.LegId).ToArray(),
             p.Legs.Where(x=>x.Mode==ProviderPaymentMode.AuthorizedTransfer).Select(x=>new MonthlyLegReservedAmount(x.LegId,x.AmountRial)).ToArray());
 
-    private static async Task<Guid> SeedContractAsync(TestDbFactory dbFactory,DateTimeOffset now)
+    internal static async Task<Guid> SeedContractAsync(TestDbFactory dbFactory,DateTimeOffset now)
     {
         var contract=Guid.NewGuid();var tenant=Guid.NewGuid();var owner=Guid.NewGuid();var bank=Guid.NewGuid();
         var brokerage=Guid.NewGuid();var relationship=Guid.NewGuid();var planId=Guid.NewGuid();var planVersion=Guid.NewGuid();var application=Guid.NewGuid();
@@ -228,7 +228,7 @@ public sealed class MonthlyPaymentLegPlanningIntegrationTests(CharkhooneApiFacto
         return contract;
     }
 
-    private sealed class TestDbFactory(string connection):IDbContextFactory<CharkhooneDbContext>
+    internal sealed class TestDbFactory(string connection):IDbContextFactory<CharkhooneDbContext>
     {
         public CharkhooneDbContext CreateDbContext()=>new(new DbContextOptionsBuilder<CharkhooneDbContext>().UseNpgsql(connection).Options);
         public Task<CharkhooneDbContext> CreateDbContextAsync(CancellationToken cancellationToken=default)=>Task.FromResult(CreateDbContext());
@@ -249,12 +249,12 @@ public sealed class MonthlyPaymentLegPlanningIntegrationTests(CharkhooneApiFacto
             Assert.NotNull(db.Database.CurrentTransaction);return Task.FromResult(Reservation);
         }
     }
-    private sealed class FixtureExecutionAuthority(ApprovedPaymentIntent i):IEfApprovedPaymentAuthority
+    internal sealed class FixtureExecutionAuthority(ApprovedPaymentIntent i):IEfApprovedPaymentAuthority
     {
         public Task<ApprovedPaymentIntent?> ReadAuthorizedAsync(CharkhooneDbContext db,Guid id,CancellationToken ct)=>
             Task.FromResult<ApprovedPaymentIntent?>(id==i.InstructionId?i:null);
     }
-    private sealed class FixtureAccounting:IEfApprovedPaymentFinalizer
+    internal sealed class FixtureAccounting:IEfApprovedPaymentFinalizer
     {
         public Task<ApprovedPaymentFinalization> FinalizeAsync(CharkhooneDbContext db,ApprovedPaymentIntent intent,
             PaymentExecutionEvidence evidence,DateTimeOffset now,CancellationToken ct)

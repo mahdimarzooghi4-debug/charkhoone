@@ -28,8 +28,16 @@ trap cleanup EXIT
 for path in \
     deploy/bank-plan-authoring-grants.sql \
     deploy/brokerage-initial-activation-grants.sql \
+    deploy/brokerage-monthly-profit-reporting-grants.sql \
+    deploy/brokerage-profit-employee-capabilities-grants.sql \
+    deploy/shared-confirmed-payment-read-grants.sql \
+    deploy/structured-monthly-collection-grants.sql \
+    deploy/structured-monthly-payout-grants.sql \
+    deploy/bound-initial-contribution-grants.sql \
+    deploy/bank-funding-payment-request-grants.sql \
     deploy/brokerage-employee-capabilities-grants.sql \
     deploy/scoped-partner-employee-role-issuance-grants.sql \
+    deploy/scoped-partner-employee-plan-grants.sql \
     deploy/organization-beneficiary-roster-grants.sql \
     deploy/organization-panel-read-grants.sql; do
     psql_admin -1 -v "app_role=$role" -f - < "$path" >/dev/null

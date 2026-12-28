@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Charkhoone.Application.Payments;
 using Charkhoone.Domain.Payments;
@@ -75,6 +77,11 @@ public sealed class EfApprovedPaymentExecutionStore(
             !ApprovedPaymentRouting.IsValid(approved) || approved.Provider != configuredProvider ||
             !supportedModes.Contains(approved.Mode) || db.ChangeTracker.HasChanges())
             return Missing();
+        if (!await BrokerageRevenueBinding.MatchesAsync(db,approved,ct)||!await MatchesCanonicalProfitRequestAsync(db, approved, ct) ||
+            !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, approved, ct) ||
+            !await BoundInitialContributionExecutionBinding.MatchesAsync(db, approved, ct)) return Missing();
 
         var existing = await ReadSnapshotAsync(db, instructionId, ct);
         if (existing is not null)
@@ -92,6 +99,17 @@ public sealed class EfApprovedPaymentExecutionStore(
             // submit. Even after a crash before submission, retry is query only.
             return new(PaymentExecutionClaimKind.QueryExisting, approved);
         }
+
+        // A pre-submission report remains eligible only while the original
+        // confirmed historical movement snapshot still matches. This is not a
+        // provider balance reservation. Recovery/confirmation of a previously
+        // claimed payment must remain query-only even after a later reversal.
+        if (approved.Purpose == ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn &&
+            !await HasCurrentProfitResourceSnapshotAsync(db, approved, ct)) return Missing();
+        if (!await StructuredMonthlyCollectionExecutionBinding.IsCurrentAsync(db, approved, clock.GetUtcNow(), ct) ||
+            !await BankFundingRequestExecutionBinding.IsCurrentAsync(db, approved, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.IsCurrentAsync(db, approved, clock.GetUtcNow(), ct) ||
+            !await BoundInitialContributionExecutionBinding.IsCurrentAsync(db, approved, ct)) return Missing();
 
         // Defensive same-id block; the authority also excludes any differently
         // keyed/aggregated older transaction for this exact financial leg.
@@ -139,7 +157,12 @@ public sealed class EfApprovedPaymentExecutionStore(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, evidence.IdempotencyKey, ct);
         var approved = await authority.ReadAuthorizedAsync(db, expected.InstructionId, ct);
-        if (approved != expected || db.ChangeTracker.HasChanges()) return false;
+        if (approved != expected || db.ChangeTracker.HasChanges() ||
+            !await BrokerageRevenueBinding.MatchesAsync(db,expected,ct)||!await MatchesCanonicalProfitRequestAsync(db, expected, ct) ||
+            !await StructuredMonthlyCollectionExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await BankFundingRequestExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await StructuredMonthlyPayoutExecutionBinding.MatchesAsync(db, expected, ct) ||
+            !await BoundInitialContributionExecutionBinding.MatchesAsync(db, expected, ct)) return false;
         var snapshot = await ReadSnapshotAsync(db, expected.InstructionId, ct);
         if (snapshot is null) return false;
         var external = await ReadExternalAsync(db, snapshot.ExternalTransactionId, ct);
@@ -156,6 +179,18 @@ public sealed class EfApprovedPaymentExecutionStore(
                  (terminal == PaymentExecutionOutcome.Failed && evidence.Status == ProviderExecutionStatus.DefinitiveFailure));
         }
         if (external.Status is not (ExternalTransactionStatus.Pending or ExternalTransactionStatus.Unknown)) return false;
+
+        if (!string.IsNullOrWhiteSpace(evidence.ExternalReference))
+        {
+            // A provider confirmation reference must not identify a different
+            // canonical approved execution, even when its idempotency key is
+            // different. Serialize cross-instruction checks before any posting.
+            // Do not infer identity or alter historical legacy operation refs.
+            await LockAsync(db, ProviderReferenceLockKey(evidence.Provider,evidence.ExternalReference), ct);
+            if (await db.ExternalTransactions.AsNoTracking().AnyAsync(x=>x.Id!=external.Id&&
+                x.AggregateType==Aggregate&&x.OperationType==Operation&&x.Provider==evidence.Provider&&
+                x.ExternalReference==evidence.ExternalReference,ct)) return false;
+        }
 
         var now = clock.GetUtcNow();
         if (now < external.UpdatedAtUtc) now = external.UpdatedAtUtc;
@@ -181,7 +216,8 @@ public sealed class EfApprovedPaymentExecutionStore(
             external.ExternalReference!=previousReference || !Matches(snapshot,expected,external,evidence.IdempotencyKey))
             return false;
         await db.SaveChangesAsync(ct);
-        if (confirmed && !await JournalMatchesAsync(db, expected, posted.JournalEntryId!.Value, ct))
+        if (confirmed && (!await JournalMatchesAsync(db, expected, posted.JournalEntryId!.Value, ct)||
+            !await BankInterestRetention.PostAsync(db,expected,posted.JournalEntryId!.Value,now,ct)))
             return false;
 
         var eventId = Guid.NewGuid();
@@ -215,6 +251,46 @@ public sealed class EfApprovedPaymentExecutionStore(
         if (changed != 1) return false;
         await transaction.CommitAsync(ct);
         return true;
+    }
+
+    // A report and its semantic request are not disbursement authorization.
+    // Even an intent returned by a future, independently trusted authority must
+    // match the immutable aggregate request, not a fictional lease contract.
+    // Conversely the same canonical ID cannot be executed as another purpose.
+    // The DB trigger/FK independently guard this relationship at insertion.
+    private static async Task<bool> MatchesCanonicalProfitRequestAsync(
+        CharkhooneDbContext db, ApprovedPaymentIntent intent, CancellationToken ct)
+    {
+        var rows=await db.Database.SqlQuery<CanonicalProfitRequestRow>($"""
+            SELECT q."Id",q."ReportId",q."BrokerageId",p."ProfitRial"
+            FROM public.brokerage_monthly_profit_payment_requests q
+            JOIN public.brokerage_monthly_profit_reports p ON p."Id"=q."ReportId" AND p."BrokerageId"=q."BrokerageId"
+            WHERE q."Id"={intent.InstructionId}
+            """).ToListAsync(ct);
+        if(intent.Purpose!=ApprovedPaymentPurpose.BrokerageMonthlyProfitReturn)return rows.Count==0;
+        return rows.Count==1 && rows[0].Id==intent.InstructionId && rows[0].BrokerageId==intent.Source.PartyId &&
+            rows[0].ProfitRial==intent.AmountRial && intent.ContractId is null &&
+            intent.ApprovalId!=rows[0].Id && intent.ApprovalId!=rows[0].ReportId;
+    }
+
+    private static Task<bool> HasCurrentProfitResourceSnapshotAsync(
+        CharkhooneDbContext db, ApprovedPaymentIntent intent, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM public.brokerage_monthly_profit_payment_requests q
+              JOIN public.brokerage_current_profit_resource_snapshots p ON p."ReportId"=q."ReportId" AND p."BrokerageId"=q."BrokerageId"
+              WHERE q."Id"={intent.InstructionId} AND q."BrokerageId"={intent.Source.PartyId}) AS "Value"
+            """).SingleAsync(ct);
+
+    private static string ProviderReferenceLockKey(string provider,string reference) =>
+        "ck-approved-provider-ref-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{provider.Length}:{provider}{reference.Length}:{reference}"))).ToLowerInvariant();
+
+    public sealed class CanonicalProfitRequestRow
+    {
+        public Guid Id {get;set;}
+        public Guid ReportId {get;set;}
+        public Guid BrokerageId {get;set;}
+        public decimal ProfitRial {get;set;}
     }
 
     private static PaymentExecutionClaim Missing() => new(PaymentExecutionClaimKind.MissingOrUnauthorized, null);
@@ -254,7 +330,8 @@ public sealed class EfApprovedPaymentExecutionStore(
         var failed = snapshot.FinalizedOutcome == "Failed";
         if (!confirmed && !failed) return null;
         if (confirmed && (external.Status != ExternalTransactionStatus.Succeeded || snapshot.JournalEntryId is null ||
-                !await JournalMatchesAsync(db, intent, snapshot.JournalEntryId.Value, ct))) return null;
+                !await JournalMatchesAsync(db, intent, snapshot.JournalEntryId.Value, ct)||
+            !await BankInterestRetention.MatchesTerminalAsync(db,intent,snapshot.JournalEntryId.Value,ct))) return null;
         if (failed && (external.Status != ExternalTransactionStatus.Failed || snapshot.JournalEntryId is not null)) return null;
         var outbox = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(x => x.Id == snapshot.OutboxMessageId.Value, ct);
         if (outbox is null || outbox.Type != (confirmed ? ReconciledEvent : FailedEvent)) return null;
@@ -280,7 +357,8 @@ public sealed class EfApprovedPaymentExecutionStore(
         // A route-specific finalizer maps each ledger account and funding source;
         // this check verifies the accounting total, currency, and identity only.
         var ids = lines.Select(x => x.LedgerAccountId).Distinct().ToArray();
-        return await db.LedgerAccounts.AsNoTracking().CountAsync(x => ids.Contains(x.Id) && x.Currency == intent.Currency, ct) == ids.Length;
+        return await db.LedgerAccounts.AsNoTracking().CountAsync(x => ids.Contains(x.Id) && x.Currency == intent.Currency, ct) == ids.Length
+            &&await BrokerageRevenueBinding.JournalMatchesAsync(db,intent,journalId,ct);
     }
 
     public sealed class ExecutionSnapshot

@@ -1,9 +1,10 @@
+import {BankPortalFrame} from "../../BankPortalFrame";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import PersianDateField from "@/components/admin/PersianDateField";
 import { readFundingEvidence, validId, evidencePage, safeEvidenceName, evidenceManagerName } from "@/lib/bankFundingEvidence";
-import { bankIdentityName, bankHumanName } from "@/lib/bankDisplay";
+import { bankHumanName } from "@/lib/bankDisplay";
 import { bankReadContext } from "../../bankReadContext";
 import shell from "@/app/bank/panel.module.css";
 import styles from "../[section]/bank-read.module.css";
@@ -12,20 +13,19 @@ import own from "./funding-evidence.module.css";
 export const dynamic="force-dynamic";
 const n=(s:string)=>BigInt(s).toLocaleString("fa-IR");
 const d=(s:string)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
-const sections=[["summary","خانه","home"],["requests","درخواست‌ها","requests"],["plans","طرح‌ها","plans"],["receive-pay","دریافت و پرداخت","payments"],["settings","تنظیمات","settings"]] as const;
+
 export default async function FundingEvidence({params,searchParams}:{params:Promise<{kind:string;id:string}>;searchParams:Promise<{targetPage?:string;historyPage?:string;result?:string;retry?:string}>}){
  const {kind,id}=await params;
  if(kind!=="bank"||!validId(id))notFound();
  const q=await searchParams,tp=evidencePage(q.targetPage),hp=evidencePage(q.historyPage);
  const data=await readFundingEvidence(id,tp,hp);
  if(!data)notFound();
- const ctx=await bankReadContext(),manager=bankHumanName(evidenceManagerName(ctx.authorization)),bankName=bankIdentityName(safeEvidenceName(data.bankName)??"بانک");
+ const ctx=await bankReadContext(),manager=bankHumanName(evidenceManagerName(ctx.authorization)),bankName=safeEvidenceName(data.bankName)??"بانک";
  const prefix="/partner/bank/"+id, base=prefix+"/funding-evidence";
  const recorded=q.result==="recorded"&&validId(q.retry)&&data.items.some(e=>e.id===q.retry);
  const retry=(q.result==="unconfirmed"||q.result==="invalid")&&validId(q.retry)?q.retry:null;
- return <main className={shell.page+" "+styles.productPanel} dir="rtl">
-  <section className={shell.mainContent+" "+styles.productMain}>
-   <header className={shell.header+" "+styles.productHeader}>
+ return <BankPortalFrame id={id} bankName={bankName} managerName={manager} section="funding-evidence" allowLogout={ctx.allowInternalApiHttp} funding={true}>
+    <header className={shell.header+" "+styles.productHeader}>
 
     <div className={shell.headerCopy}><p className={styles.breadcrumb}>پنل بانک / دریافت و پرداخت</p><h1>پرداخت سهم بانک</h1><p>ثبت رسید انتقال بانکی</p></div>
    </header>
@@ -65,12 +65,5 @@ export default async function FundingEvidence({params,searchParams}:{params:Prom
     </nav>
    </section>
    <section className={styles.surface}><div className={own.integrationHeader}><h2 className={shell.sectionTitle}>اتصال سامانه بانک و صندوق</h2><span className={styles.statusChip+" "+styles.waiting}>تأیید نشده</span></div><p className={own.note}>پرداخت مستقیم از پنل هنوز فعال نیست.</p></section>
-  </section>
-  <aside className={shell.sidebar+" "+styles.productSidebar}><div className={shell.brand+" "+styles.productBrand}><img className={shell.logo} src="/brand/dashboard-logo.png" alt="چارخونه" width={127} height={55}/>
-   <div className={shell.bankIdentity+" "+styles.productIdentity}><strong>{bankName}</strong>{manager&&<span className={styles.managerName}>{manager}</span>}<span>مدیر بانک</span></div></div>
-   <nav className={shell.nav} aria-label="منوی بانک">{sections.map(([key,label,icon])=><Link className={shell.navItem+(key==="receive-pay"?" "+shell.navActive:"")} href={prefix+"/"+key} key={key} data-bank-nav={key} aria-current={key==="receive-pay"?"page":undefined}><span>{label}</span><img src={"/brand/bank-preview-"+icon+".svg"} alt=""/></Link>)}
-    <a className={shell.navItem+" "+shell.logout} href="/bank-auth/sign_out?rd=%2Fpartner%2Fbank"><span>خروج از حساب</span><img src="/brand/bank-preview-logout.svg" alt=""/></a>
-   </nav>
-  </aside>
- </main>;
+ </BankPortalFrame>;
 }

@@ -58,7 +58,9 @@ public sealed class EfPartnerRevenuePostingService(CharkhooneDbContext db)
             evidence.EligiblePaymentDate < agreement.StartsOn ||
             (agreement.EndsOn is DateOnly end && evidence.EligiblePaymentDate > end)) return Invalid();
 
-        var expected = RialAmountPolicy.FloorToWholeRial(evidence.EligibleAmountRial * agreement.RatePercent / 100m);
+        var expected = bank
+            ? BankPlanFinancialPolicy.SplitBankInterest(evidence.EligibleAmountRial, agreement.RatePercent).CharKhooneShareRial
+            : RialAmountPolicy.FloorToWholeRial(evidence.EligibleAmountRial * agreement.RatePercent / 100m);
         if (expected <= 0m || receipt.AmountRial != expected) return Invalid();
         var code = bank ? "platform-revenue-bank-fee" : "platform-revenue-brokerage-share";
         var snapshot = JsonSerializer.Serialize(new { evidence.AgreementId, evidence.PartnerId,

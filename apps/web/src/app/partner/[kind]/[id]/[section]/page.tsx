@@ -6,9 +6,12 @@ import Link from "next/link";
 import { isStaffNominationId, staffNominationPage } from "@/lib/partnerStaffNominations";
 import { applicationLabels, planLabels, requestBankReadPage, requestBankReferences, bankManagerDisplayName, type BankRequestReference } from "@/lib/bankReadSummary";
 import { bankPlanAuthoringWebEnabled, readBankPlanAuthoring } from "@/lib/bankPlanAuthoring";
-import { readFundingEvidence } from "@/lib/bankFundingEvidence";
+import { readFundingEvidence, evidencePage } from "@/lib/bankFundingEvidence";
 import { bankDisplay as display, bankHumanName, bankIdentityName } from "@/lib/bankDisplay";
 import { bankReadContext } from "../../bankReadContext";
+import {readConfirmedPayments} from "@/lib/confirmedPaymentTransport";
+import {confirmedPaymentPageNumber} from "@/lib/confirmedPaymentData";
+import {ConfirmedPaymentHistory} from "@/components/partners/ConfirmedPaymentHistory";
 import { delegatedStaffRequest } from "../staff/staffApi";
 import shell from "@/app/bank/panel.module.css";
 import styles from "./bank-read.module.css";
@@ -20,14 +23,20 @@ const Icon=({name}:{name:string})=><img src={"/brand/bank-preview-"+name+".svg"}
 
 export default async function BankReadSummaryPage({params,searchParams}:{
   params:Promise<{kind:string;id:string;section:string}>;
-  searchParams:Promise<{page?:string|string[];requestsPage?:string|string[]}>;
+  searchParams:Promise<{page?:string|string[];requestsPage?:string|string[];historyPage?:string|string[];confirmedPage?:string|string[];memberId?:string|string[]}>;
 }){
   const {kind,id,section}=await params;
-  if(kind==="organization")return <OrganizationPanel id={id} section={section} page={staffNominationPage((await searchParams).page)}/>;
+  if(kind==="organization"){
+    const q=await searchParams;
+    if(q.memberId!==undefined&&(section!=="cases"||!isStaffNominationId(q.memberId)))notFound();
+    return <OrganizationPanel id={id} section={section} page={staffNominationPage(q.page)} memberId={q.memberId}/>;
+  }
   const nav=sections.find(s=>s[0]===section);
   if(kind!=="bank"||!isStaffNominationId(id)||!nav)notFound();
   const query=await searchParams;
   const page=staffNominationPage(query.page), requestPage=staffNominationPage(query.requestsPage);
+  const historyPage=section==="receive-pay"?evidencePage(query.historyPage):1;
+  const confirmedPage=confirmedPaymentPageNumber(query.confirmedPage);if(section==="receive-pay"&&confirmedPage===null)notFound();
   const context=await bankReadContext();
   const data=await requestBankReadPage(context,id,page);
   // Read permission is still checked by the API for this exact bank, manager
@@ -41,11 +50,16 @@ export default async function BankReadSummaryPage({params,searchParams}:{
   // Each companion capability must be authorized by its own scoped endpoint, for this bank and current session.
   const [authoring,funding,staffResult,reviewAccess]=await Promise.all([
     bankPlanAuthoringWebEnabled()?readBankPlanAuthoring(context,id,1):null,
-    readFundingEvidence(id,1,1),
+    readFundingEvidence(id,1,historyPage),
     section==="settings"?delegatedStaffRequest("bank",id,{type:"workspace",page:1}):null,
     bankManualReviewAccess(context,id),
   ]);
   const staffAccess=staffResult?.type==="workspace"?staffResult.workspace:null;
+  const confirmed=(section==="receive-pay"||section==="settings")&&confirmedPage!==null?await readConfirmedPayments({
+    enabled:context.enabled,authorization:context.authorization,base:context.apiBaseUrl,allowLocalHttp:context.allowLocalHttp,allowPrivateApi:context.allowInternalApiHttp
+  },"bank",id,section==="settings"?1:confirmedPage):null;
+  const paymentHref=(confirmed:number,history:number)=>prefix+"/receive-pay?"+new URLSearchParams({confirmedPage:String(confirmed),historyPage:String(history)});
+
   const authorized=[
     ...(reviewAccess?[{route:"review",label:"بررسی درخواست‌ها",caption:"ثبت تصمیم بانک",icon:"requests"}]:[]),
     ...(authoring?[{route:"plan-authoring",label:"ایجاد و مدیریت طرح‌ها",caption:authoring.canPublish?"تعریف و انتشار طرح‌های عمومی":"تعریف و آماده‌سازی طرح‌های عمومی",icon:"plans"}]:[]),
@@ -88,7 +102,7 @@ export default async function BankReadSummaryPage({params,searchParams}:{
     {data.hasMore&&page<10000&&<Link href={prefix+"/"+section+"?page="+(page+1)}>صفحه بعد</Link>}
   </nav>;
   const info=(label:string,value:string)=><div className={styles.infoRow}><span>{label}</span><strong>{value}</strong></div>;
-  const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><Icon name={a.icon}/><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
+  const capabilityLinks=(route?:string)=><div className={styles.capabilityLinks}>{authorized.filter(a=>!route||a.route===route).map(a=><Link className={styles.capabilityLink} key={a.route} href={prefix+"/"+a.route}><span className={styles.capabilityIcon}><Icon name={a.icon}/></span><span><strong>{a.label}</strong><small>{a.caption}</small></span><Arrow/></Link>)}</div>;
   return <BankPortalFrame id={id} bankName={data.bankName} managerName={managerName} section={section} allowLogout={context.allowInternalApiHttp} funding={!!funding}>
       <header className={shell.header+" "+styles.productHeader}>
 
@@ -147,14 +161,34 @@ export default async function BankReadSummaryPage({params,searchParams}:{
           {pagination}
         </section>
       </>}
-      {section==="receive-pay"&&<>{funding&&capabilityLinks("funding-evidence")}<section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>سوابق دریافت و پرداخت</h2></div>{empty("سوابق مالی در سطح دسترسی فعلی قابل مشاهده نیست.","payments")}</section></>}
+      {section==="receive-pay"&&<>
+        {funding&&capabilityLinks("funding-evidence")}
+        <ConfirmedPaymentHistory data={confirmed} scope="bank" href={p=>paymentHref(p,historyPage)} exportHref={prefix+"/reports/bank-confirmed-payments"}/>
+        {funding&&<section className={styles.surface}>
+          <div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>رسیدهای ارسالی بانک</h2><a href={prefix+"/reports/bank-funding"} className={styles.primaryLink}>خروجی اکسل</a></div>
+          <p className={styles.smallNote}>این رسیدها در انتظار بررسی مالی هستند و به معنی پرداخت تأییدشده نیستند.</p>
+          {funding.items.length===0?empty("در این صفحه رسیدی ثبت نشده است.","payments"):
+            <div className={shell.tableWrap}><table className={styles.table} aria-label="رسیدهای ارسالی بانک">
+              <thead><tr><th>شماره مرجع بانکی</th><th>مبلغ رسید</th><th>زمان انتقال</th><th>زمان ثبت</th><th>وضعیت</th></tr></thead>
+              <tbody>{funding.items.map(e=>{
+                const rial=BigInt(e.amountRial);
+                return <tr key={e.id}><td><bdi dir="ltr">{e.bankReference}</bdi></td><td>{rial%10n===0n?n(rial/10n)+" تومان":n(rial)+" ریال"}</td><td>{date(e.paidAtUtc)}</td><td>{date(e.createdAtUtc)}</td><td><span className={styles.statusChip+" "+styles.waiting}>در انتظار بررسی مالی</span></td></tr>;
+              })}</tbody>
+            </table></div>}
+          <nav className={styles.pagination} aria-label="صفحه‌های رسیدها">
+            {historyPage>1&&<Link href={paymentHref(confirmedPage??1,historyPage-1)}>صفحه قبل</Link>}
+            <span>صفحه {n(historyPage)}</span>
+            {funding.historyHasMore&&historyPage<10000&&<Link href={paymentHref(confirmedPage??1,historyPage+1)}>صفحه بعد</Link>}
+          </nav>
+        </section>}
+      </>}
       {section==="settings"&&<>
         <div className={styles.settingsGrid}>
           <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مشخصات حساب</h2></div>
             {managerName&&info("نام و نام خانوادگی",managerName)}{info("مجموعه",bankIdentityName(data.bankName))}{info("سمت","مدیر بانک")}{info("وضعیت حساب","فعال")}
           </section>
           <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>دسترسی‌ها</h2></div>
-            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("ایجاد و مدیریت طرح‌ها",authoring?"مجاز":"در دسترس نیست")}{info("ثبت و پیگیری رسید پرداخت",funding?"مجاز":"در دسترس نیست")}{info("سوابق مالی","در حال حاضر در دسترس نیست")}{info("مدیریت کارکنان",staffAccess?"مجاز":"در حال حاضر در دسترس نیست")}
+            {info("مشاهده طرح‌ها و خلاصه درخواست‌ها","مجاز")}{info("ایجاد و مدیریت طرح‌ها",authoring?"مجاز":"در دسترس نیست")}{info("ثبت و پیگیری رسید پرداخت",funding?"مجاز":"در دسترس نیست")}{info("سوابق پرداخت تأییدشده",confirmed?"مجاز":"در دسترس نیست")}{info("مدیریت کارکنان",staffAccess?"مجاز":"در حال حاضر در دسترس نیست")}
           </section>
         </div>
         <section className={styles.surface}><div className={styles.sectionHeading}><h2 className={shell.sectionTitle}>مدیریت کارکنان</h2></div>{staffAccess?<><p className={styles.smallNote}>کارکنان و دسترسی‌های مجاز را مدیریت کنید.</p><Link className={styles.primaryLink} href={prefix+"/staff"}>مدیریت کارکنان <span dir="ltr" aria-hidden="true">‹</span></Link></>:<p className={styles.smallNote} role="status">مدیریت کارکنان در حال حاضر در دسترس نیست.</p>}</section>

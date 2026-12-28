@@ -44,6 +44,7 @@ public sealed class EfBankFundingService(
         BankApprovalRow approval;
         IExternalBankApprovalAdapter selectedBankAdapter;
         FundingAllocationRow? allocation;
+        bool requiresDestinationAwareFunding;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -119,7 +120,7 @@ public sealed class EfBankFundingService(
                     cancellationToken)
                 ?? null!;
 
-            if (plan is null || plan.StructuredDetailsJson is not null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
+            if (plan is null || plan.TermMonths != BankLoanPlanVersion.RequiredTermMonths)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(
@@ -127,17 +128,20 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, allocation, null));
             }
 
-            // The old fund query/freeze adapter has no verified brokerage destination.
-            // A newly bound plan must use the dedicated destination-aware execution
-            // authority rather than fall through to a generic legacy provider.
-            if (configuration?.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")==true ||
-                await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,plan.Id,cancellationToken) is not null)
+            // A bound plan may enter only the separately opted-in signed manual
+            // review path below. The legacy fund adapter has no verified brokerage
+            // destination and must never be reached for such a plan, even on retry.
+            var publishedDestination=await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,plan.Id,cancellationToken);
+            requiresDestinationAwareFunding=configuration?.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")==true ||
+                publishedDestination is not null;
+
+            selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
+            var manual=selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
+            if(requiresDestinationAwareFunding && (publishedDestination is null || !manual))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState,ToView(application,contract,allocation,null));
             }
-
-            selectedBankAdapter=bankSelection?.ForBank(plan.BankId)??bankAdapter;
             var intake=await CustomerIntakeSummary.ReadAsync(dbContext,applicationId,cancellationToken);
             if(intake is not null)
             {
@@ -153,9 +157,8 @@ public sealed class EfBankFundingService(
 
             // Manual review cannot globally admit another bank or an intake that
             // lacks explicit customer consent. Lock order is application -> bank.
-            var manual = selectedBankAdapter.Provider == EfBankManualReview.ProviderName;
-            if (manual && allocation is null && (manualReview is null || !manualReview.OperationalDecisionsReady() || intake is null ||
-                !await manualReview.CanReceiveAsync(plan.BankId, cancellationToken)))
+            if (manual && (allocation is null || requiresDestinationAwareFunding) && (manualReview is null || intake is null ||
+                !await manualReview.CanSubmitForPlanAsync(plan,contract.Id,selectedBankAdapter.Provider,cancellationToken)))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new ProcessBankFundingResult(ProcessBankFundingOutcome.InvalidState, ToView(application, contract, allocation, null));
@@ -205,6 +208,23 @@ public sealed class EfBankFundingService(
                 return new ProcessBankFundingResult(
                     ProcessBankFundingOutcome.Conflict,
                     ToView(application, contract, allocation, null));
+            }
+
+            // The previously applied signed decision and exact allocation remain
+            // pending for a different execution authority; this replay creates no
+            // freeze, transfer, journal, or additional approval.
+            if (requiresDestinationAwareFunding && allocation is not null)
+            {
+                var ready=application.Status==CreditApplicationStatus.FundingPending &&
+                    dbContext.Entry(approval).State!=EntityState.Detached &&
+                    approval.Provider==EfBankManualReview.ProviderName && approval.Status==BankApprovalDecisionStatus.Approved.ToString() &&
+                    approval.ApprovedLoanRial==allocation.BankApprovedLoanRial &&
+                    intake?.BankConsentRevision is { } revision && manualReview is not null &&
+                    await manualReview.MatchesAppliedBoundDecisionAsync(plan,approval,allocation,application,eligibility,revision,cancellationToken) &&
+                    !await dbContext.FundPrincipalFreezes.AnyAsync(x=>x.FundingAllocationId==allocation.Id,cancellationToken);
+                await transaction.RollbackAsync(cancellationToken);
+                return new ProcessBankFundingResult(ready?ProcessBankFundingOutcome.AwaitingDestinationAwareFunding:
+                    ProcessBankFundingOutcome.Conflict,ToView(application,contract,allocation,null));
             }
 
             if (dbContext.Entry(approval).State == EntityState.Detached)
@@ -269,6 +289,7 @@ public sealed class EfBankFundingService(
                 eligibility,
                 selectedBankAdapter,
                 response,
+                requiresDestinationAwareFunding,
                 occurredAtUtc,
                 cancellationToken);
 
@@ -282,6 +303,10 @@ public sealed class EfBankFundingService(
                 .SingleAsync(x => x.CreditApplicationId == applicationId, cancellationToken);
         }
 
+        if (requiresDestinationAwareFunding)
+            return new ProcessBankFundingResult(ProcessBankFundingOutcome.AwaitingDestinationAwareFunding,
+                ToView(application,contract,allocation,null));
+
         return await FreezePrincipalAsync(
             applicationId,
             applicantUserId,
@@ -289,6 +314,47 @@ public sealed class EfBankFundingService(
             allocation,
             occurredAtUtc,
             cancellationToken);
+    }
+
+    public async Task<bool> ApplyBoundManualDecisionAsync(Guid applicationId,Guid applicantUserId,Guid approvalId,
+        Guid planVersionId,DateTimeOffset occurredAtUtc,CancellationToken cancellationToken=default)
+    {
+        if(dbContext.Database.CurrentTransaction is null||manualReview is null||bankSelection is null||
+           applicationId==Guid.Empty||applicantUserId==Guid.Empty||approvalId==Guid.Empty||planVersionId==Guid.Empty||
+           configuration is null||!configuration.GetValue<bool>("BankPlanAuthoring:BrokerageBindingEnabled")||
+           !configuration.GetValue<bool>("BankManualReview:BoundPlanReviewEnabled"))return false;
+
+        // The enclosing review transaction already holds application and bank
+        // directory locks and inserted the signed decision. Re-read everything
+        // through the funding policy rather than trusting form inputs.
+        var application=await dbContext.CreditApplications.FromSqlInterpolated(
+            $"""SELECT * FROM credit_applications WHERE "Id"={applicationId} AND "ApplicantUserId"={applicantUserId} FOR UPDATE""")
+            .SingleOrDefaultAsync(cancellationToken);
+        if(application is null||application.Status!=CreditApplicationStatus.BankApprovalPending||
+           await dbContext.FundingAllocations.AnyAsync(x=>x.CreditApplicationId==applicationId,cancellationToken))return false;
+        var approval=await dbContext.BankApprovals.SingleOrDefaultAsync(x=>x.Id==approvalId&&
+            x.CreditApplicationId==applicationId&&x.Provider==EfBankManualReview.ProviderName&&x.Status=="Indeterminate",cancellationToken);
+        var plan=await dbContext.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==planVersionId&&
+            x.PlanId==application.BankLoanPlanId&&x.Version==application.BankLoanPlanVersion,cancellationToken);
+        var contract=await dbContext.LeaseContracts.SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId&&
+            x.TenantUserId==applicantUserId&&x.BankLoanPlanId==application.BankLoanPlanId&&x.BankLoanPlanVersion==application.BankLoanPlanVersion,cancellationToken);
+        var eligibility=await dbContext.CreditEligibilityAssessments.AsNoTracking().SingleOrDefaultAsync(x=>x.CreditApplicationId==applicationId,cancellationToken);
+        if(approval is null||plan is null||(plan.StructuredDetailsJson is null&&plan.Scope!=BankLoanPlanScope.Public)||
+           plan.TermMonths!=BankLoanPlanVersion.RequiredTermMonths||contract is null||eligibility is null||!IsUsableEligibility(eligibility)||
+           approval.MaximumEligibleLoanRial!=eligibility.MaximumEligibleLoanRial||
+           await BankPlanBrokerageBinding.ReadPublishedAsync(dbContext,planVersionId,cancellationToken) is null||
+           !await MatchesTrustedContractSnapshotAsync(contract.Id,eligibility,cancellationToken))return false;
+
+        var manual=bankSelection.ForBank(plan.BankId);
+        if(manual.Provider!=EfBankManualReview.ProviderName||
+           !await manualReview.CanSubmitForPlanAsync(plan,contract.Id,manual.Provider,cancellationToken))return false;
+        var response=await manualReview.CurrentResponseAsync(new BankApprovalRequest(approvalId,applicationId,applicantUserId,
+            plan.PlanId,plan.Version,plan.BankId,eligibility.MaximumEligibleLoanRial!.Value),cancellationToken);
+        if(response.Status is not (BankApprovalDecisionStatus.Approved or BankApprovalDecisionStatus.Declined))return false;
+        var result=await ApplyBankResultAsync(applicationId,applicantUserId,approvalId,contract.Id,plan,eligibility,manual,
+            response,true,occurredAtUtc,cancellationToken,joinBoundDecisionTransaction:true);
+        return (response.Status==BankApprovalDecisionStatus.Approved&&result.Outcome==ProcessBankFundingOutcome.AwaitingDestinationAwareFunding)||
+            (response.Status==BankApprovalDecisionStatus.Declined&&result.Outcome==ProcessBankFundingOutcome.BankDeclined);
     }
 
     private async Task<ProcessBankFundingResult> ApplyBankResultAsync(
@@ -300,10 +366,17 @@ public sealed class EfBankFundingService(
         CreditEligibilityAssessmentRow eligibility,
         IExternalBankApprovalAdapter bankAdapter,
         BankApprovalResponse response,
+        bool requiresDestinationAwareFunding,
         DateTimeOffset occurredAtUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool joinBoundDecisionTransaction=false)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if(joinBoundDecisionTransaction&&(!requiresDestinationAwareFunding||
+           dbContext.Database.CurrentTransaction is null||bankAdapter.Provider!=EfBankManualReview.ProviderName))
+            throw new InvalidOperationException("Only a bound signed manual decision may join its review transaction.");
+        // For immediate bound decisions the enclosing review owns the commit
+        // (including the immutable decision, audit, allocation and transition).
+        await using var transaction = joinBoundDecisionTransaction?null:await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var application = await dbContext.CreditApplications
             .FromSqlInterpolated($"SELECT * FROM credit_applications WHERE \"Id\" = {applicationId} AND \"ApplicantUserId\" = {applicantUserId} FOR UPDATE")
@@ -316,7 +389,7 @@ public sealed class EfBankFundingService(
 
         if (application.Status != CreditApplicationStatus.BankApprovalPending)
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if(transaction is not null)await transaction.RollbackAsync(cancellationToken);
             return new ProcessBankFundingResult(
                 ProcessBankFundingOutcome.InvalidState,
                 ToView(application, contract, null, null));
@@ -347,6 +420,11 @@ public sealed class EfBankFundingService(
                     ToView(application, contract, null, null));
             }
         }
+
+        if(plan.StructuredDetailsJson is not null&&response.Status==BankApprovalDecisionStatus.Approved&&
+            (!requiresDestinationAwareFunding||bankAdapter.Provider!=EfBankManualReview.ProviderName||
+             response.ApprovedLoanRial is not >0||!await StructuredPublicPlanPolicy.ValidApprovedAmountAsync(dbContext,plan,contract,eligibility,response.ApprovedLoanRial.Value,cancellationToken)))
+            return new ProcessBankFundingResult(ProcessBankFundingOutcome.Conflict,ToView(application,contract,null,null));
 
         approval.Provider = string.IsNullOrWhiteSpace(response.Provider)
             ? bankAdapter.Provider
@@ -384,7 +462,7 @@ public sealed class EfBankFundingService(
             });
 
             await dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if(transaction is not null)await transaction.CommitAsync(cancellationToken);
             return new ProcessBankFundingResult(
                 ProcessBankFundingOutcome.BankDeclined,
                 ToView(application, contract, null, null));
@@ -412,7 +490,7 @@ public sealed class EfBankFundingService(
                 occurredAtUtc);
 
             await dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if(transaction is not null)await transaction.CommitAsync(cancellationToken);
             return new ProcessBankFundingResult(
                 ProcessBankFundingOutcome.BankApprovalIndeterminate,
                 ToView(application, contract, null, null));
@@ -472,10 +550,11 @@ public sealed class EfBankFundingService(
         });
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if(transaction is not null)await transaction.CommitAsync(cancellationToken);
 
         return new ProcessBankFundingResult(
-            ProcessBankFundingOutcome.Funded,
+            requiresDestinationAwareFunding
+                ? ProcessBankFundingOutcome.AwaitingDestinationAwareFunding : ProcessBankFundingOutcome.Funded,
             ToView(application, contract, allocation, null));
     }
 
@@ -666,6 +745,17 @@ public sealed class EfBankFundingService(
             || eligibility.MaximumEligibleLoanRial is null)
         {
             return false;
+        }
+
+        var contract=await dbContext.LeaseContracts.AsNoTracking().SingleOrDefaultAsync(c=>c.Id==contractId,cancellationToken);
+        if(contract is null)return false;
+        var plan=await dbContext.BankLoanPlanVersions.AsNoTracking().SingleOrDefaultAsync(p=>p.PlanId==contract.BankLoanPlanId&&p.Version==contract.BankLoanPlanVersion,cancellationToken);
+        if(plan is null)return false;
+        if(plan.StructuredDetailsJson is not null)
+        {
+            if(!StructuredPublicPlanPolicy.UnderwritingEnabled(configuration,plan))return false;
+            var trusted=await StructuredPublicPlanPolicy.ReadTrustedTermsAsync(dbContext,plan,contract,cancellationToken);
+            return trusted is not null&&StructuredPublicPlanPolicy.MatchesEligibility(trusted,eligibility);
         }
 
         var terms = await dbContext.LeaseContractTerms

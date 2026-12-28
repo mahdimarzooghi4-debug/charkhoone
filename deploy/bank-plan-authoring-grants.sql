@@ -15,3 +15,8 @@ GRANT UPDATE ("RevokedBy", "RevokedAtUtc") ON public.central_bank_brokerage_rela
 GRANT UPDATE ("BrokerageRelationshipId") ON public.central_bank_plan_drafts TO :"app_role";
 GRANT SELECT, INSERT ON public.bank_loan_plan_brokerage_bindings TO :"app_role";
 GRANT SELECT, INSERT ON public.credit_application_brokerage_bindings TO :"app_role";
+
+-- Bank plan agreement binding; financial agreement itself stays immutable.
+GRANT SELECT ("Id","BankDirectoryId","BrokerageId","ContractReference","RatePercent","StartsOn","EndsOn") ON public.partner_revenue_agreements TO :"app_role";
+GRANT UPDATE ("RevenueAgreementId") ON public.central_bank_plan_drafts TO :"app_role";
+GRANT SELECT, INSERT ON public.bank_plan_revenue_agreement_bindings TO :"app_role";

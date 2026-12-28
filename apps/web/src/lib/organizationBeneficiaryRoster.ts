@@ -48,9 +48,10 @@ export function parseBeneficiaryForm(form:FormData):RosterMutation|null{
  if(action==="complete"){const memberId=form.get("memberId");return isStaffNominationId(memberId)?{action,memberId,nationalId,firstName,lastName,mobile}:null;}return {action,nationalId,firstName,lastName,mobile};}
  const memberId=form.get("memberId");return isStaffNominationId(memberId)?{action,memberId}:null;
 }
-export async function mutateBeneficiaryRoster(context:Context,id:string,input:RosterMutation,fetcher:typeof fetch=fetch):Promise<boolean>{
+export async function mutateBeneficiaryRoster(context:Context,id:string,input:RosterMutation,fetcher:typeof fetch=fetch,employee=false):Promise<boolean>{
  const base=baseContext(context,id);if(!base)return false;
- const prefix="/api/v1/partners/organizations/"+id+"/beneficiaries";
+ if(employee&&input.action!=="add")return false;
+ const prefix="/api/v1/partners/organizations/"+id+(employee?"/employee-beneficiaries":"/beneficiaries");
  const headers:Record<string,string>={authorization:context.authorization!,accept:"application/json"};
  let path=prefix,body:string|undefined;
  if(input.action==="add"||input.action==="complete"){if(input.action==="complete"){if(!isStaffNominationId(input.memberId))return false;path+="/"+input.memberId+"/complete";}const national=normalizeNationalId(input.nationalId);if(!national||!normalizeBeneficiaryName(input.firstName)||!normalizeBeneficiaryName(input.lastName)||normalizeBeneficiaryMobile(input.mobile)!==input.mobile)return false;headers["content-type"]="application/json";body=JSON.stringify({nationalId:national,firstName:input.firstName,lastName:input.lastName,mobile:input.mobile,confirm:true});}
@@ -80,10 +81,10 @@ export function parseBulkBeneficiaries(input:unknown):{members:BulkBeneficiary[]
  }
  return {members,invalidRows,duplicateCount,tooMany:false};
 }
-export async function bulkBeneficiaryRoster(context:Context,id:string,members:BulkBeneficiary[],fetcher:typeof fetch=fetch):Promise<{added:number;existing:number;duplicates:number}|null>{
+export async function bulkBeneficiaryRoster(context:Context,id:string,members:BulkBeneficiary[],fetcher:typeof fetch=fetch,employee=false):Promise<{added:number;existing:number;duplicates:number}|null>{
  const base=baseContext(context,id);if(!base||members.length<1||members.length>500||members.some(x=>normalizeNationalId(x.nationalId)!==x.nationalId||normalizeBeneficiaryName(x.firstName)!==x.firstName||normalizeBeneficiaryName(x.lastName)!==x.lastName||normalizeBeneficiaryMobile(x.mobile)!==x.mobile))return null;
  try{
-  const path="/api/v1/partners/organizations/"+id+"/beneficiaries/bulk";
+  const path="/api/v1/partners/organizations/"+id+(employee?"/employee-beneficiaries/bulk":"/beneficiaries/bulk");
   const r=await fetcher(new URL(path,base),{method:"POST",headers:{authorization:context.authorization!,accept:"application/json","content-type":"application/json"},body:JSON.stringify({members,confirm:true}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(30000)});
   if(!r.ok)return null;const p:unknown=await r.json();if(!object(p)||typeof p.added!=="number"||typeof p.existing!=="number"||typeof p.duplicates!=="number"||![p.added,p.existing,p.duplicates].every(n=>Number.isSafeInteger(n)&&n>=0)||p.added+p.existing+p.duplicates!==members.length)return null;
   return {added:p.added,existing:p.existing,duplicates:p.duplicates};
