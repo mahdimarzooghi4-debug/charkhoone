@@ -2,7 +2,7 @@ const structuredCollectionId=(v:unknown):v is string=>typeof v==="string"&&/^[0-
 const structuredMonth=(v:unknown):number|null=>typeof v==="string"&&/^(?:[1-9]|1[0-2])$/.test(v)?Number(v):null;
 export const payoutPurposes=["BankRemittance","OwnerPayout"] as const;
 export type PayoutPurpose=typeof payoutPurposes[number];
-export type PayoutRow={contractMonthNumber:number;purpose:PayoutPurpose;dueAtUtc:string;amountRial:string;requestId:string|null;paidRial:string;confirmedAtUtc:string|null;canRequest:boolean};
+export type PayoutRow={contractMonthNumber:number;purpose:PayoutPurpose;dueAtUtc:string;amountRial:string;requestId:string|null;paidRial:string;confirmedAtUtc:string|null;canRequest:boolean;bankSharePending?:boolean;bankShare?:{agreementReference:string;ratePercent:string;shareRial:string;netRial:string}|null};
 export type PayoutSchedule={scopeId:string;items:PayoutRow[]};
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const money=(v:unknown):v is string=>typeof v==="string"&&/^(?:0|[1-9][0-9]{0,27})$/.test(v);
@@ -14,7 +14,7 @@ export function parsePayoutSchedule(v:unknown,contractId:string):PayoutSchedule|
  const items:PayoutRow[]=[],seen=new Set<string>();
  for(const [index,row] of v.items.entries()){
   const month=Math.floor(index/2)+1,purpose=payoutPurposes[index%2];
-  if(!obj(row)||Object.keys(row).some(k=>!["contractMonthNumber","purpose","dueAtUtc","amountRial","requestId","paidRial","confirmedAtUtc","canRequest"].includes(k))||
+  if(!obj(row)||Object.keys(row).some(k=>!["contractMonthNumber","purpose","dueAtUtc","amountRial","requestId","paidRial","confirmedAtUtc","canRequest","bankSharePending","bankShare"].includes(k))||
    row.contractMonthNumber!==month||row.purpose!==purpose||!timestamp(row.dueAtUtc)||!money(row.amountRial)||!money(row.paidRial)||
    !(row.requestId===null||structuredCollectionId(row.requestId))||!(row.confirmedAtUtc===null||timestamp(row.confirmedAtUtc))||typeof row.canRequest!=="boolean")return null;
   const amount=BigInt(row.amountRial),paid=BigInt(row.paidRial);
@@ -22,7 +22,15 @@ export function parsePayoutSchedule(v:unknown,contractId:string):PayoutSchedule|
   if(amount===0n){if(paid!==0n||row.requestId!==null||row.confirmedAtUtc!==null||row.canRequest)return null;}
   else if(paid===amount){if(!row.requestId||!row.confirmedAtUtc||row.canRequest)return null;}
   else if(paid!==0n||row.confirmedAtUtc!==null||(row.canRequest&&row.requestId!==null))return null;
-  items.push({contractMonthNumber:month,purpose,dueAtUtc:row.dueAtUtc,amountRial:row.amountRial,paidRial:row.paidRial,requestId:row.requestId?.toLowerCase()??null,confirmedAtUtc:row.confirmedAtUtc,canRequest:row.canRequest});
+  const bankSharePending=row.bankSharePending===true;
+  if(row.bankSharePending!==undefined&&typeof row.bankSharePending!=="boolean"||bankSharePending&&(purpose!=="BankRemittance"||row.canRequest))return null;
+  let bankShare:PayoutRow["bankShare"]=null;
+  if(row.bankShare!=null){
+    const q=row.bankShare;
+    if(!bankSharePending||!obj(q)||typeof q.agreementReference!=="string"||q.agreementReference.length<1||q.agreementReference.length>120||typeof q.ratePercent!=="string"||!/^\d{1,3}(?:\.\d{1,4})?$/.test(q.ratePercent)||Number(q.ratePercent)>100||!money(q.shareRial)||!money(q.netRial)||BigInt(q.shareRial)+BigInt(q.netRial)!==amount)return null;
+    bankShare={agreementReference:q.agreementReference,ratePercent:q.ratePercent,shareRial:q.shareRial,netRial:q.netRial};
+  }
+  items.push({contractMonthNumber:month,purpose,dueAtUtc:row.dueAtUtc,amountRial:row.amountRial,paidRial:row.paidRial,requestId:row.requestId?.toLowerCase()??null,confirmedAtUtc:row.confirmedAtUtc,canRequest:row.canRequest,...(bankSharePending?{bankSharePending,bankShare}:{})});
  }
  return {scopeId:contractId.toLowerCase(),items};
 }
@@ -45,6 +53,7 @@ export function payoutStatus(row:PayoutRow){
  if(row.amountRial==="0")return "تعهد پرداخت ندارد";
  if(row.confirmedAtUtc)return "پرداخت تأییدشده";
  if(row.requestId)return "درخواست ثبت‌شده؛ در انتظار پرداخت";
+ if(row.bankSharePending)return "در انتظار آماده‌سازی پرداخت خالص بانک";
  if(row.canRequest)return "آماده ثبت درخواست پرداخت";
  return "در انتظار فراهم شدن شرایط پرداخت";
 }

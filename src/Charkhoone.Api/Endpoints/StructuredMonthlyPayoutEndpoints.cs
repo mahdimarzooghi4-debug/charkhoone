@@ -5,6 +5,7 @@ using System.Text;
 using Charkhoone.Api.Security;
 using Charkhoone.Application.CreditApplications;
 using Charkhoone.Infrastructure.Persistence;
+using Charkhoone.Infrastructure.Payments;
 using Charkhoone.Infrastructure.Persistence.Models;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
@@ -61,9 +62,20 @@ internal static class StructuredMonthlyPayoutEndpoints
         if(contractId==Guid.Empty)return Results.BadRequest();
         var rows=await Rows(db,contractId,ct);if(!Complete(rows))return Results.NotFound();
         var now=clock.GetUtcNow();
-        return Results.Ok(new{scopeId=contractId,items=rows.Select(x=>new{
-            x.ContractMonthNumber,x.DueAtUtc,x.Purpose,amountRial=Money(x.AmountRial),x.RequestId,paidRial=Money(x.PaidRial??0),x.ConfirmedAtUtc,
-            canRequest=CanRequest(x,now)})});
+        bool bound=await BankInterestRevenueQuote.HasBindingAsync(db,contractId,ct);
+        var items=new List<object>();
+        foreach(var x in rows)
+        {
+            var pendingShare=bound&&x.Purpose=="BankRemittance";
+            var quote=pendingShare?await BankInterestRevenueQuote.ReadForContractAsync(db,contractId,x.ContractMonthNumber,ct):null;
+            // Do not turn a calculation into authorization; the verified net
+            // provider flow and retained-share journal must be connected first.
+            if(quote is not null&&quote.GrossInterestRial!=x.AmountRial)quote=null;
+            items.Add(new{x.ContractMonthNumber,x.DueAtUtc,x.Purpose,amountRial=Money(x.AmountRial),x.RequestId,paidRial=Money(x.PaidRial??0),x.ConfirmedAtUtc,
+              canRequest=!pendingShare&&CanRequest(x,now),bankSharePending=pendingShare,
+              bankShare=quote is null?null:new{agreementReference=quote.ContractReference,ratePercent=quote.RatePercent.ToString("0.####",CultureInfo.InvariantCulture),shareRial=Money(quote.CharKhooneShareRial),netRial=Money(quote.NetBankInterestRial)}});
+        }
+        return Results.Ok(new{scopeId=contractId,items});
     }
     private static async Task<IResult> RequestAsync(Guid contractId,int month,string purpose,HttpRequest request,ClaimsPrincipal principal,
         IUserIdentityLookup users,HttpContext http,IConfiguration config,CharkhooneDbContext db,TimeProvider clock,CancellationToken ct)
@@ -82,6 +94,7 @@ internal static class StructuredMonthlyPayoutEndpoints
         var row=rows.Single(x=>x.ContractMonthNumber==month&&x.Purpose==purpose);
         var id=RequestId(contractId,month,purpose);var now=clock.GetUtcNow();
         if(row.RequestId is {} existing)return existing==id?Results.Ok(new{id}):Results.Conflict();
+        if(row.Purpose=="BankRemittance"&&await BankInterestRevenueQuote.HasBindingAsync(db,contractId,ct))return Results.Conflict(new{code="bank_interest_net_payment_unavailable"});
         if(!CanRequest(row,now))return Results.Conflict(new{code="structured_payout_unavailable"});
         var affected=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.structured_monthly_payout_requests("Id","ContractId","ContractMonthNumber","Purpose","PayeePartyId","AmountRial","RequestedBy","RequestedAtUtc")

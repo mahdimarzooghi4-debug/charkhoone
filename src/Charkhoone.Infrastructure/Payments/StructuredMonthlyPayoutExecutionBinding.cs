@@ -29,6 +29,7 @@ public static class StructuredMonthlyPayoutExecutionBinding
     }
     public static async Task<bool> IsCurrentAsync(CharkhooneDbContext db,ApprovedPaymentIntent i,DateTimeOffset now,CancellationToken ct)
     {
+        if(i.Purpose==ApprovedPaymentPurpose.BankRemittance&&i.ContractId is Guid bankContract&&await BankInterestRevenueQuote.HasBindingAsync(db,bankContract,ct))return false;
         if(!Payout(i.Purpose)||i.ContractId is not {} contract||!await IsStructuredAsync(db,contract,ct))return true;
         return await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM public.structured_monthly_payout_read WHERE "ContractId"={contract} AND "RequestId"={i.InstructionId}

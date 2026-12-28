@@ -189,6 +189,14 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             VALUES({Guid.NewGuid()},'bank-manager',{bank},{adminId},{hash},{hash},'09123334456','created',{managerId},
             {now},{now},'activated',{adminId},{now},{now})
             """);
+        var agreement=Guid.NewGuid();var secondAgreement=Guid.NewGuid();var foreignAgreement=Guid.NewGuid();
+        var starts=DateOnly.FromDateTime(now.UtcDateTime).AddDays(-10);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+          INSERT INTO partner_revenue_agreements ("Id","BankDirectoryId","ContractReference","RatePercent","StartsOn","RecordedBy","RecordedAtUtc") VALUES
+            ({agreement},{bank},'Agreement A',2,{starts},{adminId},{now}),
+            ({secondAgreement},{bank},'Agreement B',4,{starts},{adminId},{now}),
+            ({foreignAgreement},{otherBank},'Foreign agreement',3,{starts},{adminId},{now})
+          """);
         var legacy=new BankLoanPlanVersionRow{Id=Guid.NewGuid(),PlanId=Guid.NewGuid(),Version="legacy-v1",BankId=bankKey,
             Title="Legacy source",InterestTerms="Existing terms",Scope=BankLoanPlanScope.Public,Status=BankLoanPlanStatus.Published,TermMonths=12,CreatedAtUtc=now};
         db.BankLoanPlanVersions.Add(legacy);await db.SaveChangesAsync();
@@ -200,6 +208,7 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             builder.UseSetting("BankPlanAuthoring:GrantAdministrationEnabled","true");
             builder.UseSetting("BankPlanAuthoring:RuntimeEnabled","true");
             builder.UseSetting("BankPlanAuthoring:BrokerageBindingEnabled","true");
+            builder.UseSetting("BankPlanAuthoring:RevenueAgreementBindingEnabled","true");
             builder.UseSetting("BankPlanAuthoring:BrokerageRelationshipAdministrationEnabled","true");
             builder.ConfigureServices(s=>s.AddSingleton<IClaimsTransformation>(new FixtureClaims(adminSubject,managerSubject)));
         });
@@ -222,6 +231,8 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
             Assert.True(listed.RootElement.GetProperty("brokerageBindingEnabled").GetBoolean());
             var ids=listed.RootElement.GetProperty("brokerages").EnumerateArray().Select(x=>x.GetProperty("relationshipId").GetGuid()).ToArray();
             Assert.Contains(relation,ids);Assert.Contains(secondRelation,ids);Assert.DoesNotContain(foreignRelation,ids);
+            var agreements=listed.RootElement.GetProperty("revenueAgreements").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
+            Assert.Contains(agreement,agreements);Assert.Contains(secondAgreement,agreements);Assert.DoesNotContain(foreignAgreement,agreements);
         }
         // A missing relationship may still be saved as an unfinished draft,
         // but must not publish in the explicitly enabled one-brokerage mode.
@@ -232,11 +243,17 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
 
         var plan=Guid.NewGuid();var path=read+"/draft/"+plan;
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=foreignRelation})).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=relation})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=relation,revenueAgreementId=foreignAgreement})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=plan,title="New",interestTerms="Terms",brokerageRelationshipId=relation,revenueAgreementId=agreement})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(path,new{title="New",interestTerms="Terms",expectedTitle="New",expectedTerms="Terms",brokerageRelationshipId=relation,expectedBrokerageRelationshipId=relation,revenueAgreementId=secondAgreement,expectedRevenueAgreementId=foreignAgreement})).StatusCode);
+
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync(path,new{title="New",interestTerms="Terms",expectedTitle="New",expectedTerms="Terms",brokerageRelationshipId=secondRelation,expectedBrokerageRelationshipId=foreignRelation})).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(path+"/publish",new{expectedTitle="New",expectedTerms="Terms",confirm=true})).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(path+"/publish",new{expectedTitle="New",expectedTerms="Terms",confirm=true,expectedBrokerageRelationshipId=relation})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(path+"/publish",new{expectedTitle="New",expectedTerms="Terms",confirm=true,expectedBrokerageRelationshipId=relation,expectedRevenueAgreementId=agreement})).StatusCode);
         var first=await db.BankLoanPlanVersions.AsNoTracking().SingleAsync(p=>p.Id==plan);
+        Assert.Equal(agreement,await db.Database.SqlQuery<Guid>($"""SELECT "AgreementId" AS "Value" FROM bank_plan_revenue_agreement_bindings WHERE "PlanVersionId"={plan}""").SingleAsync());
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE bank_plan_revenue_agreement_bindings SET "AgreementId"={secondAgreement} WHERE "PlanVersionId"={plan}"""));
+
         var app=Guid.NewGuid();
         db.CreditApplications.Add(new CreditApplicationRow{Id=app,ApplicantUserId=tenant,Status=CreditApplicationStatus.PlanSelectionPending,CreatedAtUtc=now,UpdatedAtUtc=now});
         await db.SaveChangesAsync();
@@ -253,9 +270,11 @@ public sealed class BankPlanAuthoringIntegrationTests(CharkhooneApiFactory facto
         Assert.Equal(brokerage,(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForFundingAsync(db,contract,allocation,default))!.BrokerageId);
         Assert.Null(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForFundingAsync(db,contract,Guid.NewGuid(),default));
         var revision=Guid.NewGuid();
-        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=revision,sourceVersionId=plan,title="Revised",interestTerms="Terms",brokerageRelationshipId=secondRelation})).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft/"+revision+"/publish",new{expectedTitle="Revised",expectedTerms="Terms",confirm=true,expectedBrokerageRelationshipId=secondRelation})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft",new{id=revision,sourceVersionId=plan,title="Revised",interestTerms="Terms",brokerageRelationshipId=secondRelation,revenueAgreementId=secondAgreement})).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync(read+"/draft/"+revision+"/publish",new{expectedTitle="Revised",expectedTerms="Terms",confirm=true,expectedBrokerageRelationshipId=secondRelation,expectedRevenueAgreementId=secondAgreement})).StatusCode);
         Assert.Equal(brokerage,(await Charkhoone.Infrastructure.Partners.BankPlanBrokerageBinding.ReadForContractAsync(db,contract,default))!.BrokerageId);
+        Assert.Equal(secondAgreement,await db.Database.SqlQuery<Guid>($"""SELECT "AgreementId" AS "Value" FROM bank_plan_revenue_agreement_bindings WHERE "PlanVersionId"={revision}""").SingleAsync());
+        Assert.Equal(agreement,await db.Database.SqlQuery<Guid>($"""SELECT "AgreementId" AS "Value" FROM bank_plan_revenue_agreement_bindings WHERE "PlanVersionId"={plan}""").SingleAsync());
         await Assert.ThrowsAsync<Npgsql.PostgresException>(async()=>{await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE bank_loan_plan_brokerage_bindings SET "BrokerageId"={secondBrokerage} WHERE "PlanVersionId"={plan}
             """);});

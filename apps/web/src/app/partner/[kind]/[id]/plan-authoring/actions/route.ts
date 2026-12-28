@@ -15,5 +15,5 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{kind:st
   const mutation=parseBankPlanForm(form);
   if(!mutation)return new NextResponse(null,{status:400});
   const result=await mutateBankPlan(await bankReadContext(),id,mutation);
-  return NextResponse.redirect(new URL("/partner/bank/"+id+"/plan-authoring?result="+(result?"saved":"error"),origin),303);
+  return NextResponse.redirect(new URL("/partner/bank/"+id+"/plan-authoring?result="+(result?"saved":"error")+(result&&mutation.action!=="publish"?"&draft="+mutation.id:""),origin),303);
 }

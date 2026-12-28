@@ -5,6 +5,7 @@ services:
       BankPlanAuthoring__GrantAdministrationEnabled: "${CHARKHOONE_BANK_PLAN_GRANT_ADMIN_ENABLED:-false}"
       BankPlanAuthoring__RuntimeEnabled: "${CHARKHOONE_BANK_PLAN_AUTHORING_WEB_ENABLED:-false}"
       BankPlanAuthoring__BrokerageBindingEnabled: "${CHARKHOONE_BANK_PLAN_BROKERAGE_BINDING_ENABLED:-false}"
+      BankPlanAuthoring__RevenueAgreementBindingEnabled: "${CHARKHOONE_BANK_REVENUE_AGREEMENT_BINDING_API_ENABLED:-false}"
       BankPlanAuthoring__BrokerageRelationshipAdministrationEnabled: "${CHARKHOONE_BANK_PLAN_BROKERAGE_RELATIONSHIP_ADMIN_ENABLED:-false}"
       BankPlanAuthoring__StructuredPublicationEnabled: "${CHARKHOONE_BANK_STRUCTURED_PUBLICATION_ENABLED:-false}"
       BankPlanAuthoring__StructuredPublicSelectionEnabled: "${CHARKHOONE_STRUCTURED_PUBLIC_SELECTION_API_ENABLED:-false}"
@@ -14,6 +15,7 @@ services:
   worker:
     environment:
       BankPlanAuthoring__BrokerageBindingEnabled: "${CHARKHOONE_BANK_PLAN_BROKERAGE_BINDING_ENABLED:-false}"
+      BankPlanAuthoring__RevenueAgreementBindingEnabled: "${CHARKHOONE_BANK_REVENUE_AGREEMENT_BINDING_API_ENABLED:-false}"
   web:
     environment:
       CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED: "${CHARKHOONE_ADMIN_BANK_PLAN_GRANTS_ENABLED:-false}"

@@ -25,15 +25,17 @@ public sealed class BankPlanDraft
     public string InterestTerms { get; set; } = "";
     public string? DetailsJson { get; set; }
     public Guid? BrokerageRelationshipId { get; set; }
+    public Guid? RevenueAgreementId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? PublishedAtUtc { get; set; }
 }
-public sealed record BankPlanRevisionSource(Guid Id, string Title, string InterestTerms, string Version,string? DetailsJson,Guid? BrokerageRelationshipId=null);
+public sealed record BankPlanRevisionSource(Guid Id, string Title, string InterestTerms, string Version,string? DetailsJson,Guid? BrokerageRelationshipId=null,Guid? RevenueAgreementId=null);
+public sealed record BankPlanRevenueChoice(Guid Id,string ContractReference,string RatePercent,DateOnly StartsOn,DateOnly? EndsOn);
 public sealed record BankPlanOrganizationChoice(Guid Id,string Name);
 public sealed record BankPlanAuthoringPage(Guid PartnerId, string BankName, int Page, bool HasMoreDrafts,
     bool HasMoreSources, bool CanPublish, int TermMonths, IReadOnlyList<BankPlanDraft> Drafts,
     IReadOnlyList<BankPlanRevisionSource> PublishedPlans,IReadOnlyList<BankPlanOrganizationChoice> Organizations,bool CanPublishStructured,
-    bool BrokerageBindingEnabled,IReadOnlyList<BankPlanBrokerageChoice> Brokerages);
+    bool BrokerageBindingEnabled,IReadOnlyList<BankPlanBrokerageChoice> Brokerages,bool RevenueAgreementBindingEnabled,IReadOnlyList<BankPlanRevenueChoice> RevenueAgreements);
 
 public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
 {
@@ -130,18 +132,18 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
 
     private Task<BankPlanDraft?> FindDraft(Guid partner,string bankId,Guid id,CancellationToken ct)=>
         db.Database.SqlQuery<BankPlanDraft>($"""
-            SELECT "Id","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","CreatedAtUtc","PublishedAtUtc"
+            SELECT "Id","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","RevenueAgreementId","CreatedAtUtc","PublishedAtUtc"
             FROM central_bank_plan_drafts WHERE "PartnerId"={partner} AND "BankId"={bankId} AND "Id"={id}
             """).SingleOrDefaultAsync(ct);
 
-    public async Task<BankPlanAuthoringPage?> ReadAsync(Guid partner,Guid user,string subject,string phone,int page,CancellationToken ct,bool structuredPublicationEnabled=false,bool brokerageBindingEnabled=false)
+    public async Task<BankPlanAuthoringPage?> ReadAsync(Guid partner,Guid user,string subject,string phone,int page,CancellationToken ct,bool structuredPublicationEnabled=false,bool brokerageBindingEnabled=false,bool revenueAgreementBindingEnabled=false)
     {
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(await LockBank(partner,ct)==Guid.Empty)return null;
         var scope=await Scope(partner,user,subject,phone,ct);
         if(scope is null)return null;
         var drafts=await db.Database.SqlQuery<BankPlanDraft>($"""
-            SELECT "Id","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","CreatedAtUtc","PublishedAtUtc"
+            SELECT "Id","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","RevenueAgreementId","CreatedAtUtc","PublishedAtUtc"
             FROM central_bank_plan_drafts WHERE "PartnerId"={partner} AND "BankId"={scope.BankId}
                 AND "PublishedAtUtc" IS NULL
             ORDER BY "CreatedAtUtc" DESC,"Id" LIMIT {PageSize+1} OFFSET {(page-1)*PageSize}
@@ -156,26 +158,36 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
             SELECT "Id","Name" FROM central_organization_directory ORDER BY "Name","Id" LIMIT 500
             """).ToListAsync(ct);
         var brokerages=brokerageBindingEnabled?await BankPlanBrokerageBinding.ChoicesAsync(db,partner,ct):Array.Empty<BankPlanBrokerageChoice>();
+        var agreements=revenueAgreementBindingEnabled?await db.Database.SqlQuery<BankPlanRevenueChoice>($"""
+            SELECT "Id","ContractReference","RatePercent"::text AS "RatePercent","StartsOn","EndsOn" FROM public.partner_revenue_agreements
+              WHERE "BankDirectoryId"={partner} AND "BrokerageId" IS NULL ORDER BY "StartsOn" DESC,"Id" LIMIT 500
+            """).ToListAsync(ct):new List<BankPlanRevenueChoice>();
         var sourcePage=new List<BankPlanRevisionSource>();
         foreach(var source in sources.Take(PageSize))
         {
             var binding=await BankPlanBrokerageBinding.ReadPublishedAsync(db,source.Id,ct);
-            sourcePage.Add(source with{BrokerageRelationshipId=binding?.RelationshipId});
+            var revenueId=await ReadRevenueBindingAsync(source.Id,ct);
+            sourcePage.Add(source with{BrokerageRelationshipId=binding?.RelationshipId,RevenueAgreementId=revenueId});
         }
         await tx.CommitAsync(ct);
         return new(partner,scope.BankName,page,drafts.Count>PageSize,sources.Count>PageSize,canPublish,
             BankLoanPlanVersion.RequiredTermMonths,drafts.Take(PageSize).ToArray(),sourcePage,organizations,canPublish&&structuredPublicationEnabled,
-            brokerageBindingEnabled,brokerages);
+            brokerageBindingEnabled,brokerages,revenueAgreementBindingEnabled,agreements);
     }
+
+    private Task<Guid?> ReadRevenueBindingAsync(Guid version,CancellationToken ct)=>
+        db.Database.SqlQuery<Guid?>($"""SELECT "AgreementId" AS "Value" FROM public.bank_plan_revenue_agreement_bindings WHERE "PlanVersionId"={version}""").SingleOrDefaultAsync(ct);
+    private Task<bool> EligibleRevenueAsync(Guid partner,Guid agreement,CancellationToken ct)=>
+        db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM public.partner_revenue_agreements WHERE "Id"={agreement} AND "BankDirectoryId"={partner} AND "BrokerageId" IS NULL) AS "Value" """).SingleAsync(ct);
 
     private static bool ValidText(string value,int limit)=> !string.IsNullOrWhiteSpace(value)
         && value.Length<=limit && value==value.Trim() && !value.Any(char.IsControl);
 
     public async Task<NominationOutcome> CreateDraftAsync(Guid partner,Guid user,string subject,string phone,Guid id,
         Guid? sourceId,string title,string terms,DateTimeOffset now,CancellationToken ct,string? detailsJson=null,
-        Guid? brokerageRelationshipId=null,bool brokerageBindingEnabled=false)
+        Guid? brokerageRelationshipId=null,bool brokerageBindingEnabled=false,Guid? revenueAgreementId=null,bool revenueAgreementBindingEnabled=false)
     {
-        if(id==Guid.Empty || sourceId==Guid.Empty || brokerageRelationshipId==Guid.Empty||
+        if(id==Guid.Empty || sourceId==Guid.Empty || brokerageRelationshipId==Guid.Empty||revenueAgreementId==Guid.Empty||(!revenueAgreementBindingEnabled&&revenueAgreementId is not null)||
             (!brokerageBindingEnabled&&brokerageRelationshipId is not null)||!ValidText(title,120)||!ValidText(terms,500))return NominationOutcome.Conflict;
         var details=BankPlanDraftDetails.Parse(detailsJson);
         if(detailsJson is not null && details is null)return NominationOutcome.Conflict;
@@ -186,8 +198,9 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
         if(scope is null)return NominationOutcome.NotFound;
         if(details is not null&&!await details.OrganizationsExistAsync(db,ct))return NominationOutcome.Conflict;
         if(brokerageRelationshipId is Guid relationship&&!await BankPlanBrokerageBinding.IsEligibleAsync(db,partner,relationship,ct))return NominationOutcome.Conflict;
+        if(revenueAgreementId is Guid ag&&!await EligibleRevenueAsync(partner,ag,ct))return NominationOutcome.Conflict;
         var existing=await FindDraft(partner,scope.BankId,id,ct);
-        if(existing is not null)return existing.Title==title&&existing.InterestTerms==terms&&existing.SourceVersionId==sourceId&&existing.DetailsJson==detailsJson&&existing.BrokerageRelationshipId==brokerageRelationshipId
+        if(existing is not null)return existing.Title==title&&existing.InterestTerms==terms&&existing.SourceVersionId==sourceId&&existing.DetailsJson==detailsJson&&existing.BrokerageRelationshipId==brokerageRelationshipId&&existing.RevenueAgreementId==revenueAgreementId
             ?NominationOutcome.Existing:NominationOutcome.Conflict;
         if(await db.BankLoanPlanVersions.AnyAsync(p=>p.Id==id,ct))return NominationOutcome.Conflict;
         Guid plan=id;string version="v1";
@@ -216,8 +229,8 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
         var draft=new BankLoanPlanVersion(plan,version,scope.BankId,title,terms,BankLoanPlanScope.Public,null,BankLoanPlanStatus.Draft);
         var count=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO central_bank_plan_drafts
-            ("Id","PartnerId","BankId","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","CreatedBy","CreatedAtUtc")
-            VALUES ({id},{partner},{scope.BankId},{draft.PlanId},{draft.Version},{sourceId},{draft.Title},{draft.InterestTerms},{detailsJson},{brokerageRelationshipId},{user},{now})
+            ("Id","PartnerId","BankId","PlanId","Version","SourceVersionId","Title","InterestTerms","DetailsJson","BrokerageRelationshipId","RevenueAgreementId","CreatedBy","CreatedAtUtc")
+            VALUES ({id},{partner},{scope.BankId},{draft.PlanId},{draft.Version},{sourceId},{draft.Title},{draft.InterestTerms},{detailsJson},{brokerageRelationshipId},{revenueAgreementId},{user},{now})
             ON CONFLICT DO NOTHING
             """,ct);
         if(count!=1)return NominationOutcome.Conflict;
@@ -227,9 +240,9 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
 
     public async Task<NominationOutcome> EditDraftAsync(Guid partner,Guid user,string subject,string phone,Guid id,
         string title,string terms,string expectedTitle,string expectedTerms,DateTimeOffset now,CancellationToken ct,string? detailsJson=null,string? expectedDetailsJson=null,Guid? brokerageRelationshipId=null,
-        Guid? expectedBrokerageRelationshipId=null,bool brokerageBindingEnabled=false)
+        Guid? expectedBrokerageRelationshipId=null,bool brokerageBindingEnabled=false,Guid? revenueAgreementId=null,Guid? expectedRevenueAgreementId=null,bool revenueAgreementBindingEnabled=false)
     {
-        if(id==Guid.Empty||brokerageRelationshipId==Guid.Empty||expectedBrokerageRelationshipId==Guid.Empty||
+        if(id==Guid.Empty||brokerageRelationshipId==Guid.Empty||expectedBrokerageRelationshipId==Guid.Empty||revenueAgreementId==Guid.Empty||expectedRevenueAgreementId==Guid.Empty||(!revenueAgreementBindingEnabled&&(revenueAgreementId is not null||expectedRevenueAgreementId is not null))||
             (!brokerageBindingEnabled&&(brokerageRelationshipId is not null||expectedBrokerageRelationshipId is not null)) || !ValidText(title,120)||!ValidText(terms,500)||!ValidText(expectedTitle,120)||!ValidText(expectedTerms,500))
             return NominationOutcome.Conflict;
         var details=BankPlanDraftDetails.Parse(detailsJson);
@@ -242,15 +255,17 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
         var draft=await FindDraft(partner,scope.BankId,id,ct);
         if(draft is null)return NominationOutcome.NotFound;
         if(draft.PublishedAtUtc is not null || draft.Title!=expectedTitle || draft.InterestTerms!=expectedTerms ||
-            draft.DetailsJson!=expectedDetailsJson||draft.BrokerageRelationshipId!=expectedBrokerageRelationshipId)return NominationOutcome.Conflict;
+            draft.DetailsJson!=expectedDetailsJson||draft.BrokerageRelationshipId!=expectedBrokerageRelationshipId||draft.RevenueAgreementId!=expectedRevenueAgreementId)return NominationOutcome.Conflict;
         if(details is not null&&!await details.OrganizationsExistAsync(db,ct))return NominationOutcome.Conflict;
         if(brokerageRelationshipId is Guid relationship&&!await BankPlanBrokerageBinding.IsEligibleAsync(db,partner,relationship,ct))return NominationOutcome.Conflict;
-        if(draft.Title==title&&draft.InterestTerms==terms&&draft.DetailsJson==detailsJson&&draft.BrokerageRelationshipId==brokerageRelationshipId)return NominationOutcome.Existing;
+        if(revenueAgreementId is Guid ag&&!await EligibleRevenueAsync(partner,ag,ct))return NominationOutcome.Conflict;
+        if(draft.Title==title&&draft.InterestTerms==terms&&draft.DetailsJson==detailsJson&&draft.BrokerageRelationshipId==brokerageRelationshipId&&draft.RevenueAgreementId==revenueAgreementId)return NominationOutcome.Existing;
         var count=await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE central_bank_plan_drafts SET "Title"={title},"InterestTerms"={terms},"DetailsJson"={detailsJson},"BrokerageRelationshipId"={brokerageRelationshipId}
+            UPDATE central_bank_plan_drafts SET "Title"={title},"InterestTerms"={terms},"DetailsJson"={detailsJson},"BrokerageRelationshipId"={brokerageRelationshipId},"RevenueAgreementId"={revenueAgreementId}
             WHERE "Id"={id} AND "PartnerId"={partner} AND "BankId"={scope.BankId} AND "PublishedAtUtc" IS NULL
               AND "Title"={expectedTitle} AND "InterestTerms"={expectedTerms} AND "DetailsJson" IS NOT DISTINCT FROM {expectedDetailsJson}
               AND "BrokerageRelationshipId" IS NOT DISTINCT FROM {expectedBrokerageRelationshipId}
+              AND "RevenueAgreementId" IS NOT DISTINCT FROM {expectedRevenueAgreementId}
             """,ct);
         if(count!=1)return NominationOutcome.Conflict;
         Audit(id,user,partner,"bank_plan_draft_edited",now);
@@ -259,9 +274,9 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
 
     public async Task<NominationOutcome> PublishAsync(Guid partner,Guid user,string subject,string phone,Guid id,
         string expectedTitle,string expectedTerms,DateTimeOffset now,CancellationToken ct,string? expectedDetailsJson=null,bool structuredPublicationEnabled=false,Guid? expectedBrokerageRelationshipId=null,
-        bool brokerageBindingEnabled=false)
+        bool brokerageBindingEnabled=false,Guid? expectedRevenueAgreementId=null,bool revenueAgreementBindingEnabled=false)
     {
-        if(id==Guid.Empty||expectedBrokerageRelationshipId==Guid.Empty||!ValidText(expectedTitle,120)||!ValidText(expectedTerms,500))return NominationOutcome.Conflict;
+        if(id==Guid.Empty||expectedRevenueAgreementId==Guid.Empty||expectedBrokerageRelationshipId==Guid.Empty||!ValidText(expectedTitle,120)||!ValidText(expectedTerms,500))return NominationOutcome.Conflict;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(await LockBank(partner,ct)==Guid.Empty)return NominationOutcome.NotFound;
         var scope=await Scope(partner,user,subject,phone,ct);
@@ -269,14 +284,14 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
         var draft=await FindDraft(partner,scope.BankId,id,ct);
         if(draft is null)return NominationOutcome.NotFound;
         if(draft.Title!=expectedTitle||draft.InterestTerms!=expectedTerms||draft.DetailsJson!=expectedDetailsJson||
-            draft.BrokerageRelationshipId!=expectedBrokerageRelationshipId)return NominationOutcome.Conflict;
+            draft.BrokerageRelationshipId!=expectedBrokerageRelationshipId||draft.RevenueAgreementId!=expectedRevenueAgreementId)return NominationOutcome.Conflict;
         var details=BankPlanDraftDetails.Parse(draft.DetailsJson);
         if(draft.DetailsJson is not null&&(!structuredPublicationEnabled||details is null||!await details.OrganizationsExistAsync(db,ct)))return NominationOutcome.Conflict;
         var targetScope=details?.Scope=="Organizational"?BankLoanPlanScope.Organizational:BankLoanPlanScope.Public;
         if(draft.PublishedAtUtc is not null)
         {
             var existingBinding=await BankPlanBrokerageBinding.ReadPublishedAsync(db,id,ct);
-            return existingBinding?.RelationshipId==draft.BrokerageRelationshipId &&
+            return existingBinding?.RelationshipId==draft.BrokerageRelationshipId && await ReadRevenueBindingAsync(id,ct)==draft.RevenueAgreementId &&
                 await db.BankLoanPlanVersions.AnyAsync(p=>p.Id==id&&p.BankId==scope.BankId&&
                     p.PlanId==draft.PlanId&&p.Version==draft.Version&&p.Title==draft.Title&&p.InterestTerms==draft.InterestTerms&&p.StructuredDetailsJson==draft.DetailsJson,ct)
                 ?NominationOutcome.Existing:NominationOutcome.Conflict;
@@ -287,6 +302,7 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
                 !await BankPlanBrokerageBinding.IsEligibleAsync(db,partner,relationship,ct))return NominationOutcome.Conflict;
         }
         else if(draft.BrokerageRelationshipId is not null)return NominationOutcome.Conflict;
+        if(revenueAgreementBindingEnabled?(draft.RevenueAgreementId is not Guid revenueId||!await EligibleRevenueAsync(partner,revenueId,ct)):draft.RevenueAgreementId is not null)return NominationOutcome.Conflict;
         if(!await KnownLender(scope.BankId,ct))return NominationOutcome.Conflict;
         if(await db.BankLoanPlanVersions.AnyAsync(p=>p.Id==id || p.PlanId==draft.PlanId&&
                 (p.Version==draft.Version||p.BankId!=scope.BankId||(details==null&&(p.Scope!=BankLoanPlanScope.Public||p.StructuredDetailsJson!=null))),ct))return NominationOutcome.Conflict;
@@ -317,6 +333,14 @@ public sealed class EfBankPlanAuthoring(CharkhooneDbContext db)
         try{await db.SaveChangesAsync(ct);}catch(DbUpdateException){return NominationOutcome.Conflict;}
         if(draft.BrokerageRelationshipId is Guid selectedRelationship&&
             !await BankPlanBrokerageBinding.PublishAsync(db,id,partner,selectedRelationship,now,ct))return NominationOutcome.Conflict;
+        if(draft.RevenueAgreementId is Guid agreementId)
+        {
+            var linked=await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO public.bank_plan_revenue_agreement_bindings ("PlanVersionId","AgreementId","BankPartnerId","BoundAtUtc")
+                VALUES({id},{agreementId},{partner},{now}) ON CONFLICT DO NOTHING
+                """,ct);
+            if(linked!=1)return NominationOutcome.Conflict;
+        }
         await tx.CommitAsync(ct);return NominationOutcome.Created;
     }
 

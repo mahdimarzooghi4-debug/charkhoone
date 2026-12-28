@@ -42,3 +42,14 @@ test("admin relationship transport is exact method/body, never broad partner rou
  assert.equal(isPartnerGrantRoute(new URL(item.href+"?other=true"),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({brokerageId:brokerage})}),false);
  assert.equal(isPartnerGrantRoute(new URL(list.href.replace("/banks/","/organizations/")),{}),false);
 });
+test("bank revenue selection uses explicit agreement ID and stale expected ID",async()=>{
+ const form=new FormData();
+ for(const [k,v] of Object.entries({action:"edit",id:draft,title:"Plan",interestTerms:"Terms",expectedTitle:"Plan",expectedTerms:"Terms",revenueAgreementId:second,expectedRevenueAgreementId:relation}))form.set(k,v);
+ const mutation=parseBankPlanForm(form);
+ assert.equal(mutation.revenueAgreementId,second);assert.equal(mutation.expectedRevenueAgreementId,relation);
+ assert.equal(await mutateBankPlan(context,partner,mutation,async(url,init)=>{
+   const body=JSON.parse(init.body);assert.equal(body.revenueAgreementId,second);assert.equal(body.expectedRevenueAgreementId,relation);return new Response(null,{status:204});
+ }),true);
+ form.append("revenueAgreementId",relation);assert.equal(parseBankPlanForm(form),null);
+ form.delete("revenueAgreementId");form.set("revenueAgreementId",second);form.delete("expectedRevenueAgreementId");assert.equal(parseBankPlanForm(form),null);
+});

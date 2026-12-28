@@ -83,7 +83,11 @@ test('built, scoped partner dashboards preserve tables and cards with actual fix
   assert.equal((await fetch(base+bankReceive,{headers:{authorization:'Bearer '+bankToken}})).status,404);
   const authored=await fetch(base+authoring,{headers:bankHeaders});assert.equal(authored.status,200);const authorHtml=await authored.text();
   for(const section of ['summary','plans']){const navResponse=await fetch(base+'/partner/bank/'+id+'/'+section,{headers:bankHeaders});assert.equal(navResponse.status,200,section);const navHtml=await navResponse.text();assert(navHtml.includes('href="'+authoring+'"'),section+' contextual authoring action');assert(!navHtml.includes('data-bank-nav="plan-authoring"'),section+' duplicate sidebar action');assert(navHtml.includes('data-bank-nav="plans"'),section+' primary plans navigation');}
-  for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','انتشار طرح','ایجاد طرح تأمین مالی','نرخ سود سالانه بانک','سقف کل منابع طرح','مدت تأمین مالی','اختصاصی سازمانی','رتبه‌های اعتباری مجاز'])assert(authorHtml.includes(label),label);
+  for(const label of ['Owned Bank','مدیر آزمایشی','مدیر بانک','Draft plan','Published plan','بررسی پیش‌نویس','ایجاد طرح تأمین مالی','نرخ سود سالانه بانک','سقف کل منابع طرح','مدت تأمین مالی','اختصاصی سازمانی','رتبه‌های اعتباری مجاز'])assert(authorHtml.includes(label),label);
+  const review=await fetch(base+authoring+'?draft='+reference,{headers:bankHeaders});
+  assert.equal(review.status,200);const reviewHtml=await review.text();
+  for(const label of ['خلاصه طرح','Draft plan','Exact terms','ویرایش طرح','انتشار طرح'])assert(reviewHtml.includes(label),label);
+  assert(!reviewHtml.includes('<h2>ایجاد طرح تأمین مالی</h2>'));
   assert(!/<header[^>]*>[\s\S]*?مدیر آزمایشی[\s\S]*?<\/header>/.test(authorHtml.split('</header>')[0]+'</header>'));
   assert.equal((authorHtml.match(/data-bank-nav="settings"/g)??[]).length,1);assert.equal((authorHtml.match(/href="\/bank-auth\/sign_out\?rd=%2Fpartner%2Fbank"/g)??[]).length,1);
   assert(!authorHtml.includes(bankToken));assert(!authorHtml.includes('/brand/bank-mark.svg'));

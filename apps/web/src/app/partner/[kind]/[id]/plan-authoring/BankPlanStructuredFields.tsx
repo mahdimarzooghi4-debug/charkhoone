@@ -53,11 +53,11 @@ export default function BankPlanStructuredFields({details,organizations,title,te
     <Money label="سقف کل منابع طرح" name="totalResourcesToman" initial={details?.totalResourcesToman??""}/>
    </div>
   </section>
-  <section className={styles.fieldGroup}><header><span>۳</span><div><h3>شرایط پذیرش</h3><p>رتبه‌های اعتباری مجاز و شرایط تکمیلی</p></div></header>
+  <section className={styles.fieldGroup}><header><span>۳</span><div><h3>شرایط پذیرش</h3><p>رتبه‌های اعتباری مجاز</p></div></header>
    <fieldset className={styles.gradeChoices}><legend>رتبه‌های اعتباری مجاز <span className={styles.required}>*</span></legend>
     {BANK_PLAN_GRADES.map(grade=><label key={grade}><input type="checkbox" name="grade" value={grade} defaultChecked={allowedGrades.includes(grade)}/><span dir="ltr">{fa(grade)}</span></label>)}
    </fieldset>
-   <label>شرایط و توضیحات تکمیلی <span className={styles.required}>*</span><textarea name="interestTerms" defaultValue={terms} required maxLength={500} rows={3} placeholder="شرایط تکمیلی بانک برای متقاضی"/></label>
+   <input type="hidden" name="interestTerms" value=""/>
   </section>
  </div>;
 }

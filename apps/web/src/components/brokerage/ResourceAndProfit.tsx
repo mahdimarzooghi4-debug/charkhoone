@@ -69,7 +69,7 @@ export function MonthlyProfitOverview({id,data,canSubmitReport=false,canRequestP
     {!data?<p role="status" className={styles.empty}>اطلاعات عملکرد ماهانه در دسترس نیست.</p>:<>
       {(canSubmitReport||canRequestPayment)&&query.result==="error"?<p role="alert" className={styles.notice}>عملیات تأیید نشد. اگر قبلاً درخواست ثبت شده است، ابتدا وضعیت سوابق را بررسی کنید. سپس در صورت نیاز دوباره تلاش کنید.</p>:
       (canSubmitReport||canRequestPayment)&&query.result==="submitted"?<p role="status" className={styles.notice}>{reported?reported.paymentRequested?(BigInt(reported.paidRial)===BigInt(reported.profitRial)?"واریز سود در گردش مالی تأیید شده است.":"درخواست پرداخت در سوابق ثبت شده است؛ واریز هنوز باید تأیید شود."):"گزارش عملکرد در سوابق ثبت شده است.":"برای بررسی نتیجه، سوابق عملکرد ماهانه را مشاهده کنید."}</p>:null}
-      {canSubmitReport&&canReport&&<form className={styles.form} action={"/partner/brokerage/"+id+"/profit-submit"} method="post">
+      {canSubmitReport&&<details className={styles.reportDisclosure} open={canReport}><summary className={styles.button}>ثبت سود ماهانه</summary><form className={styles.form} action={"/partner/brokerage/"+id+"/profit-submit"} method="post">
         <h3 className={styles.wide}>ثبت عملکرد ماه پایان‌یافته</h3>
         <input type="hidden" name="action" value="report"/><input type="hidden" name="id" value={requestId}/>
         <label>سال شمسی<input name="persianYear" placeholder="۱۴۰۵" inputMode="numeric" maxLength={4} required/></label>
@@ -77,9 +77,9 @@ export function MonthlyProfitOverview({id,data,canSubmitReport=false,canRequestP
         <label>سود یا زیان واقعی (ریال)<input name="profitRial" placeholder="مثلاً ۲۸۰۰۰۰۰۰" required maxLength={21} inputMode="text"/><small>زیان را با علامت منفی وارد کنید. صفر نیز قابل ثبت است.</small></label>
         <label>نرخ بازده اعلام‌شده (درصد، اختیاری)<input name="reportedRatePercent" maxLength={11} inputMode="text" placeholder="مثلاً ۲٫۸"/><small>نرخ واقعی اعلام‌شده؛ نه نرخ برآوردی سامانه.</small></label>
         <label className={styles.confirm+" "+styles.wide}><input type="checkbox" required name="confirm" value="yes"/> تأیید می‌کنم مبلغ مربوط به عملکرد واقعی این کارگزاری در ماه انتخابی است.</label>
-        <button className={styles.button+" "+styles.wide} type="submit">ثبت عملکرد ماهانه</button>
-      </form>}
-      {canSubmitReport&&!canReport&&<p role="status" className={styles.note}>برای ثبت عملکرد، ابتدا باید منابع ورودی تأییدشده برای کارگزاری ثبت شده باشد.</p>}
+        {!canReport&&<p role="status" className={styles.note+" "+styles.wide}>هنوز منابع ورودی تأییدشده‌ای وجود ندارد. پس از ورود منابع، ثبت عملکرد فعال می‌شود.</p>}
+        <button className={styles.button+" "+styles.wide} type="submit" disabled={!canReport}>ثبت عملکرد ماهانه</button>
+      </form></details>}
       <div className={styles.tableWrap}><table className={styles.table} aria-label="سوابق سود و پرداخت ماهانه">
         <thead><tr><th>دوره</th><th>ورود منابع ثبت‌شده تا پایان ماه</th><th>بازگشت ثبت‌شده تا پایان ماه</th><th>خالص گردش ثبت‌شده</th><th>سود / زیان گزارش‌شده</th><th>بازده اعلام‌شده</th><th>تاریخ ثبت</th><th>سود پرداخت‌شده و تأییدشده</th><th>وضعیت</th>{canRequestPayment&&<th>عملیات</th>}</tr></thead>
         <tbody>{data.items.map(item=><tr key={item.id}>
